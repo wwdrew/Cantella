@@ -35,36 +35,66 @@ defmodule SongOrbitWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <header class="navbar px-4 sm:px-6 lg:px-8">
-      <div class="flex-1">
-        <a href="/" class="flex-1 flex w-fit items-center gap-2">
-          <img src={~p"/images/logo.svg"} width="36" />
-          <span class="text-sm font-semibold">v{Application.spec(:phoenix, :vsn)}</span>
-        </a>
-      </div>
-      <div class="flex-none">
-        <ul class="flex flex-column px-1 space-x-4 items-center">
-          <li>
-            <a href="https://phoenixframework.org/" class="btn btn-ghost">Website</a>
-          </li>
-          <li>
-            <a href="https://github.com/phoenixframework/phoenix" class="btn btn-ghost">GitHub</a>
-          </li>
-          <li>
-            <.theme_toggle />
-          </li>
-          <li>
-            <a href="https://hexdocs.pm/phoenix/overview.html" class="btn btn-primary">
-              Get Started <span aria-hidden="true">&rarr;</span>
-            </a>
-          </li>
-        </ul>
+    <header class="flex items-center gap-4 border-b border-base-300 px-4 py-2 sm:px-6">
+      <.link navigate={~p"/"} class="flex items-center gap-2 font-semibold tracking-tight">
+        <.icon name="hero-musical-note" class="size-5 text-primary" /> SongOrbit
+      </.link>
+      <nav :if={@current_scope} class="flex items-center gap-1 text-sm">
+        <.link
+          :if={SongOrbit.Authorization.can?(@current_scope, :manage_users)}
+          id="nav-users"
+          navigate={~p"/admin/users"}
+          class="rounded px-2 py-1 hover:bg-base-200"
+        >
+          Users
+        </.link>
+      </nav>
+      <div class="ml-auto flex items-center gap-3 text-sm">
+        <span :if={@current_scope} id="current-user" class="text-base-content/70">
+          {@current_scope.user.username}
+          <span class="ml-1 rounded bg-base-200 px-1.5 py-0.5 text-xs">
+            {@current_scope.user.role}
+          </span>
+        </span>
+        <.link
+          :if={@current_scope}
+          id="log-out"
+          href={~p"/logout"}
+          method="delete"
+          class="rounded px-2 py-1 hover:bg-base-200"
+        >
+          Log out
+        </.link>
+        <.theme_toggle />
       </div>
     </header>
 
-    <main class="px-4 py-20 sm:px-6 lg:px-8">
-      <div class="mx-auto max-w-2xl space-y-4">
+    <main class="px-4 py-8 sm:px-6 lg:px-8">
+      <div class="mx-auto max-w-5xl space-y-4">
         {render_slot(@inner_block)}
+      </div>
+    </main>
+
+    <.flash_group flash={@flash} />
+    """
+  end
+
+  @doc "Centred single-card layout for pages shown before login (login, first-run setup)."
+  attr :flash, :map, required: true
+  attr :title, :string, required: true
+  attr :subtitle, :string, default: nil
+  slot :inner_block, required: true
+
+  def auth(assigns) do
+    ~H"""
+    <main class="flex min-h-screen items-center justify-center bg-base-200 px-4">
+      <div class="w-full max-w-sm rounded-lg border border-base-300 bg-base-100 p-6 shadow-sm">
+        <div class="mb-6 flex items-center gap-2 font-semibold tracking-tight">
+          <.icon name="hero-musical-note" class="size-5 text-primary" /> SongOrbit
+        </div>
+        <h1 class="text-lg font-semibold">{@title}</h1>
+        <p :if={@subtitle} class="mt-1 text-sm text-base-content/70">{@subtitle}</p>
+        <div class="mt-6">{render_slot(@inner_block)}</div>
       </div>
     </main>
 

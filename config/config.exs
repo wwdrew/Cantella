@@ -11,6 +11,11 @@ config :song_orbit,
   ecto_repos: [SongOrbit.Repo],
   generators: [timestamp_type: :utc_datetime, binary_id: true]
 
+# Every table gets a UUID primary key unless a migration says otherwise.
+config :song_orbit, SongOrbit.Repo,
+  migration_primary_key: [type: :binary_id],
+  migration_foreign_key: [type: :binary_id]
+
 config :song_orbit, Oban,
   engine: Oban.Engines.Basic,
   repo: SongOrbit.Repo,

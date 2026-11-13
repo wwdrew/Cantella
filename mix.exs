@@ -66,7 +66,8 @@ defmodule SongOrbit.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
-      {:oban, "~> 2.20"}
+      {:oban, "~> 2.20"},
+      {:bcrypt_elixir, "~> 3.0"}
     ]
   end
 

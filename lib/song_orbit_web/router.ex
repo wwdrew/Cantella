@@ -1,6 +1,8 @@
 defmodule SongOrbitWeb.Router do
   use SongOrbitWeb, :router
 
+  import SongOrbitWeb.UserAuth
+
   pipeline :browser do
     plug :accepts, ["html"]
     plug :fetch_session
@@ -8,16 +10,36 @@ defmodule SongOrbitWeb.Router do
     plug :put_root_layout, html: {SongOrbitWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug :fetch_current_scope
   end
 
   pipeline :api do
     plug :accepts, ["json"]
   end
 
+  # Before login: first-run setup and the login form.
   scope "/", SongOrbitWeb do
-    pipe_through :browser
+    pipe_through [:browser, :redirect_if_user_is_authenticated]
+
+    get "/setup", SetupController, :new
+    post "/setup", SetupController, :create
+    get "/login", SessionController, :new
+    post "/login", SessionController, :create
+  end
+
+  scope "/", SongOrbitWeb do
+    pipe_through [:browser, :require_authenticated_user]
 
     get "/", PageController, :home
+    delete "/logout", SessionController, :delete
+
+    live_session :admin,
+      on_mount: [
+        {SongOrbitWeb.UserAuth, :require_authenticated},
+        {SongOrbitWeb.UserAuth, {:require, :manage_users}}
+      ] do
+      live "/admin/users", Admin.UsersLive
+    end
   end
 
   # Other scopes may use custom stacks.

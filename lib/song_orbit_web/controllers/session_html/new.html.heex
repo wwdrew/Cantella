@@ -1,0 +1,21 @@
+<Layouts.auth flash={@flash} title="Log in">
+  <.form for={@form} id="login-form" action={~p"/login"} class="space-y-2">
+    <.input
+      field={@form[:username]}
+      label="Username"
+      autocomplete="username"
+      required
+      phx-mounted={JS.focus()}
+    />
+    <.input
+      field={@form[:password]}
+      type="password"
+      label="Password"
+      autocomplete="current-password"
+      required
+    />
+    <.button variant="primary" id="login-submit" class="btn btn-primary mt-2 w-full">
+      Log in
+    </.button>
+  </.form>
+</Layouts.auth>

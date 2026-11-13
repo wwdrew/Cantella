@@ -35,4 +35,27 @@ defmodule SongOrbitWeb.ConnCase do
     SongOrbit.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
+
+  @doc """
+  Setup helper that creates a User with the given role (Admin by default) and
+  logs them in.
+
+      setup :log_in_admin
+  """
+  def log_in_admin(context), do: log_in_as(context, :admin)
+  def log_in_editor(context), do: log_in_as(context, :editor)
+  def log_in_viewer(context), do: log_in_as(context, :viewer)
+
+  defp log_in_as(%{conn: conn}, role) do
+    user = SongOrbit.AccountsFixtures.user_fixture(role)
+    %{conn: log_in_user(conn, user), user: user, scope: SongOrbit.Accounts.Scope.for_user(user)}
+  end
+
+  def log_in_user(conn, user) do
+    token = SongOrbit.Accounts.generate_user_session_token(user)
+
+    conn
+    |> Phoenix.ConnTest.init_test_session(%{})
+    |> Plug.Conn.put_session(:user_token, token)
+  end
 end
