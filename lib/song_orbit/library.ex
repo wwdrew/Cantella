@@ -55,6 +55,25 @@ defmodule SongOrbit.Library do
   @doc "What SongOrbit can currently do in this Storage Root. Touches the filesystem."
   def check_storage_root(%StorageRoot{path: path}), do: StorageCheck.check(path)
 
+  @doc """
+  The visible subdirectories of `path`, for picking a Storage Root without
+  typing it. Touches the filesystem, so callers on network mounts should run
+  it off their own process.
+  """
+  def list_directories(%Scope{} = scope, path) do
+    with :ok <- Authorization.authorize(scope, :manage_storage_roots),
+         path = Path.expand(path),
+         {:ok, entries} <- File.ls(path) do
+      dirs =
+        entries
+        |> Enum.reject(&String.starts_with?(&1, "."))
+        |> Enum.filter(&File.dir?(Path.join(path, &1)))
+        |> Enum.sort_by(&String.downcase/1)
+
+      {:ok, dirs}
+    end
+  end
+
   defp validate_readable(%{valid?: false} = changeset), do: changeset
 
   defp validate_readable(changeset) do

@@ -2,6 +2,7 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
   use SongOrbitWeb, :live_view
 
   alias SongOrbit.Library
+  alias SongOrbit.Library.StorageRoot
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :manage_storage_roots}}
 
@@ -15,6 +16,7 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
      |> assign(:form, to_form(Library.change_storage_root()))
      |> assign(:renaming_id, nil)
      |> assign(:checks, %{})
+     |> assign(:browser, nil)
      |> stream(:roots, roots)
      |> check_roots(roots)}
   end
@@ -108,7 +110,7 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
           id="new-root-form"
           phx-change="validate"
           phx-submit="create"
-          class="grid gap-x-3 sm:grid-cols-[14rem_1fr_auto] sm:items-end"
+          class="grid gap-x-3 sm:grid-cols-[14rem_1fr_auto_auto] sm:items-end"
         >
           <.input field={@form[:name]} label="Name" placeholder="Music" autocomplete="off" />
           <.input
@@ -118,11 +120,100 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
             autocomplete="off"
             class="input w-full font-mono"
           />
+          <.button type="button" id="browse-path" phx-click="browse" class="btn mb-2">
+            <.icon name="hero-folder-open" class="size-4" /> Browse…
+          </.button>
           <.button variant="primary" id="create-root" class="btn btn-primary mb-2">Add</.button>
         </.form>
+
+        <.folder_browser :if={@browser} browser={@browser} />
       </section>
     </Layouts.app>
     """
+  end
+
+  attr :browser, :map, required: true
+
+  defp folder_browser(assigns) do
+    ~H"""
+    <div id="folder-browser" class="mt-2 rounded-lg border border-base-300">
+      <div class="flex flex-wrap items-center gap-2 border-b border-base-300 px-3 py-2">
+        <nav id="folder-crumbs" class="min-w-0 flex-1 truncate font-mono text-sm">
+          <button
+            :for={{label, path} <- crumbs(@browser.path)}
+            type="button"
+            phx-click="browse_to"
+            phx-value-path={path}
+            class="hover:underline"
+          >
+            {label}
+          </button>
+        </nav>
+        <.button
+          id="use-folder"
+          type="button"
+          phx-click="use_folder"
+          disabled={@browser.error != nil}
+          class="btn btn-sm btn-primary"
+        >
+          Use this folder
+        </.button>
+        <.button
+          id="close-browser"
+          type="button"
+          phx-click="close_browser"
+          class="btn btn-sm btn-ghost"
+          aria-label="Close"
+        >
+          <.icon name="hero-x-mark" class="size-4" />
+        </.button>
+      </div>
+
+      <ul class="max-h-72 overflow-y-auto py-1 text-sm">
+        <li :if={@browser.parent}>
+          <button
+            id="folder-up"
+            type="button"
+            phx-click="browse_to"
+            phx-value-path={@browser.parent}
+            class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-base-200"
+          >
+            <.icon name="hero-arrow-uturn-left" class="size-4" /> ..
+          </button>
+        </li>
+        <li :if={@browser.loading?} class="px-3 py-1.5 text-base-content/60">Loading…</li>
+        <li :if={@browser.error} id="folder-error" class="px-3 py-1.5 text-error">
+          {@browser.error}
+        </li>
+        <li
+          :if={!@browser.loading? && !@browser.error && @browser.dirs == []}
+          class="px-3 py-1.5 text-base-content/60"
+        >
+          No folders in here.
+        </li>
+        <li :for={dir <- @browser.dirs}>
+          <button
+            type="button"
+            phx-click="browse_to"
+            phx-value-path={Path.join(@browser.path, dir)}
+            class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-base-200"
+          >
+            <.icon name="hero-folder" class="size-4 text-base-content/60" /> {dir}
+          </button>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  # "/music/flac" -> [{"/", "/"}, {"music/", "/music"}, {"flac/", "/music/flac"}]
+  defp crumbs(path) do
+    ["/" | parts] = Path.split(path)
+
+    parts
+    |> Enum.scan("/", &Path.join(&2, &1))
+    |> Enum.zip_with(parts, fn full, part -> {part <> "/", full} end)
+    |> then(&[{"/", "/"} | &1])
   end
 
   attr :id, :string, required: true
@@ -164,8 +255,7 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
 
   @impl true
   def handle_event("validate", %{"storage_root" => params}, socket) do
-    form = params |> Library.change_storage_root() |> Map.put(:action, :validate) |> to_form()
-    {:noreply, assign(socket, :form, form)}
+    {:noreply, assign(socket, :form, validated_form(params))}
   end
 
   def handle_event("create", %{"storage_root" => params}, socket) do
@@ -184,6 +274,33 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
       {:error, :unauthorized} ->
         {:noreply, put_flash(socket, :error, "You don't have permission to do that.")}
     end
+  end
+
+  def handle_event("browse", _params, socket) do
+    start =
+      case socket.assigns.form.params["path"] do
+        "/" <> _ = typed -> typed
+        _ -> "/"
+      end
+
+    {:noreply, browse(socket, start)}
+  end
+
+  def handle_event("browse_to", %{"path" => path}, socket), do: {:noreply, browse(socket, path)}
+
+  def handle_event("close_browser", _params, socket),
+    do: {:noreply, assign(socket, :browser, nil)}
+
+  def handle_event("use_folder", _params, socket) do
+    path = socket.assigns.browser.path
+    params = Map.put(socket.assigns.form.params, "path", path)
+
+    params =
+      if String.trim(params["name"] || "") == "",
+        do: Map.put(params, "name", Path.basename(path)),
+        else: params
+
+    {:noreply, socket |> assign(:form, validated_form(params)) |> assign(:browser, nil)}
   end
 
   def handle_event("recheck", %{"id" => id}, socket) do
@@ -248,7 +365,45 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
     end
   end
 
+  defp validated_form(params) do
+    %StorageRoot{}
+    |> Library.change_storage_root(params)
+    |> Map.put(:action, :validate)
+    |> to_form()
+  end
+
+  defp browse(socket, path) do
+    scope = socket.assigns.current_scope
+    path = Path.expand(path)
+
+    socket
+    |> assign(:browser, %{path: path, parent: parent(path), dirs: [], loading?: true, error: nil})
+    |> start_async(:browse, fn -> Library.list_directories(scope, path) end)
+  end
+
+  defp parent("/"), do: nil
+  defp parent(path), do: Path.dirname(path)
+
+  defp browse_error(:enoent), do: "Doesn't exist"
+  defp browse_error(:enotdir), do: "Not a folder"
+  defp browse_error(:eacces), do: "Not readable by the app"
+  defp browse_error(:unauthorized), do: "You don't have permission to browse folders"
+  defp browse_error(reason), do: "Can't be read (#{inspect(reason)})"
+
   @impl true
+  def handle_async(:browse, _result, %{assigns: %{browser: nil}} = socket),
+    do: {:noreply, socket}
+
+  def handle_async(:browse, {:ok, {:ok, dirs}}, socket),
+    do: {:noreply, update(socket, :browser, &%{&1 | dirs: dirs, loading?: false})}
+
+  def handle_async(:browse, {:ok, {:error, reason}}, socket),
+    do:
+      {:noreply, update(socket, :browser, &%{&1 | loading?: false, error: browse_error(reason)})}
+
+  def handle_async(:browse, {:exit, _reason}, socket),
+    do: {:noreply, update(socket, :browser, &%{&1 | loading?: false, error: "Couldn't list it"})}
+
   def handle_async({:check, _id}, {:ok, {root, check}}, socket) do
     {:noreply,
      socket |> update(:checks, &Map.put(&1, root.id, check)) |> stream_insert(:roots, root)}
