@@ -1,0 +1,57 @@
+# SongOrbit
+
+Self-hosted management of a personal music library: identifying, tagging, organising and keeping the history of audio files that other players then use.
+
+## Language
+
+### Catalogue
+
+**Recording**:
+A distinct piece of recorded audio, such as one performance or mix. Remasters, live versions, alternate edits and re-recordings are different Recordings.
+_Avoid_: Song, tune
+
+**Release**:
+A specific published edition of a set of Tracks, such as the 2010 CD or a 2024 web release.
+_Avoid_: Album (when meaning a specific edition)
+
+**Track**:
+A Recording's position on a Release: disc number, track number and the title as printed there.
+_Avoid_: Song, file
+
+**Duplicate**:
+Two or more Audio Files holding the same Track, such as the same album in FLAC and MP3 or an accidental copy. A Recording appearing on several Releases is not a Duplicate.
+_Avoid_: Shared recording (as a synonym)
+
+### Files and history
+
+**Audio File**:
+A physical file in a Storage Root, with a stable identity that survives renames, moves and tag edits.
+_Avoid_: Track, song, file path
+
+**Audio Payload**:
+The encoded audio inside an Audio File, excluding tags, artwork and container metadata. Tag edits never change it.
+_Avoid_: Audio stream, audio data
+
+**Tag Snapshot**:
+A complete, recoverable copy of everything in an Audio File except its Audio Payload, taken at one point in time.
+_Avoid_: Backup, tag copy
+
+**Storage Root**:
+A configured top-level directory whose Audio Files SongOrbit manages.
+_Avoid_: Library folder, music directory
+
+### People
+
+**User**:
+A person with a login. All Users share one library; each has their own dashboard layout.
+_Avoid_: Account, member
+
+**Admin**:
+A User who manages settings, Storage Roots, integrations and other Users.
+
+**Editor**:
+A User who may change the library: approve metadata, write tags, move or rename Audio Files and restore Tag Snapshots.
+_Avoid_: Curator
+
+**Viewer**:
+A User who may browse and search but change nothing.
