@@ -48,6 +48,14 @@ defmodule SongOrbitWeb.Layouts do
         >
           Users
         </.link>
+        <.link
+          :if={SongOrbit.Authorization.can?(@current_scope, :manage_storage_roots)}
+          id="nav-storage-roots"
+          navigate={~p"/settings/storage-roots"}
+          class="rounded px-2 py-1 hover:bg-base-200"
+        >
+          Storage Roots
+        </.link>
       </nav>
       <div class="ml-auto flex items-center gap-3 text-sm">
         <span :if={@current_scope} id="current-user" class="text-base-content/70">

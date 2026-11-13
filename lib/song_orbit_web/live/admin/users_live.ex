@@ -4,6 +4,8 @@ defmodule SongOrbitWeb.Admin.UsersLive do
   alias SongOrbit.Accounts
   alias SongOrbit.Accounts.User
 
+  on_mount {SongOrbitWeb.UserAuth, {:require, :manage_users}}
+
   @impl true
   def mount(_params, _session, socket) do
     {:ok, users} = Accounts.list_users(socket.assigns.current_scope)
