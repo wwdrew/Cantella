@@ -1,0 +1,51 @@
+defmodule SongOrbitWeb.Library.AudioFilesLiveTest do
+  use SongOrbitWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias SongOrbit.Repo
+  alias SongOrbit.Library.{AudioFile, StorageRoot}
+
+  setup :log_in_viewer
+
+  defp insert_files!(count) do
+    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music"})
+    now = DateTime.utc_now(:second)
+
+    for n <- 1..count do
+      Repo.insert!(%AudioFile{
+        storage_root_id: root.id,
+        relative_path: "Low/#{String.pad_leading("#{n}", 3, "0")}.flac",
+        format: :flac,
+        size: 31_457_280,
+        mtime: now,
+        last_seen_at: DateTime.utc_now()
+      })
+    end
+  end
+
+  test "says how to get files when there are none", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/library/files")
+    assert has_element?(view, "#files-empty")
+  end
+
+  test "lists files a page at a time", %{conn: conn} do
+    insert_files!(51)
+
+    {:ok, view, _html} = live(conn, ~p"/library/files")
+    assert has_element?(view, "#files", "Low/001.flac")
+    assert has_element?(view, "#files", "30.0 MB")
+    refute has_element?(view, "#files", "Low/051.flac")
+
+    view |> element("#next-page") |> render_click()
+    assert_patch(view, ~p"/library/files?page=2")
+    assert has_element?(view, "#files", "Low/051.flac")
+    refute has_element?(view, "#next-page")
+  end
+
+  test "anyone signed in can see it", %{conn: conn, user: user} do
+    assert user.role == :viewer
+    {:ok, _view, html} = live(conn, ~p"/library/files")
+    assert html =~ "Files"
+  end
+end

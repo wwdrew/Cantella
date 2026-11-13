@@ -1,13 +1,17 @@
 defmodule SongOrbit.Library do
   @moduledoc """
-  The managed music library: Storage Roots and, later, the Audio Files in them.
+  The managed music library: Storage Roots and the Audio Files in them.
   """
 
   import Ecto.Query
 
   alias SongOrbit.{Authorization, Repo}
   alias SongOrbit.Accounts.Scope
+  alias SongOrbit.Library.{AudioFile, Scan, Scanner, ScanProblem, ScanWorker}
   alias SongOrbit.Library.{StorageCheck, StorageRoot}
+
+  @pubsub SongOrbit.PubSub
+  @scans_topic "scans"
 
   ## Storage Roots
 
@@ -18,6 +22,7 @@ defmodule SongOrbit.Library do
   end
 
   def get_storage_root!(id), do: Repo.get!(StorageRoot, id)
+  def get_storage_root(id), do: Repo.get(StorageRoot, id)
 
   def change_storage_root(root \\ %StorageRoot{}, attrs \\ %{}),
     do: StorageRoot.create_changeset(root, attrs)
@@ -71,6 +76,182 @@ defmodule SongOrbit.Library do
         |> Enum.sort_by(&String.downcase/1)
 
       {:ok, dirs}
+    end
+  end
+
+  ## Scans
+
+  @doc "Subscribes the caller to `{:scan, %Scan{}}` messages for every Scan."
+  def subscribe_scans, do: Phoenix.PubSub.subscribe(@pubsub, @scans_topic)
+
+  @doc """
+  Queues a Scan of a Storage Root. Returns `{:error, :already_scanning}` if
+  one is already queued or running for it.
+  """
+  def start_scan(%Scope{} = scope, %StorageRoot{} = root) do
+    with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
+      Repo.transact(fn ->
+        scan = Repo.insert!(%Scan{storage_root_id: root.id})
+        job = ScanWorker.new(%{scan_id: scan.id, storage_root_id: root.id})
+
+        case Oban.insert(job) do
+          {:ok, %Oban.Job{conflict?: true}} -> {:error, :already_scanning}
+          {:ok, _job} -> {:ok, broadcast(scan)}
+          {:error, _} = error -> error
+        end
+      end)
+    end
+  end
+
+  @doc "The most recent Scan of each Storage Root, keyed by Storage Root id."
+  def latest_scans(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      scans =
+        Repo.all(
+          from s in Scan,
+            distinct: s.storage_root_id,
+            order_by: [s.storage_root_id, desc: s.inserted_at]
+        )
+
+      {:ok, Map.new(scans, &{&1.storage_root_id, &1})}
+    end
+  end
+
+  def list_scan_problems(%Scope{} = scope, %Scan{id: scan_id}, limit \\ 200) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok,
+       Repo.all(
+         from p in ScanProblem, where: p.scan_id == ^scan_id, order_by: p.path, limit: ^limit
+       )}
+    end
+  end
+
+  @doc """
+  Walks the Scan's Storage Root and records what it finds. Called by
+  `ScanWorker`; safe to repeat, since files are matched on their path.
+
+  Files not found are only marked missing when the whole tree was readable,
+  so an unreadable folder never makes its contents look deleted.
+  """
+  def perform_scan(scan_id) do
+    case Repo.get(Scan, scan_id) |> Repo.preload(:storage_root) do
+      nil ->
+        # The Storage Root was removed while the Scan was queued.
+        :ok
+
+      scan ->
+        started_at = DateTime.utc_now()
+        scan = update_scan(scan, status: :running, started_at: started_at)
+
+        case Scanner.walk(scan.storage_root.path) do
+          {:ok, result} ->
+            update_scan(scan, [status: :completed] ++ record(scan, result, started_at))
+            :ok
+
+          {:error, reason} ->
+            error = Scanner.describe(reason)
+            update_scan(scan, status: :failed, error: error)
+            {:error, error}
+        end
+    end
+  rescue
+    exception ->
+      if scan = Repo.get(Scan, scan_id),
+        do: update_scan(scan, status: :failed, error: Exception.message(exception))
+
+      reraise exception, __STACKTRACE__
+  end
+
+  defp record(scan, %{files: files, problems: problems}, seen_at) do
+    root_id = scan.storage_root_id
+    now = DateTime.utc_now(:second)
+    before = count_files(root_id)
+
+    files
+    |> Enum.map(fn file ->
+      Map.merge(file, %{
+        id: Ecto.UUID.generate(),
+        storage_root_id: root_id,
+        last_seen_at: seen_at,
+        missing_since: nil,
+        inserted_at: now,
+        updated_at: now
+      })
+    end)
+    |> Enum.chunk_every(1000)
+    |> Enum.each(fn rows ->
+      Repo.insert_all(AudioFile, rows,
+        on_conflict:
+          {:replace, [:format, :size, :mtime, :last_seen_at, :missing_since, :updated_at]},
+        conflict_target: [:storage_root_id, :relative_path]
+      )
+    end)
+
+    problems
+    |> Enum.map(&%{id: Ecto.UUID.generate(), scan_id: scan.id, path: &1.path, reason: &1.reason})
+    |> Enum.chunk_every(1000)
+    |> Enum.each(&Repo.insert_all(ScanProblem, &1))
+
+    {missing, _} =
+      if Enum.any?(problems, & &1.directory?),
+        do: {0, nil},
+        else:
+          Repo.update_all(
+            from(f in AudioFile,
+              where:
+                f.storage_root_id == ^root_id and f.last_seen_at < ^seen_at and
+                  is_nil(f.missing_since)
+            ),
+            set: [missing_since: now, updated_at: now]
+          )
+
+    [
+      files_seen: length(files),
+      files_added: count_files(root_id) - before,
+      files_missing: missing,
+      problems_found: length(problems)
+    ]
+  end
+
+  defp count_files(root_id),
+    do: Repo.aggregate(from(f in AudioFile, where: f.storage_root_id == ^root_id), :count)
+
+  defp update_scan(scan, changes) do
+    changes =
+      if changes[:status] in [:completed, :failed],
+        do: Keyword.put(changes, :finished_at, DateTime.utc_now(:second)),
+        else: changes
+
+    scan |> Ecto.Changeset.change(changes) |> Repo.update!() |> broadcast()
+  end
+
+  defp broadcast(%Scan{} = scan) do
+    Phoenix.PubSub.broadcast(@pubsub, @scans_topic, {:scan, scan})
+    scan
+  end
+
+  ## Audio Files
+
+  @doc "A page of Audio Files across all Storage Roots, by root then path."
+  def list_audio_files(%Scope{} = scope, opts \\ []) do
+    per_page = Keyword.get(opts, :per_page, 50)
+
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      total = Repo.aggregate(AudioFile, :count)
+      total_pages = max(div(total + per_page - 1, per_page), 1)
+      page = opts |> Keyword.get(:page, 1) |> max(1) |> min(total_pages)
+
+      entries =
+        Repo.all(
+          from f in AudioFile,
+            join: r in assoc(f, :storage_root),
+            order_by: [r.name, f.relative_path],
+            offset: ^((page - 1) * per_page),
+            limit: ^per_page,
+            preload: [storage_root: r]
+        )
+
+      {:ok, %{entries: entries, page: page, total_pages: total_pages, total: total}}
     end
   end
 

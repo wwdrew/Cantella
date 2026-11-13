@@ -8,7 +8,10 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, roots} = Library.list_storage_roots(socket.assigns.current_scope)
+    scope = socket.assigns.current_scope
+    {:ok, roots} = Library.list_storage_roots(scope)
+    {:ok, scans} = Library.latest_scans(scope)
+    if connected?(socket), do: Library.subscribe_scans()
 
     {:ok,
      socket
@@ -17,6 +20,8 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
      |> assign(:renaming_id, nil)
      |> assign(:checks, %{})
      |> assign(:browser, nil)
+     |> assign(:scans, scans)
+     |> assign(:problems, %{})
      |> stream(:roots, roots)
      |> check_roots(roots)}
   end
@@ -71,9 +76,24 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
               <div class="font-medium">{root.name}</div>
             <% end %>
             <div class="truncate font-mono text-xs text-base-content/70">{root.path}</div>
+            <.scan_summary
+              id={"scan-#{root.id}"}
+              root_id={root.id}
+              scan={@scans[root.id]}
+              problems={@problems[root.id]}
+            />
           </div>
           <.status_badge id={"status-#{root.id}"} check={@checks[root.id]} />
           <div class="flex gap-1">
+            <.button
+              id={"scan-now-#{root.id}"}
+              phx-click="scan"
+              phx-value-id={root.id}
+              disabled={scanning?(@scans[root.id])}
+              class="btn btn-sm"
+            >
+              Scan now
+            </.button>
             <.button
               id={"recheck-#{root.id}"}
               phx-click="recheck"
@@ -131,6 +151,60 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
     </Layouts.app>
     """
   end
+
+  attr :id, :string, required: true
+  attr :root_id, :string, required: true
+  attr :scan, :map, default: nil
+  attr :problems, :list, default: nil
+
+  defp scan_summary(assigns) do
+    ~H"""
+    <div id={@id} data-status={@scan && @scan.status} class="mt-1 text-xs text-base-content/70">
+      <%= case @scan && @scan.status do %>
+        <% nil -> %>
+          Never scanned
+        <% :queued -> %>
+          Scan queued…
+        <% :running -> %>
+          <span class="loading loading-spinner loading-xs"></span> Scanning…
+        <% :failed -> %>
+          <span class="text-error">Scan failed: {@scan.error}</span>
+        <% :completed -> %>
+          {scan_counts(@scan)} · {Calendar.strftime(@scan.finished_at, "%-d %b %Y, %H:%M UTC")}
+          <button
+            :if={@scan.problems_found > 0}
+            id={"toggle-problems-#{@root_id}"}
+            type="button"
+            phx-click="toggle_problems"
+            phx-value-id={@root_id}
+            class="link text-warning"
+          >
+            {ngettext("1 problem", "%{count} problems", @scan.problems_found)}
+          </button>
+      <% end %>
+      <ul :if={@problems} id={"problems-#{@root_id}"} class="mt-1 space-y-0.5">
+        <li :for={problem <- @problems} class="font-mono">
+          {problem.path} <span class="font-sans text-warning">· {problem.reason}</span>
+        </li>
+        <li :if={length(@problems) < @scan.problems_found} class="italic">
+          …and {@scan.problems_found - length(@problems)} more
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  defp scan_counts(scan) do
+    [
+      ngettext("1 Audio File", "%{count} Audio Files", scan.files_seen),
+      scan.files_added > 0 && "#{scan.files_added} new",
+      scan.files_missing > 0 && "#{scan.files_missing} missing"
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
+  end
+
+  defp scanning?(scan), do: scan != nil and scan.status in [:queued, :running]
 
   attr :browser, :map, required: true
 
@@ -303,6 +377,36 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
     {:noreply, socket |> assign(:form, validated_form(params)) |> assign(:browser, nil)}
   end
 
+  def handle_event("scan", %{"id" => id}, socket) do
+    root = Library.get_storage_root!(id)
+
+    case Library.start_scan(socket.assigns.current_scope, root) do
+      {:ok, _scan} ->
+        {:noreply, socket}
+
+      {:error, :already_scanning} ->
+        {:noreply, put_flash(socket, :error, "#{root.name} is already being scanned.")}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "You don't have permission to do that.")}
+    end
+  end
+
+  def handle_event("toggle_problems", %{"id" => id}, socket) do
+    problems =
+      if socket.assigns.problems[id] do
+        Map.delete(socket.assigns.problems, id)
+      else
+        {:ok, list} =
+          Library.list_scan_problems(socket.assigns.current_scope, socket.assigns.scans[id])
+
+        Map.put(socket.assigns.problems, id, list)
+      end
+
+    {:noreply,
+     socket |> assign(:problems, problems) |> stream_insert(:roots, Library.get_storage_root!(id))}
+  end
+
   def handle_event("recheck", %{"id" => id}, socket) do
     root = Library.get_storage_root!(id)
 
@@ -351,6 +455,21 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
 
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "Couldn't remove #{root.name}.")}
+    end
+  end
+
+  @impl true
+  def handle_info({:scan, scan}, socket) do
+    case Library.get_storage_root(scan.storage_root_id) do
+      nil ->
+        {:noreply, socket}
+
+      root ->
+        {:noreply,
+         socket
+         |> update(:scans, &Map.put(&1, root.id, scan))
+         |> update(:problems, &Map.delete(&1, root.id))
+         |> stream_insert(:roots, root)}
     end
   end
 

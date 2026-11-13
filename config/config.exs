@@ -19,7 +19,7 @@ config :song_orbit, SongOrbit.Repo,
 config :song_orbit, Oban,
   engine: Oban.Engines.Basic,
   repo: SongOrbit.Repo,
-  queues: [default: 10]
+  queues: [default: 10, scans: 2]
 
 # Configure the endpoint
 config :song_orbit, SongOrbitWeb.Endpoint,

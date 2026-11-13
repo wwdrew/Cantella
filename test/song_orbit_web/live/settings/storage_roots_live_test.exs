@@ -1,7 +1,9 @@
 defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
   use SongOrbitWeb.ConnCase, async: true
+  use Oban.Testing, repo: SongOrbit.Repo
 
   import Phoenix.LiveViewTest
+  import SongOrbit.AudioFixtures
 
   alias SongOrbit.{Library, Repo}
   alias SongOrbit.Library.StorageRoot
@@ -54,6 +56,32 @@ defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
       view |> element("#remove-#{root.id}") |> render_click()
       refute Repo.reload(root)
       refute has_element?(view, "#roots-#{root.id}")
+    end
+  end
+
+  describe "scanning" do
+    setup :log_in_admin
+
+    test "scans a root and shows the result live", %{conn: conn, tmp_dir: dir, scope: scope} do
+      audio_file!(Path.join(dir, "Low/01 Speed of Life.flac"))
+      audio_file!(Path.join(dir, "Low/02 Breaking Glass.mp3"))
+      File.mkdir_p!(Path.join(dir, "Locked"))
+      File.chmod!(Path.join(dir, "Locked"), 0o000)
+      on_exit(fn -> File.chmod(Path.join(dir, "Locked"), 0o755) end)
+
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      assert has_element?(view, "#scan-#{root.id}", "Never scanned")
+
+      view |> element("#scan-now-#{root.id}") |> render_click()
+      assert has_element?(view, ~s(#scan-#{root.id}[data-status="queued"]))
+      assert has_element?(view, "#scan-now-#{root.id}[disabled]")
+
+      Oban.drain_queue(queue: :scans)
+      assert has_element?(view, "#scan-#{root.id}", "2 Audio Files")
+
+      view |> element("#toggle-problems-#{root.id}") |> render_click()
+      assert has_element?(view, "#problems-#{root.id}", "Locked")
     end
   end
 
