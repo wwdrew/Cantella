@@ -36,6 +36,13 @@ _Avoid_: Audio stream, audio data
 A complete, recoverable copy of everything in an Audio File except its Audio Payload, taken at one point in time.
 _Avoid_: Backup, tag copy
 
+**Scan**:
+One pass over a Storage Root that records which Audio Files are in it. A file a complete Scan no longer finds is marked missing, never forgotten.
+_Avoid_: Import, sync
+
+**Scan Problem**:
+Something a Scan couldn't read or chose not to follow, such as an unreadable folder or a symbolic link. Recorded, never fatal.
+
 **Storage Root**:
 A configured top-level directory whose Audio Files SongOrbit manages.
 _Avoid_: Library folder, music directory

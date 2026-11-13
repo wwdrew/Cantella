@@ -38,6 +38,7 @@ defmodule SongOrbitWeb.Router do
     live_session :authenticated, on_mount: [{SongOrbitWeb.UserAuth, :require_authenticated}] do
       live "/admin/users", Admin.UsersLive
       live "/settings/storage-roots", Settings.StorageRootsLive
+      live "/library/files", Library.AudioFilesLive
     end
   end
 

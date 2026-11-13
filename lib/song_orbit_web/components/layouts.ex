@@ -41,6 +41,14 @@ defmodule SongOrbitWeb.Layouts do
       </.link>
       <nav :if={@current_scope} class="flex items-center gap-1 text-sm">
         <.link
+          :if={SongOrbit.Authorization.can?(@current_scope, :view_library)}
+          id="nav-files"
+          navigate={~p"/library/files"}
+          class="rounded px-2 py-1 hover:bg-base-200"
+        >
+          Files
+        </.link>
+        <.link
           :if={SongOrbit.Authorization.can?(@current_scope, :manage_users)}
           id="nav-users"
           navigate={~p"/admin/users"}
