@@ -21,7 +21,7 @@ defmodule SongOrbitWeb.Admin.UsersLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.header>
         Users
         <:subtitle>Everyone shares one library. Roles decide who can change it.</:subtitle>

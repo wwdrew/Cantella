@@ -5,7 +5,7 @@ defmodule SongOrbit.Library do
 
   import Ecto.Query
 
-  alias SongOrbit.{Authorization, Repo}
+  alias SongOrbit.{Activity, Authorization, Repo}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Library.{AudioFile, Scan, Scanner, ScanProblem, ScanWorker}
   alias SongOrbit.Library.{StorageCheck, StorageRoot}
@@ -90,17 +90,39 @@ defmodule SongOrbit.Library do
   """
   def start_scan(%Scope{} = scope, %StorageRoot{} = root) do
     with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
-      Repo.transact(fn ->
-        scan = Repo.insert!(%Scan{storage_root_id: root.id})
-        job = ScanWorker.new(%{scan_id: scan.id, storage_root_id: root.id})
+      result =
+        Repo.transact(fn ->
+          scan = Repo.insert!(%Scan{storage_root_id: root.id})
 
-        case Oban.insert(job) do
-          {:ok, %Oban.Job{conflict?: true}} -> {:error, :already_scanning}
-          {:ok, _job} -> {:ok, broadcast(scan)}
-          {:error, _} = error -> error
-        end
-      end)
+          job =
+            ScanWorker.new(%{scan_id: scan.id, storage_root_id: root.id},
+              meta: %{label: "Scan #{root.name}"}
+            )
+
+          case Oban.insert(job) do
+            {:ok, %Oban.Job{conflict?: true}} -> {:error, :already_scanning}
+            {:ok, _job} -> {:ok, scan}
+            {:error, _} = error -> error
+          end
+        end)
+
+      with {:ok, scan} <- result do
+        Activity.broadcast_change()
+        {:ok, broadcast(scan)}
+      end
     end
+  end
+
+  @doc "Fails Scans left running by a previous run of the app."
+  def fail_interrupted_scans(started_before) do
+    Repo.update_all(
+      from(s in Scan, where: s.status == :running and s.started_at < ^started_before),
+      set: [
+        status: :failed,
+        error: "Interrupted because SongOrbit restarted",
+        finished_at: DateTime.utc_now(:second)
+      ]
+    )
   end
 
   @doc "The most recent Scan of each Storage Root, keyed by Storage Root id."
@@ -133,7 +155,7 @@ defmodule SongOrbit.Library do
   Files not found are only marked missing when the whole tree was readable,
   so an unreadable folder never makes its contents look deleted.
   """
-  def perform_scan(scan_id) do
+  def perform_scan(scan_id, on_progress \\ fn _done, _total -> :ok end) do
     case Repo.get(Scan, scan_id) |> Repo.preload(:storage_root) do
       nil ->
         # The Storage Root was removed while the Scan was queued.
@@ -143,9 +165,10 @@ defmodule SongOrbit.Library do
         started_at = DateTime.utc_now()
         scan = update_scan(scan, status: :running, started_at: started_at)
 
-        case Scanner.walk(scan.storage_root.path) do
+        case Scanner.walk(scan.storage_root.path, &on_progress.(&1, nil)) do
           {:ok, result} ->
-            update_scan(scan, [status: :completed] ++ record(scan, result, started_at))
+            changes = record(scan, result, started_at, on_progress)
+            update_scan(scan, [status: :completed] ++ changes)
             :ok
 
           {:error, reason} ->
@@ -162,10 +185,12 @@ defmodule SongOrbit.Library do
       reraise exception, __STACKTRACE__
   end
 
-  defp record(scan, %{files: files, problems: problems}, seen_at) do
+  defp record(scan, %{files: files, problems: problems}, seen_at, on_progress) do
     root_id = scan.storage_root_id
     now = DateTime.utc_now(:second)
     before = count_files(root_id)
+
+    total = length(files)
 
     files
     |> Enum.map(fn file ->
@@ -179,12 +204,16 @@ defmodule SongOrbit.Library do
       })
     end)
     |> Enum.chunk_every(1000)
-    |> Enum.each(fn rows ->
+    |> Enum.reduce(0, fn rows, done ->
       Repo.insert_all(AudioFile, rows,
         on_conflict:
           {:replace, [:format, :size, :mtime, :last_seen_at, :missing_since, :updated_at]},
         conflict_target: [:storage_root_id, :relative_path]
       )
+
+      done = done + length(rows)
+      on_progress.(done, total)
+      done
     end)
 
     problems
@@ -206,7 +235,7 @@ defmodule SongOrbit.Library do
           )
 
     [
-      files_seen: length(files),
+      files_seen: total,
       files_added: count_files(root_id) - before,
       files_missing: missing,
       problems_found: length(problems)

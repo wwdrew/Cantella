@@ -19,11 +19,16 @@ defmodule SongOrbit.Library.Scanner do
   # this walk says nothing about whether a file still exists.
   @type problem :: %{path: String.t(), reason: String.t(), directory?: boolean()}
 
-  @spec walk(String.t()) :: {:ok, %{files: [file], problems: [problem]}} | {:error, atom()}
-  def walk(root) do
+  @doc """
+  Walks `root`. `on_progress` is called with the number of Audio Files found
+  so far, after each one.
+  """
+  @spec walk(String.t(), (non_neg_integer() -> any())) ::
+          {:ok, %{files: [file], problems: [problem]}} | {:error, atom()}
+  def walk(root, on_progress \\ fn _found -> :ok end) do
     with {:ok, _} <- File.ls(root) do
-      {files, problems} = walk_dir(root, "", {[], []})
-      {:ok, %{files: Enum.reverse(files), problems: Enum.reverse(problems)}}
+      acc = walk_dir(root, "", %{files: [], problems: [], found: 0, on_progress: on_progress})
+      {:ok, %{files: Enum.reverse(acc.files), problems: Enum.reverse(acc.problems)}}
     end
   end
 
@@ -76,8 +81,6 @@ defmodule SongOrbit.Library.Scanner do
 
       format ->
         if String.valid?(rel) do
-          {files, problems} = acc
-
           file = %{
             relative_path: rel,
             format: format,
@@ -85,16 +88,18 @@ defmodule SongOrbit.Library.Scanner do
             mtime: DateTime.from_unix!(stat.mtime)
           }
 
-          {[file | files], problems}
+          found = acc.found + 1
+          acc.on_progress.(found)
+          %{acc | files: [file | acc.files], found: found}
         else
           problem(acc, rel, "File name isn't valid UTF-8, so it was skipped", false)
         end
     end
   end
 
-  defp problem({files, problems}, rel, reason, directory?) do
-    {files,
-     [%{path: String.replace_invalid(rel), reason: reason, directory?: directory?} | problems]}
+  defp problem(acc, rel, reason, directory?) do
+    problem = %{path: String.replace_invalid(rel), reason: reason, directory?: directory?}
+    %{acc | problems: [problem | acc.problems]}
   end
 
   defp join("", name), do: name

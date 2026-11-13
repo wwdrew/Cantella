@@ -31,6 +31,10 @@ defmodule SongOrbitWeb.Layouts do
     default: nil,
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
+  attr :socket, :any,
+    default: nil,
+    doc: "the LiveView socket; when given, the Activity drawer is shown"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -85,11 +89,14 @@ defmodule SongOrbitWeb.Layouts do
       </div>
     </header>
 
-    <main class="px-4 py-8 sm:px-6 lg:px-8">
+    <main class={["px-4 py-8 sm:px-6 lg:px-8", @socket && "pb-24"]}>
       <div class="mx-auto max-w-5xl space-y-4">
         {render_slot(@inner_block)}
       </div>
     </main>
+
+    {@socket && @current_scope &&
+      live_render(@socket, SongOrbitWeb.ActivityLive, id: "activity", sticky: true)}
 
     <.flash_group flash={@flash} />
     """

@@ -7,22 +7,46 @@ defmodule SongOrbit.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      SongOrbitWeb.Telemetry,
-      SongOrbit.Repo,
-      {Oban, Application.fetch_env!(:song_orbit, Oban)},
-      {DNSCluster, query: Application.get_env(:song_orbit, :dns_cluster_query) || :ignore},
-      {Phoenix.PubSub, name: SongOrbit.PubSub},
-      # Start a worker by calling: SongOrbit.Worker.start_link(arg)
-      # {SongOrbit.Worker, arg},
-      # Start to serve requests, typically the last entry
-      SongOrbitWeb.Endpoint
-    ]
+    started_at = DateTime.utc_now()
+    SongOrbit.Activity.Telemetry.attach()
+
+    children =
+      [
+        SongOrbitWeb.Telemetry,
+        SongOrbit.Repo,
+        {DNSCluster, query: Application.get_env(:song_orbit, :dns_cluster_query) || :ignore},
+        {Phoenix.PubSub, name: SongOrbit.PubSub},
+        {Oban, Application.fetch_env!(:song_orbit, Oban)}
+      ] ++
+        recovery(started_at) ++
+        [
+          # Start to serve requests, typically the last entry
+          SongOrbitWeb.Endpoint
+        ]
 
     # See https://hexdocs.pm/elixir/Supervisor.html
     # for other strategies and supported options
     opts = [strategy: :one_for_one, name: SongOrbit.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  # Jobs and Scans that were running when the app last stopped will never
+  # finish; mark them failed so they can be retried.
+  defp recovery(started_at) do
+    if Application.get_env(:song_orbit, :recover_interrupted_jobs, true) do
+      [
+        Supervisor.child_spec(
+          {Task,
+           fn ->
+             SongOrbit.Activity.recover_interrupted(started_at)
+             SongOrbit.Library.fail_interrupted_scans(started_at)
+           end},
+          id: :recover_interrupted
+        )
+      ]
+    else
+      []
+    end
   end
 
   # Tell Phoenix to update the endpoint configuration
