@@ -33,12 +33,11 @@ defmodule SongOrbitWeb.Router do
     get "/", PageController, :home
     delete "/logout", SessionController, :delete
 
-    live_session :admin,
-      on_mount: [
-        {SongOrbitWeb.UserAuth, :require_authenticated},
-        {SongOrbitWeb.UserAuth, {:require, :manage_users}}
-      ] do
+    # Each LiveView declares the permission it needs with
+    # `on_mount {SongOrbitWeb.UserAuth, {:require, action}}`.
+    live_session :authenticated, on_mount: [{SongOrbitWeb.UserAuth, :require_authenticated}] do
       live "/admin/users", Admin.UsersLive
+      live "/settings/storage-roots", Settings.StorageRootsLive
     end
   end
 
