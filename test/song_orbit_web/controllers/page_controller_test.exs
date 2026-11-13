@@ -1,8 +1,12 @@
 defmodule SongOrbitWeb.PageControllerTest do
   use SongOrbitWeb.ConnCase
 
-  test "GET /", %{conn: conn} do
-    conn = get(conn, ~p"/")
-    assert html_response(conn, 200) =~ "Peace of mind from prototype to production"
+  describe "GET /" do
+    setup :log_in_viewer
+
+    test "shows the overview to any logged-in User", %{conn: conn, user: user} do
+      conn = get(conn, ~p"/")
+      assert html_response(conn, 200) =~ user.username
+    end
   end
 end
