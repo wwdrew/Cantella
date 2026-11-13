@@ -57,6 +57,54 @@ defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
     end
   end
 
+  describe "browsing for a path" do
+    setup :log_in_admin
+
+    test "picks a folder without typing it", %{conn: conn, tmp_dir: dir} do
+      File.mkdir_p!(Path.join(dir, "Blackjazz"))
+      File.mkdir_p!(Path.join(dir, "Bowie"))
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      view |> form("#new-root-form", storage_root: %{path: dir}) |> render_change()
+      view |> element("#browse-path") |> render_click()
+      assert render_async(view) =~ "Blackjazz"
+
+      bowie = Path.join(dir, "Bowie")
+      view |> element(~s(#folder-browser button[phx-value-path="#{bowie}"])) |> render_click()
+      render_async(view)
+      assert has_element?(view, "#folder-browser", "No folders in here.")
+
+      view |> element("#use-folder") |> render_click()
+      refute has_element?(view, "#folder-browser")
+
+      assert has_element?(
+               view,
+               ~s(#new-root-form input[name="storage_root[path]"][value="#{bowie}"])
+             )
+
+      assert has_element?(
+               view,
+               ~s(#new-root-form input[name="storage_root[name]"][value="Bowie"])
+             )
+    end
+
+    test "goes up a level and shows unreadable folders", %{conn: conn, tmp_dir: dir} do
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      missing = Path.join(dir, "missing")
+
+      view |> form("#new-root-form", storage_root: %{path: missing}) |> render_change()
+      view |> element("#browse-path") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#folder-error", "Doesn't exist")
+      assert has_element?(view, "#use-folder[disabled]")
+
+      view |> element("#folder-up") |> render_click()
+      render_async(view)
+      refute has_element?(view, "#folder-error")
+      assert has_element?(view, "#folder-crumbs", Path.basename(dir))
+    end
+  end
+
   describe "as an Editor" do
     setup :log_in_editor
 

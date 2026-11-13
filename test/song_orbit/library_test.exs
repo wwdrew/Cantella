@@ -105,4 +105,21 @@ defmodule SongOrbit.LibraryTest do
       assert {:error, :unauthorized} = Library.delete_storage_root(editor, root)
     end
   end
+
+  describe "list_directories/2" do
+    test "lists visible subfolders, sorted, without files", %{admin: admin, dir: dir} do
+      for d <- ["zeppelin", "Bowie", ".hidden"], do: File.mkdir_p!(Path.join(dir, d))
+      File.write!(Path.join(dir, "cover.jpg"), "")
+
+      assert {:ok, ["Bowie", "zeppelin"]} = Library.list_directories(admin, dir)
+    end
+
+    test "reports a missing folder", %{admin: admin, dir: dir} do
+      assert {:error, :enoent} = Library.list_directories(admin, Path.join(dir, "missing"))
+    end
+
+    test "is only for Admins", %{dir: dir} do
+      assert {:error, :unauthorized} = Library.list_directories(scope_fixture(:editor), dir)
+    end
+  end
 end
