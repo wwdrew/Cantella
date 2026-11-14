@@ -8,6 +8,11 @@ defmodule SongOrbit.Media.Container do
   | FLAC | frames after the last metadata block | `fLaC` and metadata blocks, plus any leading ID3v2 or trailing tags |
   | MP3 | everything between leading and trailing tags | ID3v2, ID3v1, Lyrics3v2 and APEv2 tags |
   | MP4 | the payload of each `mdat` atom | every other atom, and `mdat` headers |
+  | Ogg (Vorbis, Opus) | the body of each page after the header packets | the header packets' pages, and every page header |
+
+  Ogg page headers count as skeleton because they carry a sequence number and
+  checksum that change when a tag edit adds or removes header pages; the page
+  bodies holding audio never change.
 
   Reads only headers, so large files cost a few small reads. Never writes.
   """
@@ -15,7 +20,11 @@ defmodule SongOrbit.Media.Container do
   import Bitwise
 
   @type segment :: {:meta | :audio, offset :: non_neg_integer(), length :: pos_integer()}
-  @type t :: %{container: :flac | :mp3 | :mp4, size: non_neg_integer(), segments: [segment]}
+  @type t :: %{
+          container: :flac | :mp3 | :mp4 | :ogg,
+          size: non_neg_integer(),
+          segments: [segment]
+        }
 
   @doc """
   Splits the file at `path` into segments covering the whole file, in order.
@@ -55,8 +64,9 @@ defmodule SongOrbit.Media.Container do
     cond do
       read(io, start, 4) == "fLaC" -> {:flac, flac(io, start, size)}
       start == 0 and match?(<<_::32, "ftyp">>, read(io, 0, 8)) -> {:mp4, mp4(io, size)}
+      start == 0 and read(io, 0, 4) == "OggS" -> {:ogg, ogg(io, size)}
       format == :mp3 -> {:mp3, mp3(io, start, size)}
-      true -> malformed("Not a FLAC, MP3 or MP4 file")
+      true -> malformed("Not a FLAC, MP3, MP4 or Ogg file")
     end
   end
 
@@ -116,6 +126,50 @@ defmodule SongOrbit.Media.Container do
     if len < header or off + len > size, do: malformed("MP4 atoms are damaged")
     atoms(io, off + len, size, [{type, off, len, header} | acc])
   end
+
+  ## Ogg
+
+  defp ogg(io, size), do: io |> ogg_pages(0, size, nil, []) |> segments()
+
+  # `state` is nil before the first page, then {serial, header packets still
+  # to come}. Vorbis has three header packets (identification, comments,
+  # setup) and Opus two (head, tags); each ends its page, so audio packets
+  # start on a page of their own.
+  defp ogg_pages(_io, off, size, _state, acc) when off == size, do: Enum.reverse(acc)
+
+  defp ogg_pages(io, off, size, state, acc) do
+    {serial, header, body} =
+      case read(io, off, 27 + 255) do
+        <<"OggS", 0, _type, _granule::64, serial::little-32, _seq::32, _crc::32, count,
+          lacing::binary-size(count), _::binary>> ->
+          {serial, 27 + count, lacing}
+
+        _ ->
+          malformed("Ogg pages are damaged")
+      end
+
+    body_len = for <<n <- body>>, reduce: 0, do: (sum -> sum + n)
+    if off + header + body_len > size, do: malformed("Ogg pages are damaged")
+    packets_ended = for <<n <- body>>, n < 255, reduce: 0, do: (sum -> sum + 1)
+
+    case state || {serial, ogg_header_packets(read(io, off + header, 8))} do
+      {^serial, left} when left > 0 ->
+        page = {:meta, off, header + body_len}
+        state = {serial, max(left - packets_ended, 0)}
+        ogg_pages(io, off + header + body_len, size, state, [page | acc])
+
+      {^serial, 0} = state ->
+        pages = [{:audio, off + header, body_len}, {:meta, off, header}]
+        ogg_pages(io, off + header + body_len, size, state, pages ++ acc)
+
+      _ ->
+        malformed("Ogg files with more than one stream aren't supported")
+    end
+  end
+
+  defp ogg_header_packets(<<1, "vorbis", _>>), do: 3
+  defp ogg_header_packets("OpusHead"), do: 2
+  defp ogg_header_packets(_), do: malformed("Only Ogg Vorbis and Opus are supported")
 
   ## Tags around the audio
 

@@ -6,7 +6,7 @@ defmodule SongOrbit.Library.AudioFile do
 
   @type t :: %__MODULE__{}
 
-  @formats [:flac, :mp3, :m4a]
+  @formats [:flac, :mp3, :m4a, :ogg, :opus]
 
   schema "audio_files" do
     belongs_to :storage_root, SongOrbit.Library.StorageRoot
@@ -64,6 +64,8 @@ defmodule SongOrbit.Library.AudioFile do
       ".flac" -> :flac
       ".mp3" -> :mp3
       ".m4a" -> :m4a
+      ext when ext in [".ogg", ".oga"] -> :ogg
+      ".opus" -> :opus
       _ -> nil
     end
   end

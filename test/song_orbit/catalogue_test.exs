@@ -250,6 +250,45 @@ defmodule SongOrbit.CatalogueTest do
     end
   end
 
+  test "a Release's file types: one per format and FLAC resolution, best first", %{root: root} do
+    tags = fn n ->
+      %{"ARTIST" => "Shining", "ALBUM" => "Blackjazz", "TRACKNUMBER" => n, "TITLE" => "T#{n}"}
+    end
+
+    for {path, format, depth, rate, missing} <- [
+          {"cd/01.flac", :flac, 16, 44_100, nil},
+          {"hires/01.flac", :flac, 24, 96_000, nil},
+          {"hires/02.flac", :flac, 24, 96_000, nil},
+          {"mp3/01.mp3", :mp3, nil, 44_100, nil},
+          {"gone/01.m4a", :m4a, 16, 44_100, DateTime.utc_now(:second)}
+        ] do
+      file = file!(root, path, tags.(Path.basename(path, Path.extname(path))))
+
+      file
+      |> Ecto.Changeset.change(
+        format: format,
+        bit_depth: depth,
+        sample_rate: rate,
+        missing_since: missing
+      )
+      |> Repo.update!()
+    end
+
+    catalogue!(root)
+    viewer = scope_fixture(:viewer)
+
+    {:ok, %{entries: [release]}} = Catalogue.list_releases(viewer)
+
+    # The missing M4A doesn't count.
+    assert release.file_types == [
+             %{format: :flac, resolution: {24, 96_000}},
+             %{format: :flac, resolution: nil},
+             %{format: :mp3, resolution: nil}
+           ]
+
+    assert {:ok, %{file_types: [_, _, _]}} = Catalogue.get_release(viewer, release.id)
+  end
+
   test "counts the catalogue", %{root: root} do
     file!(root, "a.flac", %{"ARTIST" => "Pantera", "ALBUM" => "Vulgar Display", "TITLE" => "Walk"})
 

@@ -5,10 +5,11 @@ defmodule SongOrbitWeb.CatalogueComponents do
   attr :hash, :string, default: nil, doc: "the Release's artwork hash"
   attr :alt, :string, required: true
   attr :class, :string, default: nil
+  attr :file_types, :list, default: [], doc: "a Release's file types, shown as badges"
 
   def cover(assigns) do
     ~H"""
-    <div class={["aspect-square overflow-hidden rounded-box bg-base-300", @class]}>
+    <div class={["relative aspect-square overflow-hidden rounded-box bg-base-300", @class]}>
       <img
         :if={@hash}
         src={~p"/artwork/#{@hash}"}
@@ -19,9 +20,39 @@ defmodule SongOrbitWeb.CatalogueComponents do
       <div :if={!@hash} class="grid size-full place-items-center text-base-content/30">
         <.icon name="hero-musical-note" class="size-1/3" />
       </div>
+      <.file_type_badges types={@file_types} />
     </div>
     """
   end
+
+  attr :types, :list, required: true
+
+  # From the bottom right, growing leftwards, then wrapping upwards.
+  defp file_type_badges(assigns) do
+    ~H"""
+    <ul
+      :if={@types != []}
+      class="file-types absolute inset-x-1.5 bottom-1.5 flex flex-row-reverse flex-wrap-reverse gap-1"
+    >
+      <li
+        :for={type <- @types}
+        data-format={type.format}
+        class={[
+          "rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-wide text-white",
+          "ring-1 ring-white/25 backdrop-blur-md [text-shadow:0_1px_2px_rgb(0_0_0/0.7)]",
+          badge_colour(type.format)
+        ]}
+      >
+        {SongOrbitWeb.Format.file_type(type)}
+      </li>
+    </ul>
+    """
+  end
+
+  defp badge_colour(:flac), do: "bg-emerald-500/45"
+  defp badge_colour(:mp3), do: "bg-amber-500/45"
+  defp badge_colour(:m4a), do: "bg-sky-500/45"
+  defp badge_colour(format) when format in [:ogg, :opus], do: "bg-violet-500/45"
 
   attr :release, :map, required: true
   attr :show_artist, :boolean, default: true
@@ -29,7 +60,7 @@ defmodule SongOrbitWeb.CatalogueComponents do
   def release_card(assigns) do
     ~H"""
     <.link navigate={~p"/releases/#{@release.id}"} class="group block min-w-0">
-      <.cover hash={@release.artwork_hash} alt={@release.title} />
+      <.cover hash={@release.artwork_hash} alt={@release.title} file_types={@release.file_types} />
       <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@release.title}</p>
       <p class="truncate text-xs text-base-content/60">
         <span :if={@show_artist}>{artist_name(@release.artist)}</span>

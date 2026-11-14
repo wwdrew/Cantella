@@ -45,6 +45,28 @@ defmodule SongOrbit.Media.MutagenTest do
     refute Enum.any?(Map.keys(result.tags), &String.starts_with?(&1, "APIC"))
   end
 
+  for ext <- ["ogg", "opus"] do
+    test "#{ext}: reads Vorbis comments and the cover kept in them", %{
+      reader: reader,
+      tmp_dir: dir
+    } do
+      path = audio_file!(Path.join(dir, "a.#{unquote(ext)}"), tags: %{title: "Low"})
+      png = cover_png!(Path.join(dir, "cover.png"))
+      embed_ogg_cover!(path, png)
+
+      assert {:ok,
+              %{
+                tag_format: "Vorbis comments",
+                tags: tags,
+                pictures: [%{"type" => "Front cover", "mime" => "image/png"}]
+              }} = Mutagen.read(reader, path)
+
+      assert tags["title"] == ["Low"]
+      refute Enum.any?(Map.keys(tags), &(String.downcase(&1) == "metadata_block_picture"))
+      assert {:ok, %{mime: "image/png", data: ^png}} = Mutagen.front_cover(reader, path)
+    end
+  end
+
   test "reports files it can't read without dying", %{reader: reader, tmp_dir: dir} do
     garbage = Path.join(dir, "garbage.flac")
     File.write!(garbage, "not audio at all")
@@ -77,5 +99,30 @@ defmodule SongOrbit.Media.MutagenTest do
   test "gives up on a request that takes too long" do
     reader = start_supervised!({Mutagen, name: nil, timeout: 0}, id: :impatient)
     assert {:error, "Timed out reading tags"} = Mutagen.version(reader)
+  end
+
+  defp cover_png!(path) do
+    args = ~w(-nostdin -v error -y -f lavfi -i color=c=red:s=16x16 -frames:v 1)
+    {_, 0} = System.cmd("ffmpeg", args ++ [path], stderr_to_stdout: true)
+    File.read!(path)
+  end
+
+  # Ogg keeps pictures as a base64 FLAC picture block in a Vorbis comment.
+  defp embed_ogg_cover!(path, png) do
+    script = """
+    import base64, sys, mutagen
+    from mutagen.flac import Picture
+    f = mutagen.File(sys.argv[1])
+    p = Picture()
+    p.type, p.mime = 3, "image/png"
+    p.data = open(sys.argv[2], "rb").read()
+    f["metadata_block_picture"] = [base64.b64encode(p.write()).decode("ascii")]
+    f.save()
+    """
+
+    cover = path <> ".png"
+    File.write!(cover, png)
+    python = Application.fetch_env!(:song_orbit, :python)
+    {_, 0} = System.cmd(python, ["-I", "-c", script, path, cover], stderr_to_stdout: true)
   end
 end

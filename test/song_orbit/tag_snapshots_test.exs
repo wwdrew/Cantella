@@ -15,10 +15,14 @@ defmodule SongOrbit.TagSnapshotsTest do
 
   defp sha256(path), do: :crypto.hash(:sha256, File.read!(path))
 
-  for {ext, format} <- [flac: :flac, mp3: :mp3, m4a: :m4a] do
+  for {ext, format} <- [flac: :flac, mp3: :mp3, m4a: :m4a, ogg: :ogg, opus: :opus] do
     test "restores the exact #{ext} file after its tags are edited", %{tmp_dir: dir} do
+      # Long enough for Ogg to have many audio pages, which the edit renumbers.
       path =
-        audio_file!(Path.join(dir, "low.#{unquote(ext)}"), tags: %{title: "Low", artist: "Bowie"})
+        audio_file!(Path.join(dir, "low.#{unquote(ext)}"),
+          tags: %{title: "Low", artist: "Bowie"},
+          seconds: 2
+        )
 
       original = File.read!(path)
       snapshot = snapshot!(path, unquote(format))
@@ -86,7 +90,7 @@ defmodule SongOrbit.TagSnapshotsTest do
   test "says why a file can't be snapshotted", %{tmp_dir: dir} do
     path = Path.join(dir, "fake.flac")
     File.write!(path, "not audio at all")
-    assert {:error, "Not a FLAC, MP3 or MP4 file"} = TagSnapshots.capture(path, :flac)
+    assert {:error, "Not a FLAC, MP3, MP4 or Ogg file"} = TagSnapshots.capture(path, :flac)
 
     assert {:error, "Can't be read (enoent)"} =
              TagSnapshots.capture(Path.join(dir, "x.mp3"), :mp3)
