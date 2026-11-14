@@ -97,6 +97,15 @@ defmodule SongOrbitWeb.OverviewLive do
               navigate={~p"/library/files?filter=unreadable"}
             />
             <.attention
+              :if={@overview.no_snapshot > 0}
+              id="attention-no-snapshot"
+              icon="hero-shield-exclamation"
+              count={@overview.no_snapshot}
+              title="No Tag Snapshot"
+              detail="Couldn't be snapshotted, so their tags won't be changed."
+              navigate={~p"/library/files?filter=no_snapshot"}
+            />
+            <.attention
               :if={@scan_problems > 0}
               id="attention-scan-problems"
               icon="hero-folder-minus"
@@ -296,7 +305,8 @@ defmodule SongOrbitWeb.OverviewLive do
   end
 
   defp attention_total(assigns) do
-    assigns.overview.missing + assigns.overview.unreadable + assigns.scan_problems
+    %{missing: missing, unreadable: unreadable, no_snapshot: no_snapshot} = assigns.overview
+    missing + unreadable + no_snapshot + assigns.scan_problems
   end
 
   defp percent(_part, 0), do: "0%"

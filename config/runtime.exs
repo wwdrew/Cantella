@@ -4,6 +4,10 @@ if python = System.get_env("SONGORBIT_PYTHON") do
   config :song_orbit, :python, python
 end
 
+if data_dir = System.get_env("SONGORBIT_DATA_DIR") do
+  config :song_orbit, :data_dir, data_dir
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

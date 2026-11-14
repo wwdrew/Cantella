@@ -43,7 +43,12 @@ defmodule SongOrbitWeb.OverviewLiveTest do
         pictures: [%{"type" => "Front cover"}]
       })
 
-      insert_file!(root, "Low/02 Breaking Glass.mp3", %{format: :mp3, inspection_error: "Bad"})
+      insert_file!(root, "Low/02 Breaking Glass.mp3", %{
+        format: :mp3,
+        inspection_error: "Bad",
+        snapshot_error: "Not a FLAC, MP3 or MP4 file"
+      })
+
       insert_file!(root, "Low/03 Gone.flac", %{missing_since: DateTime.utc_now(:second)})
 
       Repo.insert!(%Scan{
@@ -60,7 +65,13 @@ defmodule SongOrbitWeb.OverviewLiveTest do
       assert has_element?(view, "#stat-audio-files", "2")
       assert has_element?(view, "#stat-playing-time", "8 min")
       assert has_element?(view, "#stat-storage", "60.0 MB")
-      assert has_element?(view, "#needs-attention", "6 items")
+      assert has_element?(view, "#needs-attention", "7 items")
+
+      assert has_element?(
+               view,
+               ~s(#attention-no-snapshot a[href="/library/files?filter=no_snapshot"])
+             )
+
       assert has_element?(view, ~s(#attention-missing a[href="/library/files?filter=missing"]))
       assert has_element?(view, "#attention-unreadable", "1")
       assert has_element?(view, "#attention-scan-problems", "4")

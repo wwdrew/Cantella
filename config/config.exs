@@ -28,6 +28,10 @@ config :song_orbit,
        :python,
        if(File.exists?(".venv/bin/python"), do: Path.expand(".venv/bin/python"), else: "python3")
 
+# SongOrbit's own files (Tag Snapshots). Never inside a Storage Root.
+# Releases set SONGORBIT_DATA_DIR.
+config :song_orbit, :data_dir, Path.expand("../data/#{config_env()}", __DIR__)
+
 # Configure the endpoint
 config :song_orbit, SongOrbitWeb.Endpoint,
   url: [host: "localhost"],

@@ -7,6 +7,7 @@ defmodule SongOrbit.AudioFixtures do
   Options:
     * `:tags` - a map of ffmpeg metadata, e.g. `%{title: "Speed of Life"}`
     * `:cover` - embed a 16×16 PNG front cover (MP3 only)
+    * `:args` - extra ffmpeg output options, e.g. `~w(-movflags +faststart)`
   """
   def audio_file!(path, opts \\ []) do
     File.mkdir_p!(Path.dirname(path))
@@ -27,9 +28,30 @@ defmodule SongOrbit.AudioFixtures do
 
     args =
       ~w(-nostdin -v error -y -f lavfi -i anullsrc=r=8000:cl=mono:d=0.05) ++
-        inputs ++ mapping ++ metadata ++ ["-f", muxer(path), path]
+        inputs ++ mapping ++ metadata ++ Keyword.get(opts, :args, []) ++ ["-f", muxer(path), path]
 
     {_, 0} = System.cmd("ffmpeg", args, stderr_to_stdout: true)
+    path
+  end
+
+  @doc """
+  Sets tags in place with mutagen's "easy" interface, as a tag editor would.
+  Keys are mutagen easy keys, e.g. `%{"title" => "Low"}`.
+  """
+  def edit_tags!(path, tags) do
+    script = """
+    import sys, mutagen
+    f = mutagen.File(sys.argv[1], easy=True)
+    if f.tags is None:
+        f.add_tags()
+    for key, value in zip(sys.argv[2::2], sys.argv[3::2]):
+        f[key] = value
+    f.save()
+    """
+
+    args = Enum.flat_map(tags, fn {k, v} -> [k, v] end)
+    python = Application.fetch_env!(:song_orbit, :python)
+    {_, 0} = System.cmd(python, ["-I", "-c", script, path | args], stderr_to_stdout: true)
     path
   end
 

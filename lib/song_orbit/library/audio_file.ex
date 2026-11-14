@@ -38,6 +38,13 @@ defmodule SongOrbit.Library.AudioFile do
     field :inspected_at, :utc_datetime
     field :inspection_error, :string
 
+    # From the last time the file was read. The Audio Payload hash survives
+    # tag edits; the file hash doesn't. Set with the baseline Tag Snapshot.
+    field :file_hash, :binary
+    field :audio_hash, :binary
+    # Why no Tag Snapshot could be taken. Tags are never written without one.
+    field :snapshot_error, :string
+
     timestamps(type: :utc_datetime)
   end
 

@@ -5,6 +5,7 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
 
   alias SongOrbit.Repo
   alias SongOrbit.Library.{AudioFile, StorageRoot}
+  alias SongOrbit.TagSnapshots.TagSnapshot
 
   setup :log_in_viewer
 
@@ -77,5 +78,39 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
   test "sends unknown ids back to Files", %{conn: conn} do
     assert {:error, {:live_redirect, %{to: "/library/files"}}} =
              live(conn, ~p"/library/files/#{Ecto.UUID.generate()}")
+  end
+
+  describe "Tag Snapshots" do
+    test "shows the baseline and whether the audio has changed since", %{conn: conn} do
+      audio = :crypto.hash(:sha256, "audio")
+      file = file!(audio_hash: audio, inspected_at: DateTime.utc_now(:second))
+
+      Repo.insert!(%TagSnapshot{
+        audio_file_id: file.id,
+        kind: :baseline,
+        container: :flac,
+        file_size: 31_457_280,
+        file_hash: :crypto.hash(:sha256, "file"),
+        audio_hash: audio,
+        skeleton_hash: :crypto.hash(:sha256, "skeleton"),
+        skeleton_size: 75_776
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/library/files/#{file.id}")
+      assert has_element?(view, "#baseline", "74.0 KB")
+      assert has_element?(view, "#baseline", "Unchanged")
+
+      assert has_element?(
+               view,
+               "#baseline",
+               binary_part(Base.encode16(audio, case: :lower), 0, 16)
+             )
+    end
+
+    test "says why there isn't one", %{conn: conn} do
+      file = file!(snapshot_error: "Not a FLAC, MP3 or MP4 file")
+      {:ok, view, _html} = live(conn, ~p"/library/files/#{file.id}")
+      assert has_element?(view, "#no-snapshot", "won't change this file's tags")
+    end
   end
 end

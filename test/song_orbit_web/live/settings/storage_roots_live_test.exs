@@ -35,6 +35,20 @@ defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
       refute Repo.exists?(StorageRoot)
     end
 
+    test "won't use SongOrbit's own data folder", %{conn: conn} do
+      data_dir = Application.fetch_env!(:song_orbit, :data_dir)
+      File.mkdir_p!(data_dir)
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      html =
+        view
+        |> form("#new-root-form", storage_root: %{name: "Data", path: data_dir})
+        |> render_submit()
+
+      assert html =~ "overlaps SongOrbit&#39;s own data folder"
+      refute Repo.exists?(StorageRoot)
+    end
+
     test "flags a read-only root", %{conn: conn, tmp_dir: dir, scope: scope} do
       {:ok, root} = Library.create_storage_root(scope, %{name: "Archive", path: dir})
       File.chmod!(dir, 0o555)

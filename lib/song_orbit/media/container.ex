@@ -1,0 +1,195 @@
+defmodule SongOrbit.Media.Container do
+  @moduledoc """
+  Splits an audio file into its Audio Payload and everything else, the
+  skeleton (ADR-0001).
+
+  | Container | Audio Payload | Skeleton |
+  |---|---|---|
+  | FLAC | frames after the last metadata block | `fLaC` and metadata blocks, plus any leading ID3v2 or trailing tags |
+  | MP3 | everything between leading and trailing tags | ID3v2, ID3v1, Lyrics3v2 and APEv2 tags |
+  | MP4 | the payload of each `mdat` atom | every other atom, and `mdat` headers |
+
+  Reads only headers, so large files cost a few small reads. Never writes.
+  """
+
+  import Bitwise
+
+  @type segment :: {:meta | :audio, offset :: non_neg_integer(), length :: pos_integer()}
+  @type t :: %{container: :flac | :mp3 | :mp4, size: non_neg_integer(), segments: [segment]}
+
+  @doc """
+  Splits the file at `path` into segments covering the whole file, in order.
+  `format` (from the file name) is only used when the content doesn't say:
+  MP3 has no signature of its own.
+  """
+  @spec split(String.t(), atom()) :: {:ok, t} | {:error, String.t()}
+  def split(path, format) do
+    case :file.open(path, [:read, :raw, :binary]) do
+      {:ok, io} ->
+        try do
+          {:ok, size} = :file.position(io, :eof)
+          {container, segments} = split(io, size, format)
+
+          if Enum.any?(segments, &match?({:audio, _, _}, &1)),
+            do: {:ok, %{container: container, size: size, segments: segments}},
+            else: {:error, "No audio data found"}
+        catch
+          {:malformed, message} -> {:error, message}
+        after
+          :file.close(io)
+        end
+
+      {:error, reason} ->
+        {:error, "Can't be opened (#{reason})"}
+    end
+  end
+
+  @doc "Total length of the segments of one kind."
+  def length_of(segments, kind) do
+    for {^kind, _off, len} <- segments, reduce: 0, do: (acc -> acc + len)
+  end
+
+  defp split(io, size, format) do
+    start = leading_id3(io, 0, size)
+
+    cond do
+      read(io, start, 4) == "fLaC" -> {:flac, flac(io, start, size)}
+      start == 0 and match?(<<_::32, "ftyp">>, read(io, 0, 8)) -> {:mp4, mp4(io, size)}
+      format == :mp3 -> {:mp3, mp3(io, start, size)}
+      true -> malformed("Not a FLAC, MP3 or MP4 file")
+    end
+  end
+
+  ## MP3
+
+  defp mp3(io, start, size) do
+    stop = trailing(io, start, size)
+    segments([{:meta, 0, start}, {:audio, start, stop - start}, {:meta, stop, size - stop}])
+  end
+
+  ## FLAC
+
+  defp flac(io, start, size) do
+    audio_start = flac_blocks(io, start + 4, size)
+    stop = trailing(io, audio_start, size)
+
+    segments([
+      {:meta, 0, audio_start},
+      {:audio, audio_start, stop - audio_start},
+      {:meta, stop, size - stop}
+    ])
+  end
+
+  defp flac_blocks(io, off, size) do
+    case read(io, off, 4) do
+      <<last::1, type::7, len::24>> when type != 127 and off + 4 + len <= size ->
+        if last == 1, do: off + 4 + len, else: flac_blocks(io, off + 4 + len, size)
+
+      _ ->
+        malformed("FLAC metadata is damaged")
+    end
+  end
+
+  ## MP4
+
+  defp mp4(io, size) do
+    io
+    |> atoms(0, size, [])
+    |> Enum.flat_map(fn
+      {"mdat", off, len, header} -> [{:meta, off, header}, {:audio, off + header, len - header}]
+      {_type, off, len, _header} -> [{:meta, off, len}]
+    end)
+    |> segments()
+  end
+
+  defp atoms(_io, off, size, acc) when off >= size, do: Enum.reverse(acc)
+
+  defp atoms(io, off, size, acc) do
+    {len, header, type} =
+      case read(io, off, 16) do
+        <<1::32, type::binary-4, large::64, _::binary>> -> {large, 16, type}
+        <<0::32, type::binary-4, _::binary>> -> {size - off, 8, type}
+        <<len::32, type::binary-4, _::binary>> -> {len, 8, type}
+        _ -> malformed("MP4 atoms are damaged")
+      end
+
+    if len < header or off + len > size, do: malformed("MP4 atoms are damaged")
+    atoms(io, off + len, size, [{type, off, len, header} | acc])
+  end
+
+  ## Tags around the audio
+
+  # Some files carry more than one leading ID3v2 tag. Returns where they end.
+  defp leading_id3(io, off, size) do
+    case read(io, off, 10) do
+      <<"ID3", major, _rev, flags, s1, s2, s3, s4>> when bor(bor(s1, s2), bor(s3, s4)) < 0x80 ->
+        footer = if major == 4 and band(flags, 0x10) != 0, do: 10, else: 0
+        len = 10 + (s1 <<< 21 ||| s2 <<< 14 ||| s3 <<< 7 ||| s4) + footer
+        if off + len > size, do: malformed("ID3v2 tag runs past the end of the file")
+        leading_id3(io, off + len, size)
+
+      <<"ID3", _::binary>> ->
+        malformed("ID3v2 tag header is damaged")
+
+      _ ->
+        off
+    end
+  end
+
+  # Peels ID3v1, Lyrics3v2 and APEv2 tags off the end, in any order.
+  # Returns where the audio stops.
+  defp trailing(io, start, stop) do
+    cond do
+      stop - start >= 128 and read(io, stop - 128, 3) == "TAG" ->
+        trailing(io, start, stop - 128)
+
+      stop - start >= 15 and read(io, stop - 9, 9) == "LYRICS200" ->
+        len =
+          case Integer.parse(read(io, stop - 15, 6)) do
+            {n, ""} -> n + 15
+            _ -> malformed("Lyrics3 tag is damaged")
+          end
+
+        trailing(io, start, checked(stop - len, start, "Lyrics3"))
+
+      stop - start >= 32 and read(io, stop - 32, 8) == "APETAGEX" ->
+        <<_preamble::binary-8, _version::little-32, len::little-32, _items::little-32,
+          flags::little-32, _reserved::binary>> = read(io, stop - 32, 32)
+
+        header = if band(flags, 0x80000000) != 0, do: 32, else: 0
+        trailing(io, start, checked(stop - len - header, start, "APEv2"))
+
+      true ->
+        stop
+    end
+  end
+
+  defp checked(off, start, _tag) when off >= start, do: off
+  defp checked(_off, _start, tag), do: malformed("#{tag} tag is damaged")
+
+  ## Helpers
+
+  defp read(io, off, len) do
+    case :file.pread(io, off, len) do
+      {:ok, data} -> data
+      :eof -> ""
+      {:error, reason} -> malformed("Can't be read (#{reason})")
+    end
+  end
+
+  defp malformed(message), do: throw({:malformed, message})
+
+  # Drops empty segments and merges neighbours of the same kind.
+  defp segments(list) do
+    list
+    |> Enum.reject(fn {_kind, _off, len} -> len == 0 end)
+    |> Enum.reduce([], fn
+      {kind, _off, len}, [{kind, prev_off, prev_len} | rest] ->
+        [{kind, prev_off, prev_len + len} | rest]
+
+      segment, acc ->
+        [segment | acc]
+    end)
+    |> Enum.reverse()
+  end
+end

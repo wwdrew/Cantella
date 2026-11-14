@@ -36,6 +36,9 @@ _Avoid_: Audio stream, audio data
 A complete, recoverable copy of everything in an Audio File except its Audio Payload, taken at one point in time.
 _Avoid_: Backup, tag copy
 
+**Baseline**:
+The first Tag Snapshot of an Audio File, taken when SongOrbit first reads it. Never replaced, so the file as it was found can always be restored.
+
 **Scan**:
 One pass over a Storage Root that records which Audio Files are in it. A file a complete Scan no longer finds is marked missing, never forgotten.
 _Avoid_: Import, sync
