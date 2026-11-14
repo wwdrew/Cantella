@@ -514,6 +514,8 @@ defmodule SongOrbit.Library do
     end
   end
 
+  @attention_filters [:missing, :unreadable, :audio_changed, :no_snapshot]
+
   defp filter_audio_files(nil), do: AudioFile
   defp filter_audio_files(:missing), do: where(AudioFile, [f], not is_nil(f.missing_since))
 
@@ -531,7 +533,9 @@ defmodule SongOrbit.Library do
 
   @doc """
   What the library holds, for the Overview. Totals count only Audio Files
-  that are present; missing ones are counted separately.
+  that are present; missing ones are counted separately. `examples` holds
+  up to three Audio Files for each kind of problem, so the Overview can
+  link straight to them.
   """
   def overview(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
@@ -563,9 +567,20 @@ defmodule SongOrbit.Library do
        Map.merge(totals, %{
          missing: Repo.aggregate(filter_audio_files(:missing), :count),
          storage_roots: Repo.aggregate(StorageRoot, :count),
-         formats: formats
+         formats: formats,
+         examples: Map.new(@attention_filters, &{&1, examples(&1)})
        })}
     end
+  end
+
+  defp examples(filter) do
+    Repo.all(
+      from f in filter_audio_files(filter),
+        join: r in assoc(f, :storage_root),
+        order_by: [r.name, f.relative_path],
+        limit: 3,
+        preload: [storage_root: r]
+    )
   end
 
   defp validate_readable(%{valid?: false} = changeset), do: changeset

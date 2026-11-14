@@ -5,7 +5,6 @@ defmodule SongOrbit.Library.OverviewTest do
   import SongOrbit.AudioFixtures
 
   alias SongOrbit.Library
-  alias SongOrbit.Library.AudioFile
 
   @moduletag :tmp_dir
 

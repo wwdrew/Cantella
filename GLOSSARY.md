@@ -14,6 +14,16 @@ _Avoid_: Song, tune
 A specific published edition of a set of Tracks, such as the 2010 CD or a 2024 web release.
 _Avoid_: Album (when meaning a specific edition)
 
+**Release Group**:
+An album, EP or single across all of its editions, such as Blackjazz whatever the label, country or format. Each Release belongs to one Release Group.
+_Avoid_: Master, album (when meaning a specific edition)
+
+**Discography**:
+Every Release Group an artist has published, as listed by an external source, whether or not the library holds it.
+
+**Completionist**:
+A User's choice to track every edition of a Release Group rather than just the Release Group. Set for the whole library, an artist or a Release Group; the most specific setting wins.
+
 **Track**:
 A Recording's position on a Release: disc number, track number and the title as printed there.
 _Avoid_: Song, file
