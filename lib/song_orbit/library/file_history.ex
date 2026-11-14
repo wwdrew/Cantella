@@ -112,11 +112,25 @@ defmodule SongOrbit.Library.FileHistory do
 
       capture.file_hash != file.file_hash ->
         SongOrbit.Tagging.Pending.conflict!(file.id)
-        changed!(file, changes, capture, :tags_changed)
+        tags_changed_outside!(file, changes, capture)
 
       true ->
         update!(file, changes)
     end
+  end
+
+  # Recorded as a Tag Change too, with a field diff that can be undone.
+  defp tags_changed_outside!(before, changes, capture) do
+    file = update!(before, changes)
+    {:ok, snapshot} = TagSnapshots.record(file, :tags_changed, capture)
+    change_id = SongOrbit.Tagging.OutsideEdit.record!(before, file, snapshot)
+
+    add_version!(file, :tags_changed,
+      snapshot: snapshot,
+      details: %{"tag_change_id" => change_id}
+    )
+
+    file
   end
 
   defp changed!(file, changes, capture, kind) do

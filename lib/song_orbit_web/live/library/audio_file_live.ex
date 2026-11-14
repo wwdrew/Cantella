@@ -244,6 +244,13 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
               <p class="text-xs text-base-content/60">
                 {Format.datetime(version.inserted_at)}
                 <span :if={version.tag_snapshot_id}>· Tag Snapshot kept</span>
+                <.link
+                  :if={version.details["tag_change_id"]}
+                  navigate={~p"/tags/changes/#{version.details["tag_change_id"]}"}
+                  class="link"
+                >
+                  · See the change
+                </.link>
               </p>
             </div>
           </li>
@@ -297,6 +304,7 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
   defp version_icon(:audio_reviewed), do: "hero-check-circle"
   defp version_icon(:missing), do: "hero-question-mark-circle"
   defp version_icon(:found), do: "hero-magnifying-glass-circle"
+  defp version_icon(:tags_written), do: "hero-pencil-square"
 
   defp version_text(%{kind: :first_seen}), do: "First read. Baseline Tag Snapshot taken."
   defp version_text(%{kind: :moved} = v), do: "Moved from #{v.details["from"]}"
@@ -311,6 +319,7 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
 
   defp version_text(%{kind: :missing}), do: "A Scan couldn't find it"
   defp version_text(%{kind: :found}), do: "Found again"
+  defp version_text(%{kind: :tags_written}), do: "Tags written by SongOrbit"
 
   defp short_hash(hash), do: hash |> Base.encode16(case: :lower) |> binary_part(0, 16)
 end
