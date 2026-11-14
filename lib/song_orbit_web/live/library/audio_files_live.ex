@@ -6,7 +6,12 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
 
-  @filters %{"missing" => :missing, "unreadable" => :unreadable, "no_snapshot" => :no_snapshot}
+  @filters %{
+    "missing" => :missing,
+    "unreadable" => :unreadable,
+    "no_snapshot" => :no_snapshot,
+    "audio_changed" => :audio_changed
+  }
 
   @impl true
   def mount(_params, _session, socket) do
@@ -105,6 +110,14 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
 
   defp filter_text(:unreadable, n),
     do: ngettext("1 unreadable Audio File", "%{count} unreadable Audio Files", n)
+
+  defp filter_text(:audio_changed, n),
+    do:
+      ngettext(
+        "1 Audio File whose audio changed",
+        "%{count} Audio Files whose audio changed",
+        n
+      )
 
   defp filter_text(:no_snapshot, n),
     do:

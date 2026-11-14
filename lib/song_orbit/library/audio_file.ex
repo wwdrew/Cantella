@@ -44,6 +44,10 @@ defmodule SongOrbit.Library.AudioFile do
     field :audio_hash, :binary
     # Why no Tag Snapshot could be taken. Tags are never written without one.
     field :snapshot_error, :string
+    # Set when a rescan finds different audio at this path, until reviewed.
+    field :audio_changed_at, :utc_datetime
+
+    has_many :versions, SongOrbit.Library.AudioFileVersion
 
     timestamps(type: :utc_datetime)
   end

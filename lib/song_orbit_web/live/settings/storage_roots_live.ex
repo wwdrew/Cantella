@@ -82,6 +82,21 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
               scan={@scans[root.id]}
               problems={@problems[root.id]}
             />
+            <form
+              id={"rescan-#{root.id}"}
+              phx-change="set_rescan"
+              class="mt-1 flex items-center gap-2 text-xs text-base-content/70"
+            >
+              <input type="hidden" name="root_id" value={root.id} />
+              <label for={"rescan-interval-#{root.id}"}>Rescan</label>
+              <select
+                id={"rescan-interval-#{root.id}"}
+                name="root[rescan_interval]"
+                class="select select-xs w-auto"
+              >
+                {Phoenix.HTML.Form.options_for_select(rescan_options(), root.rescan_interval)}
+              </select>
+            </form>
           </div>
           <.status_badge id={"status-#{root.id}"} check={@checks[root.id]} />
           <div class="flex gap-1">
@@ -392,6 +407,15 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
     end
   end
 
+  def handle_event("set_rescan", %{"root_id" => id, "root" => params}, socket) do
+    root = Library.get_storage_root!(id)
+
+    case Library.change_rescan_interval(socket.assigns.current_scope, root, params) do
+      {:ok, root} -> {:noreply, stream_insert(socket, :roots, root)}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "Couldn't change the rescan interval.")}
+    end
+  end
+
   def handle_event("toggle_problems", %{"id" => id}, socket) do
     problems =
       if socket.assigns.problems[id] do
@@ -532,5 +556,17 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
     root = Library.get_storage_root!(id)
     check = %{status: :unavailable, reason: "Check failed"}
     {:noreply, socket |> update(:checks, &Map.put(&1, id, check)) |> stream_insert(:roots, root)}
+  end
+
+  defp rescan_options do
+    labels = %{
+      nil => "Never",
+      60 => "Every hour",
+      360 => "Every 6 hours",
+      1440 => "Daily",
+      10_080 => "Weekly"
+    }
+
+    for minutes <- StorageRoot.rescan_intervals(), do: {labels[minutes], minutes || ""}
   end
 end
