@@ -1,0 +1,110 @@
+defmodule SongOrbitWeb.Catalogue.ArtistEditLive do
+  @moduledoc """
+  Renaming an Artist everywhere it's credited (ADR-0009): the new name,
+  then a preview of every file it reaches, then approval.
+  """
+  use SongOrbitWeb, :live_view
+
+  import SongOrbitWeb.TaggingComponents, only: [tag_preview: 1]
+
+  alias SongOrbit.{Catalogue, Repo}
+  alias SongOrbit.Catalogue.Artist
+  alias SongOrbit.Tagging.ArtistEdit
+
+  on_mount {SongOrbitWeb.UserAuth, {:require, :edit_library}}
+
+  @impl true
+  def mount(%{"id" => id}, _session, socket) do
+    case Catalogue.get_artist(socket.assigns.current_scope, id) do
+      {:ok, %{artist: artist}} ->
+        {:ok,
+         socket
+         |> assign(:page_title, "Rename #{artist.name}")
+         |> assign(artist: artist, name: artist.name, plan: nil)}
+
+      {:error, _} ->
+        {:ok,
+         socket
+         |> put_flash(:error, "That Artist isn't in the catalogue.")
+         |> push_navigate(to: ~p"/artists")}
+    end
+  end
+
+  @impl true
+  def handle_event("preview", %{"name" => name}, socket) do
+    %{current_scope: scope, artist: artist} = socket.assigns
+
+    case ArtistEdit.plan(scope, artist, name) do
+      {:ok, plan} ->
+        {:noreply, assign(socket, name: name, plan: plan)}
+
+      {:error, :unchanged} ->
+        {:noreply, socket |> assign(:name, name) |> put_flash(:error, "Type a new name first.")}
+    end
+  end
+
+  def handle_event("back", _params, socket), do: {:noreply, assign(socket, :plan, nil)}
+
+  def handle_event("write", _params, socket) do
+    %{current_scope: scope, artist: artist, plan: plan} = socket.assigns
+    {:ok, _change} = ArtistEdit.create(scope, artist, plan)
+
+    {:noreply,
+     socket
+     |> put_flash(
+       :info,
+       "Renaming #{artist.name} to #{plan.name} in #{length(plan.files)} files."
+     )
+     |> push_navigate(to: ~p"/artists/#{artist.id}")}
+  end
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :existing, existing(assigns.name, assigns.artist))
+
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+      <.link
+        navigate={~p"/artists/#{@artist.id}"}
+        class="text-sm text-base-content/70 hover:underline"
+      >
+        ← {@artist.name}
+      </.link>
+      <.header>
+        Rename {@artist.name}
+        <:subtitle>
+          Changes the artist and album artist tags that say exactly "{@artist.name}", on every Release
+          and Copy. Nothing else is touched.
+        </:subtitle>
+      </.header>
+
+      <form :if={!@plan} id="artist-editor" phx-submit="preview" class="flex max-w-xl items-end gap-2">
+        <div class="fieldset flex-1">
+          <label for="artist-name" class="label mb-1">New name</label>
+          <input
+            type="text"
+            id="artist-name"
+            name="name"
+            value={@name}
+            autocomplete="off"
+            class="input w-full"
+          />
+        </div>
+        <button id="preview-rename" class="btn btn-primary">Preview changes</button>
+      </form>
+
+      <div :if={@plan}>
+        <p :if={@existing} id="merge-notice" class="mb-3 text-sm text-info">
+          {@existing.name} is already an Artist: this joins the two.
+        </p>
+        <.tag_preview plan={@plan} />
+      </div>
+    </Layouts.app>
+    """
+  end
+
+  defp existing(name, artist) do
+    key = Catalogue.key(name)
+    key != artist.name_key && Repo.get_by(Artist, name_key: key)
+  end
+end
