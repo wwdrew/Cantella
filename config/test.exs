@@ -42,6 +42,7 @@ config :phoenix,
 
 # Jobs are enqueued but not executed; assert on them with Oban.Testing.
 config :song_orbit, Oban, testing: :manual
+config :song_orbit, :recover_interrupted_jobs, false
 
 # Cheap password hashing keeps the suite fast.
 config :bcrypt_elixir, :log_rounds, 1

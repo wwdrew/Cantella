@@ -19,7 +19,8 @@ config :song_orbit, SongOrbit.Repo,
 config :song_orbit, Oban,
   engine: Oban.Engines.Basic,
   repo: SongOrbit.Repo,
-  queues: [default: 10, scans: 2]
+  queues: [default: 10, scans: 2],
+  plugins: [{Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60}]
 
 # Configure the endpoint
 config :song_orbit, SongOrbitWeb.Endpoint,
