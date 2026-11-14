@@ -39,19 +39,23 @@ defmodule SongOrbit.AudioFixtures do
   Keys are mutagen easy keys, e.g. `%{"title" => "Low"}`.
   """
   def edit_tags!(path, tags) do
+    # Tags go through a file: Linux caps a single argument at 128 KB.
     script = """
-    import sys, mutagen
+    import json, sys, mutagen
     f = mutagen.File(sys.argv[1], easy=True)
     if f.tags is None:
         f.add_tags()
-    for key, value in zip(sys.argv[2::2], sys.argv[3::2]):
-        f[key] = value
+    with open(sys.argv[2]) as tags:
+        for key, value in json.load(tags).items():
+            f[key] = value
     f.save()
     """
 
-    args = Enum.flat_map(tags, fn {k, v} -> [k, v] end)
+    tags_file = path <> ".tags.json"
+    File.write!(tags_file, JSON.encode!(tags))
     python = Application.fetch_env!(:song_orbit, :python)
-    {_, 0} = System.cmd(python, ["-I", "-c", script, path | args], stderr_to_stdout: true)
+    {_, 0} = System.cmd(python, ["-I", "-c", script, path, tags_file], stderr_to_stdout: true)
+    File.rm!(tags_file)
     path
   end
 
