@@ -153,5 +153,60 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
       assert has_element?(view, ~s(#history [data-kind="audio_reviewed"]))
       refute Repo.reload!(file).audio_changed_at
     end
+
+    test "joins a possible move to the missing file it was", %{conn: conn} do
+      {old, new} = possible_move!()
+      {:ok, view, _html} = live(conn, ~p"/library/files/#{new.id}")
+
+      assert has_element?(view, "#moved-from-#{old.id}", "Incoming/01.flac")
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               view |> element("#join-move-#{old.id}") |> render_click()
+
+      assert to == ~p"/library/files/#{old.id}"
+      refute Repo.get(AudioFile, new.id)
+      assert %AudioFile{relative_path: "Low/01.flac", missing_since: nil} = Repo.reload!(old)
+    end
+  end
+
+  describe "possible moves" do
+    test "are shown to Viewers without the choice, and in Needs attention", %{conn: conn} do
+      {old, new} = possible_move!()
+
+      {:ok, view, _html} = live(conn, ~p"/library/files/#{new.id}")
+      assert has_element?(view, "#possible-move", "Was this file moved?")
+      assert has_element?(view, "#moved-from-#{old.id}")
+      refute has_element?(view, "#join-move-#{old.id}")
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert has_element?(view, "#attention-possible-moves", "Possible moves")
+      assert has_element?(view, ~s(#attention-possible-moves a[href="/library/files/#{new.id}"]))
+    end
+  end
+
+  # A missing file, and a file first seen just now with the same audio.
+  defp possible_move! do
+    hash = :crypto.strong_rand_bytes(32)
+
+    old =
+      file!(
+        relative_path: "Incoming/01.flac",
+        audio_hash: hash,
+        missing_since: DateTime.utc_now(:second)
+      )
+
+    new =
+      Repo.insert!(%AudioFile{
+        storage_root_id: old.storage_root_id,
+        relative_path: "Low/01.flac",
+        format: :flac,
+        size: 1,
+        mtime: DateTime.utc_now(:second),
+        last_seen_at: DateTime.utc_now(),
+        audio_hash: hash
+      })
+
+    FileHistory.add_version!(new, :first_seen)
+    {old, new}
   end
 end
