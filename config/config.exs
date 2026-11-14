@@ -19,7 +19,7 @@ config :song_orbit, SongOrbit.Repo,
 config :song_orbit, Oban,
   engine: Oban.Engines.Basic,
   repo: SongOrbit.Repo,
-  queues: [default: 10, scans: 2, inspect: 1, catalogue: 1],
+  queues: [default: 10, scans: 2, inspect: 1, catalogue: 1, tags: 1],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
     {Oban.Plugins.Cron, crontab: [{"*/5 * * * *", SongOrbit.Library.RescanScheduler}]}

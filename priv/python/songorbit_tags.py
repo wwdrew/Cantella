@@ -21,7 +21,8 @@ import mutagen
 from mutagen.flac import FLAC, Picture
 from mutagen.ogg import OggFileType
 from mutagen.id3 import ID3
-from mutagen.mp4 import MP4, MP4Cover
+from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
+import mutagen.id3
 
 
 def clean(value):
@@ -154,6 +155,48 @@ def front_cover(path):
     return {"mime": mime, "data": base64.b64encode(data).decode("ascii")}
 
 
+def write(path, tag_format, set_, delete):
+    """Changes the file's tags in place: deletes `delete` keys, then sets each
+    key in `set_` to its list of values. Everything else is left as it is.
+    The caller works on a copy and verifies it before replacing the file."""
+    f = mutagen.File(path)
+    if f is None:
+        raise ValueError("Not a recognised audio file")
+    if f.tags is None:
+        f.add_tags()
+
+    if tag_format == "vorbis":
+        for key in delete:
+            if key in f.tags:
+                del f.tags[key]
+        for key, values in set_.items():
+            f.tags[key] = [str(v) for v in values]
+        f.save()
+    elif tag_format == "id3":
+        for key in delete:
+            f.tags.delall(key)
+        for key, values in set_.items():
+            f.tags.delall(key)
+            f.tags.add(getattr(mutagen.id3, key)(encoding=3, text=[str(v) for v in values]))
+        f.save(v2_version=4)
+    elif tag_format == "mp4":
+        for key in delete:
+            f.tags.pop(key, None)
+        for key, values in set_.items():
+            if key in ("trkn", "disk"):
+                f.tags[key] = [tuple(int(v) for v in values)]
+            elif key == "cpil":
+                f.tags[key] = bool(int(values[0]))
+            elif key.startswith("----:"):
+                f.tags[key] = [MP4FreeForm(str(v).encode("utf-8")) for v in values]
+            else:
+                f.tags[key] = [str(v) for v in values]
+        f.save()
+    else:
+        raise ValueError(f"Unknown tag format {tag_format!r}")
+    return None
+
+
 PICTURE_TYPES = {
     0: "Other", 1: "File icon", 2: "Other file icon", 3: "Front cover", 4: "Back cover",
     5: "Leaflet page", 6: "Media", 7: "Lead artist", 8: "Artist", 9: "Conductor",
@@ -171,6 +214,8 @@ def handle(request):
         return read(request["path"])
     if op == "front_cover":
         return front_cover(request["path"])
+    if op == "write":
+        return write(request["path"], request["tag_format"], request["set"], request["delete"])
     raise ValueError(f"Unknown op {op!r}")
 
 
