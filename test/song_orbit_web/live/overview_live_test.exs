@@ -43,13 +43,14 @@ defmodule SongOrbitWeb.OverviewLiveTest do
         pictures: [%{"type" => "Front cover"}]
       })
 
-      insert_file!(root, "Low/02 Breaking Glass.mp3", %{
-        format: :mp3,
-        inspection_error: "Bad",
-        snapshot_error: "Not a FLAC, MP3 or MP4 file"
-      })
+      unreadable =
+        insert_file!(root, "Low/02 Breaking Glass.mp3", %{
+          format: :mp3,
+          inspection_error: "Bad",
+          snapshot_error: "Not a FLAC, MP3 or MP4 file"
+        })
 
-      insert_file!(root, "Low/03 Gone.flac", %{missing_since: DateTime.utc_now(:second)})
+      gone = insert_file!(root, "Low/03 Gone.flac", %{missing_since: DateTime.utc_now(:second)})
 
       Repo.insert!(%Scan{
         storage_root_id: root.id,
@@ -74,6 +75,15 @@ defmodule SongOrbitWeb.OverviewLiveTest do
 
       assert has_element?(view, ~s(#attention-missing a[href="/library/files?filter=missing"]))
       assert has_element?(view, "#attention-unreadable", "1")
+
+      assert has_element?(
+               view,
+               ~s(#attention-unreadable a[href="/library/files/#{unreadable.id}"]),
+               "Low/02 Breaking Glass.mp3"
+             )
+
+      assert has_element?(view, ~s(#attention-missing a[href="/library/files/#{gone.id}"]))
+      refute has_element?(view, "#attention-missing", "more")
       assert has_element?(view, "#attention-scan-problems", "4")
       refute has_element?(view, "#attention-scan-problems a[href]")
 
@@ -84,6 +94,21 @@ defmodule SongOrbitWeb.OverviewLiveTest do
              )
 
       assert has_element?(view, "#library-health", "1 of 2")
+    end
+
+    test "lists the first few files of each problem, then how many more", %{conn: conn} do
+      root = Repo.insert!(%StorageRoot{name: "NAS", path: "/music"})
+
+      for n <- 1..5 do
+        insert_file!(root, "Spawn/0#{n}.m4a", %{missing_since: DateTime.utc_now(:second)})
+      end
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#attention-missing", "Spawn/01.m4a")
+      assert has_element?(view, "#attention-missing", "Spawn/03.m4a")
+      refute has_element?(view, "#attention-missing", "Spawn/04.m4a")
+      assert has_element?(view, "#attention-missing", "and 2 more")
     end
 
     test "shows unbuilt sections in the sidebar, disabled", %{conn: conn} do
