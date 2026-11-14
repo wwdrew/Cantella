@@ -5,7 +5,7 @@ defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
   import Phoenix.LiveViewTest
   import SongOrbit.AudioFixtures
 
-  alias SongOrbit.{Library, Repo}
+  alias SongOrbit.{GatedStorageCheck, Library, Repo}
   alias SongOrbit.Library.StorageRoot
 
   @moduletag :tmp_dir
@@ -80,12 +80,115 @@ defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
       assert Repo.reload!(root).name == "NAS"
 
       view |> element("#remove-#{root.id}") |> render_click()
-      refute Repo.reload(root)
+      assert Repo.reload!(root).detached_at
       refute has_element?(view, "#roots-#{root.id}")
+      assert has_element?(view, "#removed-#{root.id}", "NAS")
+    end
 
-      # The folder check started on page load mustn't bring it back.
+    test "a folder check finishing after removal doesn't bring the root back", %{
+      conn: conn,
+      tmp_dir: dir,
+      scope: scope
+    } do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      GatedStorageCheck.hold(root.path)
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      checker = GatedStorageCheck.await_check(root.path)
+
+      # Removed while its check is still running; the check is cancelled.
+      view |> element("#remove-#{root.id}") |> render_click()
+      GatedStorageCheck.release(checker)
       render_async(view)
+
       refute has_element?(view, "#roots-#{root.id}")
+    end
+
+    test "a folder check finishing after a rename shows the new name", %{
+      conn: conn,
+      tmp_dir: dir,
+      scope: scope
+    } do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      GatedStorageCheck.hold(root.path)
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      checker = GatedStorageCheck.await_check(root.path)
+
+      {:ok, _} = Library.rename_storage_root(scope, root, %{name: "NAS"})
+      GatedStorageCheck.release(checker)
+      render_async(view)
+
+      assert has_element?(view, "#roots-#{root.id}", "NAS")
+      refute has_element?(view, "#roots-#{root.id}", "Music")
+    end
+
+    test "keeps up with changes made in another session", %{
+      conn: conn,
+      tmp_dir: dir,
+      scope: scope
+    } do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      {:ok, _} = Library.rename_storage_root(scope, root, %{name: "NAS"})
+      assert has_element?(view, "#roots-#{root.id}", "NAS")
+
+      {:ok, _} = Library.remove_storage_root(scope, root)
+      refute has_element?(view, "#roots-#{root.id}")
+      assert has_element?(view, "#removed-#{root.id}")
+    end
+
+    test "acting on a root another session removed is harmless", %{
+      conn: conn,
+      tmp_dir: dir,
+      scope: scope
+    } do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      # Simulates a click that was already on its way.
+      {:ok, _} = Library.remove_storage_root(scope, root)
+      render_click(view, "remove", %{"id" => root.id})
+      assert render_click(view, "scan", %{"id" => root.id}) =~ "That Storage Root was removed"
+      refute has_element?(view, "#roots-#{root.id}")
+    end
+
+    test "forgets a removed root only when its name is typed", %{
+      conn: conn,
+      tmp_dir: dir,
+      scope: scope
+    } do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, _} = Library.remove_storage_root(scope, root)
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      assert view |> form("#forget-#{root.id}", name: "music") |> render_submit() =~
+               "exactly to forget it"
+
+      assert Repo.reload(root)
+
+      view |> form("#forget-#{root.id}", name: "Music") |> render_submit()
+      refute Repo.reload(root)
+      refute has_element?(view, "#removed-roots")
+    end
+
+    test "adding a removed root's folder again re-attaches it and scans", %{
+      conn: conn,
+      tmp_dir: dir,
+      scope: scope
+    } do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, _} = Library.remove_storage_root(scope, root)
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      html =
+        view
+        |> form("#new-root-form", storage_root: %{name: "Music again", path: dir})
+        |> render_submit()
+
+      assert html =~ "Re-attached Music again"
+      assert has_element?(view, "#roots-#{root.id}", "Music again")
+      refute has_element?(view, "#removed-roots")
+      assert_enqueued(worker: SongOrbit.Library.ScanWorker, args: %{storage_root_id: root.id})
     end
   end
 

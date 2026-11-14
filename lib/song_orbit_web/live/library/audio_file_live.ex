@@ -229,6 +229,9 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
   defp version_text(%{kind: :audio_reviewed} = v),
     do: "Audio change accepted by #{v.details["by"]}"
 
+  defp version_text(%{kind: :missing, details: %{"reason" => "storage_root_removed"}}),
+    do: "Its Storage Root was removed. History kept."
+
   defp version_text(%{kind: :missing}), do: "A Scan couldn't find it"
   defp version_text(%{kind: :found}), do: "Found again"
 

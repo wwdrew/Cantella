@@ -12,6 +12,8 @@ defmodule SongOrbit.Library.StorageRoot do
     field :path, :string
     # Minutes between scheduled Scans; nil means never (ADR-0004).
     field :rescan_interval, :integer, default: 360
+    # Set when the root is removed; its files keep their history.
+    field :detached_at, :utc_datetime
 
     timestamps(type: :utc_datetime)
   end
