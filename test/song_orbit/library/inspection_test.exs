@@ -78,4 +78,71 @@ defmodule SongOrbit.Library.InspectionTest do
     assert file!(root, "changed.flac").tags["title"] == ["After"]
     assert File.exists?(same)
   end
+
+  describe "baseline Tag Snapshots" do
+    alias SongOrbit.TagSnapshots
+    alias SongOrbit.TagSnapshots.SkeletonStore
+
+    test "are taken on first sight, outside the Storage Root", %{admin: admin, root: root} do
+      path =
+        audio_file!(Path.join(root.path, "Low/01 Speed of Life.flac"), tags: %{title: "Speed"})
+
+      original = File.read!(path)
+      scan_and_inspect!(admin, root)
+
+      file = file!(root, "Low/01 Speed of Life.flac")
+      assert file.file_hash == :crypto.hash(:sha256, original)
+      assert byte_size(file.audio_hash) == 32
+      refute file.snapshot_error
+
+      baseline = TagSnapshots.get_baseline(file)
+      assert %{container: :flac, file_hash: hash, audio_hash: audio} = baseline
+      assert hash == file.file_hash and audio == file.audio_hash
+      assert File.exists?(SkeletonStore.path(baseline.skeleton_hash))
+      refute String.starts_with?(SkeletonStore.root(), root.path)
+      assert File.ls!(root.path) |> Enum.sort() == ["Low"]
+    end
+
+    test "survive later tag edits, and restore the original", %{admin: admin, root: root} do
+      path = audio_file!(Path.join(root.path, "low.mp3"), tags: %{title: "Before"})
+      original = File.read!(path)
+      scan_and_inspect!(admin, root)
+      baseline = TagSnapshots.get_baseline(file!(root, "low.mp3"))
+
+      edit_tags!(path, %{"title" => "After"})
+      File.touch!(path, System.os_time(:second) + 60)
+      scan_and_inspect!(admin, root)
+
+      file = file!(root, "low.mp3")
+      assert file.audio_hash == baseline.audio_hash
+      refute file.file_hash == baseline.file_hash
+      assert TagSnapshots.get_baseline(file) == baseline
+
+      assert :ok = TagSnapshots.restore(baseline, path, path)
+      assert File.read!(path) == original
+    end
+
+    test "record why a file has none", %{admin: admin, root: root} do
+      File.write!(Path.join(root.path, "broken.flac"), "not audio at all")
+      scan_and_inspect!(admin, root)
+
+      file = file!(root, "broken.flac")
+      assert file.snapshot_error == "Not a FLAC, MP3 or MP4 file"
+      refute TagSnapshots.get_baseline(file)
+    end
+
+    test "are taken for files read before snapshots existed", %{admin: admin, root: root} do
+      audio_file!(Path.join(root.path, "old.flac"))
+      scan_and_inspect!(admin, root)
+      file = file!(root, "old.flac")
+      Repo.delete!(TagSnapshots.get_baseline(file))
+      Repo.update!(Ecto.Changeset.change(file, audio_hash: nil, file_hash: nil))
+
+      Library.start_inspection(root)
+      Oban.drain_queue(queue: :inspect)
+
+      assert file!(root, "old.flac").audio_hash
+      assert TagSnapshots.get_baseline(file)
+    end
+  end
 end

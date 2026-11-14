@@ -39,6 +39,9 @@ npm-debug.log
 # Local test music library; never commit audio.
 /examples/
 
+# App data (Tag Snapshots) for dev and test.
+/data/
+
 .DS_Store
 
 # Python venv for the mutagen tag reader (mix setup creates it)

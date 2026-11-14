@@ -1,7 +1,7 @@
 defmodule SongOrbitWeb.Library.AudioFileLive do
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.Library
+  alias SongOrbit.{Library, TagSnapshots}
   alias SongOrbitWeb.Format
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
@@ -11,7 +11,10 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     case Library.get_audio_file(socket.assigns.current_scope, id) do
       {:ok, file} ->
         {:ok,
-         socket |> assign(:page_title, Path.basename(file.relative_path)) |> assign(:file, file)}
+         socket
+         |> assign(:page_title, Path.basename(file.relative_path))
+         |> assign(:file, file)
+         |> assign(:baseline, TagSnapshots.get_baseline(file))}
 
       {:error, _} ->
         {:ok,
@@ -57,6 +60,36 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
           <.fact label="Size">{Format.size(@file.size)}</.fact>
           <.fact label="Modified">{Format.datetime(@file.mtime)}</.fact>
         </dl>
+      </section>
+
+      <section id="snapshots" class="rounded-lg border border-base-300 p-4">
+        <h2 class="mb-3 font-semibold">Tag Snapshots</h2>
+        <div :if={@baseline} id="baseline" class="text-sm">
+          <p>
+            <.icon name="hero-shield-check" class="size-4 text-success" />
+            Baseline taken {Format.datetime(@baseline.inserted_at)}. The file as SongOrbit first found
+            it can be restored byte for byte.
+          </p>
+          <dl class="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-3">
+            <.fact label="Snapshot size">{Format.size(@baseline.skeleton_size)}</.fact>
+            <.fact label="Audio Payload hash">
+              <span class="font-mono text-xs">{short_hash(@baseline.audio_hash)}</span>
+            </.fact>
+            <.fact label="Audio since then">
+              {if @file.audio_hash == @baseline.audio_hash, do: "Unchanged", else: "Changed"}
+            </.fact>
+          </dl>
+        </div>
+        <p :if={!@baseline && @file.snapshot_error} id="no-snapshot" class="text-sm text-warning">
+          No Tag Snapshot: {@file.snapshot_error}. SongOrbit won't change this file's tags.
+        </p>
+        <p
+          :if={!@baseline && !@file.snapshot_error}
+          id="snapshot-pending"
+          class="text-sm text-base-content/70"
+        >
+          Not taken yet. It's taken when the file's details are read.
+        </p>
       </section>
 
       <section id="tags" class="rounded-lg border border-base-300 p-4">
@@ -116,4 +149,6 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
   defp channels(1), do: "Mono"
   defp channels(2), do: "Stereo"
   defp channels(n), do: "#{n} channels"
+
+  defp short_hash(hash), do: hash |> Base.encode16(case: :lower) |> binary_part(0, 16)
 end
