@@ -36,8 +36,12 @@ Where a catalogue value came from: imported from embedded tags, supplied by a me
 _Avoid_: Source (alone)
 
 **Duplicate**:
-Two or more Audio Files holding the same Track, such as the same album in FLAC and MP3 or an accidental copy. A Recording appearing on several Releases is not a Duplicate.
+Two or more Audio Files holding the same Track in the same format and quality, such as an accidental second copy of a FLAC. Something to tidy up. A Recording appearing on several Releases is not a Duplicate.
 _Avoid_: Shared recording (as a synonym)
+
+**Copy**:
+An Audio File holding a Track that is also held in a different format or quality, such as an M4A converted for a phone alongside the FLAC, or a hi-res download alongside a CD rip. Usually deliberate, so shown but not flagged as a problem.
+_Avoid_: Duplicate (for a different format)
 
 ### Files and history
 

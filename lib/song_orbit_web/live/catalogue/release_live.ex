@@ -4,6 +4,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.CatalogueComponents
 
   alias SongOrbit.Catalogue
+  alias SongOrbit.Library.FileType
   alias SongOrbitWeb.Format
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
@@ -16,6 +17,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
          socket
          |> assign(:page_title, release.title)
          |> assign(:release, release)
+         |> assign(:copies, Catalogue.copies(release))
          |> assign(:discs, Enum.group_by(release.tracks, & &1.disc_number) |> Enum.sort())}
 
       {:error, _} ->
@@ -62,6 +64,28 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         </div>
       </div>
 
+      <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
+        <li
+          :for={copy <- @copies}
+          data-format={copy.type.format}
+          class={[
+            "rounded-box border px-3 py-1.5 text-xs",
+            if(copy.tracks < length(@release.tracks),
+              do: "border-warning/50 bg-warning/5",
+              else: "border-base-300"
+            )
+          ]}
+        >
+          <span class="font-semibold">{Format.file_type(copy.type)}</span>
+          <span class="text-base-content/70">
+            · {copy.tracks} of {length(@release.tracks)} tracks
+          </span>
+          <span class="font-mono text-base-content/60" title={Enum.join(copy.folders, "\n")}>
+            · {hd(copy.folders)}<span :if={length(copy.folders) > 1}> +{length(copy.folders) - 1}</span>
+          </span>
+        </li>
+      </ul>
+
       <section :for={{disc, tracks} <- @discs} id={"disc-#{disc}"} class="space-y-1">
         <h2 :if={length(@discs) > 1} class="pt-2 text-sm font-semibold text-base-content/70">
           Disc {disc}
@@ -87,20 +111,20 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
               </p>
             </div>
             <span
-              :if={length(present(track.audio_files)) > 1}
+              :if={Catalogue.duplicate?(track)}
               class="badge badge-warning badge-sm"
-              title="More than one file holds this track"
+              title="Held more than once in the same format and quality"
             >
               Duplicate
             </span>
             <span class="flex shrink-0 gap-1">
               <.link
-                :for={file <- track.audio_files}
+                :for={file <- best_first(track.audio_files)}
                 navigate={~p"/library/files/#{file.id}"}
                 class={["badge badge-sm badge-ghost", file.missing_since && "line-through opacity-60"]}
                 title={file.relative_path}
               >
-                {Format.format(file.format)}
+                {Format.file_type(FileType.of(file))}
               </.link>
             </span>
             <span class="w-12 shrink-0 text-right tabular-nums text-base-content/60">
@@ -113,7 +137,17 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     """
   end
 
-  defp present(files), do: Enum.reject(files, & &1.missing_since)
+  # Present files best first, then missing ones.
+  defp best_first(files) do
+    order =
+      files
+      |> Enum.map(&{FileType.of(&1), &1.bitrate})
+      |> FileType.sort()
+      |> Enum.with_index()
+      |> Map.new()
+
+    Enum.sort_by(files, &{&1.missing_since != nil, order[FileType.of(&1)]})
+  end
 
   defp total_length(tracks) do
     tracks |> Enum.map(&(&1.recording.length_ms || 0)) |> Enum.sum()

@@ -103,7 +103,7 @@ defmodule SongOrbitWeb.Catalogue.BrowseTest do
     assert has_element?(view, ~s(#recently-added .file-types li[data-format="flac"]))
   end
 
-  test "a Release lists its tracks and flags Duplicates", %{conn: conn, low: low} do
+  test "a Release lists its tracks, with a Copy in another format", %{conn: conn, low: low} do
     {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
     assert has_element?(view, "h1", "Low")
     assert has_element?(view, "#release-artist", "David Bowie")
@@ -111,9 +111,36 @@ defmodule SongOrbitWeb.Catalogue.BrowseTest do
     [_one, two] =
       Repo.all(from t in Track, where: t.release_id == ^low.id, order_by: t.track_number)
 
-    assert has_element?(view, "#track-#{two.id}", "Duplicate")
-    assert has_element?(view, "#track-#{two.id} a", "MP3")
+    # FLAC and MP3 of the same track are Copies: shown, not flagged.
+    refute has_element?(view, "#track-#{two.id}", "Duplicate")
+    assert view |> element("#track-#{two.id}") |> render() =~ ~r/FLAC.*MP3/s
     assert has_element?(view, "#track-#{two.id}", "3:05")
+
+    assert has_element?(view, ~s(#copies [data-format="flac"]), "2 of 2 tracks")
+    assert has_element?(view, ~s(#copies [data-format="mp3"]), "1 of 2 tracks")
+    assert has_element?(view, ~s(#copies [data-format="mp3"]), "mp3/Low")
+  end
+
+  test "the same track twice in the same format is a Duplicate", %{conn: conn, low: low} do
+    [one, _two] =
+      Repo.all(from t in Track, where: t.release_id == ^low.id, order_by: t.track_number)
+
+    [file] = Repo.all(from f in AudioFile, where: f.track_id == ^one.id)
+
+    Repo.insert!(%AudioFile{
+      file
+      | id: nil,
+        relative_path: "Low (copy)/01.flac",
+        file_hash: nil,
+        audio_hash: nil
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
+    assert has_element?(view, "#track-#{one.id}", "Duplicate")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "#attention-duplicates", "2")
+    refute has_element?(view, "#attention-duplicates", "mp3")
   end
 
   test "an Artist shows their Releases and what else they appear on", %{conn: conn, bowie: bowie} do

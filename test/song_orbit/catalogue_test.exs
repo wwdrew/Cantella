@@ -5,7 +5,7 @@ defmodule SongOrbit.CatalogueTest do
 
   alias SongOrbit.Catalogue
   alias SongOrbit.Catalogue.{Artist, FieldProvenance, Recording, Release, TagFields, Track}
-  alias SongOrbit.Library.{AudioFile, StorageRoot}
+  alias SongOrbit.Library.{AudioFile, FileType, StorageRoot}
 
   setup do
     %{root: Repo.insert!(%StorageRoot{name: "Music", path: "/music"})}
@@ -351,9 +351,9 @@ defmodule SongOrbit.CatalogueTest do
 
     # The missing M4A doesn't count.
     assert release.file_types == [
-             %{format: :flac, resolution: {24, 96_000}},
-             %{format: :flac, resolution: nil},
-             %{format: :mp3, resolution: nil}
+             %FileType{format: :flac, lossless: true, resolution: {24, 96_000}},
+             %FileType{format: :flac, lossless: true, resolution: {16, 44_100}},
+             %FileType{format: :mp3, lossless: false, resolution: nil}
            ]
 
     assert {:ok, %{file_types: [_, _, _]}} = Catalogue.get_release(viewer, release.id)
