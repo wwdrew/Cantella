@@ -19,7 +19,7 @@ defmodule SongOrbit.TagSnapshots do
   @chunk 1024 * 1024
 
   @type capture :: %{
-          container: :flac | :mp3 | :mp4,
+          container: :flac | :mp3 | :mp4 | :ogg,
           file_size: non_neg_integer(),
           file_hash: binary(),
           audio_hash: binary(),

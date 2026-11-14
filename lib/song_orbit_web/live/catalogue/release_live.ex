@@ -34,6 +34,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         <.cover
           hash={@release.artwork_hash}
           alt={@release.title}
+          file_types={@release.file_types}
           class="w-48 shrink-0 shadow-lg sm:w-56"
         />
         <div class="min-w-0 space-y-1">
