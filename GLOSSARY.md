@@ -18,6 +18,13 @@ _Avoid_: Album (when meaning a specific edition)
 A Recording's position on a Release: disc number, track number and the title as printed there.
 _Avoid_: Song, file
 
+**Compilation**:
+A Release whose Tracks are by different artists, such as a soundtrack or a various-artists collection. Without an album artist it is credited to Various Artists.
+
+**Provenance**:
+Where a catalogue value came from: imported from embedded tags, supplied by a metadata provider, or edited by a User.
+_Avoid_: Source (alone)
+
 **Duplicate**:
 Two or more Audio Files holding the same Track, such as the same album in FLAC and MP3 or an accidental copy. A Recording appearing on several Releases is not a Duplicate.
 _Avoid_: Shared recording (as a synonym)

@@ -1,0 +1,422 @@
+defmodule SongOrbit.Catalogue do
+  @moduledoc """
+  Artists, Releases, Recordings and Tracks, built from embedded tags.
+
+  How files are grouped:
+
+    * **Release:** by MusicBrainz release ID, or else by album artist, album
+      title and year. A compilation with no album artist belongs to
+      "Various Artists". Discs are part of one Release.
+    * **Track:** by disc and track number within its Release (or title when
+      there's no number). Two Audio Files on one Track are a Duplicate.
+    * **Recording:** one per Track, unless Tracks carry the same MusicBrainz
+      recording ID (ADR-0003). Never merged on tag text.
+
+  Rebuilding is idempotent: a file whose tags changed moves to its new
+  place, and anything left with no files is removed.
+  """
+
+  import Ecto.Query
+
+  alias SongOrbit.{Activity, Authorization, Repo}
+  alias SongOrbit.Accounts.Scope
+  alias SongOrbit.Catalogue.{Artist, CatalogueWorker, FieldProvenance, Recording, Release}
+  alias SongOrbit.Catalogue.{TagFields, Track}
+  alias SongOrbit.Library.{AudioFile, StorageRoot}
+
+  @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
+
+  @doc "Queues cataloguing the root's Audio Files that need it."
+  def start_cataloguing(%StorageRoot{} = root) do
+    {:ok, _job} =
+      %{storage_root_id: root.id}
+      |> CatalogueWorker.new(meta: %{label: "Update catalogue · #{root.name}"})
+      |> Oban.insert()
+
+    Activity.broadcast_change()
+    :ok
+  end
+
+  @doc """
+  Catalogues every read Audio File in the root that hasn't been catalogued
+  since it was last read, then removes catalogue entries left without files.
+  """
+  def perform_cataloguing(root_id, on_progress \\ fn _done, _total -> :ok end) do
+    ids =
+      Repo.all(
+        from f in AudioFile,
+          where:
+            f.storage_root_id == ^root_id and is_nil(f.catalogued_at) and
+              not is_nil(f.inspected_at),
+          order_by: f.relative_path,
+          select: f.id
+      )
+
+    total = length(ids)
+    on_progress.(0, total)
+
+    ids
+    |> Enum.chunk_every(200)
+    |> Enum.reduce(0, fn chunk, done ->
+      Repo.all(from f in AudioFile, where: f.id in ^chunk)
+      |> Enum.each(&catalogue_file!/1)
+
+      done = done + length(chunk)
+      on_progress.(done, total)
+      done
+    end)
+
+    remove_orphans!()
+    :ok
+  end
+
+  @doc "Places one Audio File in the catalogue from its tags."
+  def catalogue_file!(%AudioFile{} = file) do
+    fields = TagFields.extract(file.tags)
+
+    {:ok, file} =
+      Repo.transact(fn ->
+        artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
+        {track, recording, provenance} = place(file, fields, artist)
+
+        file =
+          file
+          |> Ecto.Changeset.change(
+            track_id: track && track.id,
+            recording_id: recording.id,
+            catalogued_at: DateTime.utc_now(:second)
+          )
+          |> Repo.update!()
+
+        record_provenance!(file, provenance)
+        {:ok, file}
+      end)
+
+    file
+  end
+
+  # Files without an album tag get a Recording but no Track or Release.
+  defp place(file, %{album: nil} = fields, artist) do
+    recording = recording!(fields, artist, file, own_recording(file))
+    {nil, recording, recording_provenance(recording)}
+  end
+
+  defp place(file, fields, artist) do
+    album_artist = album_artist!(fields, artist)
+    release = release!(fields, album_artist)
+    {existing, attrs} = track_position(release, fields, artist, file)
+
+    reusable =
+      (existing &&
+         Repo.one(
+           from r in Recording, where: r.id == ^existing.recording_id and is_nil(r.musicbrainz_id)
+         )) || own_recording(file)
+
+    recording = recording!(fields, artist, file, reusable)
+
+    track =
+      upsert!(
+        existing || struct(Track, Map.take(attrs, [:release_id, :position_key])),
+        Map.put(attrs, :recording_id, recording.id)
+      )
+
+    provenance =
+      artist_provenance(album_artist) ++
+        [
+          {"release", release.id, "title", release.title},
+          {"release", release.id, "date", release.date},
+          {"release", release.id, "compilation", to_string(release.compilation)},
+          {"release", release.id, "musicbrainz_id", release.musicbrainz_id},
+          {"track", track.id, "title", track.title},
+          {"track", track.id, "disc_number", to_string(track.disc_number)},
+          {"track", track.id, "track_number", track.track_number && to_string(track.track_number)}
+        ] ++ recording_provenance(recording)
+
+    {track, recording, provenance ++ artist_provenance(artist)}
+  end
+
+  ## Artists
+
+  defp album_artist!(fields, artist) do
+    cond do
+      various?(fields.album_artist) or (fields.compilation and is_nil(fields.album_artist)) ->
+        artist!("Various Artists", @various_artists_mbid, nil)
+
+      fields.album_artist ->
+        artist!(fields.album_artist, fields.album_artist_mbid, fields.album_artist_sort)
+
+      true ->
+        artist
+    end
+  end
+
+  defp various?(nil), do: false
+  defp various?(name), do: key(name) in ["various artists", "various", "va"]
+
+  # By MusicBrainz ID when known, adopting a same-named artist without one;
+  # otherwise by name.
+  defp artist!(name, mbid, sort_name) do
+    name_key = key(name)
+
+    existing =
+      if mbid do
+        Repo.one(from a in Artist, where: a.musicbrainz_id == ^mbid) ||
+          Repo.one(from a in Artist, where: a.name_key == ^name_key and is_nil(a.musicbrainz_id))
+      else
+        Repo.one(from a in Artist, where: a.name_key == ^name_key and is_nil(a.musicbrainz_id)) ||
+          Repo.one(
+            from a in Artist, where: a.name_key == ^name_key, order_by: a.inserted_at, limit: 1
+          )
+      end
+
+    changes = %{name: name, name_key: name_key}
+    changes = if sort_name, do: Map.put(changes, :sort_name, sort_name), else: changes
+    changes = if mbid, do: Map.put(changes, :musicbrainz_id, mbid), else: changes
+
+    upsert!(existing || %Artist{}, changes)
+  end
+
+  ## Releases and Tracks
+
+  defp release!(fields, album_artist) do
+    grouping_key =
+      if fields.release_mbid,
+        do: "mb:#{fields.release_mbid}",
+        else: "tags:#{album_artist && album_artist.name_key}|#{key(fields.album)}|#{fields.year}"
+
+    existing = Repo.one(from r in Release, where: r.grouping_key == ^grouping_key)
+
+    upsert!(existing || %Release{grouping_key: grouping_key}, %{
+      title: fields.album,
+      artist_id: album_artist && album_artist.id,
+      date: fields.date,
+      year: fields.year,
+      compilation: fields.compilation or various?(album_artist && album_artist.name),
+      musicbrainz_id: fields.release_mbid
+    })
+  end
+
+  # The Track at this file's position on the Release, if there is one yet,
+  # and what it should hold.
+  defp track_position(release, fields, artist, file) do
+    title = fields.title || Path.rootname(Path.basename(file.relative_path))
+
+    position_key =
+      if fields.track_number,
+        do: "#{fields.disc_number}:#{fields.track_number}",
+        else: "#{fields.disc_number}:#{key(title)}"
+
+    existing =
+      Repo.one(
+        from t in Track, where: t.release_id == ^release.id and t.position_key == ^position_key
+      )
+
+    {existing,
+     %{
+       release_id: release.id,
+       position_key: position_key,
+       title: title,
+       artist_id: artist && artist.id,
+       disc_number: fields.disc_number,
+       track_number: fields.track_number
+     }}
+  end
+
+  ## Recordings
+
+  # The file's current Recording, if it can follow the file to a new place:
+  # not MusicBrainz-identified, and no other file's Track relies on it.
+  defp own_recording(%AudioFile{recording_id: nil}), do: nil
+
+  defp own_recording(file) do
+    Repo.one(
+      from r in Recording,
+        as: :r,
+        where:
+          r.id == ^file.recording_id and is_nil(r.musicbrainz_id) and
+            not exists(
+              from t in Track,
+                join: f in AudioFile,
+                on: f.track_id == t.id,
+                where: t.recording_id == parent_as(:r).id and f.id != ^file.id
+            )
+    )
+  end
+
+  # A MusicBrainz recording ID joins Tracks to one Recording. Otherwise the
+  # Track (or file) keeps its own, unless that one is MusicBrainz-identified
+  # and this file no longer says so.
+  defp recording!(fields, artist, file, reusable) do
+    changes = %{
+      title: fields.title || Path.rootname(Path.basename(file.relative_path)),
+      artist_id: artist && artist.id,
+      length_ms: file.duration_ms
+    }
+
+    if mbid = fields.recording_mbid do
+      existing = Repo.one(from r in Recording, where: r.musicbrainz_id == ^mbid)
+      upsert!(existing || %Recording{musicbrainz_id: mbid}, changes)
+    else
+      upsert!(reusable || %Recording{}, changes)
+    end
+  end
+
+  ## Provenance
+
+  defp artist_provenance(nil), do: []
+
+  defp artist_provenance(artist) do
+    [
+      {"artist", artist.id, "name", artist.name},
+      {"artist", artist.id, "sort_name", artist.sort_name},
+      {"artist", artist.id, "musicbrainz_id", artist.musicbrainz_id}
+    ]
+  end
+
+  defp recording_provenance(recording) do
+    [
+      {"recording", recording.id, "title", recording.title},
+      {"recording", recording.id, "length_ms",
+       recording.length_ms && to_string(recording.length_ms)},
+      {"recording", recording.id, "musicbrainz_id", recording.musicbrainz_id}
+    ]
+  end
+
+  # Every value here was imported from this file's tags. The previous value
+  # is kept when it changes.
+  defp record_provenance!(file, entries) do
+    now = DateTime.utc_now(:second)
+
+    rows =
+      for {type, id, field, value} <- Enum.uniq(entries), value != nil do
+        %{
+          id: Ecto.UUID.generate(),
+          subject_type: type,
+          subject_id: id,
+          field: field,
+          source: "imported",
+          audio_file_id: file.id,
+          value: value,
+          inserted_at: now,
+          updated_at: now
+        }
+      end
+
+    Repo.insert_all(FieldProvenance, rows,
+      conflict_target: [:subject_type, :subject_id, :field],
+      on_conflict:
+        from(p in FieldProvenance,
+          update: [
+            set: [
+              previous_value:
+                fragment(
+                  "CASE WHEN ? IS DISTINCT FROM EXCLUDED.value THEN ? ELSE ? END",
+                  p.value,
+                  p.value,
+                  p.previous_value
+                ),
+              value: fragment("EXCLUDED.value"),
+              source: fragment("EXCLUDED.source"),
+              audio_file_id: fragment("EXCLUDED.audio_file_id"),
+              updated_at: fragment("EXCLUDED.updated_at")
+            ]
+          ]
+        )
+    )
+  end
+
+  ## Cleaning up
+
+  @doc false
+  def remove_orphans! do
+    Repo.delete_all(
+      from t in Track,
+        as: :t,
+        where: not exists(from f in AudioFile, where: f.track_id == parent_as(:t).id)
+    )
+
+    Repo.delete_all(
+      from r in Recording,
+        as: :r,
+        where:
+          not exists(from t in Track, where: t.recording_id == parent_as(:r).id) and
+            not exists(from f in AudioFile, where: f.recording_id == parent_as(:r).id)
+    )
+
+    Repo.delete_all(
+      from r in Release,
+        as: :r,
+        where: not exists(from t in Track, where: t.release_id == parent_as(:r).id)
+    )
+
+    Repo.delete_all(
+      from a in Artist,
+        as: :a,
+        where:
+          not exists(from r in Release, where: r.artist_id == parent_as(:a).id) and
+            not exists(from t in Track, where: t.artist_id == parent_as(:a).id) and
+            not exists(from r in Recording, where: r.artist_id == parent_as(:a).id)
+    )
+
+    for {type, schema} <- [
+          {"artist", Artist},
+          {"release", Release},
+          {"recording", Recording},
+          {"track", Track}
+        ] do
+      Repo.delete_all(
+        from p in FieldProvenance,
+          as: :p,
+          where:
+            p.subject_type == ^type and
+              not exists(from s in schema, where: s.id == parent_as(:p).subject_id)
+      )
+    end
+
+    :ok
+  end
+
+  ## Reading
+
+  @doc "How much the catalogue holds."
+  def stats(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok,
+       %{
+         tracks: Repo.aggregate(Track, :count),
+         releases: Repo.aggregate(Release, :count),
+         artists:
+           Repo.aggregate(
+             from(a in Artist,
+               as: :a,
+               where:
+                 exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
+                   exists(from t in Track, where: t.artist_id == parent_as(:a).id)
+             ),
+             :count
+           )
+       }}
+    end
+  end
+
+  @doc "The Track an Audio File is on, with its Release and artists, or nil."
+  def track_for(%AudioFile{track_id: nil}), do: nil
+
+  def track_for(%AudioFile{track_id: id}) do
+    Repo.one(from t in Track, where: t.id == ^id, preload: [:artist, release: :artist])
+  end
+
+  defp upsert!(struct, changes) do
+    struct |> Ecto.Changeset.change(changes) |> Repo.insert_or_update!()
+  end
+
+  defp key(nil), do: ""
+
+  defp key(text) do
+    text
+    |> String.normalize(:nfc)
+    |> String.downcase()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+end

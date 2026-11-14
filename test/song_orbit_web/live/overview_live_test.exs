@@ -29,7 +29,7 @@ defmodule SongOrbitWeb.OverviewLiveTest do
     test "says there's nothing to see in an empty library", %{conn: conn, user: user} do
       {:ok, view, html} = live(conn, ~p"/")
       assert html =~ user.username
-      assert has_element?(view, "#stat-audio-files", "0")
+      assert has_element?(view, "#stat-tracks", "0")
       assert has_element?(view, "#needs-attention", "Nothing needs your attention")
       assert has_element?(view, "#library-activity", "No Storage Roots yet")
       refute has_element?(view, "#library-activity a", "Add one")
@@ -62,8 +62,8 @@ defmodule SongOrbitWeb.OverviewLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/")
 
-      assert has_element?(view, "#stat-audio-files", "2")
-      assert has_element?(view, "#stat-playing-time", "8 min")
+      assert has_element?(view, "#health-audio-files", "2 in 1 Storage Root")
+      assert has_element?(view, "#health-playing-time", "8 min")
       assert has_element?(view, "#stat-storage", "60.0 MB")
       assert has_element?(view, "#needs-attention", "7 items")
 
