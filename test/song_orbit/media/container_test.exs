@@ -118,10 +118,58 @@ defmodule SongOrbit.Media.ContainerTest do
     end
   end
 
+  describe "Ogg" do
+    for ext <- ["ogg", "opus"] do
+      test "#{ext}: the audio is the page bodies after the header pages", %{tmp_dir: dir} do
+        path = audio_file!(Path.join(dir, "a.#{unquote(ext)}"), tags: %{title: "Low"}, seconds: 3)
+        {:ok, split} = Container.split(path, :ogg)
+        bin = File.read!(path)
+
+        assert split.container == :ogg
+
+        # Many audio pages, each body preceded by its own page header.
+        audio = for {:audio, off, len} <- split.segments, do: {off, len}
+        assert length(audio) > 3
+
+        for {off, _len} <- audio do
+          before = Enum.find(split.segments, &match?({:meta, o, l} when o + l == off, &1))
+          {:meta, header_off, _} = before
+          assert binary_part(bin, header_off, 4) == "OggS"
+        end
+
+        # The tags are in the skeleton, not the audio.
+        assert %{meta: meta, audio: audio_bytes} = parts(path, :ogg)
+        assert meta =~ "Low"
+        refute audio_bytes =~ "OggS"
+      end
+    end
+
+    test "a page running past the end is an error", %{tmp_dir: dir} do
+      path = Path.join(dir, "cut.ogg")
+      bin = File.read!(audio_file!(Path.join(dir, "a.ogg"), seconds: 1))
+      File.write!(path, binary_part(bin, 0, byte_size(bin) - 10))
+      assert {:error, "Ogg pages are damaged"} = Container.split(path, :ogg)
+    end
+
+    test "only Vorbis and Opus streams are split", %{tmp_dir: dir} do
+      path = Path.join(dir, "flac.oga")
+
+      {_, 0} =
+        System.cmd(
+          "ffmpeg",
+          ~w(-nostdin -v error -y -f lavfi -i anullsrc=r=8000:cl=mono:d=0.05 -c:a flac -f ogg) ++
+            [path],
+          stderr_to_stdout: true
+        )
+
+      assert {:error, "Only Ogg Vorbis and Opus are supported"} = Container.split(path, :ogg)
+    end
+  end
+
   test "names what it can't split", %{tmp_dir: dir} do
     path = Path.join(dir, "fake.flac")
     File.write!(path, "not audio at all")
-    assert {:error, "Not a FLAC, MP3 or MP4 file"} = Container.split(path, :flac)
+    assert {:error, "Not a FLAC, MP3, MP4 or Ogg file"} = Container.split(path, :flac)
 
     assert {:error, "Can't be opened (enoent)"} =
              Container.split(Path.join(dir, "nope.mp3"), :mp3)

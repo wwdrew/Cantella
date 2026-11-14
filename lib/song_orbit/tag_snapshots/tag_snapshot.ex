@@ -11,7 +11,7 @@ defmodule SongOrbit.TagSnapshots.TagSnapshot do
     # :baseline is the first sight of a file; :tags_changed and
     # :audio_changed are taken when a rescan finds the file changed.
     field :kind, Ecto.Enum, values: [:baseline, :tags_changed, :audio_changed]
-    field :container, Ecto.Enum, values: [:flac, :mp3, :mp4]
+    field :container, Ecto.Enum, values: [:flac, :mp3, :mp4, :ogg]
 
     # The file as it was: restoring must reproduce exactly these bytes.
     field :file_size, :integer

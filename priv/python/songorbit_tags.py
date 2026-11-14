@@ -18,7 +18,8 @@ import struct
 import sys
 
 import mutagen
-from mutagen.flac import FLAC
+from mutagen.flac import FLAC, Picture
+from mutagen.ogg import OggFileType
 from mutagen.id3 import ID3
 from mutagen.mp4 import MP4, MP4Cover
 
@@ -65,14 +66,29 @@ def read_id3(tags):
     return "ID3v2.%d" % tags.version[1], out, pictures
 
 
+def vorbis_pictures(f):
+    """FLAC keeps pictures in blocks; Ogg in base64 METADATA_BLOCK_PICTURE comments."""
+    if isinstance(f, FLAC):
+        return f.pictures
+    found = []
+    for key, value in f.tags or []:
+        if key.lower() == "metadata_block_picture":
+            try:
+                found.append(Picture(base64.b64decode(value)))
+            except Exception:
+                pass
+    return found
+
+
 def read_vorbis(f):
     out = {}
     # Iterate the raw (key, value) pairs: keeps each value and the key's case.
     for key, value in f.tags or []:
-        out.setdefault(clean(key), []).append(clean(value))
+        if key.lower() != "metadata_block_picture":
+            out.setdefault(clean(key), []).append(clean(value))
     pictures = [
         picture(PICTURE_TYPES.get(p.type, str(p.type)), p.mime, p.data, p.desc, p.width, p.height)
-        for p in getattr(f, "pictures", [])
+        for p in vorbis_pictures(f)
     ]
     return "Vorbis comments", out, pictures
 
@@ -103,7 +119,7 @@ def read(path):
     f = mutagen.File(path)
     if f is None:
         raise ValueError("Not a recognised audio file")
-    if isinstance(f, FLAC):
+    if isinstance(f, (FLAC, OggFileType)):
         tag_format, tags, pictures = read_vorbis(f)
     elif isinstance(f, MP4):
         tag_format, tags, pictures = read_mp4(f.tags)
@@ -124,8 +140,8 @@ def front_cover(path):
     if f is None:
         raise ValueError("Not a recognised audio file")
     found = []  # (is_front, mime, data)
-    if isinstance(f, FLAC):
-        found = [(p.type == 3, p.mime, p.data) for p in f.pictures]
+    if isinstance(f, (FLAC, OggFileType)):
+        found = [(p.type == 3, p.mime, p.data) for p in vorbis_pictures(f)]
     elif isinstance(f, MP4):
         for value in (f.tags or {}).get("covr", []):
             mime = "image/png" if value.imageformat == MP4Cover.FORMAT_PNG else "image/jpeg"

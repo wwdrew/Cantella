@@ -20,6 +20,11 @@ defmodule SongOrbit.Catalogue.Release do
 
     has_many :tracks, SongOrbit.Catalogue.Track
 
+    # The kinds of Audio File present for this Release, best first, e.g.
+    # [%{format: :flac, resolution: {24, 96_000}}, %{format: :mp3, resolution: nil}].
+    # Resolution is only kept for FLAC above or below CD quality.
+    field :file_types, {:array, :map}, virtual: true, default: []
+
     timestamps(type: :utc_datetime)
   end
 end

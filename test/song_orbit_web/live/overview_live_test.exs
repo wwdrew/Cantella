@@ -47,7 +47,7 @@ defmodule SongOrbitWeb.OverviewLiveTest do
         insert_file!(root, "Low/02 Breaking Glass.mp3", %{
           format: :mp3,
           inspection_error: "Bad",
-          snapshot_error: "Not a FLAC, MP3 or MP4 file"
+          snapshot_error: "Not a FLAC, MP3, MP4 or Ogg file"
         })
 
       gone = insert_file!(root, "Low/03 Gone.flac", %{missing_since: DateTime.utc_now(:second)})

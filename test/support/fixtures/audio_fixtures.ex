@@ -2,12 +2,13 @@ defmodule SongOrbit.AudioFixtures do
   @moduledoc "Tiny generated audio files, so no real music goes in the repo."
 
   @doc """
-  Writes 50ms of silence to `path`, in the format its extension names.
+  Writes silence to `path`, in the format its extension names.
 
   Options:
     * `:tags` - a map of ffmpeg metadata, e.g. `%{title: "Speed of Life"}`
     * `:cover` - embed a 16×16 PNG front cover (MP3 only)
     * `:args` - extra ffmpeg output options, e.g. `~w(-movflags +faststart)`
+    * `:seconds` - how long (default 0.05)
   """
   def audio_file!(path, opts \\ []) do
     File.mkdir_p!(Path.dirname(path))
@@ -27,8 +28,11 @@ defmodule SongOrbit.AudioFixtures do
       end
 
     args =
-      ~w(-nostdin -v error -y -f lavfi -i anullsrc=r=8000:cl=mono:d=0.05) ++
-        inputs ++ mapping ++ metadata ++ Keyword.get(opts, :args, []) ++ ["-f", muxer(path), path]
+      ~w(-nostdin -v error -y -f lavfi -i) ++
+        ["anullsrc=r=8000:cl=mono:d=#{Keyword.get(opts, :seconds, 0.05)}"] ++
+        inputs ++
+        mapping ++
+        codec(path) ++ metadata ++ Keyword.get(opts, :args, []) ++ ["-f", muxer(path), path]
 
     {_, 0} = System.cmd("ffmpeg", args, stderr_to_stdout: true)
     path
@@ -77,6 +81,18 @@ defmodule SongOrbit.AudioFixtures do
       ".flac" -> "flac"
       ".mp3" -> "mp3"
       ".m4a" -> "ipod"
+      ".ogg" -> "ogg"
+      ".opus" -> "opus"
+    end
+  end
+
+  # ffmpeg's own Vorbis encoder is in every build, but stereo-only and
+  # marked experimental.
+  defp codec(path) do
+    case path |> Path.extname() |> String.downcase() do
+      ".ogg" -> ~w(-c:a vorbis -strict -2 -ac 2)
+      ".opus" -> ~w(-c:a libopus)
+      _ -> []
     end
   end
 end

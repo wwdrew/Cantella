@@ -80,6 +80,29 @@ defmodule SongOrbitWeb.Catalogue.BrowseTest do
     assert has_element?(view, ~s(#nav-releases[aria-current="page"]))
   end
 
+  test "every Release cover carries a badge per file type", %{conn: conn, low: low, bowie: bowie} do
+    card = ~s(#releases a[href="/releases/#{low.id}"])
+
+    {:ok, view, _html} = live(conn, ~p"/releases")
+    assert has_element?(view, ~s(#{card} .file-types li[data-format="flac"]), "FLAC")
+    assert has_element?(view, ~s(#{card} .file-types li[data-format="mp3"]), "MP3")
+
+    # Best first: the first badge sits furthest right.
+    assert view |> element(card) |> render() =~ ~r/FLAC.*MP3/s
+
+    {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
+    assert has_element?(view, ~s(.file-types li[data-format="mp3"]))
+
+    {:ok, view, _html} = live(conn, ~p"/artists/#{bowie.id}")
+    assert has_element?(view, ~s(#artist-releases .file-types li[data-format="flac"]))
+
+    {:ok, view, _html} = live(conn, ~p"/search?q=low")
+    assert has_element?(view, ~s(#release-results .file-types li[data-format="mp3"]))
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, ~s(#recently-added .file-types li[data-format="flac"]))
+  end
+
   test "a Release lists its tracks and flags Duplicates", %{conn: conn, low: low} do
     {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
     assert has_element?(view, "h1", "Low")

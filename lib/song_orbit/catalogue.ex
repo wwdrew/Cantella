@@ -423,7 +423,7 @@ defmodule SongOrbit.Catalogue do
           ],
           preload: [artist: a]
 
-      {:ok, paginate(query, opts)}
+      {:ok, query |> paginate(opts) |> Map.update!(:entries, &with_file_types/1)}
     end
   end
 
@@ -436,7 +436,8 @@ defmodule SongOrbit.Catalogue do
            order_by: [desc: r.inserted_at, asc: r.title],
            limit: ^limit,
            preload: :artist
-       )}
+       )
+       |> with_file_types()}
     end
   end
 
@@ -454,6 +455,7 @@ defmodule SongOrbit.Catalogue do
             audio_files: ^from(f in AudioFile, order_by: f.relative_path)
           ]
 
+      [release] = with_file_types([release])
       {:ok, Repo.preload(release, [:artist, tracks: tracks_query])}
     else
       {:error, :unauthorized} = error -> error
@@ -514,7 +516,12 @@ defmodule SongOrbit.Catalogue do
             preload: :artist
         )
 
-      {:ok, %{artist: artist, releases: releases, appears_on: appears_on}}
+      {:ok,
+       %{
+         artist: artist,
+         releases: with_file_types(releases),
+         appears_on: with_file_types(appears_on)
+       }}
     else
       {:error, :unauthorized} = error -> error
       _ -> {:error, :not_found}
@@ -537,7 +544,12 @@ defmodule SongOrbit.Catalogue do
          %{
            artists: Repo.all(Artist |> matching(:name, text) |> limit(^limit)),
            releases:
-             Repo.all(Release |> matching(:title, text) |> limit(^limit) |> preload(:artist)),
+             Release
+             |> matching(:title, text)
+             |> limit(^limit)
+             |> preload(:artist)
+             |> Repo.all()
+             |> with_file_types(),
            tracks:
              Repo.all(
                Track
@@ -567,6 +579,51 @@ defmodule SongOrbit.Catalogue do
         asc: field(x, ^field)
       ]
   end
+
+  @format_order [:flac, :m4a, :mp3, :ogg, :opus]
+  @cd_quality {16, 44_100}
+
+  # Fills each Release's file_types from its Audio Files that are present.
+  defp with_file_types([]), do: []
+
+  defp with_file_types(releases) do
+    ids = Enum.map(releases, & &1.id)
+
+    by_release =
+      Repo.all(
+        from f in AudioFile,
+          join: t in Track,
+          on: f.track_id == t.id,
+          where: t.release_id in ^ids and is_nil(f.missing_since),
+          distinct: true,
+          select: {t.release_id, f.format, f.bit_depth, f.sample_rate}
+      )
+      |> Enum.group_by(&elem(&1, 0), fn {_id, format, depth, rate} ->
+        %{format: format, resolution: resolution(format, depth, rate)}
+      end)
+
+    Enum.map(releases, fn release ->
+      types =
+        by_release
+        |> Map.get(release.id, [])
+        |> Enum.uniq()
+        |> Enum.sort_by(fn %{format: format, resolution: res} ->
+          {Enum.find_index(@format_order, &(&1 == format)), res == nil, invert(res)}
+        end)
+
+      %{release | file_types: types}
+    end)
+  end
+
+  defp resolution(:flac, depth, rate) when is_integer(depth) and is_integer(rate) do
+    if {depth, rate} == @cd_quality, do: nil, else: {depth, rate}
+  end
+
+  defp resolution(_format, _depth, _rate), do: nil
+
+  # Higher resolutions sort first.
+  defp invert(nil), do: nil
+  defp invert({depth, rate}), do: {-depth, -rate}
 
   defp paginate(query, opts) do
     per_page = Keyword.get(opts, :per_page, 48)

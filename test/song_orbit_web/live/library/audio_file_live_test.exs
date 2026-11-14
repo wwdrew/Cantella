@@ -109,7 +109,7 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
     end
 
     test "says why there isn't one", %{conn: conn} do
-      file = file!(snapshot_error: "Not a FLAC, MP3 or MP4 file")
+      file = file!(snapshot_error: "Not a FLAC, MP3, MP4 or Ogg file")
       {:ok, view, _html} = live(conn, ~p"/library/files/#{file.id}")
       assert has_element?(view, "#no-snapshot", "won't change this file's tags")
     end
