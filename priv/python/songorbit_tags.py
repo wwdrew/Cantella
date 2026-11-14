@@ -1,0 +1,158 @@
+"""SongOrbit's tag reader (ADR-0002).
+
+Long-lived: reads requests from stdin and writes responses to stdout, each
+a JSON object framed by a 4-byte big-endian length (Erlang {packet, 4}).
+
+Requests:  {"op": "ping"}  |  {"op": "read", "path": "..."}
+Responses: {"ok": true, "result": ...}  |  {"ok": false, "error": "..."}
+
+Tags are keyed as mutagen reports them. Every value is a list of strings;
+pictures are summarised separately, never sent as bytes.
+"""
+
+import json
+import os
+import struct
+import sys
+
+import mutagen
+from mutagen.flac import FLAC
+from mutagen.id3 import ID3
+from mutagen.mp4 import MP4, MP4Cover
+
+
+def clean(value):
+    # Postgres JSON can't hold NUL, and lone surrogates aren't valid UTF-8.
+    return str(value).replace("\x00", "").encode("utf-8", "replace").decode("utf-8")
+
+
+def picture(kind, mime, data, description="", width=None, height=None):
+    return {
+        "type": kind,
+        "mime": mime,
+        "description": clean(description),
+        "size": len(data),
+        "width": width or None,
+        "height": height or None,
+    }
+
+
+def id3_values(frame):
+    if hasattr(frame, "text"):
+        text = frame.text if isinstance(frame.text, list) else [frame.text]
+        return [clean(t) for t in text]
+    if hasattr(frame, "url"):
+        return [clean(frame.url)]
+    if hasattr(frame, "data"):
+        try:
+            return [clean(frame.data.decode("utf-8"))]
+        except UnicodeDecodeError:
+            return [f"<{len(frame.data)} bytes>"]
+    if hasattr(frame, "rating"):
+        return [str(frame.rating)]
+    return [clean(frame)]
+
+
+def read_id3(tags):
+    out, pictures = {}, []
+    for frame in tags.values():
+        if frame.FrameID == "APIC":
+            pictures.append(picture(PICTURE_TYPES.get(frame.type, str(frame.type)), frame.mime, frame.data, frame.desc))
+        else:
+            out.setdefault(clean(frame.HashKey), []).extend(id3_values(frame))
+    return "ID3v2.%d" % tags.version[1], out, pictures
+
+
+def read_vorbis(f):
+    out = {}
+    # Iterate the raw (key, value) pairs: keeps each value and the key's case.
+    for key, value in f.tags or []:
+        out.setdefault(clean(key), []).append(clean(value))
+    pictures = [
+        picture(PICTURE_TYPES.get(p.type, str(p.type)), p.mime, p.data, p.desc, p.width, p.height)
+        for p in getattr(f, "pictures", [])
+    ]
+    return "Vorbis comments", out, pictures
+
+
+def mp4_value(value):
+    if isinstance(value, tuple):
+        return "/".join(str(v) for v in value if v) or "0"
+    if isinstance(value, bool):
+        return "1" if value else "0"
+    if isinstance(value, bytes):
+        return clean(value.decode("utf-8", "replace"))
+    return clean(value)
+
+
+def read_mp4(tags):
+    out, pictures = {}, []
+    for key, values in (tags or {}).items():
+        for value in values if isinstance(values, list) else [values]:
+            if isinstance(value, MP4Cover):
+                mime = "image/png" if value.imageformat == MP4Cover.FORMAT_PNG else "image/jpeg"
+                pictures.append(picture("Front cover", mime, value))
+            else:
+                out.setdefault(clean(key), []).append(mp4_value(value))
+    return "MP4", out, pictures
+
+
+def read(path):
+    f = mutagen.File(path)
+    if f is None:
+        raise ValueError("Not a recognised audio file")
+    if isinstance(f, FLAC):
+        tag_format, tags, pictures = read_vorbis(f)
+    elif isinstance(f, MP4):
+        tag_format, tags, pictures = read_mp4(f.tags)
+    elif isinstance(f.tags, ID3):
+        tag_format, tags, pictures = read_id3(f.tags)
+    elif f.tags is None:
+        tag_format, tags, pictures = None, {}, []
+    else:
+        tag_format, tags, pictures = type(f.tags).__name__, {}, []
+        for key, value in f.tags.items():
+            tags.setdefault(clean(key), []).append(clean(value))
+    return {"tag_format": tag_format if tags or pictures else None, "tags": tags, "pictures": pictures}
+
+
+PICTURE_TYPES = {
+    0: "Other", 1: "File icon", 2: "Other file icon", 3: "Front cover", 4: "Back cover",
+    5: "Leaflet page", 6: "Media", 7: "Lead artist", 8: "Artist", 9: "Conductor",
+    10: "Band", 11: "Composer", 12: "Lyricist", 13: "Recording location",
+    14: "During recording", 15: "During performance", 16: "Screen capture",
+    17: "Bright coloured fish", 18: "Illustration", 19: "Band logo", 20: "Publisher logo",
+}
+
+
+def handle(request):
+    op = request.get("op")
+    if op == "ping":
+        return {"mutagen": mutagen.version_string}
+    if op == "read":
+        return read(request["path"])
+    raise ValueError(f"Unknown op {op!r}")
+
+
+def main():
+    stdin, stdout = sys.stdin.buffer, sys.stdout.buffer
+    while True:
+        header = stdin.read(4)
+        if len(header) < 4:
+            return
+        (length,) = struct.unpack(">I", header)
+        try:
+            response = {"ok": True, "result": handle(json.loads(stdin.read(length)))}
+        except Exception as e:  # noqa: BLE001 — any failure is reported, never fatal
+            response = {"ok": False, "error": clean(e) or type(e).__name__}
+        data = json.dumps(response).encode("utf-8")
+        stdout.write(struct.pack(">I", len(data)) + data)
+        stdout.flush()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except BrokenPipeError:
+        # SongOrbit closed the port (shutdown or timeout); nothing to report.
+        os._exit(0)
