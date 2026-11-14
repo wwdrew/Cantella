@@ -77,6 +77,17 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
             <span :if={@track.release.year}>({@track.release.year})</span>
           </span>
         </:subtitle>
+        <:actions :if={
+          Authorization.can?(@current_scope, :edit_library) and is_nil(@file.missing_since)
+        }>
+          <.link
+            navigate={~p"/library/files/#{@file.id}/revert"}
+            id="revert-file"
+            class="btn btn-sm btn-ghost"
+          >
+            <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
+          </.link>
+        </:actions>
       </.header>
 
       <div :if={@file.missing_since} id="file-missing" class="alert alert-warning text-sm">

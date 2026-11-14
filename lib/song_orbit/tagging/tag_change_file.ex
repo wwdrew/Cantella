@@ -20,6 +20,8 @@ defmodule SongOrbit.Tagging.TagChangeFile do
     field :fields, :map
     # field => value as edited (see Tagging.Pending)
     field :changes, :map, default: %{}
+    # field => the file's value before this change
+    field :previous, :map, default: %{}
     # %{"set" => %{key => [values]}, "delete" => [keys]}
     field :instructions, :map
 
@@ -30,6 +32,8 @@ defmodule SongOrbit.Tagging.TagChangeFile do
     field :error, :string
     belongs_to :before_snapshot, SongOrbit.TagSnapshots.TagSnapshot
     belongs_to :after_snapshot, SongOrbit.TagSnapshots.TagSnapshot
+    # Set when the change puts the file back to a Tag Snapshot, byte for byte.
+    belongs_to :restore_snapshot, SongOrbit.TagSnapshots.TagSnapshot
 
     timestamps(type: :utc_datetime_usec)
   end
