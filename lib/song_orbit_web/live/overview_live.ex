@@ -6,7 +6,8 @@ defmodule SongOrbitWeb.OverviewLive do
   use SongOrbitWeb, :live_view
 
   alias SongOrbit.{Activity, Authorization, Catalogue, Library}
-  alias SongOrbit.Library.AudioFile
+  import SongOrbitWeb.CatalogueComponents
+
   alias SongOrbitWeb.Format
 
   @impl true
@@ -31,6 +32,7 @@ defmodule SongOrbitWeb.OverviewLive do
     if Authorization.can?(scope, :view_library) do
       {:ok, overview} = Library.overview(scope)
       {:ok, catalogue} = Catalogue.stats(scope)
+      {:ok, recent_releases} = Catalogue.recent_releases(scope, 6)
       {:ok, roots} = Library.list_storage_roots(scope)
       {:ok, scans} = Library.latest_scans(scope)
       latest = Enum.map(roots, &{&1, scans[&1.id]})
@@ -39,6 +41,7 @@ defmodule SongOrbitWeb.OverviewLive do
       assign(socket,
         overview: overview,
         catalogue: catalogue,
+        recent_releases: recent_releases,
         latest_scans: latest,
         scan_problems: Enum.sum(problems)
       )
@@ -206,25 +209,21 @@ defmodule SongOrbitWeb.OverviewLive do
           </dl>
         </.panel>
 
-        <.panel id="recently-added" title="Recently added">
-          <p :if={@overview.recent == []} class="text-sm text-base-content/60">
-            Nothing yet.
-          </p>
-          <ul class="divide-y divide-base-300">
-            <li :for={file <- @overview.recent} class="py-2">
-              <.link navigate={~p"/library/files/#{file.id}"} class="group block min-w-0">
-                <p class="truncate font-medium group-hover:underline">
-                  {AudioFile.tag(file, :title) || Path.basename(file.relative_path)}
-                </p>
-                <p class="truncate text-xs text-base-content/60">
-                  {AudioFile.tag(file, :artist) || file.storage_root.name} · {Format.format(
-                    file.format
-                  )}
-                </p>
-              </.link>
-            </li>
-          </ul>
-        </.panel>
+        <section
+          id="recently-added"
+          class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-12"
+        >
+          <div class="mb-3 flex items-center justify-between">
+            <h2 class="font-semibold">Recently added</h2>
+            <.link navigate={~p"/releases"} class="text-sm text-base-content/60 hover:underline">
+              All Releases →
+            </.link>
+          </div>
+          <p :if={@recent_releases == []} class="text-sm text-base-content/60">Nothing yet.</p>
+          <.cover_grid id="recent-releases">
+            <.release_card :for={release <- @recent_releases} release={release} />
+          </.cover_grid>
+        </section>
       </div>
     </Layouts.app>
     """

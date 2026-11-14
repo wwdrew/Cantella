@@ -25,6 +25,17 @@ defmodule SongOrbit.Media.Mutagen do
     end
   end
 
+  @doc "The embedded front cover (else the first picture), or nil if there are none."
+  @spec front_cover(GenServer.server(), String.t()) ::
+          {:ok, %{mime: String.t(), data: binary()} | nil} | {:error, String.t()}
+  def front_cover(server \\ __MODULE__, path) do
+    case request(server, %{op: "front_cover", path: path}) do
+      {:ok, nil} -> {:ok, nil}
+      {:ok, %{"mime" => mime, "data" => data}} -> {:ok, %{mime: mime, data: Base.decode64!(data)}}
+      {:error, _} = error -> error
+    end
+  end
+
   @doc "The mutagen version, proving the reader starts. Used by the image check in CI."
   def version(server \\ __MODULE__) do
     with {:ok, %{"mutagen" => version}} <- request(server, %{op: "ping"}), do: {:ok, version}

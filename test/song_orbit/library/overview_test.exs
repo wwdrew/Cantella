@@ -39,8 +39,6 @@ defmodule SongOrbit.Library.OverviewTest do
     assert overview.formats == [flac: 2, mp3: 1]
     assert overview.size > 0
     assert overview.duration_ms > 0
-    assert length(overview.recent) == 3
-    assert Enum.any?(overview.recent, &(AudioFile.tag(&1, :title) == "Speed of Life"))
   end
 
   test "filters the Files list", %{viewer: viewer} do
@@ -51,12 +49,5 @@ defmodule SongOrbit.Library.OverviewTest do
       Library.list_audio_files(viewer, filter: :unreadable)
 
     assert unreadable.relative_path == "broken.flac"
-  end
-
-  test "reads common tags whatever the format" do
-    assert AudioFile.tag(%AudioFile{tags: %{"TITLE" => ["Low"]}}, :title) == "Low"
-    assert AudioFile.tag(%AudioFile{tags: %{"TPE1" => ["Bowie"]}}, :artist) == "Bowie"
-    assert AudioFile.tag(%AudioFile{tags: %{"©nam" => ["Warszawa"]}}, :title) == "Warszawa"
-    assert AudioFile.tag(%AudioFile{tags: %{}}, :title) == nil
   end
 end

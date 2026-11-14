@@ -20,7 +20,16 @@ defmodule SongOrbit.Catalogue do
 
   alias SongOrbit.{Activity, Authorization, Repo}
   alias SongOrbit.Accounts.Scope
-  alias SongOrbit.Catalogue.{Artist, CatalogueWorker, FieldProvenance, Recording, Release}
+
+  alias SongOrbit.Catalogue.{
+    Artist,
+    Artwork,
+    CatalogueWorker,
+    FieldProvenance,
+    Recording,
+    Release
+  }
+
   alias SongOrbit.Catalogue.{TagFields, Track}
   alias SongOrbit.Library.{AudioFile, StorageRoot}
 
@@ -67,6 +76,7 @@ defmodule SongOrbit.Catalogue do
     end)
 
     remove_orphans!()
+    Artwork.refresh_pending()
     :ok
   end
 
@@ -192,7 +202,8 @@ defmodule SongOrbit.Catalogue do
       date: fields.date,
       year: fields.year,
       compilation: fields.compilation or various?(album_artist && album_artist.name),
-      musicbrainz_id: fields.release_mbid
+      musicbrainz_id: fields.release_mbid,
+      artwork_checked_at: nil
     })
   end
 
@@ -396,6 +407,184 @@ defmodule SongOrbit.Catalogue do
              :count
            )
        }}
+    end
+  end
+
+  @doc "A page of Releases, by album artist then year."
+  def list_releases(%Scope{} = scope, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      query =
+        from r in Release,
+          left_join: a in assoc(r, :artist),
+          order_by: [
+            fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name),
+            r.year,
+            r.title
+          ],
+          preload: [artist: a]
+
+      {:ok, paginate(query, opts)}
+    end
+  end
+
+  @doc "The most recently catalogued Releases."
+  def recent_releases(%Scope{} = scope, limit) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok,
+       Repo.all(
+         from r in Release,
+           order_by: [desc: r.inserted_at, asc: r.title],
+           limit: ^limit,
+           preload: :artist
+       )}
+    end
+  end
+
+  @doc "A Release with its Tracks in order, each with its artist, Recording and Audio Files."
+  def get_release(%Scope{} = scope, id) do
+    with :ok <- Authorization.authorize(scope, :view_library),
+         {:ok, id} <- cast_id(id),
+         %Release{} = release <- Repo.get(Release, id) do
+      tracks_query =
+        from t in Track,
+          order_by: [t.disc_number, t.track_number, t.title],
+          preload: [
+            :artist,
+            :recording,
+            audio_files: ^from(f in AudioFile, order_by: f.relative_path)
+          ]
+
+      {:ok, Repo.preload(release, [:artist, tracks: tracks_query])}
+    else
+      {:error, :unauthorized} = error -> error
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc "A page of Artists who have Releases or Tracks, by sort name."
+  def list_artists(%Scope{} = scope, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      query =
+        from a in Artist,
+          as: :a,
+          where:
+            exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
+              exists(from t in Track, where: t.artist_id == parent_as(:a).id),
+          order_by: fragment("lower(coalesce(?, ?))", a.sort_name, a.name),
+          select: %{
+            artist: a,
+            releases:
+              subquery(from r in Release, where: r.artist_id == parent_as(:a).id, select: count()),
+            artwork_hash:
+              subquery(
+                from r in Release,
+                  where: r.artist_id == parent_as(:a).id and not is_nil(r.artwork_hash),
+                  order_by: [desc: r.year],
+                  limit: 1,
+                  select: r.artwork_hash
+              )
+          }
+
+      {:ok, paginate(query, opts)}
+    end
+  end
+
+  @doc """
+  An Artist with their Releases (as album artist), and the other Releases
+  they appear on, such as compilations.
+  """
+  def get_artist(%Scope{} = scope, id) do
+    with :ok <- Authorization.authorize(scope, :view_library),
+         {:ok, id} <- cast_id(id),
+         %Artist{} = artist <- Repo.get(Artist, id) do
+      releases =
+        Repo.all(from r in Release, where: r.artist_id == ^id, order_by: [r.year, r.title])
+
+      appears_on =
+        Repo.all(
+          from r in Release,
+            as: :r,
+            where:
+              (r.artist_id != ^id or is_nil(r.artist_id)) and
+                exists(
+                  from t in Track,
+                    where: t.release_id == parent_as(:r).id and t.artist_id == ^id
+                ),
+            order_by: [r.year, r.title],
+            preload: :artist
+        )
+
+      {:ok, %{artist: artist, releases: releases, appears_on: appears_on}}
+    else
+      {:error, :unauthorized} = error -> error
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc """
+  Artists, Releases and Tracks matching `text`: by substring, full-text
+  words, or trigram word similarity (looser than pg_trgm's default 0.6, so
+  "bowei" finds Bowie). Best first.
+  """
+  def search(%Scope{} = scope, text, limit \\ 10) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      text = String.trim(text)
+
+      if String.length(text) < 2 do
+        {:ok, %{artists: [], releases: [], tracks: []}}
+      else
+        {:ok,
+         %{
+           artists: Repo.all(Artist |> matching(:name, text) |> limit(^limit)),
+           releases:
+             Repo.all(Release |> matching(:title, text) |> limit(^limit) |> preload(:artist)),
+           tracks:
+             Repo.all(
+               Track
+               |> matching(:title, text)
+               |> limit(^limit)
+               |> preload([:artist, :release])
+             )
+         }}
+      end
+    end
+  end
+
+  defp matching(query, field, text) do
+    contains = "%" <> String.replace(text, ~w(\\ % _), &("\\" <> &1)) <> "%"
+
+    from x in query,
+      where:
+        ilike(field(x, ^field), ^contains) or
+          fragment(
+            "to_tsvector('simple', ?) @@ plainto_tsquery('simple', ?)",
+            field(x, ^field),
+            ^text
+          ) or
+          fragment("word_similarity(?, ?) > 0.45", ^text, field(x, ^field)),
+      order_by: [
+        desc: fragment("word_similarity(?, ?)", ^text, field(x, ^field)),
+        asc: field(x, ^field)
+      ]
+  end
+
+  defp paginate(query, opts) do
+    per_page = Keyword.get(opts, :per_page, 48)
+
+    total =
+      Repo.aggregate(exclude(query, :select) |> exclude(:order_by) |> exclude(:preload), :count)
+
+    total_pages = max(div(total + per_page - 1, per_page), 1)
+    page = opts |> Keyword.get(:page, 1) |> max(1) |> min(total_pages)
+
+    entries = Repo.all(query |> offset(^((page - 1) * per_page)) |> limit(^per_page))
+    %{entries: entries, page: page, total_pages: total_pages, total: total}
+  end
+
+  defp cast_id(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> {:ok, id}
+      :error -> :error
     end
   end
 

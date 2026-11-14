@@ -1,0 +1,150 @@
+defmodule SongOrbitWeb.Catalogue.BrowseTest do
+  use SongOrbitWeb.ConnCase, async: true
+
+  import Ecto.Query
+  import Phoenix.LiveViewTest
+
+  alias SongOrbit.{Catalogue, Repo}
+  alias SongOrbit.Catalogue.{Artist, Release, Track}
+  alias SongOrbit.Library.{AudioFile, StorageRoot}
+
+  setup :log_in_viewer
+
+  setup do
+    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music"})
+
+    file = fn path, format, tags ->
+      Repo.insert!(%AudioFile{
+        storage_root_id: root.id,
+        relative_path: path,
+        format: format,
+        size: 1,
+        mtime: DateTime.utc_now(:second),
+        last_seen_at: DateTime.utc_now(),
+        inspected_at: DateTime.utc_now(:second),
+        duration_ms: 185_000,
+        tags: Map.new(tags, fn {k, v} -> {k, [v]} end)
+      })
+    end
+
+    low = %{"ARTIST" => "David Bowie", "ALBUM" => "Low", "DATE" => "1977"}
+
+    file.(
+      "Low/01.flac",
+      :flac,
+      Map.merge(low, %{"TRACKNUMBER" => "1", "TITLE" => "Speed of Life"})
+    )
+
+    file.(
+      "Low/02.flac",
+      :flac,
+      Map.merge(low, %{"TRACKNUMBER" => "2", "TITLE" => "Breaking Glass"})
+    )
+
+    file.(
+      "mp3/Low/02.mp3",
+      :mp3,
+      Map.merge(low, %{"TRACKNUMBER" => "2", "TITLE" => "Breaking Glass"})
+    )
+
+    spawn = %{"ALBUM" => "Spawn The Album", "COMPILATION" => "1", "DATE" => "1997"}
+
+    file.(
+      "Spawn/01.flac",
+      :flac,
+      Map.merge(spawn, %{
+        "ARTIST" => "Filter & The Crystal Method",
+        "TRACKNUMBER" => "1",
+        "TITLE" => "(Can't You) Trip Like I Do"
+      })
+    )
+
+    file.(
+      "Spawn/02.flac",
+      :flac,
+      Map.merge(spawn, %{
+        "ARTIST" => "David Bowie",
+        "TRACKNUMBER" => "2",
+        "TITLE" => "I'm Afraid of Americans"
+      })
+    )
+
+    :ok = Catalogue.perform_cataloguing(root.id)
+    %{low: Repo.get_by!(Release, title: "Low"), bowie: Repo.get_by!(Artist, name: "David Bowie")}
+  end
+
+  test "Releases are a grid of covers", %{conn: conn, low: low} do
+    {:ok, view, _html} = live(conn, ~p"/releases")
+    assert has_element?(view, ~s(#releases a[href="/releases/#{low.id}"]), "Low")
+    assert has_element?(view, "#releases", "Various Artists")
+    assert has_element?(view, ~s(#nav-releases[aria-current="page"]))
+  end
+
+  test "a Release lists its tracks and flags Duplicates", %{conn: conn, low: low} do
+    {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
+    assert has_element?(view, "h1", "Low")
+    assert has_element?(view, "#release-artist", "David Bowie")
+
+    [_one, two] =
+      Repo.all(from t in Track, where: t.release_id == ^low.id, order_by: t.track_number)
+
+    assert has_element?(view, "#track-#{two.id}", "Duplicate")
+    assert has_element?(view, "#track-#{two.id} a", "MP3")
+    assert has_element?(view, "#track-#{two.id}", "3:05")
+  end
+
+  test "an Artist shows their Releases and what else they appear on", %{conn: conn, bowie: bowie} do
+    {:ok, view, _html} = live(conn, ~p"/artists/#{bowie.id}")
+    assert has_element?(view, "#artist-releases", "Low")
+    assert has_element?(view, "#appears-on", "Spawn The Album")
+
+    {:ok, view, _html} = live(conn, ~p"/artists")
+    assert has_element?(view, ~s(#artists a[href="/artists/#{bowie.id}"]), "1 Release")
+  end
+
+  test "search finds artists, releases and tracks, even misspelt", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/search?q=bowei")
+    assert has_element?(view, "#artist-results", "David Bowie")
+
+    view |> form("#search-form", q: "glass") |> render_change()
+    assert has_element?(view, "#track-results", "Breaking Glass")
+
+    view |> form("#search-form", q: "spawn") |> render_change()
+    assert has_element?(view, "#release-results", "Spawn The Album")
+
+    view |> form("#search-form", q: "zzzzqq") |> render_change()
+    assert has_element?(view, "#no-results")
+  end
+
+  test "unknown ids go back to the list", %{conn: conn} do
+    assert {:error, {:live_redirect, %{to: "/releases"}}} =
+             live(conn, ~p"/releases/#{Ecto.UUID.generate()}")
+
+    assert {:error, {:live_redirect, %{to: "/artists"}}} = live(conn, ~p"/artists/nope")
+  end
+
+  test "artwork is served only for stored hashes", %{conn: conn} do
+    hash = SongOrbit.Catalogue.Artwork.store(File.read!(cover!()))
+    conn = get(conn, ~p"/artwork/#{hash}")
+    assert response(conn, 200)
+    assert get_resp_header(conn, "content-type") == ["image/jpeg"]
+
+    assert response(get(build_conn(), ~p"/artwork/#{hash}"), 302)
+    assert response(get(conn, "/artwork/..%2F..%2Fetc%2Fpasswd"), 404)
+  end
+
+  defp cover! do
+    path =
+      Path.join(System.tmp_dir!(), "songorbit-cover-#{System.unique_integer([:positive])}.png")
+
+    {_, 0} =
+      System.cmd(
+        "ffmpeg",
+        ~w(-nostdin -v error -y -f lavfi -i color=c=red:s=32x32 -frames:v 1) ++ [path],
+        stderr_to_stdout: true
+      )
+
+    on_exit(fn -> File.rm(path) end)
+    path
+  end
+end
