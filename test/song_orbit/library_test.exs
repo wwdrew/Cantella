@@ -122,4 +122,28 @@ defmodule SongOrbit.LibraryTest do
       assert {:error, :unauthorized} = Library.list_directories(scope_fixture(:editor), dir)
     end
   end
+
+  describe "report_storage_access/0" do
+    import ExUnit.CaptureLog
+
+    test "warns about each Storage Root the app can't write, naming its user", %{dir: dir} do
+      File.mkdir_p!(Path.join(dir, "ok"))
+      File.mkdir_p!(Path.join(dir, "archive"))
+      File.chmod!(Path.join(dir, "archive"), 0o555)
+      on_exit(fn -> File.chmod(Path.join(dir, "archive"), 0o755) end)
+
+      Repo.insert!(%StorageRoot{name: "NAS", path: Path.join(dir, "ok")})
+      Repo.insert!(%StorageRoot{name: "Archive", path: Path.join(dir, "archive")})
+
+      log =
+        capture_log(fn ->
+          assert [{%StorageRoot{name: "Archive"}, :read_only}] = Library.report_storage_access()
+        end)
+
+      assert log =~ ~s(Storage Root "Archive")
+      assert log =~ "Not writable by the app"
+      assert log =~ ~r/Running as user \d+, group \d+/
+      refute log =~ "NAS"
+    end
+  end
 end

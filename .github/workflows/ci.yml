@@ -54,3 +54,12 @@ jobs:
         run: >-
           docker run --rm -e DATABASE_URL=ecto://u:p@localhost/db -e SECRET_KEY_BASE=$(openssl rand -hex 32)
           songorbit:ci bin/song_orbit eval 'IO.inspect({:ok, _} = SongOrbit.Media.Mutagen.self_test())'
+      - name: Runs as PUID:PGID and owns the data directory
+        run: |
+          out=$(docker run --rm -e PUID=1234 -e PGID=2345 songorbit:ci sh -c 'id -u; id -g; stat -c %u:%g /data')
+          echo "$out"
+          test "$out" = "$(printf '1234\n2345\n1234:2345')"
+      - name: compose.yml is valid
+        run: >-
+          NFS_SERVER=nas NFS_PATH=/music SECRET_KEY_BASE=x POSTGRES_PASSWORD=x COMPOSE_PROFILES=db
+          docker compose config -q
