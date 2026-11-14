@@ -67,16 +67,22 @@ defmodule SongOrbit.Catalogue do
     total = length(ids)
     on_progress.(0, total)
 
-    ids
-    |> Enum.chunk_every(200)
-    |> Enum.reduce(0, fn chunk, done ->
-      Repo.all(from f in AudioFile, where: f.id in ^chunk)
-      |> Enum.each(&catalogue_file!/1)
+    Process.put(:catalogue_folders, %{})
 
-      done = done + length(chunk)
-      on_progress.(done, total)
-      done
-    end)
+    try do
+      ids
+      |> Enum.chunk_every(200)
+      |> Enum.reduce(0, fn chunk, done ->
+        Repo.all(from f in AudioFile, where: f.id in ^chunk)
+        |> Enum.each(&catalogue_file!/1)
+
+        done = done + length(chunk)
+        on_progress.(done, total)
+        done
+      end)
+    after
+      Process.delete(:catalogue_folders)
+    end
 
     remove_orphans!()
     Artwork.refresh_pending()
@@ -115,7 +121,7 @@ defmodule SongOrbit.Catalogue do
   end
 
   defp place(file, fields, artist) do
-    album_artist = album_artist!(fields, artist)
+    album_artist = album_artist!(file, fields, artist)
     release = release!(fields, album_artist)
     {existing, attrs} = track_position(release, fields, artist, file)
 
@@ -150,17 +156,102 @@ defmodule SongOrbit.Catalogue do
 
   ## Artists
 
-  defp album_artist!(fields, artist) do
+  defp album_artist!(file, fields, artist) do
     cond do
       various?(fields.album_artist) or (fields.compilation and is_nil(fields.album_artist)) ->
-        artist!("Various Artists", @various_artists_mbid, nil)
+        various_artists!()
 
       fields.album_artist ->
         artist!(fields.album_artist, fields.album_artist_mbid, fields.album_artist_sort)
 
-      true ->
+      fields.release_mbid ->
         artist
+
+      true ->
+        folder_artist!(file, fields) || artist
     end
+  end
+
+  defp various_artists!, do: artist!("Various Artists", @various_artists_mbid, nil)
+
+  # Without an album artist tag, an album is credited to the artist on at
+  # least half of its tracks: those in its folder (disc folders count as
+  # one) with the same album and year. Ties go to the earlier track. With
+  # no such artist it's by Various Artists. So one "feat." track doesn't
+  # split an album, and FLAC and MP3 folders of it still group together.
+  defp folder_artist!(file, fields) do
+    credits =
+      file
+      |> album_folder_fields()
+      |> Enum.filter(
+        &(key(&1.album) == key(fields.album) and &1.year == fields.year and
+            is_nil(&1.album_artist) and not &1.compilation and is_nil(&1.release_mbid) and
+            &1.artist != nil)
+      )
+
+    case credits do
+      [] ->
+        nil
+
+      credits ->
+        # Most tracks first, then whoever comes first on the album.
+        top =
+          credits
+          |> Enum.group_by(&key(&1.artist))
+          |> Map.values()
+          |> Enum.min_by(fn tracks ->
+            {-length(tracks), Enum.min(Enum.map(tracks, &{&1.disc_number, &1.track_number || 0}))}
+          end)
+
+        if length(top) * 2 >= length(credits) do
+          first = hd(top)
+          artist!(first.artist, first.artist_mbid, first.artist_sort)
+        else
+          various_artists!()
+        end
+    end
+  end
+
+  @disc_folder ~r/^(cd|dis[ck])\s*\d+\b/i
+
+  # The tag fields of the present Audio Files in `file`'s album folder.
+  # Cached for the length of a cataloguing run, when there is one.
+  defp album_folder_fields(file) do
+    dir = album_folder(file.relative_path)
+    cache_key = {file.storage_root_id, dir}
+
+    case Process.get(:catalogue_folders) do
+      %{^cache_key => fields} ->
+        fields
+
+      cache ->
+        fields =
+          Repo.all(
+            from f in AudioFile,
+              where:
+                f.storage_root_id == ^file.storage_root_id and is_nil(f.missing_since) and
+                  fragment("? ~* ?", f.relative_path, ^folder_pattern(dir)),
+              select: f.tags
+          )
+          |> Enum.map(&TagFields.extract/1)
+
+        if cache, do: Process.put(:catalogue_folders, Map.put(cache, cache_key, fields))
+        fields
+    end
+  end
+
+  defp album_folder(relative_path) do
+    dir = Path.dirname(relative_path)
+
+    if dir != "." and Regex.match?(@disc_folder, Path.basename(dir)),
+      do: Path.dirname(dir),
+      else: dir
+  end
+
+  # Files directly in `dir`, or in a disc folder inside it.
+  defp folder_pattern(dir) do
+    prefix = if dir == ".", do: "", else: Regex.escape(dir) <> "/"
+    "^#{prefix}([^/]+|(cd|dis[ck]) *[0-9]+([^0-9a-z_][^/]*)?/[^/]+)$"
   end
 
   defp various?(nil), do: false
