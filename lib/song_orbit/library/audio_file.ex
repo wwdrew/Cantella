@@ -49,6 +49,12 @@ defmodule SongOrbit.Library.AudioFile do
 
     has_many :versions, SongOrbit.Library.AudioFileVersion
 
+    # The catalogue's view of this file, built from its tags. Cleared
+    # whenever the file is read again, so it is rebuilt.
+    belongs_to :track, SongOrbit.Catalogue.Track
+    belongs_to :recording, SongOrbit.Catalogue.Recording
+    field :catalogued_at, :utc_datetime
+
     timestamps(type: :utc_datetime)
   end
 
@@ -62,19 +68,6 @@ defmodule SongOrbit.Library.AudioFile do
     end
   end
 
-  # Where each tag format keeps common fields. Vorbis keys are matched
-  # case-insensitively; ID3 and MP4 keys are exact.
-  @tag_keys %{
-    title: ["title", "TIT2", "©nam"],
-    artist: ["artist", "TPE1", "©ART"]
-  }
-
   @doc "The first value of a common tag, whatever the tag format, or nil."
-  def tag(%__MODULE__{tags: tags}, field) do
-    keys = Map.fetch!(@tag_keys, field)
-
-    Enum.find_value(tags, fn {key, values} ->
-      if key in keys or String.downcase(key) in keys, do: List.first(values)
-    end)
-  end
+  def tag(%__MODULE__{tags: tags}, field), do: SongOrbit.Catalogue.TagFields.get(tags, field)
 end

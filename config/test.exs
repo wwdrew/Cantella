@@ -11,7 +11,10 @@ config :song_orbit, SongOrbit.Repo,
   hostname: "localhost",
   database: "song_orbit_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  pool_size: System.schedulers_online() * 2
+  pool_size: System.schedulers_online() * 2,
+  # Activity broadcasts are global, so a test's LiveViews also reload on
+  # other tests' jobs and briefly share its sandboxed connection. Let them wait.
+  queue_target: 5_000
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.

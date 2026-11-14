@@ -1,7 +1,7 @@
 defmodule SongOrbitWeb.Library.AudioFileLive do
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.{Authorization, Library, TagSnapshots}
+  alias SongOrbit.{Authorization, Catalogue, Library, TagSnapshots}
   alias SongOrbitWeb.Format
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
@@ -33,6 +33,7 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     |> assign(:file, file)
     |> assign(:baseline, TagSnapshots.get_baseline(file))
     |> assign(:versions, versions)
+    |> assign(:track, Catalogue.track_for(file))
   end
 
   @impl true
@@ -45,7 +46,13 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
       <.header>
         {Path.basename(@file.relative_path)}
         <:subtitle>
-          <span class="font-mono">{@file.relative_path}</span> in {@file.storage_root.name}
+          <span class="font-mono">{@file.relative_path}</span>
+          in {@file.storage_root.name}
+          <span :if={@track} id="catalogue-track" class="block">
+            {track_position(@track)} on <span class="font-medium">{@track.release.title}</span>
+            <span :if={@track.release.artist}>by {@track.release.artist.name}</span>
+            <span :if={@track.release.year}>({@track.release.year})</span>
+          </span>
         </:subtitle>
       </.header>
 
@@ -201,6 +208,10 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
   defp channels(1), do: "Mono"
   defp channels(2), do: "Stereo"
   defp channels(n), do: "#{n} channels"
+
+  defp track_position(%{track_number: nil}), do: "A track"
+  defp track_position(%{disc_number: 1, track_number: n}), do: "Track #{n}"
+  defp track_position(%{disc_number: d, track_number: n}), do: "Disc #{d}, track #{n}"
 
   defp version_icon(:first_seen), do: "hero-sparkles"
   defp version_icon(:moved), do: "hero-arrow-right-circle"

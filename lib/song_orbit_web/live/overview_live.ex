@@ -5,7 +5,7 @@ defmodule SongOrbitWeb.OverviewLive do
   """
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.{Activity, Authorization, Library}
+  alias SongOrbit.{Activity, Authorization, Catalogue, Library}
   alias SongOrbit.Library.AudioFile
   alias SongOrbitWeb.Format
 
@@ -30,6 +30,7 @@ defmodule SongOrbitWeb.OverviewLive do
 
     if Authorization.can?(scope, :view_library) do
       {:ok, overview} = Library.overview(scope)
+      {:ok, catalogue} = Catalogue.stats(scope)
       {:ok, roots} = Library.list_storage_roots(scope)
       {:ok, scans} = Library.latest_scans(scope)
       latest = Enum.map(roots, &{&1, scans[&1.id]})
@@ -37,6 +38,7 @@ defmodule SongOrbitWeb.OverviewLive do
 
       assign(socket,
         overview: overview,
+        catalogue: catalogue,
         latest_scans: latest,
         scan_problems: Enum.sum(problems)
       )
@@ -55,17 +57,17 @@ defmodule SongOrbitWeb.OverviewLive do
       </.header>
 
       <div :if={@overview} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
-        <.stat id="stat-audio-files" icon="hero-musical-note" label="Audio Files">
-          {Format.count(@overview.audio_files)}
+        <.stat id="stat-tracks" icon="hero-musical-note" label="Tracks">
+          {Format.count(@catalogue.tracks)}
         </.stat>
-        <.stat id="stat-playing-time" icon="hero-clock" label="Playing time">
-          {Format.playing_time(@overview.duration_ms)}
+        <.stat id="stat-releases" icon="hero-rectangle-stack" label="Releases">
+          {Format.count(@catalogue.releases)}
+        </.stat>
+        <.stat id="stat-artists" icon="hero-user-group" label="Artists">
+          {Format.count(@catalogue.artists)}
         </.stat>
         <.stat id="stat-storage" icon="hero-circle-stack" label="Storage used">
           {Format.size(@overview.size)}
-        </.stat>
-        <.stat id="stat-storage-roots" icon="hero-server-stack" label="Storage Roots">
-          {@overview.storage_roots}
         </.stat>
 
         <.panel id="needs-attention" title="Needs attention">
@@ -159,6 +161,20 @@ defmodule SongOrbitWeb.OverviewLive do
 
         <.panel id="library-health" title="Library health">
           <dl class="space-y-3 text-sm">
+            <div id="health-audio-files" class="flex items-center justify-between">
+              <dt class="text-base-content/70">Audio Files</dt>
+              <dd class="tabular-nums">
+                {Format.count(@overview.audio_files)} in {ngettext(
+                  "1 Storage Root",
+                  "%{count} Storage Roots",
+                  @overview.storage_roots
+                )}
+              </dd>
+            </div>
+            <div id="health-playing-time" class="flex items-center justify-between">
+              <dt class="text-base-content/70">Playing time</dt>
+              <dd class="tabular-nums">{Format.playing_time(@overview.duration_ms)}</dd>
+            </div>
             <div class="flex items-center justify-between">
               <dt class="text-base-content/70">Embedded artwork</dt>
               <dd class="tabular-nums">

@@ -1,0 +1,159 @@
+defmodule SongOrbit.Catalogue.TagFields do
+  @moduledoc """
+  Reads the catalogue's fields from an Audio File's tags, whatever the tag
+  format. Tags are stored as mutagen reports them (Vorbis comment names,
+  ID3 frame ids, MP4 atoms), so each field lists where each format keeps it.
+  Keys are compared case-insensitively.
+  """
+
+  @keys %{
+    title: ["title", "tit2", "©nam"],
+    artist: ["artist", "tpe1", "©art"],
+    album_artist: ["albumartist", "album artist", "album_artist", "tpe2", "aart"],
+    album: ["album", "talb", "©alb"],
+    track: ["tracknumber", "trck", "trkn"],
+    track_total: ["tracktotal", "totaltracks"],
+    disc: ["discnumber", "tpos", "disk"],
+    disc_total: ["disctotal", "totaldiscs"],
+    date: ["date", "tdrc", "tyer", "©day", "year"],
+    original_date: ["originaldate", "tdor", "originalyear"],
+    compilation: ["compilation", "tcmp", "cpil"],
+    artist_sort: ["artistsort", "tsop", "soar"],
+    album_artist_sort: ["albumartistsort", "tso2", "soaa"],
+    recording_mbid: [
+      "musicbrainz_trackid",
+      "ufid:http://musicbrainz.org",
+      "----:com.apple.itunes:musicbrainz track id"
+    ],
+    release_mbid: [
+      "musicbrainz_albumid",
+      "txxx:musicbrainz album id",
+      "----:com.apple.itunes:musicbrainz album id"
+    ],
+    artist_mbid: [
+      "musicbrainz_artistid",
+      "txxx:musicbrainz artist id",
+      "----:com.apple.itunes:musicbrainz artist id"
+    ],
+    album_artist_mbid: [
+      "musicbrainz_albumartistid",
+      "txxx:musicbrainz album artist id",
+      "----:com.apple.itunes:musicbrainz album artist id"
+    ]
+  }
+
+  @type t :: %{
+          title: String.t() | nil,
+          artist: String.t() | nil,
+          album_artist: String.t() | nil,
+          album: String.t() | nil,
+          track_number: pos_integer() | nil,
+          track_total: pos_integer() | nil,
+          disc_number: pos_integer(),
+          disc_total: pos_integer() | nil,
+          date: String.t() | nil,
+          year: integer() | nil,
+          original_date: String.t() | nil,
+          compilation: boolean(),
+          artist_sort: String.t() | nil,
+          album_artist_sort: String.t() | nil,
+          recording_mbid: String.t() | nil,
+          release_mbid: String.t() | nil,
+          artist_mbid: String.t() | nil,
+          album_artist_mbid: String.t() | nil
+        }
+
+  @doc "The catalogue fields in `tags`. Missing or unparseable values are nil."
+  @spec extract(map()) :: t
+  def extract(tags) do
+    tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+    get = fn field -> first(tags, Map.fetch!(@keys, field)) end
+
+    {track, track_of} = number_pair(get.(:track))
+    {disc, disc_of} = number_pair(get.(:disc))
+    date = date(get.(:date))
+
+    %{
+      title: get.(:title),
+      artist: get.(:artist),
+      album_artist: get.(:album_artist),
+      album: get.(:album),
+      track_number: track,
+      track_total: number(get.(:track_total)) || track_of,
+      disc_number: disc || 1,
+      disc_total: number(get.(:disc_total)) || disc_of,
+      date: date,
+      year: year(date),
+      original_date: date(get.(:original_date)),
+      compilation: get.(:compilation) in ["1", "true", "yes"],
+      artist_sort: get.(:artist_sort),
+      album_artist_sort: get.(:album_artist_sort),
+      recording_mbid: mbid(get.(:recording_mbid)),
+      release_mbid: mbid(get.(:release_mbid)),
+      artist_mbid: mbid(get.(:artist_mbid)),
+      album_artist_mbid: mbid(get.(:album_artist_mbid))
+    }
+  end
+
+  @doc "The first value of one field, e.g. `get(tags, :title)`."
+  def get(tags, field) do
+    tags |> Map.new(fn {k, v} -> {String.downcase(k), v} end) |> first(Map.fetch!(@keys, field))
+  end
+
+  defp first(tags, keys) do
+    Enum.find_value(keys, fn key ->
+      with [value | _] <- tags[key], value = String.trim(value), true <- value != "" do
+        value
+      else
+        _ -> nil
+      end
+    end)
+  end
+
+  # "3", "03", "3/12" (ID3, and MP4 as the tag reader formats it).
+  defp number_pair(nil), do: {nil, nil}
+
+  defp number_pair(value) do
+    case String.split(value, "/", parts: 2) do
+      [n, of] -> {number(n), number(of)}
+      [n] -> {number(n), nil}
+    end
+  end
+
+  defp number(nil), do: nil
+
+  defp number(value) do
+    case Integer.parse(String.trim(value)) do
+      {n, _} when n > 0 -> n
+      _ -> nil
+    end
+  end
+
+  # "2006.12.14" and "2006/12/14" become "2006-12-14"; anything else is kept.
+  defp date(nil), do: nil
+
+  defp date(value) do
+    case Regex.run(~r/^(\d{4})[.\/-](\d{2})[.\/-](\d{2})/, value) do
+      [_, y, m, d] -> "#{y}-#{m}-#{d}"
+      nil -> value
+    end
+  end
+
+  defp year(nil), do: nil
+
+  defp year(date) do
+    case Regex.run(~r/\b(\d{4})\b/, date) do
+      [_, y] -> String.to_integer(y)
+      nil -> nil
+    end
+  end
+
+  @uuid ~r/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+  defp mbid(nil), do: nil
+
+  defp mbid(value) do
+    value = String.downcase(value)
+    if Regex.match?(@uuid, value), do: value
+  end
+end
