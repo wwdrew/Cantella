@@ -11,7 +11,8 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
     "unreadable" => :unreadable,
     "no_snapshot" => :no_snapshot,
     "audio_changed" => :audio_changed,
-    "possible_moves" => :possible_moves
+    "possible_moves" => :possible_moves,
+    "duplicates" => :duplicates
   }
 
   @impl true
@@ -119,6 +120,9 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
         "%{count} Audio Files whose audio changed",
         n
       )
+
+  defp filter_text(:duplicates, n),
+    do: ngettext("1 Duplicate", "%{count} Duplicates", n)
 
   defp filter_text(:possible_moves, n),
     do: ngettext("1 possible move", "%{count} possible moves", n)

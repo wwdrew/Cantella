@@ -41,13 +41,23 @@ defmodule SongOrbitWeb.Format do
   def format(:opus), do: "OPUS"
 
   @doc """
-  A Release file type as a badge label: "FLAC", or "FLAC 24/96" when the
-  resolution isn't CD quality.
+  A file type (`SongOrbit.Library.FileType`) as a label: "FLAC", "ALAC",
+  "MP3", or "FLAC 24/96" when a lossless type isn't CD quality.
   """
-  def file_type(%{format: format, resolution: nil}), do: format(format)
 
-  def file_type(%{format: format, resolution: {depth, rate}}),
-    do: "#{format(format)} #{depth}/#{khz(rate)}"
+  alias SongOrbit.Library.FileType
+
+  def file_type(%FileType{} = type) do
+    name = if type.format == :m4a and type.lossless, do: "ALAC", else: format(type.format)
+
+    case type.resolution do
+      {depth, rate} when type.lossless ->
+        if FileType.cd_quality?(type), do: name, else: "#{name} #{depth}/#{khz(rate)}"
+
+      _ ->
+        name
+    end
+  end
 
   defp khz(rate) when rem(rate, 1000) == 0, do: "#{div(rate, 1000)}"
   defp khz(rate), do: :erlang.float_to_binary(rate / 1000, decimals: 1)
