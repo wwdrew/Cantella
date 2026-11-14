@@ -1,0 +1,51 @@
+defmodule SongOrbitWeb.Catalogue.ArtistLive do
+  use SongOrbitWeb, :live_view
+
+  import SongOrbitWeb.CatalogueComponents
+
+  alias SongOrbit.Catalogue
+
+  on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
+
+  @impl true
+  def mount(%{"id" => id}, _session, socket) do
+    case Catalogue.get_artist(socket.assigns.current_scope, id) do
+      {:ok, result} ->
+        {:ok, socket |> assign(:page_title, result.artist.name) |> assign(result)}
+
+      {:error, _} ->
+        {:ok,
+         socket
+         |> put_flash(:error, "That Artist isn't in the catalogue.")
+         |> push_navigate(to: ~p"/artists")}
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+      <.header>
+        {@artist.name}
+        <:subtitle>
+          {ngettext("1 Release", "%{count} Releases", length(@releases))}
+          <span :if={@appears_on != []}>
+            · appears on {ngettext("1 other", "%{count} others", length(@appears_on))}
+          </span>
+        </:subtitle>
+      </.header>
+
+      <.cover_grid :if={@releases != []} id="artist-releases">
+        <.release_card :for={release <- @releases} release={release} show_artist={false} />
+      </.cover_grid>
+
+      <section :if={@appears_on != []} class="space-y-3 pt-4">
+        <h2 class="font-semibold">Appears on</h2>
+        <.cover_grid id="appears-on">
+          <.release_card :for={release <- @appears_on} release={release} />
+        </.cover_grid>
+      </section>
+    </Layouts.app>
+    """
+  end
+end

@@ -25,7 +25,7 @@ defmodule SongOrbitWeb.ActivityLive do
     ~H"""
     <div
       id="activity-drawer"
-      class="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 shadow-lg"
+      class="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 shadow-lg lg:left-64"
     >
       <div
         :if={@open?}

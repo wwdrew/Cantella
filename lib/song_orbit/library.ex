@@ -559,20 +559,11 @@ defmodule SongOrbit.Library do
             select: {f.format, count(f.id)}
         )
 
-      recent =
-        Repo.all(
-          from f in present,
-            order_by: [desc: f.inserted_at, asc: f.relative_path],
-            limit: 6,
-            preload: :storage_root
-        )
-
       {:ok,
        Map.merge(totals, %{
          missing: Repo.aggregate(filter_audio_files(:missing), :count),
          storage_roots: Repo.aggregate(StorageRoot, :count),
-         formats: formats,
-         recent: recent
+         formats: formats
        })}
     end
   end

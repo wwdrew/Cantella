@@ -67,7 +67,4 @@ defmodule SongOrbit.Library.AudioFile do
       _ -> nil
     end
   end
-
-  @doc "The first value of a common tag, whatever the tag format, or nil."
-  def tag(%__MODULE__{tags: tags}, field), do: SongOrbit.Catalogue.TagFields.get(tags, field)
 end

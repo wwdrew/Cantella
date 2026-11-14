@@ -84,14 +84,13 @@ defmodule SongOrbitWeb.OverviewLiveTest do
              )
 
       assert has_element?(view, "#library-health", "1 of 2")
-      assert has_element?(view, "#recently-added", "Speed of Life")
-      assert has_element?(view, "#recently-added", "David Bowie")
     end
 
     test "shows unbuilt sections in the sidebar, disabled", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
       assert has_element?(view, ~s(#nav-overview[aria-current="page"]))
-      assert has_element?(view, ~s(#sidebar [aria-disabled="true"]), "Releases")
+      assert has_element?(view, ~s(#sidebar [aria-disabled="true"]), "Discover")
+      assert has_element?(view, "#nav-releases")
       refute has_element?(view, "#nav-storage-roots")
     end
   end
