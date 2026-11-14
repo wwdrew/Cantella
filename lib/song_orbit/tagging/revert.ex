@@ -19,14 +19,15 @@ defmodule SongOrbit.Tagging.Revert do
 
   alias SongOrbit.{Authorization, Repo, TagSnapshots, Tagging}
   alias SongOrbit.Accounts.Scope
-  alias SongOrbit.Catalogue.{Artist, Release, TagFields, Track}
+  alias SongOrbit.Catalogue.{Artist, Release, Track}
   alias SongOrbit.Library.AudioFile
   alias SongOrbit.Tagging.{TagChange, TagChangeFile}
 
   @waiting [:pending, :unwritten, :conflict]
 
   @doc """
-  What `ref` (`{:file, id}`, `{:release, id}` or `{:artist, id}`) covers:
+  What `ref` (`{:file, id}`, `{:release, id}`, `{:artist, id}`, or
+  `{:change, id}` for a Tag Change's own files) covers:
   its name, its present Audio Files and, for a Release, its id.
   """
   def subject({:file, id}) do
@@ -37,6 +38,22 @@ defmodule SongOrbit.Tagging.Revert do
         Repo.one(from t in Track, where: t.id == ^file.track_id, select: t.release_id)
 
     %{name: Path.basename(file.relative_path), files: present([file]), release_id: release_id}
+  end
+
+  def subject({:change, id}) do
+    change = Repo.get!(TagChange, id)
+
+    files =
+      Repo.all(
+        from f in AudioFile,
+          join: c in TagChangeFile,
+          on: c.audio_file_id == f.id,
+          where: c.tag_change_id == ^id,
+          distinct: true,
+          preload: :storage_root
+      )
+
+    %{name: change.summary, files: present(files), release_id: change.release_id}
   end
 
   def subject({:release, id}) do
@@ -203,7 +220,7 @@ defmodule SongOrbit.Tagging.Revert do
        do: {:restore, Repo.get!(TagSnapshots.TagSnapshot, id)}
 
   defp reverse_file(file, cfs) do
-    tags = file.tags |> Kernel.||(%{}) |> TagFields.extract() |> raw_values()
+    tags = Tagging.tag_values(file)
 
     cfs
     |> Enum.flat_map(fn cf -> Map.keys(cf.previous) end)
@@ -219,21 +236,6 @@ defmodule SongOrbit.Tagging.Revert do
         do: {Map.put(changes, field, before), kept},
         else: {changes, [{file.id, field} | kept]}
     end)
-  end
-
-  defp raw_values(f) do
-    %{
-      album: f.album,
-      album_artist: f.album_artist,
-      date: f.date,
-      original_date: f.original_date,
-      genre: f.genre,
-      compilation: f.compilation,
-      title: f.title,
-      artist: f.artist,
-      track: {f.track_number, f.track_total},
-      disc: {f.disc_number, f.disc_total}
-    }
   end
 
   defp ngettext_kept(1), do: "1 field was changed again since, so it's kept as it is"

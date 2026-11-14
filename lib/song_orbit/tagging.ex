@@ -48,9 +48,17 @@ defmodule SongOrbit.Tagging do
   The editable field values of an Audio File: its tags, with any Tag
   Changes it doesn't have yet applied.
   """
-  def file_values(%AudioFile{tags: tags} = file) do
-    f = (tags || %{}) |> TagFields.extract() |> TagFields.apply_edits(Pending.edits(file.id))
+  def file_values(%AudioFile{tags: tags} = file),
+    do:
+      (tags || %{})
+      |> TagFields.extract()
+      |> TagFields.apply_edits(Pending.edits(file.id))
+      |> values()
 
+  @doc "The editable field values in an Audio File's tags alone, as they are on disk."
+  def tag_values(%AudioFile{tags: tags}), do: (tags || %{}) |> TagFields.extract() |> values()
+
+  defp values(f) do
     %{
       album: f.album,
       album_artist: f.album_artist,
@@ -595,6 +603,9 @@ defmodule SongOrbit.Tagging do
   def unwritten(audio_file_id: file_id),
     do: unwritten_where(dynamic([f], f.audio_file_id == ^file_id))
 
+  def unwritten(tag_change_id: change_id),
+    do: unwritten_where(dynamic([f], f.tag_change_id == ^change_id))
+
   defp unwritten_where(condition) do
     change_files =
       Repo.all(
@@ -700,9 +711,54 @@ defmodule SongOrbit.Tagging do
 
   ## Reading changes
 
+  @doc """
+  A page of Tag Changes, newest first, with their files' statuses.
+  `filter: :unwritten` keeps those with files still waiting (unwritten or
+  in conflict).
+  """
+  def list_changes(%Scope{} = scope, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      per_page = 50
+      page = max(Keyword.get(opts, :page, 1), 1)
+      query = from c in TagChange, order_by: [desc: c.inserted_at]
+
+      query =
+        case opts[:filter] do
+          :unwritten ->
+            waiting =
+              from f in TagChangeFile,
+                where: f.status in [:unwritten, :conflict],
+                select: f.tag_change_id
+
+            where(query, [c], c.id in subquery(waiting))
+
+          _ ->
+            query
+        end
+
+      total = Repo.aggregate(query, :count)
+
+      entries =
+        Repo.all(
+          from c in query,
+            offset: ^((page - 1) * per_page),
+            limit: ^per_page,
+            preload: [:user, :files]
+        )
+
+      {:ok,
+       %{
+         entries: entries,
+         page: page,
+         total_pages: max(div(total + per_page - 1, per_page), 1),
+         total: total
+       }}
+    end
+  end
+
   @doc "A Tag Change with its files, each with its Audio File."
   def get_change!(id),
-    do: TagChange |> Repo.get!(id) |> Repo.preload(files: [audio_file: :storage_root])
+    do: TagChange |> Repo.get!(id) |> Repo.preload([:user, files: [audio_file: :storage_root]])
 
   @doc "The Release's most recent Tag Change, or nil."
   def latest_change(release_id) do
@@ -717,6 +773,9 @@ defmodule SongOrbit.Tagging do
 
   @doc "Subscribes to `{:tag_change, change}` for a Release's Tag Changes."
   def subscribe(release_id), do: Phoenix.PubSub.subscribe(@pubsub, topic(release_id))
+
+  @doc false
+  def broadcast_change(change), do: broadcast(change)
 
   defp broadcast(%TagChange{release_id: nil}), do: :ok
 
