@@ -114,6 +114,16 @@ defmodule SongOrbitWeb.OverviewLive do
               files={@overview.examples.audio_changed}
             />
             <.attention
+              :if={@overview.possible_moves > 0}
+              id="attention-possible-moves"
+              icon="hero-arrow-right-circle"
+              count={@overview.possible_moves}
+              title="Possible moves"
+              detail="New files with the same audio as missing ones. Say which they are, so they keep their history."
+              navigate={~p"/library/files?filter=possible_moves"}
+              files={@overview.examples.possible_moves}
+            />
+            <.attention
               :if={@overview.no_snapshot > 0}
               id="attention-no-snapshot"
               icon="hero-shield-exclamation"
@@ -350,7 +360,9 @@ defmodule SongOrbitWeb.OverviewLive do
 
   defp attention_total(assigns) do
     o = assigns.overview
-    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + assigns.scan_problems
+
+    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves +
+      assigns.scan_problems
   end
 
   defp percent(_part, 0), do: "0%"

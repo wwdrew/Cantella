@@ -26,11 +26,26 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     {:noreply, socket |> put_flash(:info, "Audio change accepted.") |> load(file)}
   end
 
+  def handle_event("join-move", %{"from" => old_id}, socket) do
+    %{current_scope: scope, file: file, moved_from: candidates} = socket.assigns
+
+    with %{} = old <- Enum.find(candidates, &(&1.id == old_id)),
+         {:ok, old} <- Library.join_move(scope, file, old) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Joined: this file keeps the history of #{old.relative_path}.")
+       |> push_navigate(to: ~p"/library/files/#{old.id}")}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't join those files.")}
+    end
+  end
+
   defp load(socket, file) do
     {:ok, versions} = Library.list_versions(socket.assigns.current_scope, file)
 
     socket
     |> assign(:file, file)
+    |> assign(:moved_from, Library.moved_from_candidates(file))
     |> assign(:baseline, TagSnapshots.get_baseline(file))
     |> assign(:versions, versions)
     |> assign(:track, Catalogue.track_for(file))
@@ -73,6 +88,43 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
           It's fine
         </button>
       </div>
+      <section
+        :if={@moved_from != []}
+        id="possible-move"
+        class="rounded-lg border border-warning/40 bg-warning/5 p-4 text-sm"
+      >
+        <h2 class="font-semibold">Was this file moved?</h2>
+        <p class="mb-3 text-base-content/70">
+          It has the same audio as {ngettext(
+            "a missing file",
+            "%{count} missing files",
+            length(@moved_from)
+          )}. If it's one of them moved, joining keeps that file's history, Tag Snapshots and catalogue place.
+        </p>
+        <ul class="divide-y divide-base-300">
+          <li
+            :for={old <- @moved_from}
+            id={"moved-from-#{old.id}"}
+            class="flex items-center gap-3 py-2"
+          >
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-mono">{old.relative_path}</p>
+              <p class="text-xs text-base-content/60">
+                in {old.storage_root.name} · missing since {Format.datetime(old.missing_since)}
+              </p>
+            </div>
+            <button
+              :if={Authorization.can?(@current_scope, :edit_library)}
+              id={"join-move-#{old.id}"}
+              phx-click="join-move"
+              phx-value-from={old.id}
+              class="btn btn-sm"
+            >
+              It's this one
+            </button>
+          </li>
+        </ul>
+      </section>
       <div :if={@file.inspection_error} id="inspection-error" class="alert alert-error text-sm">
         Couldn't read everything: {@file.inspection_error}
       </div>

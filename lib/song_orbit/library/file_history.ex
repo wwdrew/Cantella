@@ -6,7 +6,9 @@ defmodule SongOrbit.Library.FileHistory do
   The Audio Payload hash decides (ADR-0001):
 
     * never hashed, and a missing Audio File has the same audio: **moved**,
-      so that older Audio File takes the new path and keeps its history
+      so that older Audio File takes the new path and keeps its history.
+      Only when there's one such file, or one that's identical; otherwise
+      it's a possible move for a User to decide
     * never hashed otherwise: **first seen**, with a baseline Tag Snapshot
     * same audio, different file: **tags changed**, with a new Tag Snapshot
     * different audio: **audio changed**, flagged for review with a new
@@ -18,6 +20,23 @@ defmodule SongOrbit.Library.FileHistory do
   alias SongOrbit.Repo
   alias SongOrbit.Library.{AudioFile, AudioFileVersion}
   alias SongOrbit.TagSnapshots
+
+  # How recently a file must have been first seen for a file going missing
+  # to be joined to it as a move.
+  @move_window_days 30
+
+  # What a file found at its new place hands over to the older Audio File.
+  @taken_over AudioFile.__schema__(:fields) --
+                [
+                  :id,
+                  :inserted_at,
+                  :updated_at,
+                  :first_seen_at,
+                  :missing_since,
+                  :audio_changed_at,
+                  :recording_id,
+                  :catalogued_at
+                ]
 
   @doc """
   Saves freshly read details for `file` and records what changed. `capture`
@@ -106,33 +125,147 @@ defmodule SongOrbit.Library.FileHistory do
     file
   end
 
-  # A missing Audio File with the same audio. Prefers an identical file,
-  # then the one that went missing most recently.
+  # The missing Audio File with the same audio, if there's no doubt which:
+  # the only one, or the only identical one.
   defp moved_from(file, capture) do
-    Repo.one(
-      from f in AudioFile,
-        where:
-          f.id != ^file.id and not is_nil(f.missing_since) and
-            f.audio_hash == ^capture.audio_hash,
-        order_by: [
-          desc: fragment("? = ?", f.file_hash, ^capture.file_hash),
-          desc: f.missing_since,
-          asc: f.id
-        ],
-        limit: 1,
-        lock: "FOR UPDATE"
-    )
+    candidates =
+      Repo.all(
+        from f in AudioFile,
+          where:
+            f.id != ^file.id and not is_nil(f.missing_since) and
+              f.audio_hash == ^capture.audio_hash,
+          lock: "FOR UPDATE"
+      )
+
+    case candidates do
+      [old] ->
+        old
+
+      several ->
+        case Enum.filter(several, &(&1.file_hash == capture.file_hash)) do
+          [old] -> old
+          _ -> nil
+        end
+    end
+  end
+
+  @doc """
+  Joins Audio Files that just went missing to files first seen recently
+  with the same audio: moves noticed at the new place first, e.g. when the
+  new Storage Root was scanned before the old one. Only joins when there's
+  exactly one of each; anything else is left as a possible move. Returns
+  the Audio Files that took over a new place.
+  """
+  def join_moves(missing_ids) do
+    Repo.all(from f in AudioFile, where: f.id in ^missing_ids and not is_nil(f.audio_hash))
+    |> Enum.flat_map(fn old ->
+      missing_twins =
+        Repo.aggregate(
+          from(f in AudioFile,
+            where: f.audio_hash == ^old.audio_hash and not is_nil(f.missing_since)
+          ),
+          :count
+        )
+
+      candidates =
+        Repo.all(
+          from f in possible_moves(),
+            where: f.audio_hash == ^old.audio_hash and f.first_seen_at > ^old.last_seen_at
+        )
+
+      case {missing_twins, candidates} do
+        {1, [new]} ->
+          {:ok, old} = Repo.transact(fn -> {:ok, take_over!(old, new)} end)
+          [old]
+
+        _ ->
+          []
+      end
+    end)
+  end
+
+  @doc """
+  Present Audio Files that may be missing files moved elsewhere: first seen
+  recently, with no other history, and sharing their audio with a missing
+  Audio File last seen before they appeared. A file seen alongside the
+  missing one is a copy, not a move.
+  """
+  def possible_moves do
+    since = DateTime.add(DateTime.utc_now(), -@move_window_days, :day)
+
+    from f in AudioFile,
+      as: :new,
+      where:
+        is_nil(f.missing_since) and f.first_seen_at >= ^since and not is_nil(f.audio_hash) and
+          exists(
+            from m in AudioFile,
+              where:
+                m.audio_hash == parent_as(:new).audio_hash and m.id != parent_as(:new).id and
+                  not is_nil(m.missing_since) and m.last_seen_at < parent_as(:new).first_seen_at
+          ) and
+          not exists(
+            from v in AudioFileVersion,
+              where: v.audio_file_id == parent_as(:new).id and v.kind != :first_seen
+          )
+  end
+
+  @doc "The missing Audio Files `file` may have been moved from."
+  def moved_from_candidates(%AudioFile{} = file) do
+    if Repo.exists?(where(possible_moves(), [f], f.id == ^file.id)) do
+      Repo.all(
+        from f in AudioFile,
+          where:
+            f.audio_hash == ^file.audio_hash and f.id != ^file.id and
+              not is_nil(f.missing_since) and f.last_seen_at < ^file.first_seen_at,
+          order_by: [desc: f.missing_since],
+          preload: :storage_root
+      )
+    else
+      []
+    end
+  end
+
+  @doc """
+  Records that `new` is `old` moved: `old` keeps its identity and history
+  and takes over `new`'s place and details; `new` is deleted. A difference
+  in tags is recorded as tags changed. Both must be a possible move.
+  """
+  def take_over!(%AudioFile{} = old, %AudioFile{} = new) do
+    baseline = TagSnapshots.get_baseline(new)
+    from = move_details(old, new)
+
+    Repo.delete!(new)
+
+    old_file_hash = old.file_hash
+
+    old =
+      old
+      |> Ecto.Changeset.change(Map.take(new, @taken_over))
+      |> Ecto.Changeset.change(missing_since: nil, catalogued_at: nil)
+      |> Repo.update!()
+
+    add_version!(old, :moved, details: from)
+
+    if baseline && baseline.file_hash != old_file_hash do
+      capture = Map.take(baseline, TagSnapshots.capture_fields())
+      {:ok, snapshot} = TagSnapshots.record(old, :tags_changed, capture)
+      add_version!(old, :tags_changed, snapshot: snapshot)
+    end
+
+    old
+  end
+
+  defp move_details(old, new) do
+    from = %{"from" => old.relative_path}
+
+    if old.storage_root_id == new.storage_root_id,
+      do: from,
+      else: Map.put(from, "from_storage_root_id", old.storage_root_id)
   end
 
   # The older Audio File takes over the new row's place on disk.
   defp move!(old, new) do
-    from = %{"from" => old.relative_path}
-
-    from =
-      if old.storage_root_id == new.storage_root_id,
-        do: from,
-        else: Map.put(from, "from_storage_root_id", old.storage_root_id)
-
+    from = move_details(old, new)
     Repo.delete!(new)
 
     old =

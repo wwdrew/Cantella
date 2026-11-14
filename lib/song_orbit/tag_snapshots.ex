@@ -27,6 +27,10 @@ defmodule SongOrbit.TagSnapshots do
           skeleton_size: non_neg_integer()
         }
 
+  @doc "The fields of a capture, which every Tag Snapshot holds."
+  def capture_fields,
+    do: ~w(container file_size file_hash audio_hash skeleton_hash skeleton_size)a
+
   @doc """
   Reads the file at `path` once: hashes the whole file and its Audio
   Payload, and stores its skeleton. `format` is the Audio File's format.
