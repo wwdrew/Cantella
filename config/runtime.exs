@@ -1,5 +1,9 @@
 import Config
 
+if python = System.get_env("SONGORBIT_PYTHON") do
+  config :song_orbit, :python, python
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

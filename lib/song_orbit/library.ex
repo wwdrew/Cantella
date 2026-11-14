@@ -7,7 +7,8 @@ defmodule SongOrbit.Library do
 
   alias SongOrbit.{Activity, Authorization, Repo}
   alias SongOrbit.Accounts.Scope
-  alias SongOrbit.Library.{AudioFile, Scan, Scanner, ScanProblem, ScanWorker}
+  alias SongOrbit.Library.{AudioFile, InspectWorker, Scan, Scanner, ScanProblem, ScanWorker}
+  alias SongOrbit.Media.{FFprobe, Mutagen}
   alias SongOrbit.Library.{StorageCheck, StorageRoot}
 
   @pubsub SongOrbit.PubSub
@@ -169,6 +170,7 @@ defmodule SongOrbit.Library do
           {:ok, result} ->
             changes = record(scan, result, started_at, on_progress)
             update_scan(scan, [status: :completed] ++ changes)
+            start_inspection(scan.storage_root)
             :ok
 
           {:error, reason} ->
@@ -206,8 +208,7 @@ defmodule SongOrbit.Library do
     |> Enum.chunk_every(1000)
     |> Enum.reduce(0, fn rows, done ->
       Repo.insert_all(AudioFile, rows,
-        on_conflict:
-          {:replace, [:format, :size, :mtime, :last_seen_at, :missing_since, :updated_at]},
+        on_conflict: upsert_seen_file(),
         conflict_target: [:storage_root_id, :relative_path]
       )
 
@@ -242,6 +243,29 @@ defmodule SongOrbit.Library do
     ]
   end
 
+  # Keeps the existing row (and its id), and forgets the file's details if it
+  # changed on disk so they are read again.
+  defp upsert_seen_file do
+    from f in AudioFile,
+      update: [
+        set: [
+          format: fragment("EXCLUDED.format"),
+          size: fragment("EXCLUDED.size"),
+          mtime: fragment("EXCLUDED.mtime"),
+          last_seen_at: fragment("EXCLUDED.last_seen_at"),
+          missing_since: nil,
+          updated_at: fragment("EXCLUDED.updated_at"),
+          inspected_at:
+            fragment(
+              "CASE WHEN ? = EXCLUDED.size AND ? = EXCLUDED.mtime THEN ? END",
+              f.size,
+              f.mtime,
+              f.inspected_at
+            )
+        ]
+      ]
+  end
+
   defp count_files(root_id),
     do: Repo.aggregate(from(f in AudioFile, where: f.storage_root_id == ^root_id), :count)
 
@@ -259,7 +283,108 @@ defmodule SongOrbit.Library do
     scan
   end
 
+  ## Reading file details
+
+  @doc "Queues reading technical info and tags for files in the root that need it."
+  def start_inspection(%StorageRoot{} = root) do
+    {:ok, _job} =
+      %{storage_root_id: root.id}
+      |> InspectWorker.new(meta: %{label: "Read file details · #{root.name}"})
+      |> Oban.insert()
+
+    Activity.broadcast_change()
+    :ok
+  end
+
+  @doc """
+  Reads technical info (ffprobe) and tags (mutagen) for every present file
+  in the root that hasn't been read since it last changed. Never writes to
+  the files. A file that can't be read gets an `inspection_error`, not a
+  failed job.
+  """
+  def perform_inspection(root_id, on_progress \\ fn _done, _total -> :ok end) do
+    case Repo.get(StorageRoot, root_id) do
+      nil ->
+        :ok
+
+      root ->
+        ids =
+          Repo.all(
+            from f in AudioFile,
+              where:
+                f.storage_root_id == ^root_id and is_nil(f.inspected_at) and
+                  is_nil(f.missing_since),
+              order_by: f.relative_path,
+              select: f.id
+          )
+
+        total = length(ids)
+        on_progress.(0, total)
+
+        ids
+        |> Enum.chunk_every(50)
+        |> Enum.reduce(0, fn chunk, done ->
+          Repo.all(from f in AudioFile, where: f.id in ^chunk)
+          |> Task.async_stream(&{&1, read_details(root, &1)},
+            max_concurrency: 4,
+            ordered: false,
+            timeout: :infinity
+          )
+          |> Enum.each(fn {:ok, {file, changes}} ->
+            file |> Ecto.Changeset.change(changes) |> Repo.update!()
+          end)
+
+          done = done + length(chunk)
+          on_progress.(done, total)
+          done
+        end)
+
+        :ok
+    end
+  end
+
+  defp read_details(root, file) do
+    path = Path.join(root.path, file.relative_path)
+    probe = FFprobe.probe(path)
+    tags = Mutagen.read(path)
+
+    errors =
+      for {:error, message} <- [probe, tags] do
+        message
+      end
+
+    technical =
+      case probe do
+        {:ok, info} -> info
+        {:error, _} -> %{}
+      end
+
+    tag_values =
+      case tags do
+        {:ok, result} -> result
+        {:error, _} -> %{tag_format: nil, tags: %{}, pictures: []}
+      end
+
+    technical
+    |> Map.merge(tag_values)
+    |> Map.merge(%{
+      inspected_at: DateTime.utc_now(:second),
+      inspection_error: if(errors == [], do: nil, else: Enum.join(errors, "; "))
+    })
+  end
+
   ## Audio Files
+
+  def get_audio_file(%Scope{} = scope, id) do
+    with :ok <- Authorization.authorize(scope, :view_library),
+         {:ok, id} <- Ecto.UUID.cast(id),
+         %AudioFile{} = file <- Repo.get(AudioFile, id) do
+      {:ok, Repo.preload(file, :storage_root)}
+    else
+      {:error, :unauthorized} = error -> error
+      _ -> {:error, :not_found}
+    end
+  end
 
   @doc "A page of Audio Files across all Storage Roots, by root then path."
   def list_audio_files(%Scope{} = scope, opts \\ []) do

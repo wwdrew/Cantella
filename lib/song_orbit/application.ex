@@ -16,6 +16,7 @@ defmodule SongOrbit.Application do
         SongOrbit.Repo,
         {DNSCluster, query: Application.get_env(:song_orbit, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: SongOrbit.PubSub},
+        SongOrbit.Media.Mutagen,
         {Oban, Application.fetch_env!(:song_orbit, Oban)}
       ] ++
         recovery(started_at) ++

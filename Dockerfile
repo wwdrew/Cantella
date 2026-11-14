@@ -78,8 +78,15 @@ FROM ${RUNNER_IMAGE} AS final
 
 RUN apt-get update \
   && apt-get install -y --no-install-recommends libstdc++6 openssl libncurses6 locales ca-certificates \
-     libchromaprint-tools ffmpeg \
+     libchromaprint-tools ffmpeg python3 python3-venv \
   && rm -rf /var/lib/apt/lists/*
+
+# mutagen reads (and later writes) tags; pinned so tag output is reproducible.
+COPY priv/python/requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/mutagen \
+  && /opt/mutagen/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
+  && rm /tmp/requirements.txt
+ENV SONGORBIT_PYTHON=/opt/mutagen/bin/python
 
 # Set the locale
 RUN sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen \

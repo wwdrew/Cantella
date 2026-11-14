@@ -2,6 +2,7 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
   use SongOrbitWeb, :live_view
 
   alias SongOrbit.Library
+  alias SongOrbitWeb.Format
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
 
@@ -43,15 +44,24 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
 
       <.table :if={@total > 0} id="files" rows={@streams.files}>
         <:col :let={{_id, file}} label="Path">
-          <span class={["font-mono text-xs", file.missing_since && "line-through opacity-60"]}>
+          <.link
+            navigate={~p"/library/files/#{file.id}"}
+            class={[
+              "font-mono text-xs hover:underline",
+              file.missing_since && "line-through opacity-60"
+            ]}
+          >
             {file.relative_path}
-          </span>
+          </.link>
           <span :if={file.missing_since} class="ml-1 text-xs text-warning">missing</span>
         </:col>
         <:col :let={{_id, file}} label="Root">{file.storage_root.name}</:col>
         <:col :let={{_id, file}} label="Format">{format_label(file.format)}</:col>
+        <:col :let={{_id, file}} label="Length">
+          <span class="tabular-nums">{Format.duration(file.duration_ms)}</span>
+        </:col>
         <:col :let={{_id, file}} label="Size">
-          <span class="tabular-nums">{format_size(file.size)}</span>
+          <span class="tabular-nums">{Format.size(file.size)}</span>
         </:col>
       </.table>
 
@@ -81,13 +91,4 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
   defp format_label(:flac), do: "FLAC"
   defp format_label(:mp3), do: "MP3"
   defp format_label(:m4a), do: "M4A"
-
-  @kb 1024
-  @mb 1024 * 1024
-  @gb 1024 * 1024 * 1024
-
-  defp format_size(bytes) when bytes < @kb, do: "#{bytes} B"
-  defp format_size(bytes) when bytes < @mb, do: "#{Float.round(bytes / @kb, 1)} KB"
-  defp format_size(bytes) when bytes < @gb, do: "#{Float.round(bytes / @mb, 1)} MB"
-  defp format_size(bytes), do: "#{Float.round(bytes / @gb, 2)} GB"
 end

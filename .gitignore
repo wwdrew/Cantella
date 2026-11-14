@@ -40,3 +40,7 @@ npm-debug.log
 /examples/
 
 .DS_Store
+
+# Python venv for the mutagen tag reader (mix setup creates it)
+/.venv/
+__pycache__/
