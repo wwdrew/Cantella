@@ -82,6 +82,10 @@ defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
       view |> element("#remove-#{root.id}") |> render_click()
       refute Repo.reload(root)
       refute has_element?(view, "#roots-#{root.id}")
+
+      # The folder check started on page load mustn't bring it back.
+      render_async(view)
+      refute has_element?(view, "#roots-#{root.id}")
     end
   end
 
