@@ -111,6 +111,7 @@ defmodule SongOrbit.Library.FileHistory do
         changed!(file, changes, capture, :audio_changed)
 
       capture.file_hash != file.file_hash ->
+        SongOrbit.Tagging.Pending.conflict!(file.id)
         changed!(file, changes, capture, :tags_changed)
 
       true ->

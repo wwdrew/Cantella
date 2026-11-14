@@ -177,7 +177,7 @@ defmodule SongOrbit.TaggingTest do
 
     failed = Enum.find(files, &(&1.audio_file.relative_path == "flac/Blackjazz/02.flac"))
 
-    assert %{status: :failed, error: "Changed on disk since it was last read. Scan it first."} =
+    assert %{status: :unwritten, error: "Changed on disk since it was last read. Scan it first."} =
              failed
 
     assert File.read!(changed) == before
@@ -240,6 +240,133 @@ defmodule SongOrbit.TaggingTest do
 
     edit!(editor, release, %{release: %{album_artist: "Shining"}})
     assert %{"discogs_release_id" => ["2131338"]} = tags_on_disk(root, "flac/Blackjazz/01.flac")
+  end
+
+  describe "Unwritten Tag Changes" do
+    setup %{root: root} do
+      File.chmod!(root.path, 0o555)
+
+      for dir <- ["flac", "phone", "flac/Blackjazz", "phone/Blackjazz"],
+          do: File.chmod!(Path.join(root.path, dir), 0o555)
+
+      on_exit(fn ->
+        for dir <- ["", "flac", "phone", "flac/Blackjazz", "phone/Blackjazz"],
+            do: File.chmod(Path.join(root.path, dir), 0o755)
+      end)
+
+      :ok
+    end
+
+    defp writable!(root) do
+      for dir <- ["", "flac", "phone", "flac/Blackjazz", "phone/Blackjazz"],
+          do: File.chmod!(Path.join(root.path, dir), 0o755)
+    end
+
+    defp bytes(root),
+      do:
+        for(
+          f <- Repo.all(AudioFile),
+          into: %{},
+          do: {f.id, File.read!(Path.join(root.path, f.relative_path))}
+        )
+
+    test "an edit that can't be written still stands, without splitting the album", %{
+      editor: editor,
+      admin: admin,
+      root: root,
+      release: release
+    } do
+      before = bytes(root)
+      {plan, change} = edit!(editor, release, %{release: %{album_artist: "Shining"}})
+
+      assert plan.files == [] and length(plan.unwritable) == 4
+      assert Enum.all?(change.files, &(&1.status == :unwritten))
+      assert bytes(root) == before
+
+      assert [%Release{id: id, artist: %{name: "Shining"}}] =
+               Repo.all(Release) |> Repo.preload(:artist)
+
+      assert id == release.id
+
+      # A rescan doesn't undo it.
+      scan!(admin, root)
+      assert [%Release{artist: %{name: "Shining"}}] = Repo.all(Release) |> Repo.preload(:artist)
+
+      # The editor sees the edit too, not a Mixed field.
+      {:ok, %{values: %{album_artist: %{value: "Shining", variants: [_]}}}} =
+        Tagging.editor(editor, release.id)
+
+      assert %{unwritten: %{count: 4}, ready: %{count: 0}} = Tagging.attention()
+    end
+
+    test "becoming writable doesn't write anything; an Editor does", %{
+      editor: editor,
+      admin: admin,
+      root: root,
+      release: release
+    } do
+      edit!(editor, release, %{release: %{album_artist: "Shining"}})
+      writable!(root)
+      before = bytes(root)
+      scan!(admin, root)
+      Oban.drain_queue(queue: :tags)
+
+      assert bytes(root) == before
+      assert %{ready: %{count: 4}, unwritten: %{count: 0}} = Tagging.attention()
+
+      ids = for %{change_file: cf} <- Tagging.unwritten(release_id: release.id), do: cf.id
+      assert {:error, :unauthorized} = Tagging.write_unwritten(scope_fixture(:viewer), ids)
+      assert {:ok, 4} = Tagging.write_unwritten(editor, ids)
+      Oban.drain_queue(queue: :tags)
+
+      assert %{"albumartist" => ["Shining"]} = tags_on_disk(root, "flac/Blackjazz/01.flac")
+      assert Tagging.unwritten(release_id: release.id) == []
+      assert %{ready: %{count: 0}} = Tagging.attention()
+    end
+
+    test "discarding puts the catalogue back to what the files say", %{
+      editor: editor,
+      release: release
+    } do
+      edit!(editor, release, %{release: %{album: "Blackjazz (Remastered)"}})
+      assert [%Release{title: "Blackjazz (Remastered)"}] = Repo.all(Release)
+
+      ids = for %{change_file: cf} <- Tagging.unwritten(release_id: release.id), do: cf.id
+      assert {:ok, 4} = Tagging.discard(editor, ids)
+
+      assert [%Release{title: "Blackjazz"}] = Repo.all(Release)
+      assert Tagging.unwritten(release_id: release.id) == []
+    end
+
+    test "an edit made elsewhere meanwhile is a conflict, never resolved by itself", %{
+      editor: editor,
+      admin: admin,
+      root: root,
+      release: release
+    } do
+      edit!(editor, release, %{release: %{album_artist: "Shining"}})
+      writable!(root)
+      path = Path.join(root.path, "flac/Blackjazz/01.flac")
+      edit_tags!(path, %{"albumartist" => "Shining (Norway)"})
+      # A later mtime, as a real edit has, so the Scan reads it again.
+      File.touch!(path, System.os_time(:second) + 60)
+      scan!(admin, root)
+
+      [conflict] =
+        for %{change_file: %{status: :conflict} = cf} <- Tagging.unwritten(release_id: release.id),
+            do: cf
+
+      assert conflict.error =~ "changed outside SongOrbit"
+      assert %{conflicts: %{count: 1}} = Tagging.attention()
+
+      assert %{"albumartist" => ["Shining (Norway)"]} =
+               tags_on_disk(root, "flac/Blackjazz/01.flac")
+
+      # Keeping the edit writes it.
+      {:ok, 1} = Tagging.write_unwritten(editor, [conflict.id])
+      Oban.drain_queue(queue: :tags)
+      assert %{"albumartist" => ["Shining"]} = tags_on_disk(root, "flac/Blackjazz/01.flac")
+    end
   end
 
   test "only Editors may edit", %{release: release} do

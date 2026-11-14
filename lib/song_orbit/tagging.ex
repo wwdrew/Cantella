@@ -19,7 +19,7 @@ defmodule SongOrbit.Tagging do
   alias SongOrbit.Catalogue.{Release, TagFields}
   alias SongOrbit.Library.{AudioFile, FileHistory, FileType}
   alias SongOrbit.Media.Mutagen
-  alias SongOrbit.Tagging.{Profile, TagChange, TagChangeFile, TagWriteWorker}
+  alias SongOrbit.Tagging.{Pending, Profile, TagChange, TagChangeFile, TagWriteWorker}
 
   @pubsub SongOrbit.PubSub
 
@@ -44,9 +44,12 @@ defmodule SongOrbit.Tagging do
 
   ## Reading
 
-  @doc "The editable field values in an Audio File's tags."
-  def file_values(%AudioFile{tags: tags}) do
-    f = TagFields.extract(tags || %{})
+  @doc """
+  The editable field values of an Audio File: its tags, with any Tag
+  Changes it doesn't have yet applied.
+  """
+  def file_values(%AudioFile{tags: tags} = file) do
+    f = (tags || %{}) |> TagFields.extract() |> TagFields.apply_edits(Pending.edits(file.id))
 
     %{
       album: f.album,
@@ -313,7 +316,7 @@ defmodule SongOrbit.Tagging do
             })
 
           for entry <- plan.files, do: insert_file!(change, entry, :pending, nil)
-          for entry <- plan.unwritable, do: insert_file!(change, entry, :skipped, entry.reason)
+          for entry <- plan.unwritable, do: insert_file!(change, entry, :unwritten, entry.reason)
 
           {:ok, _job} =
             %{tag_change_id: change.id}
@@ -339,6 +342,7 @@ defmodule SongOrbit.Tagging do
           {field, %{"old" => shown(field, old), "new" => shown(field, new)}}
         end),
       instructions: %{"set" => entry.instructions.set, "delete" => entry.instructions.delete},
+      changes: Pending.encode(entry.changes),
       status: status,
       error: error
     })
@@ -375,8 +379,9 @@ defmodule SongOrbit.Tagging do
     end
   end
 
+  # The edit still stands; the file just doesn't have it yet.
   defp fail!(change_file, message) do
-    change_file |> Ecto.Changeset.change(status: :failed, error: message) |> Repo.update!()
+    change_file |> Ecto.Changeset.change(status: :unwritten, error: message) |> Repo.update!()
   end
 
   defp write_file(%TagChangeFile{} = change_file) do
@@ -492,6 +497,122 @@ defmodule SongOrbit.Tagging do
       end)
 
     :ok
+  end
+
+  ## Unwritten Tag Changes
+
+  @doc """
+  The Unwritten Tag Changes (and conflicts) for a Release or an Audio File,
+  oldest first, each with its file and whether it could be written now.
+  Never written without an Editor asking (ADR-0009).
+  """
+  def unwritten(release_id: release_id),
+    do: unwritten_where(dynamic([f, c], c.release_id == ^release_id))
+
+  def unwritten(audio_file_id: file_id),
+    do: unwritten_where(dynamic([f], f.audio_file_id == ^file_id))
+
+  defp unwritten_where(condition) do
+    change_files =
+      Repo.all(
+        from f in TagChangeFile,
+          join: c in assoc(f, :tag_change),
+          where: f.status in [:unwritten, :conflict],
+          where: ^condition,
+          order_by: f.inserted_at,
+          preload: [:tag_change, audio_file: :storage_root]
+      )
+
+    writable = change_files |> Enum.map(& &1.audio_file) |> writable_roots()
+    Enum.map(change_files, &%{change_file: &1, ready?: ready?(&1, writable)})
+  end
+
+  defp ready?(%TagChangeFile{status: :conflict}, _writable), do: false
+
+  defp ready?(%TagChangeFile{audio_file: file}, writable),
+    do: is_nil(unwritable_reason(file, writable))
+
+  @doc """
+  Counts for Needs attention: Unwritten Tag Changes that can't be written
+  yet, ones that could be written now, and conflicts; each with a few of
+  their Audio Files.
+  """
+  def attention do
+    all =
+      Repo.all(
+        from f in TagChangeFile,
+          where: f.status in [:unwritten, :conflict],
+          preload: [audio_file: :storage_root]
+      )
+
+    writable = all |> Enum.map(& &1.audio_file) |> writable_roots()
+
+    groups =
+      Enum.group_by(all, fn
+        %{status: :conflict} -> :conflicts
+        change_file -> if ready?(change_file, writable), do: :ready, else: :unwritten
+      end)
+
+    Map.new([:unwritten, :ready, :conflicts], fn key ->
+      files = groups |> Map.get(key, []) |> Enum.map(& &1.audio_file) |> Enum.uniq_by(& &1.id)
+      {key, %{count: length(files), examples: Enum.take(files, 3)}}
+    end)
+  end
+
+  @doc """
+  Writes the given Unwritten Tag Changes (or conflicts, keeping the edit)
+  now, as an Editor asked. Files that still can't take them stay unwritten.
+  """
+  def write_unwritten(%Scope{} = scope, change_file_ids) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      {_, rows} =
+        Repo.update_all(
+          from(f in TagChangeFile,
+            where: f.id in ^change_file_ids and f.status in [:unwritten, :conflict],
+            select: f.tag_change_id
+          ),
+          set: [status: :pending, error: nil, updated_at: DateTime.utc_now()]
+        )
+
+      for change_id <- Enum.uniq(rows) do
+        change = Repo.get!(TagChange, change_id) |> Repo.preload(:release)
+        title = (change.release && change.release.title) || change.summary
+
+        {:ok, _job} =
+          %{tag_change_id: change.id}
+          |> TagWriteWorker.new(meta: %{label: "Write tags · #{title}"})
+          |> Oban.insert()
+
+        broadcast(change)
+      end
+
+      SongOrbit.Activity.broadcast_change()
+      {:ok, length(rows)}
+    end
+  end
+
+  @doc """
+  Drops the given Unwritten Tag Changes: the files keep the tags they have,
+  and the catalogue goes back to them.
+  """
+  def discard(%Scope{} = scope, change_file_ids) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      {_, rows} =
+        Repo.update_all(
+          from(f in TagChangeFile,
+            where: f.id in ^change_file_ids and f.status in [:unwritten, :conflict],
+            select: f.tag_change_id
+          ),
+          set: [status: :discarded, updated_at: DateTime.utc_now()]
+        )
+
+      for change <- Repo.all(from c in TagChange, where: c.id in ^Enum.uniq(rows)) do
+        if change.release_id, do: Catalogue.recatalogue_release!(change.release_id)
+        broadcast(change)
+      end
+
+      {:ok, length(rows)}
+    end
   end
 
   ## Reading changes

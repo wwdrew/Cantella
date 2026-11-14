@@ -99,6 +99,53 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditTest do
     end
   end
 
+  describe "Unwritten Tag Changes" do
+    setup :log_in_editor
+
+    setup %{root: root} do
+      dirs = ["", "Blackjazz", "phone", "phone/Blackjazz"]
+      for dir <- dirs, do: File.chmod!(Path.join(root.path, dir), 0o555)
+      on_exit(fn -> for dir <- dirs, do: File.chmod(Path.join(root.path, dir), 0o755) end)
+      %{dirs: dirs}
+    end
+
+    test "are listed on the release page and in Needs attention, and written on request", %{
+      conn: conn,
+      root: root,
+      release: release,
+      dirs: dirs
+    } do
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      view |> form("#release-editor", release: %{album_artist: "Shining"}) |> render_submit()
+      assert has_element?(view, "#preview-unwritable", "Its Storage Root is read-only")
+
+      # Nothing is writable, but the edit can still be kept.
+      assert has_element?(view, "#write-tags", "Keep the edit")
+      {:error, {:live_redirect, _}} = view |> element("#write-tags") |> render_click()
+      Oban.drain_queue(queue: :tags)
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      assert has_element?(page, "#unwritten-changes", "3 tag changes aren't in their files yet")
+      assert has_element?(page, "#unwritten-changes", "Its Storage Root is read-only")
+      assert has_element?(page, "#release-artist", "Shining")
+      refute has_element?(page, "#unwritten-changes-write-ready")
+
+      {:ok, overview, _html} = live(conn, ~p"/")
+      assert has_element?(overview, "#attention-unwritten", "3")
+
+      for dir <- dirs, do: File.chmod!(Path.join(root.path, dir), 0o755)
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      assert has_element?(page, "#unwritten-changes", "Ready to write")
+
+      page |> element("#unwritten-changes-write-ready") |> render_click()
+      Oban.drain_queue(queue: :tags)
+      refute has_element?(page, "#unwritten-changes")
+
+      {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "Blackjazz/01.flac"))
+      assert tags["ALBUMARTIST"] == ["Shining"]
+    end
+  end
+
   test "Viewers can't edit", %{conn: conn, release: release} do
     %{conn: conn} = log_in_viewer(%{conn: conn})
     {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")

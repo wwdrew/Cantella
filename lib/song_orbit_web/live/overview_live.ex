@@ -39,6 +39,7 @@ defmodule SongOrbitWeb.OverviewLive do
       problems = latest |> Enum.map(fn {_root, scan} -> (scan && scan.problems_found) || 0 end)
 
       assign(socket,
+        tagging: SongOrbit.Tagging.attention(),
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -132,6 +133,36 @@ defmodule SongOrbitWeb.OverviewLive do
               detail="Tracks held more than once in the same format and quality. Copies in other formats don't count."
               navigate={~p"/library/files?filter=duplicates"}
               files={@overview.examples.duplicates}
+            />
+            <.attention
+              :if={@tagging.conflicts.count > 0}
+              id="attention-tag-conflicts"
+              icon="hero-exclamation-circle"
+              count={@tagging.conflicts.count}
+              title="Tag conflicts"
+              detail="Changed outside SongOrbit while a tag change was waiting. Choose which to keep."
+              navigate={false}
+              files={@tagging.conflicts.examples}
+            />
+            <.attention
+              :if={@tagging.ready.count > 0}
+              id="attention-ready-to-write"
+              icon="hero-pencil-square"
+              count={@tagging.ready.count}
+              title="Ready to write"
+              detail="These files can take their waiting tag changes now. Write or discard them."
+              navigate={false}
+              files={@tagging.ready.examples}
+            />
+            <.attention
+              :if={@tagging.unwritten.count > 0}
+              id="attention-unwritten"
+              icon="hero-pencil-square"
+              count={@tagging.unwritten.count}
+              title="Unsaved tag changes"
+              detail="Edits SongOrbit couldn't write to these files yet. The catalogue shows them; the files don't."
+              navigate={false}
+              files={@tagging.unwritten.examples}
             />
             <.attention
               :if={@overview.no_snapshot > 0}
@@ -371,7 +402,10 @@ defmodule SongOrbitWeb.OverviewLive do
   defp attention_total(assigns) do
     o = assigns.overview
 
+    t = assigns.tagging
+
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
+      t.unwritten.count + t.ready.count + t.conflicts.count +
       assigns.scan_problems
   end
 

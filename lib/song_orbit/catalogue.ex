@@ -32,6 +32,7 @@ defmodule SongOrbit.Catalogue do
 
   alias SongOrbit.Catalogue.{TagFields, Track}
   alias SongOrbit.Library.{AudioFile, FileType, StorageRoot}
+  alias SongOrbit.Tagging.Pending
 
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
 
@@ -70,15 +71,17 @@ defmodule SongOrbit.Catalogue do
     Process.put(:catalogue_folders, %{})
 
     try do
-      ids
-      |> Enum.chunk_every(200)
-      |> Enum.reduce(0, fn chunk, done ->
-        Repo.all(from f in AudioFile, where: f.id in ^chunk)
-        |> Enum.each(&catalogue_file!/1)
+      Pending.preloaded(fn ->
+        ids
+        |> Enum.chunk_every(200)
+        |> Enum.reduce(0, fn chunk, done ->
+          Repo.all(from f in AudioFile, where: f.id in ^chunk)
+          |> Enum.each(&catalogue_file!/1)
 
-        done = done + length(chunk)
-        on_progress.(done, total)
-        done
+          done = done + length(chunk)
+          on_progress.(done, total)
+          done
+        end)
       end)
     after
       Process.delete(:catalogue_folders)
@@ -109,8 +112,10 @@ defmodule SongOrbit.Catalogue do
       Process.put(:catalogue_folders, %{})
 
       try do
-        rekey!(release, files)
-        Enum.each(files, &catalogue_file!/1)
+        Pending.preloaded(fn ->
+          rekey!(release, files)
+          Enum.each(files, &catalogue_file!/1)
+        end)
       after
         Process.delete(:catalogue_folders)
       end
@@ -131,7 +136,7 @@ defmodule SongOrbit.Catalogue do
         Enum.find_index(types, &(&1 == FileType.of(file)))
       end)
 
-    fields = TagFields.extract(best.tags || %{})
+    fields = effective_fields(best)
 
     if fields.album do
       artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
@@ -146,12 +151,28 @@ defmodule SongOrbit.Catalogue do
     :ok
   end
 
+  # Cataloguing runs from Scans' catalogue jobs, tag writes and discards,
+  # which can overlap: two of them creating the same new Artist or Release
+  # at once would collide. Each file's update takes this lock for its
+  # transaction, so they take turns.
+  defp lock_catalogue!, do: Repo.query!("SELECT pg_advisory_xact_lock(hashtext('catalogue'))")
+
+  # A file's tags, with any Tag Changes it doesn't have yet applied, so an
+  # edit stands in the catalogue before it reaches the file (ADR-0009).
+  defp effective_fields(file),
+    do:
+      file.tags
+      |> Kernel.||(%{})
+      |> TagFields.extract()
+      |> TagFields.apply_edits(Pending.edits(file.id))
+
   @doc "Places one Audio File in the catalogue from its tags."
   def catalogue_file!(%AudioFile{} = file) do
-    fields = TagFields.extract(file.tags)
+    fields = effective_fields(file)
 
     {:ok, file} =
       Repo.transact(fn ->
+        lock_catalogue!()
         artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
         {track, recording, provenance} = place(file, fields, artist)
 
