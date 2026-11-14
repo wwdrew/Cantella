@@ -1,0 +1,562 @@
+defmodule SongOrbit.Tagging do
+  @moduledoc """
+  Editing embedded tags album-first (ADR-0009). An Editor edits a Release;
+  `plan/3` works out, per Audio File and Copy, which fields change and what
+  to tell the tag writer through each format's `Profile`; an approved plan
+  becomes a Tag Change, written by `TagWriteWorker`.
+
+  Every file is written through the spec's cycle (§6): check it hasn't
+  changed since it was last read, make sure a Tag Snapshot of it exists,
+  write a hidden copy, read the copy back and verify it, check the Audio
+  Payload is untouched, then swap it in atomically and record the new Tag
+  Snapshot. A file that fails is left exactly as it was.
+  """
+
+  import Ecto.Query
+
+  alias SongOrbit.{Authorization, Catalogue, Library, Repo, TagSnapshots}
+  alias SongOrbit.Accounts.Scope
+  alias SongOrbit.Catalogue.{Release, TagFields}
+  alias SongOrbit.Library.{AudioFile, FileHistory, FileType}
+  alias SongOrbit.Media.Mutagen
+  alias SongOrbit.Tagging.{Profile, TagChange, TagChangeFile, TagWriteWorker}
+
+  @pubsub SongOrbit.PubSub
+
+  @release_fields [:album, :album_artist, :date, :original_date, :genre, :compilation]
+  @track_fields [:title, :artist, :track, :disc]
+  def release_fields, do: @release_fields
+  def track_fields, do: @track_fields
+
+  @labels %{
+    album: "title",
+    album_artist: "album artist",
+    date: "release date",
+    original_date: "original date",
+    genre: "genre",
+    compilation: "compilation",
+    title: "track title",
+    artist: "track artist",
+    track: "track number",
+    disc: "disc number"
+  }
+  def label(field), do: Map.fetch!(@labels, field)
+
+  ## Reading
+
+  @doc "The editable field values in an Audio File's tags."
+  def file_values(%AudioFile{tags: tags}) do
+    f = TagFields.extract(tags || %{})
+
+    %{
+      album: f.album,
+      album_artist: f.album_artist,
+      date: f.date,
+      original_date: f.original_date,
+      genre: f.genre,
+      compilation: f.compilation,
+      title: f.title,
+      artist: f.artist,
+      track: {f.track_number, f.track_total},
+      disc: {f.disc_number, f.disc_total}
+    }
+  end
+
+  @doc """
+  What the editor shows for a Release: each field's value from the best
+  Copy, with every distinct value and the files holding it (more than one
+  means Mixed); the same per Track; and the tags SongOrbit doesn't edit.
+  """
+  def editor(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, release} <- Catalogue.get_release(scope, release_id) do
+      files = present_files(release)
+
+      tracks =
+        Enum.map(release.tracks, fn track ->
+          %{track: track, values: field_values(present(track.audio_files), @track_fields)}
+        end)
+
+      {:ok,
+       %{
+         release: release,
+         values: field_values(files, @release_fields),
+         tracks: tracks,
+         other_tags: other_tags(files)
+       }}
+    end
+  end
+
+  # field => %{value: best Copy's value, variants: [{value, [files]}]}
+  defp field_values(files, fields) do
+    best = best_first(files)
+
+    Map.new(fields, fn field ->
+      variants =
+        best
+        |> Enum.group_by(&shown(field, file_values(&1)[field]))
+        |> Enum.map(fn {_shown, files} -> {file_values(hd(files))[field], files} end)
+        |> Enum.sort_by(fn {_value, files} -> Enum.find_index(best, &(&1 == hd(files))) end)
+
+      value = if best == [], do: nil, else: file_values(hd(best))[field]
+      {field, %{value: value, variants: variants}}
+    end)
+  end
+
+  defp other_tags(files) do
+    files
+    |> Enum.flat_map(fn file ->
+      tag_format = Profile.tag_format(file.format)
+
+      for {key, values} <- file.tags || %{}, not Profile.editable_key?(tag_format, key) do
+        {key, Enum.join(values, "; "), file}
+      end
+    end)
+    |> Enum.group_by(fn {key, _value, _file} -> String.upcase(key) end)
+    |> Enum.map(fn {_upper, entries} ->
+      {key, _, _} = hd(entries)
+
+      values =
+        entries
+        |> Enum.group_by(&elem(&1, 1), &elem(&1, 2))
+        |> Enum.map(fn {value, files} -> %{value: value, files: length(files)} end)
+        |> Enum.sort_by(&(-&1.files))
+
+      %{key: key, values: values}
+    end)
+    |> Enum.sort_by(&String.downcase(&1.key))
+  end
+
+  ## Planning
+
+  @doc """
+  What saving `edits` would do to each of the Release's files.
+
+  `edits` is `%{release: %{field => value}, tracks: %{track_id => %{field
+  => value}}}` holding only the fields the Editor changed; `track` and
+  `disc` take a number (or nil). Totals are worked out from the Release.
+  Returns `%{files: [entry], unwritable: [entry], unchanged: count,
+  notices: [text], edited: [field]}`, where an entry is `%{file, tag_format, fields:
+  %{field => {old, new}}, changes, instructions}` (unwritable entries add
+  a `reason`).
+  """
+  def plan(%Scope{} = scope, %Release{} = release, edits) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      numbering = numbering(release, edits)
+      writable_roots = writable_roots(present_files(release))
+
+      entries =
+        for track <- release.tracks,
+            file <- present(track.audio_files),
+            entry = entry(file, track, edits, numbering),
+            entry != nil,
+            do: entry
+
+      {unwritable, writable} =
+        entries
+        |> Enum.map(&Map.put(&1, :reason, unwritable_reason(&1.file, writable_roots)))
+        |> Enum.split_with(& &1.reason)
+
+      unchanged = length(present_files(release)) - length(entries)
+
+      edited =
+        Map.keys(edits.release) ++
+          Enum.flat_map(edits.tracks, fn {_id, edits} -> Map.keys(edits) end)
+
+      {:ok,
+       %{
+         files: writable,
+         unwritable: unwritable,
+         unchanged: unchanged,
+         notices: notices(writable),
+         edited: Enum.uniq(edited)
+       }}
+    end
+  end
+
+  defp entry(file, track, edits, numbering) do
+    current = file_values(file)
+    track_edits = Map.get(edits.tracks, track.id, %{})
+
+    wanted =
+      current
+      |> Map.merge(edits.release)
+      |> Map.merge(Map.drop(track_edits, [:track, :disc]))
+
+    changed =
+      for field <- @release_fields ++ [:title, :artist],
+          normal(wanted[field]) != normal(current[field]),
+          into: %{},
+          do: {field, wanted[field]}
+
+    %{track: n, disc: disc, track_total: track_total, disc_total: disc_total} =
+      numbering[track.id]
+
+    renumbered? = n != elem(current.track, 0) or disc != elem(current.disc, 0)
+
+    # A total the file has is kept; a missing one is only filled when the
+    # Release is clearly complete, so holding part of an album never
+    # rewrites "of 27" as "of 1".
+    track_no = if n, do: {n, elem(current.track, 1) || track_total}, else: {nil, nil}
+    disc_no = {disc, elem(current.disc, 1) || disc_total}
+
+    # Totals are only written to files that are written anyway.
+    changed =
+      if changed != %{} or renumbered? do
+        changed
+        |> put_if_different(:track, track_no, current.track)
+        |> put_if_different(:disc, disc_no, current.disc)
+      else
+        changed
+      end
+
+    if changed != %{} do
+      tag_format = Profile.tag_format(file.format)
+      instructions = Profile.instructions(tag_format, changed)
+
+      %{
+        file: file,
+        tag_format: tag_format,
+        changes: changed,
+        fields: Map.new(changed, fn {field, new} -> {field, {current[field], new}} end),
+        instructions: instructions
+      }
+    end
+  end
+
+  defp put_if_different(changed, field, wanted, current),
+    do: if(wanted == current, do: changed, else: Map.put(changed, field, wanted))
+
+  # Each Track's track and disc number after the edits, with the totals
+  # to fill in where a file has none: only for a disc numbered 1..n with
+  # nothing missing, and only when the discs are numbered 1..n too.
+  defp numbering(release, edits) do
+    numbers =
+      Map.new(release.tracks, fn track ->
+        track_edits = Map.get(edits.tracks, track.id, %{})
+
+        {track.id,
+         {Map.get(track_edits, :track, track.track_number),
+          Map.get(track_edits, :disc, track.disc_number) || 1}}
+      end)
+
+    by_disc = numbers |> Map.values() |> Enum.group_by(&elem(&1, 1), &elem(&1, 0))
+    complete = fn ns -> Enum.sort(ns) == Enum.to_list(1..length(ns)//1) end
+
+    track_totals =
+      Map.new(by_disc, fn {disc, ns} -> {disc, if(complete.(ns), do: length(ns))} end)
+
+    discs = Map.keys(by_disc)
+    disc_total = if complete.(discs), do: length(discs)
+
+    Map.new(numbers, fn {id, {n, disc}} ->
+      {id, %{track: n, disc: disc, track_total: track_totals[disc], disc_total: disc_total}}
+    end)
+  end
+
+  defp unwritable_reason(file, writable_roots) do
+    cond do
+      file.missing_since -> "Missing"
+      is_nil(file.audio_hash) -> "No Tag Snapshot"
+      not MapSet.member?(writable_roots, file.storage_root_id) -> "Its Storage Root is read-only"
+      true -> nil
+    end
+  end
+
+  defp writable_roots(files) do
+    files
+    |> Enum.map(& &1.storage_root_id)
+    |> Enum.uniq()
+    |> Enum.filter(fn id ->
+      root = Library.get_storage_root(id)
+      root && Library.check_storage_root(root).status == :ok
+    end)
+    |> MapSet.new()
+  end
+
+  defp notices(entries) do
+    upgrades =
+      Enum.count(entries, fn %{file: file} ->
+        file.format == :mp3 and is_binary(file.tag_format) and
+          String.starts_with?(file.tag_format, "ID3v2.") and file.tag_format != "ID3v2.4"
+      end)
+
+    upgrade =
+      if upgrades > 0,
+        do: [
+          "#{upgrades} MP3 #{if upgrades == 1, do: "file is", else: "files are"} upgraded to ID3v2.4"
+        ],
+        else: []
+
+    upgrade ++ (entries |> Enum.flat_map(& &1.instructions.notices) |> Enum.uniq())
+  end
+
+  ## Approving and writing
+
+  @doc "Records an approved plan as a Tag Change and queues writing it."
+  def create_change(%Scope{} = scope, %Release{} = release, plan) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      fields =
+        Enum.sort_by(
+          plan.edited,
+          &Enum.find_index(@release_fields ++ @track_fields, fn f -> f == &1 end)
+        )
+
+      {:ok, change} =
+        Repo.transact(fn ->
+          change =
+            Repo.insert!(%TagChange{
+              kind: :release_edit,
+              summary: "#{release.title}: #{Enum.map_join(fields, ", ", &label/1)}",
+              release_id: release.id,
+              user_id: scope.user.id
+            })
+
+          for entry <- plan.files, do: insert_file!(change, entry, :pending, nil)
+          for entry <- plan.unwritable, do: insert_file!(change, entry, :skipped, entry.reason)
+
+          {:ok, _job} =
+            %{tag_change_id: change.id}
+            |> TagWriteWorker.new(meta: %{label: "Write tags · #{release.title}"})
+            |> Oban.insert()
+
+          {:ok, change}
+        end)
+
+      SongOrbit.Activity.broadcast_change()
+      broadcast(change)
+      {:ok, change}
+    end
+  end
+
+  defp insert_file!(change, entry, status, error) do
+    Repo.insert!(%TagChangeFile{
+      tag_change_id: change.id,
+      audio_file_id: entry.file.id,
+      tag_format: entry.tag_format,
+      fields:
+        Map.new(entry.fields, fn {field, {old, new}} ->
+          {field, %{"old" => shown(field, old), "new" => shown(field, new)}}
+        end),
+      instructions: %{"set" => entry.instructions.set, "delete" => entry.instructions.delete},
+      status: status,
+      error: error
+    })
+  end
+
+  @doc "Writes a Tag Change's pending files, then catalogues its Release again."
+  def perform_change(id) do
+    case Repo.get(TagChange, id) do
+      nil ->
+        :ok
+
+      change ->
+        change = change |> Ecto.Changeset.change(status: :running) |> Repo.update!()
+        broadcast(change)
+
+        Repo.all(
+          from f in TagChangeFile,
+            where: f.tag_change_id == ^id and f.status == :pending,
+            order_by: f.inserted_at
+        )
+        |> Enum.each(fn change_file ->
+          case write_file(change_file) do
+            :ok -> :ok
+            {:error, message} -> fail!(change_file, message)
+          end
+
+          broadcast(change)
+        end)
+
+        if change.release_id, do: Catalogue.recatalogue_release!(change.release_id)
+        change = change |> Ecto.Changeset.change(status: :completed) |> Repo.update!()
+        broadcast(change)
+        :ok
+    end
+  end
+
+  defp fail!(change_file, message) do
+    change_file |> Ecto.Changeset.change(status: :failed, error: message) |> Repo.update!()
+  end
+
+  defp write_file(%TagChangeFile{} = change_file) do
+    file = AudioFile |> Repo.get!(change_file.audio_file_id) |> Repo.preload(:storage_root)
+    path = Path.join(file.storage_root.path, file.relative_path)
+
+    tmp =
+      Path.join(
+        Path.dirname(path),
+        ".#{Path.basename(path)}.#{System.unique_integer([:positive])}.writing"
+      )
+
+    %{"set" => set, "delete" => delete} = change_file.instructions
+
+    try do
+      with :ok <- if(file.missing_since, do: {:error, "Missing"}, else: :ok),
+           {:ok, before} <- TagSnapshots.capture(path, file.format),
+           :ok <- unchanged_since_read(before, file),
+           {:ok, before_snapshot} <- TagSnapshots.ensure(file, before),
+           {:ok, %{mode: mode}} <- stat(path),
+           :ok <- file_op(File.cp(path, tmp), "Couldn't copy it to write"),
+           :ok <- file_op(File.chmod(tmp, mode), "Couldn't copy it to write"),
+           :ok <- Mutagen.write(tmp, change_file.tag_format, set, delete),
+           {:ok, read} <- Mutagen.read(tmp),
+           :ok <- verify(read.tags, set, delete),
+           {:ok, written} <- TagSnapshots.capture(tmp, file.format),
+           :ok <- same_audio(written, before),
+           :ok <- file_op(File.rename(tmp, path), "Couldn't replace the file") do
+        record_written!(file, change_file, path, read, written, before_snapshot)
+      end
+    after
+      File.rm(tmp)
+    end
+  end
+
+  defp unchanged_since_read(capture, file) do
+    if capture.file_hash == file.file_hash,
+      do: :ok,
+      else: {:error, "Changed on disk since it was last read. Scan it first."}
+  end
+
+  defp same_audio(written, before) do
+    if written.audio_hash == before.audio_hash,
+      do: :ok,
+      else: {:error, "Writing would have changed the audio"}
+  end
+
+  defp stat(path), do: path |> File.stat(time: :posix) |> file_op("Can't be read")
+
+  defp file_op(:ok, _message), do: :ok
+  defp file_op({:ok, _} = ok, _message), do: ok
+  defp file_op({:error, reason}, message), do: {:error, "#{message} (#{reason})"}
+
+  # Every key set reads back with exactly those values; every key deleted is gone.
+  defp verify(tags, set, delete) do
+    read = Map.new(tags, fn {key, values} -> {String.downcase(key), values} end)
+
+    mismatch =
+      Enum.find(set, fn {key, values} -> read[String.downcase(key)] != expected(key, values) end)
+
+    leftover =
+      Enum.find(delete, &(Map.has_key?(read, String.downcase(&1)) and not Map.has_key?(set, &1)))
+
+    cond do
+      mismatch -> {:error, "Didn't read back as written (#{elem(mismatch, 0)})"}
+      leftover -> {:error, "Didn't read back as written (#{leftover} still there)"}
+      true -> :ok
+    end
+  end
+
+  # How the tag reader reports what was written (MP4 track and disc pairs
+  # as "3/9", or "3" with no total).
+  defp expected(key, [n, total]) when key in ["trkn", "disk"],
+    do: [if(total in [0, nil], do: "#{n}", else: "#{n}/#{total}")]
+
+  defp expected(_key, values), do: Enum.map(values, &to_string/1)
+
+  defp record_written!(file, change_file, path, read, written, before_snapshot) do
+    {:ok, %{size: size, mtime: mtime}} = File.stat(path, time: :posix)
+
+    {:ok, _} =
+      Repo.transact(fn ->
+        {:ok, snapshot} = TagSnapshots.record(file, :tags_changed, written)
+
+        file =
+          file
+          |> Ecto.Changeset.change(
+            file_hash: written.file_hash,
+            size: size,
+            mtime: DateTime.from_unix!(mtime),
+            tags: read.tags,
+            pictures: read.pictures,
+            tag_format: read.tag_format,
+            catalogued_at: nil
+          )
+          |> Repo.update!()
+
+        FileHistory.add_version!(file, :tags_written,
+          snapshot: snapshot,
+          details: %{"tag_change_id" => change_file.tag_change_id}
+        )
+
+        change_file
+        |> Ecto.Changeset.change(
+          status: :written,
+          error: nil,
+          before_snapshot_id: before_snapshot.id,
+          after_snapshot_id: snapshot.id
+        )
+        |> Repo.update!()
+
+        {:ok, file}
+      end)
+
+    :ok
+  end
+
+  ## Reading changes
+
+  @doc "A Tag Change with its files, each with its Audio File."
+  def get_change!(id),
+    do: TagChange |> Repo.get!(id) |> Repo.preload(files: [audio_file: :storage_root])
+
+  @doc "The Release's most recent Tag Change, or nil."
+  def latest_change(release_id) do
+    Repo.one(
+      from c in TagChange,
+        where: c.release_id == ^release_id,
+        order_by: [desc: c.inserted_at],
+        limit: 1,
+        preload: [:files]
+    )
+  end
+
+  @doc "Subscribes to `{:tag_change, change}` for a Release's Tag Changes."
+  def subscribe(release_id), do: Phoenix.PubSub.subscribe(@pubsub, topic(release_id))
+
+  defp broadcast(%TagChange{release_id: nil}), do: :ok
+
+  defp broadcast(%TagChange{} = change),
+    do: Phoenix.PubSub.broadcast(@pubsub, topic(change.release_id), {:tag_change, change})
+
+  defp topic(release_id), do: "tag_changes:#{release_id}"
+
+  ## Values
+
+  @doc "A field value as shown to people."
+  def shown(_field, nil), do: nil
+  def shown(:genre, []), do: nil
+  def shown(:genre, genres), do: Enum.join(genres, ", ")
+  def shown(:compilation, true), do: "Yes"
+  def shown(:compilation, false), do: "No"
+  def shown(field, {nil, _}) when field in [:track, :disc], do: nil
+  def shown(field, {n, nil}) when field in [:track, :disc], do: "#{n}"
+  def shown(field, {n, total}) when field in [:track, :disc], do: "#{n} of #{total}"
+  def shown(_field, value), do: to_string(value)
+
+  defp normal(value) when is_binary(value), do: String.trim(value) |> blank()
+
+  defp normal(value) when is_list(value),
+    do: value |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) |> blank()
+
+  defp normal(value), do: value
+
+  defp blank(value) when value in ["", []], do: nil
+  defp blank(value), do: value
+
+  defp present_files(release),
+    do: for(track <- release.tracks, file <- present(track.audio_files), do: file)
+
+  defp present(files), do: Enum.reject(files, & &1.missing_since)
+
+  defp best_first(files) do
+    order =
+      files
+      |> Enum.map(&{FileType.of(&1), &1.bitrate})
+      |> FileType.sort()
+      |> Enum.with_index()
+      |> Map.new()
+
+    Enum.sort_by(files, &order[FileType.of(&1)])
+  end
+end

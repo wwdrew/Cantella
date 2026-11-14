@@ -89,6 +89,63 @@ defmodule SongOrbit.Catalogue do
     :ok
   end
 
+  @doc """
+  Catalogues a Release's present files again after SongOrbit wrote their
+  tags, keeping the Release itself (ADR-0009): its grouping key follows
+  the new tags first, so an edited title or album artist doesn't make a
+  new Release. If another Release already has that key, the files join it.
+  """
+  def recatalogue_release!(release_id) do
+    with %Release{} = release <- Repo.get(Release, release_id) do
+      files =
+        Repo.all(
+          from f in AudioFile,
+            join: t in Track,
+            on: f.track_id == t.id,
+            where: t.release_id == ^release.id and is_nil(f.missing_since),
+            order_by: f.relative_path
+        )
+
+      Process.put(:catalogue_folders, %{})
+
+      try do
+        rekey!(release, files)
+        Enum.each(files, &catalogue_file!/1)
+      after
+        Process.delete(:catalogue_folders)
+      end
+
+      remove_orphans!()
+      Artwork.refresh_pending()
+    end
+
+    :ok
+  end
+
+  defp rekey!(_release, []), do: :ok
+
+  defp rekey!(release, files) do
+    [best | _] =
+      Enum.sort_by(files, fn file ->
+        types = files |> Enum.map(&{FileType.of(&1), &1.bitrate}) |> FileType.sort()
+        Enum.find_index(types, &(&1 == FileType.of(file)))
+      end)
+
+    fields = TagFields.extract(best.tags || %{})
+
+    if fields.album do
+      artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
+      new_key = grouping_key(fields, album_artist!(best, fields, artist))
+
+      if new_key != release.grouping_key and
+           not Repo.exists?(from r in Release, where: r.grouping_key == ^new_key) do
+        release |> Ecto.Changeset.change(grouping_key: new_key) |> Repo.update!()
+      end
+    end
+
+    :ok
+  end
+
   @doc "Places one Audio File in the catalogue from its tags."
   def catalogue_file!(%AudioFile{} = file) do
     fields = TagFields.extract(file.tags)
@@ -122,6 +179,37 @@ defmodule SongOrbit.Catalogue do
 
   defp place(file, fields, artist) do
     album_artist = album_artist!(file, fields, artist)
+
+    case better_copy_track(file, fields, album_artist) do
+      # A better Copy of this Track decides its values; this file joins it.
+      %Track{} = track -> {track, Repo.get!(Recording, track.recording_id), []}
+      nil -> place_values(file, fields, artist, album_artist)
+    end
+  end
+
+  defp better_copy_track(file, fields, album_artist) do
+    with %Release{} = release <-
+           Repo.get_by(Release, grouping_key: grouping_key(fields, album_artist)),
+         %Track{} = track <-
+           Repo.get_by(Track, release_id: release.id, position_key: position_key(fields, file)),
+         others =
+           Repo.all(
+             from f in AudioFile,
+               where: f.track_id == ^track.id and f.id != ^file.id and is_nil(f.missing_since)
+           ),
+         true <- Enum.any?(others, &better_copy?(&1, file)) do
+      track
+    else
+      _ -> nil
+    end
+  end
+
+  defp better_copy?(a, b) do
+    {type_a, type_b} = {FileType.of(a), FileType.of(b)}
+    type_a != type_b and hd(FileType.sort([{type_b, b.bitrate}, {type_a, a.bitrate}])) == type_a
+  end
+
+  defp place_values(file, fields, artist, album_artist) do
     release = release!(fields, album_artist)
     {existing, attrs} = track_position(release, fields, artist, file)
 
@@ -282,12 +370,14 @@ defmodule SongOrbit.Catalogue do
 
   ## Releases and Tracks
 
-  defp release!(fields, album_artist) do
-    grouping_key =
-      if fields.release_mbid,
-        do: "mb:#{fields.release_mbid}",
-        else: "tags:#{album_artist && album_artist.name_key}|#{key(fields.album)}|#{fields.year}"
+  defp grouping_key(fields, album_artist) do
+    if fields.release_mbid,
+      do: "mb:#{fields.release_mbid}",
+      else: "tags:#{album_artist && album_artist.name_key}|#{key(fields.album)}|#{fields.year}"
+  end
 
+  defp release!(fields, album_artist) do
+    grouping_key = grouping_key(fields, album_artist)
     existing = Repo.one(from r in Release, where: r.grouping_key == ^grouping_key)
 
     upsert!(existing || %Release{grouping_key: grouping_key}, %{
@@ -303,13 +393,18 @@ defmodule SongOrbit.Catalogue do
 
   # The Track at this file's position on the Release, if there is one yet,
   # and what it should hold.
-  defp track_position(release, fields, artist, file) do
-    title = fields.title || Path.rootname(Path.basename(file.relative_path))
+  defp track_title(fields, file),
+    do: fields.title || Path.rootname(Path.basename(file.relative_path))
 
-    position_key =
-      if fields.track_number,
-        do: "#{fields.disc_number}:#{fields.track_number}",
-        else: "#{fields.disc_number}:#{key(title)}"
+  defp position_key(fields, file) do
+    if fields.track_number,
+      do: "#{fields.disc_number}:#{fields.track_number}",
+      else: "#{fields.disc_number}:#{key(track_title(fields, file))}"
+  end
+
+  defp track_position(release, fields, artist, file) do
+    title = track_title(fields, file)
+    position_key = position_key(fields, file)
 
     existing =
       Repo.one(

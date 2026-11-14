@@ -16,7 +16,8 @@ defmodule SongOrbit.Catalogue.TagFields do
     disc: ["discnumber", "tpos", "disk"],
     disc_total: ["disctotal", "totaldiscs"],
     date: ["date", "tdrc", "tyer", "©day", "year"],
-    original_date: ["originaldate", "tdor", "originalyear"],
+    original_date: ["originaldate", "tdor", "----:com.apple.itunes:originaldate", "originalyear"],
+    genre: ["genre", "tcon", "©gen"],
     compilation: ["compilation", "tcmp", "cpil"],
     artist_sort: ["artistsort", "tsop", "soar"],
     album_artist_sort: ["albumartistsort", "tso2", "soaa"],
@@ -54,6 +55,7 @@ defmodule SongOrbit.Catalogue.TagFields do
           date: String.t() | nil,
           year: integer() | nil,
           original_date: String.t() | nil,
+          genre: [String.t()],
           compilation: boolean(),
           artist_sort: String.t() | nil,
           album_artist_sort: String.t() | nil,
@@ -85,6 +87,7 @@ defmodule SongOrbit.Catalogue.TagFields do
       date: date,
       year: year(date),
       original_date: date(get.(:original_date)),
+      genre: genres(tags),
       compilation: get.(:compilation) in ["1", "true", "yes"],
       artist_sort: get.(:artist_sort),
       album_artist_sort: get.(:album_artist_sort),
@@ -93,6 +96,16 @@ defmodule SongOrbit.Catalogue.TagFields do
       artist_mbid: mbid(get.(:artist_mbid)),
       album_artist_mbid: mbid(get.(:album_artist_mbid))
     }
+  end
+
+  # Every genre from the first key that has any. A "; "-joined value (how
+  # MP4 holds several) counts as several.
+  defp genres(tags) do
+    @keys.genre
+    |> Enum.find_value([], fn key -> tags[key] end)
+    |> Enum.flat_map(&String.split(&1, ";"))
+    |> Enum.map(&String.trim/1)
+    |> Enum.reject(&(&1 == ""))
   end
 
   defp first(tags, keys) do

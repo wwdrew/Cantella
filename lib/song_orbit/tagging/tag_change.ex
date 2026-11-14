@@ -1,0 +1,21 @@
+defmodule SongOrbit.Tagging.TagChange do
+  @moduledoc "One approved edit to embedded tags across a set of Audio Files (ADR-0009)."
+  use Ecto.Schema
+
+  @primary_key {:id, :binary_id, autogenerate: true}
+  @foreign_key_type :binary_id
+
+  @type t :: %__MODULE__{}
+
+  schema "tag_changes" do
+    field :kind, Ecto.Enum, values: [:release_edit]
+    # e.g. "Blackjazz: album artist, genre"
+    field :summary, :string
+    field :status, Ecto.Enum, values: [:pending, :running, :completed], default: :pending
+    belongs_to :release, SongOrbit.Catalogue.Release
+    belongs_to :user, SongOrbit.Accounts.User
+    has_many :files, SongOrbit.Tagging.TagChangeFile
+
+    timestamps(type: :utc_datetime_usec)
+  end
+end

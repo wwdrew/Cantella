@@ -76,6 +76,22 @@ defmodule SongOrbit.TagSnapshots do
     |> Repo.insert()
   end
 
+  @doc """
+  The Tag Snapshot of the file exactly as captured, recording one if there
+  isn't one yet: what a write can always go back to.
+  """
+  def ensure(%AudioFile{id: id} = file, capture) do
+    existing =
+      Repo.one(
+        from s in TagSnapshot,
+          where: s.audio_file_id == ^id and s.file_hash == ^capture.file_hash,
+          order_by: [desc: s.inserted_at],
+          limit: 1
+      )
+
+    if existing, do: {:ok, existing}, else: record(file, :tags_changed, capture)
+  end
+
   def get_baseline(%AudioFile{id: id}) do
     Repo.one(from s in TagSnapshot, where: s.audio_file_id == ^id and s.kind == :baseline)
   end
