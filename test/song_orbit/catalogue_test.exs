@@ -108,6 +108,76 @@ defmodule SongOrbit.CatalogueTest do
     assert Repo.aggregate(Recording, :count) == 2
   end
 
+  describe "albums without an album artist" do
+    defp album!(root, dir, album, tracks) do
+      for {artist, n} <- tracks do
+        file!(root, "#{dir}/#{n}.flac", %{
+          "ARTIST" => artist,
+          "ALBUM" => album,
+          "DATE" => "2010",
+          "TRACKNUMBER" => n,
+          "TITLE" => "Track #{n}"
+        })
+      end
+    end
+
+    test "a guest on one track doesn't split the album", %{root: root} do
+      album!(root, "Shining/Blackjazz", "Blackjazz", [
+        {"Shining", "1"},
+        {"Shining feat. Ihsahn", "2"},
+        {"Shining", "3"}
+      ])
+
+      catalogue!(root)
+
+      assert [release] = Repo.all(Release) |> Repo.preload([:artist, tracks: :artist])
+      assert release.artist.name == "Shining"
+      refute release.compilation
+
+      assert release.tracks |> Enum.map(& &1.artist.name) |> Enum.sort() ==
+               ["Shining", "Shining", "Shining feat. Ihsahn"]
+    end
+
+    test "with no artist on half its tracks, it's by Various Artists", %{root: root} do
+      album!(root, "OST", "Natural Born Killers", [
+        {"Leonard Cohen", "1"},
+        {"L7", "2"},
+        {"Nine Inch Nails", "3"}
+      ])
+
+      catalogue!(root)
+
+      assert [release] = Repo.all(Release) |> Repo.preload(:artist)
+      assert release.artist.name == "Various Artists"
+      assert release.compilation
+    end
+
+    test "disc folders count as one album folder", %{root: root} do
+      album!(root, "Blackjazz Live/CD1", "Blackjazz Live", [{"Shining", "1"}])
+      album!(root, "Blackjazz Live/CD2", "Blackjazz Live", [{"Shining feat. Ihsahn", "2"}])
+
+      catalogue!(root)
+
+      assert [%Release{} = release] = Repo.all(Release) |> Repo.preload(:artist)
+      assert release.artist.name == "Shining"
+    end
+
+    test "a tie goes to the artist who comes first", %{root: root} do
+      album!(root, "Split", "Split 7\"", [{"Shining", "1"}, {"Enslaved", "2"}])
+      catalogue!(root)
+
+      assert [%Release{artist: %Artist{name: "Shining"}}] =
+               Repo.all(Release) |> Repo.preload(:artist)
+    end
+
+    test "same title in different folders by different artists stays apart", %{root: root} do
+      album!(root, "Pantera/Hits", "Greatest Hits", [{"Pantera", "1"}])
+      album!(root, "Queen/Hits", "Greatest Hits", [{"Queen", "1"}])
+      catalogue!(root)
+      assert Repo.aggregate(Release, :count) == 2
+    end
+  end
+
   test "Tracks share a Recording only when they carry the same MusicBrainz ID", %{root: root} do
     mbid = "b1a9c0e9-d987-4042-ae91-78d6a3267d69"
 

@@ -60,6 +60,9 @@ The first Tag Snapshot of an Audio File, taken when SongOrbit first reads it. Ne
 One recorded change to an Audio File: first seen, moved, tags changed, audio changed, gone missing or found again. Together they are the file's history.
 _Avoid_: Revision, event
 
+**Possible Move**:
+An Audio File that may be a missing Audio File moved elsewhere, but where SongOrbit can't tell which, for example because there are copies. An Editor decides; joining keeps the missing file's history.
+
 **Scan**:
 One pass over a Storage Root that records which Audio Files are in it. A file a complete Scan no longer finds is marked missing, never forgotten.
 _Avoid_: Import, sync
