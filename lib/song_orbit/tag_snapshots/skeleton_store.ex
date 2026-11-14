@@ -4,7 +4,8 @@ defmodule SongOrbit.TagSnapshots.SkeletonStore do
 
   A skeleton is stored once, at the SHA-256 of its encoding, however many
   Tag Snapshots share it. Files are written to a temporary name and renamed,
-  so a stored skeleton is always complete. Nothing here deletes.
+  so a stored skeleton is always complete. Skeletons are only deleted once
+  no Tag Snapshot uses them (`TagSnapshots.delete_unused_skeletons/1`).
 
   Encoding, version 1:
 
@@ -53,6 +54,15 @@ defmodule SongOrbit.TagSnapshots.SkeletonStore do
 
       {:error, reason} ->
         {:error, "Stored Tag Snapshot can't be read (#{reason})"}
+    end
+  end
+
+  @doc "Deletes a stored skeleton. Callers make sure nothing uses it."
+  def delete(hash) do
+    case File.rm(path(hash)) do
+      :ok -> :ok
+      {:error, :enoent} -> :ok
+      {:error, reason} -> {:error, reason}
     end
   end
 

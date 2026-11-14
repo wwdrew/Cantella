@@ -47,5 +47,8 @@ config :phoenix,
 config :song_orbit, Oban, testing: :manual
 config :song_orbit, :recover_interrupted_jobs, false
 
+# Lets tests decide when a Storage Root folder check finishes.
+config :song_orbit, :storage_check, SongOrbit.GatedStorageCheck
+
 # Cheap password hashing keeps the suite fast.
 config :bcrypt_elixir, :log_rounds, 1

@@ -24,14 +24,50 @@ defmodule SongOrbit.Library do
 
   @pubsub SongOrbit.PubSub
   @scans_topic "scans"
+  @storage_roots_topic "storage_roots"
 
   ## Storage Roots
 
+  @doc "Storage Roots SongOrbit manages, by name. Removed ones are left out."
   def list_storage_roots(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
-      {:ok, Repo.all(from r in StorageRoot, order_by: r.name)}
+      {:ok, Repo.all(from r in attached_roots(), order_by: r.name)}
     end
   end
+
+  @doc "Removed Storage Roots, with how many Audio Files each still has history for."
+  def list_removed_storage_roots(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
+      {:ok,
+       Repo.all(
+         from r in StorageRoot,
+           as: :root,
+           where: not is_nil(r.detached_at),
+           order_by: [desc: r.detached_at],
+           select: %{
+             root: r,
+             files:
+               subquery(
+                 from f in AudioFile,
+                   where: f.storage_root_id == parent_as(:root).id,
+                   select: count()
+               )
+           }
+       )}
+    end
+  end
+
+  @doc "Subscribes the caller to `:storage_roots_changed`, sent whenever any Storage Root changes."
+  def subscribe_storage_roots, do: Phoenix.PubSub.subscribe(@pubsub, @storage_roots_topic)
+
+  defp broadcast_storage_roots({:ok, _} = result) do
+    Phoenix.PubSub.broadcast(@pubsub, @storage_roots_topic, :storage_roots_changed)
+    result
+  end
+
+  defp broadcast_storage_roots(result), do: result
+
+  defp attached_roots, do: from(r in StorageRoot, where: is_nil(r.detached_at))
 
   def get_storage_root!(id), do: Repo.get!(StorageRoot, id)
   def get_storage_root(id), do: Repo.get(StorageRoot, id)
@@ -42,7 +78,8 @@ defmodule SongOrbit.Library do
   @doc """
   Adds a Storage Root. The directory must be readable; a read-only one is
   allowed (see `check_storage_root/1`). Roots may not overlap, or files would
-  be managed twice.
+  be managed twice. Adding the folder of a removed root re-attaches it, with
+  its files' history; the next Scan finds them again.
   """
   def create_storage_root(%Scope{} = scope, attrs) do
     with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
@@ -52,25 +89,120 @@ defmodule SongOrbit.Library do
         |> validate_readable()
         |> validate_no_overlap()
 
-      Repo.insert(changeset)
+      path = Ecto.Changeset.get_field(changeset, :path)
+      removed = changeset.valid? && Repo.get_by(StorageRoot, path: path)
+
+      case removed do
+        %StorageRoot{detached_at: %DateTime{}} ->
+          removed
+          |> StorageRoot.rename_changeset(%{name: Ecto.Changeset.get_field(changeset, :name)})
+          |> Ecto.Changeset.change(detached_at: nil)
+          |> Repo.update()
+
+        _ ->
+          Repo.insert(changeset)
+      end
+      |> broadcast_storage_roots()
     end
   end
 
   def rename_storage_root(%Scope{} = scope, %StorageRoot{} = root, attrs) do
     with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
-      root |> StorageRoot.rename_changeset(attrs) |> Repo.update()
+      root |> StorageRoot.rename_changeset(attrs) |> Repo.update() |> broadcast_storage_roots()
     end
   end
 
-  @doc "Stops managing a Storage Root. Never touches files on disk."
-  def delete_storage_root(%Scope{} = scope, %StorageRoot{} = root) do
+  @doc """
+  Stops managing a Storage Root without losing anything: it's detached.
+  Scanning stops; its Audio Files are marked missing and leave the
+  catalogue, keeping their history, Tag Snapshots and Recordings. Adding the
+  folder again re-attaches it, and the library under a new path is matched
+  back by Audio Payload. Never touches files on disk. Removing a root that's
+  already removed, or gone, does nothing.
+  """
+  def remove_storage_root(%Scope{} = scope, %StorageRoot{id: id} = root) do
     with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
-      Repo.delete(root)
+      result =
+        Repo.transact(fn ->
+          case Repo.one(from r in attached_roots(), where: r.id == ^id, lock: "FOR UPDATE") do
+            nil -> {:ok, root}
+            root -> {:ok, detach!(root)}
+          end
+        end)
+
+      with {:ok, _} <- result do
+        SongOrbit.Catalogue.remove_orphans!()
+        broadcast_storage_roots(result)
+      end
     end
+  end
+
+  defp detach!(root) do
+    now = DateTime.utc_now(:second)
+
+    {_, gone} =
+      Repo.update_all(
+        from(f in AudioFile,
+          where: f.storage_root_id == ^root.id and is_nil(f.missing_since),
+          select: {f.id, f.relative_path}
+        ),
+        set: [missing_since: now, updated_at: now]
+      )
+
+    FileHistory.add_versions(:missing, gone, %{"reason" => "storage_root_removed"})
+
+    # Out of the catalogue until they're found again; the Recording stays as
+    # the file's identity there.
+    Repo.update_all(from(f in AudioFile, where: f.storage_root_id == ^root.id),
+      set: [track_id: nil, catalogued_at: nil]
+    )
+
+    root |> Ecto.Changeset.change(detached_at: now) |> Repo.update!()
+  end
+
+  @doc """
+  Permanently deletes a removed Storage Root's Audio Files, their history,
+  and any Tag Snapshot data nothing else uses. `typed_name` must match the
+  root's name. Only for a removed root; forgetting one that's gone does
+  nothing.
+  """
+  def forget_storage_root(%Scope{} = scope, %StorageRoot{id: id} = root, typed_name) do
+    with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
+      case Repo.get(StorageRoot, id) do
+        nil ->
+          {:ok, root}
+
+        %StorageRoot{detached_at: nil} ->
+          {:error, :not_removed}
+
+        %StorageRoot{name: name} = root ->
+          if String.trim(typed_name || "") == name,
+            do: forget!(root) |> broadcast_storage_roots(),
+            else: {:error, :name_mismatch}
+      end
+    end
+  end
+
+  defp forget!(root) do
+    skeletons =
+      Repo.all(
+        from s in TagSnapshots.TagSnapshot,
+          join: f in AudioFile,
+          on: s.audio_file_id == f.id,
+          where: f.storage_root_id == ^root.id,
+          distinct: true,
+          select: s.skeleton_hash
+      )
+
+    Repo.delete!(root)
+    TagSnapshots.delete_unused_skeletons(skeletons)
+    SongOrbit.Catalogue.remove_orphans!()
+    {:ok, root}
   end
 
   @doc "What SongOrbit can currently do in this Storage Root. Touches the filesystem."
-  def check_storage_root(%StorageRoot{path: path}), do: StorageCheck.check(path)
+  def check_storage_root(%StorageRoot{path: path}),
+    do: Application.get_env(:song_orbit, :storage_check, StorageCheck).check(path)
 
   @doc """
   Logs a warning for each Storage Root the app can't read or write, naming
@@ -80,7 +212,7 @@ defmodule SongOrbit.Library do
   def report_storage_access do
     user = running_as()
 
-    Repo.all(from r in StorageRoot, order_by: r.name)
+    Repo.all(from r in attached_roots(), order_by: r.name)
     |> Enum.map(&{&1, check_storage_root(&1)})
     |> Enum.reject(fn {_root, check} -> check.status == :ok end)
     |> Enum.map(fn {root, %{status: status, reason: reason}} ->
@@ -130,7 +262,10 @@ defmodule SongOrbit.Library do
   """
   def start_scan(%Scope{} = scope, %StorageRoot{} = root) do
     with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
-      enqueue_scan(root)
+      case Repo.get(StorageRoot, root.id) do
+        %StorageRoot{detached_at: nil} = root -> enqueue_scan(root)
+        _ -> {:error, :removed}
+      end
     end
   end
 
@@ -148,7 +283,7 @@ defmodule SongOrbit.Library do
       )
       |> Map.new()
 
-    roots = Repo.all(from r in StorageRoot, where: not is_nil(r.rescan_interval))
+    roots = Repo.all(from r in attached_roots(), where: not is_nil(r.rescan_interval))
 
     roots
     |> Enum.filter(fn root ->
@@ -232,7 +367,11 @@ defmodule SongOrbit.Library do
   def perform_scan(scan_id, on_progress \\ fn _done, _total -> :ok end) do
     case Repo.get(Scan, scan_id) |> Repo.preload(:storage_root) do
       nil ->
-        # The Storage Root was removed while the Scan was queued.
+        # The Storage Root was forgotten while the Scan was queued.
+        :ok
+
+      %Scan{storage_root: %StorageRoot{detached_at: %DateTime{}}} = scan ->
+        update_scan(scan, status: :failed, error: "The Storage Root was removed")
         :ok
 
       scan ->
@@ -241,9 +380,15 @@ defmodule SongOrbit.Library do
 
         case Scanner.walk(scan.storage_root.path, &on_progress.(&1, nil)) do
           {:ok, result} ->
-            changes = record(scan, result, started_at, on_progress)
-            update_scan(scan, [status: :completed] ++ changes)
-            start_inspection(scan.storage_root)
+            # Removing the root mid-walk must not bring its files back.
+            if Repo.exists?(from r in attached_roots(), where: r.id == ^scan.storage_root_id) do
+              changes = record(scan, result, started_at, on_progress)
+              update_scan(scan, [status: :completed] ++ changes)
+              start_inspection(scan.storage_root)
+            else
+              update_scan(scan, status: :failed, error: "The Storage Root was removed")
+            end
+
             :ok
 
           {:error, reason} ->
@@ -394,7 +539,7 @@ defmodule SongOrbit.Library do
   `inspection_error` or `snapshot_error`, not a failed job.
   """
   def perform_inspection(root_id, on_progress \\ fn _done, _total -> :ok end) do
-    case Repo.get(StorageRoot, root_id) do
+    case Repo.one(from r in attached_roots(), where: r.id == ^root_id) do
       nil ->
         :ok
 
@@ -545,19 +690,39 @@ defmodule SongOrbit.Library do
 
   @attention_filters [:missing, :unreadable, :audio_changed, :no_snapshot]
 
-  defp filter_audio_files(nil), do: AudioFile
-  defp filter_audio_files(:missing), do: where(AudioFile, [f], not is_nil(f.missing_since))
+  # Files of removed Storage Roots are left out everywhere: removing a root
+  # was deliberate, so its files don't need attention.
+  defp filter_audio_files(nil) do
+    from f in AudioFile,
+      as: :file,
+      where: exists(from r in attached_roots(), where: r.id == parent_as(:file).storage_root_id)
+  end
+
+  defp filter_audio_files(:missing),
+    do: where(filter_audio_files(nil), [f], not is_nil(f.missing_since))
 
   defp filter_audio_files(:unreadable) do
-    where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.inspection_error))
+    where(
+      filter_audio_files(nil),
+      [f],
+      is_nil(f.missing_since) and not is_nil(f.inspection_error)
+    )
   end
 
   defp filter_audio_files(:audio_changed) do
-    where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.audio_changed_at))
+    where(
+      filter_audio_files(nil),
+      [f],
+      is_nil(f.missing_since) and not is_nil(f.audio_changed_at)
+    )
   end
 
   defp filter_audio_files(:no_snapshot) do
-    where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.snapshot_error))
+    where(
+      filter_audio_files(nil),
+      [f],
+      is_nil(f.missing_since) and not is_nil(f.snapshot_error)
+    )
   end
 
   @doc """
@@ -595,7 +760,7 @@ defmodule SongOrbit.Library do
       {:ok,
        Map.merge(totals, %{
          missing: Repo.aggregate(filter_audio_files(:missing), :count),
-         storage_roots: Repo.aggregate(StorageRoot, :count),
+         storage_roots: Repo.aggregate(attached_roots(), :count),
          formats: formats,
          examples: Map.new(@attention_filters, &{&1, examples(&1)})
        })}
@@ -631,7 +796,7 @@ defmodule SongOrbit.Library do
 
     clash =
       Repo.one(
-        from r in StorageRoot,
+        from r in attached_roots(),
           where:
             r.path != ^path and
               (fragment("starts_with(?, ? || '/')", ^path, r.path) or

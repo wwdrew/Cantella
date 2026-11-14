@@ -98,6 +98,17 @@ defmodule SongOrbit.TagSnapshots do
     |> describe_error("Couldn't restore")
   end
 
+  @doc """
+  Deletes the stored skeletons among `hashes` that no Tag Snapshot uses any
+  more, e.g. after a Storage Root is forgotten.
+  """
+  def delete_unused_skeletons(hashes) do
+    used =
+      Repo.all(from s in TagSnapshot, where: s.skeleton_hash in ^hashes, select: s.skeleton_hash)
+
+    Enum.each(hashes -- used, &SkeletonStore.delete/1)
+  end
+
   defp describe_error({:error, reason}, prefix) when is_atom(reason) and reason != :audio_changed,
     do: {:error, "#{prefix} (#{reason})"}
 

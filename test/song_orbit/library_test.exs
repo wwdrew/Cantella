@@ -79,7 +79,7 @@ defmodule SongOrbit.LibraryTest do
     end
   end
 
-  describe "rename and delete" do
+  describe "rename and remove" do
     setup %{admin: admin, dir: dir} do
       {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
       %{root: root}
@@ -95,14 +95,14 @@ defmodule SongOrbit.LibraryTest do
 
     test "removing never touches files on disk", %{admin: admin, root: root, dir: dir} do
       File.write!(Path.join(dir, "01 Track.flac"), "audio")
-      assert {:ok, _} = Library.delete_storage_root(admin, root)
+      assert {:ok, _} = Library.remove_storage_root(admin, root)
       assert File.read!(Path.join(dir, "01 Track.flac")) == "audio"
     end
 
     test "Editors can't rename or remove", %{root: root} do
       editor = scope_fixture(:editor)
       assert {:error, :unauthorized} = Library.rename_storage_root(editor, root, %{name: "X"})
-      assert {:error, :unauthorized} = Library.delete_storage_root(editor, root)
+      assert {:error, :unauthorized} = Library.remove_storage_root(editor, root)
     end
   end
 
