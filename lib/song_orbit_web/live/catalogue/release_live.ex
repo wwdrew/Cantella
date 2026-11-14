@@ -2,6 +2,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   use SongOrbitWeb, :live_view
 
   import SongOrbitWeb.CatalogueComponents
+  import SongOrbitWeb.TaggingComponents
 
   alias SongOrbit.{Authorization, Catalogue, Tagging}
   alias SongOrbit.Library.FileType
@@ -24,6 +25,17 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     end
   end
 
+  @impl true
+  def handle_event(event, %{"ids" => ids}, socket)
+      when event in ["write-unwritten", "discard-unwritten"] do
+    message = handle_unwritten(event, ids, socket.assigns.current_scope)
+
+    {:ok, release} =
+      Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id)
+
+    {:noreply, socket |> put_flash(:info, message) |> load(release)}
+  end
+
   # Tags being written change the files, and then the catalogue.
   @impl true
   def handle_info({:tag_change, _change}, socket) do
@@ -39,6 +51,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:copies, Catalogue.copies(release))
     |> assign(:discs, Enum.group_by(release.tracks, & &1.disc_number) |> Enum.sort())
     |> assign(:change, recent(Tagging.latest_change(release.id)))
+    |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
   end
 
   @impl true
@@ -86,6 +99,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       </div>
 
       <.change_status :if={@change} change={@change} />
+      <.unwritten_changes
+        id="unwritten-changes"
+        unwritten={@unwritten}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
 
       <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
         <li
@@ -180,34 +198,31 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       data-status={@change.status}
       class={[
         "alert text-sm",
-        @change.status == :completed && (@counts[:failed] || 0) > 0 && "alert-warning",
-        @change.status == :completed && (@counts[:failed] || 0) == 0 && "alert-success"
+        @change.status == :completed && (@counts[:unwritten] || 0) > 0 && "alert-warning",
+        @change.status == :completed && (@counts[:unwritten] || 0) == 0 && "alert-success"
       ]}
     >
       <%= if @change.status in [:pending, :running] do %>
         <span class="loading loading-spinner loading-sm"></span>
         <span>
-          Writing tags ({@change.summary}): {@counts[:written] || 0} of {length(@change.files) -
-            (@counts[:skipped] || 0)} files…
+          Writing tags ({@change.summary}): {@counts[:written] || 0} of {(@counts[:written] || 0) +
+            (@counts[:pending] || 0)} files…
         </span>
       <% else %>
-        <.icon name="hero-check-circle" class="size-5" />
-        <span>
-          Tags written ({@change.summary}): {ngettext(
-            "1 file",
-            "%{count} files",
-            @counts[:written] || 0
-          )}<span :if={@counts[:failed]}>, {@counts[:failed]} failed: {failure(@change)}</span><span :if={
-            @counts[:skipped]
-          }>, {@counts[:skipped]} couldn't be written</span>.
-        </span>
+        <%= if (@counts[:written] || 0) == 0 do %>
+          <.icon name="hero-pause-circle" class="size-5" />
+          <span>Edit kept ({@change.summary}), but not in any file yet. See below.</span>
+        <% else %>
+          <.icon name="hero-check-circle" class="size-5" />
+          <span>
+            Tags written ({@change.summary}): {ngettext("1 file", "%{count} files", @counts[:written])}<span :if={
+              @counts[:unwritten]
+            }>; {@counts[:unwritten]} not written yet, see below</span>.
+          </span>
+        <% end %>
       <% end %>
     </div>
     """
-  end
-
-  defp failure(change) do
-    change.files |> Enum.find(&(&1.status == :failed)) |> then(& &1.error)
   end
 
   # Present files best first, then missing ones.

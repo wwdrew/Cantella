@@ -55,9 +55,21 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditLive do
     %{current_scope: scope, editor: editor, plan: plan} = socket.assigns
     {:ok, _change} = Tagging.create_change(scope, editor.release, plan)
 
+    message =
+      case {plan.files, plan.unwritable} do
+        {files, []} ->
+          "Writing tags to #{length(files)} files."
+
+        {[], unwritable} ->
+          "Kept your edit. #{length(unwritable)} files can't be written yet; they're listed below."
+
+        {files, unwritable} ->
+          "Writing tags to #{length(files)} files. #{length(unwritable)} can't be written yet."
+      end
+
     {:noreply,
      socket
-     |> put_flash(:info, "Writing tags to #{length(plan.files)} files.")
+     |> put_flash(:info, message)
      |> push_navigate(to: ~p"/releases/#{editor.release.id}")}
   end
 
@@ -372,8 +384,13 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditLive do
 
       <div class="flex justify-end gap-2">
         <button id="back-to-editor" phx-click="back" class="btn btn-ghost">Back</button>
-        <button :if={@plan.files != []} id="write-tags" phx-click="write" class="btn btn-primary">
-          Write tags
+        <button
+          :if={@plan.files != [] or @plan.unwritable != []}
+          id="write-tags"
+          phx-click="write"
+          class="btn btn-primary"
+        >
+          {if @plan.files != [], do: "Write tags", else: "Keep the edit"}
         </button>
       </div>
     </section>

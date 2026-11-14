@@ -1,8 +1,9 @@
 defmodule SongOrbit.Tagging.TagChangeFile do
   @moduledoc """
   What a Tag Change does to one Audio File, and how writing it went:
-  `:pending`, `:written`, `:failed` (left exactly as it was, with `error`),
-  or `:skipped` (it couldn't be written, e.g. missing).
+  `:pending` (waiting for its job), `:written`, `:unwritten` (couldn't be
+  written, with the reason in `error`: an Unwritten Tag Change),
+  `:conflict` (its tags changed elsewhere meanwhile) or `:discarded`.
   """
   use Ecto.Schema
 
@@ -17,9 +18,15 @@ defmodule SongOrbit.Tagging.TagChangeFile do
     field :tag_format, :string
     # field => %{"old" => shown value, "new" => shown value}
     field :fields, :map
+    # field => value as edited (see Tagging.Pending)
+    field :changes, :map, default: %{}
     # %{"set" => %{key => [values]}, "delete" => [keys]}
     field :instructions, :map
-    field :status, Ecto.Enum, values: [:pending, :written, :failed, :skipped], default: :pending
+
+    field :status, Ecto.Enum,
+      values: [:pending, :written, :unwritten, :conflict, :discarded],
+      default: :pending
+
     field :error, :string
     belongs_to :before_snapshot, SongOrbit.TagSnapshots.TagSnapshot
     belongs_to :after_snapshot, SongOrbit.TagSnapshots.TagSnapshot
