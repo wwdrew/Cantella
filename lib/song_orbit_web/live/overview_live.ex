@@ -124,6 +124,16 @@ defmodule SongOrbitWeb.OverviewLive do
               files={@overview.examples.possible_moves}
             />
             <.attention
+              :if={@overview.duplicates > 0}
+              id="attention-duplicates"
+              icon="hero-document-duplicate"
+              count={@overview.duplicates}
+              title="Duplicates"
+              detail="Tracks held more than once in the same format and quality. Copies in other formats don't count."
+              navigate={~p"/library/files?filter=duplicates"}
+              files={@overview.examples.duplicates}
+            />
+            <.attention
               :if={@overview.no_snapshot > 0}
               id="attention-no-snapshot"
               icon="hero-shield-exclamation"
@@ -361,7 +371,7 @@ defmodule SongOrbitWeb.OverviewLive do
   defp attention_total(assigns) do
     o = assigns.overview
 
-    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves +
+    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
       assigns.scan_problems
   end
 

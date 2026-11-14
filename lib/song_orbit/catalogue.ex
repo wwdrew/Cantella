@@ -31,7 +31,7 @@ defmodule SongOrbit.Catalogue do
   }
 
   alias SongOrbit.Catalogue.{TagFields, Track}
-  alias SongOrbit.Library.{AudioFile, StorageRoot}
+  alias SongOrbit.Library.{AudioFile, FileType, StorageRoot}
 
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
 
@@ -674,9 +674,6 @@ defmodule SongOrbit.Catalogue do
       ]
   end
 
-  @format_order [:flac, :m4a, :mp3, :ogg, :opus]
-  @cd_quality {16, 44_100}
-
   # Fills each Release's file_types from its Audio Files that are present.
   defp with_file_types([]), do: []
 
@@ -689,35 +686,61 @@ defmodule SongOrbit.Catalogue do
           join: t in Track,
           on: f.track_id == t.id,
           where: t.release_id in ^ids and is_nil(f.missing_since),
-          distinct: true,
-          select: {t.release_id, f.format, f.bit_depth, f.sample_rate}
+          select: {t.release_id, f}
       )
-      |> Enum.group_by(&elem(&1, 0), fn {_id, format, depth, rate} ->
-        %{format: format, resolution: resolution(format, depth, rate)}
-      end)
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
     Enum.map(releases, fn release ->
-      types =
-        by_release
-        |> Map.get(release.id, [])
-        |> Enum.uniq()
-        |> Enum.sort_by(fn %{format: format, resolution: res} ->
-          {Enum.find_index(@format_order, &(&1 == format)), res == nil, invert(res)}
-        end)
-
-      %{release | file_types: types}
+      %{release | file_types: by_release |> Map.get(release.id, []) |> sorted_types()}
     end)
   end
 
-  defp resolution(:flac, depth, rate) when is_integer(depth) and is_integer(rate) do
-    if {depth, rate} == @cd_quality, do: nil, else: {depth, rate}
+  # The distinct types among `files`, best first.
+  defp sorted_types(files) do
+    files
+    |> Enum.group_by(&FileType.of/1)
+    |> Enum.map(fn {type, files} -> {type, average_bitrate(files)} end)
+    |> FileType.sort()
   end
 
-  defp resolution(_format, _depth, _rate), do: nil
+  defp average_bitrate(files) do
+    case Enum.reject(files, &is_nil(&1.bitrate)) do
+      [] -> nil
+      known -> div(Enum.sum_by(known, & &1.bitrate), length(known))
+    end
+  end
 
-  # Higher resolutions sort first.
-  defp invert(nil), do: nil
-  defp invert({depth, rate}), do: {-depth, -rate}
+  @doc """
+  The Copies of a Release with its Tracks and Audio Files preloaded: one per
+  file type present, best first, with how many of its Tracks that type
+  holds and the folders it's in.
+  """
+  def copies(%Release{tracks: tracks}) when is_list(tracks) do
+    files =
+      for track <- tracks, file <- track.audio_files, is_nil(file.missing_since), do: file
+
+    by_type = Enum.group_by(files, &FileType.of/1)
+
+    files
+    |> sorted_types()
+    |> Enum.map(fn type ->
+      files = by_type[type]
+
+      %{
+        type: type,
+        tracks: files |> Enum.map(& &1.track_id) |> Enum.uniq() |> length(),
+        folders: files |> Enum.map(&Path.dirname(&1.relative_path)) |> Enum.uniq() |> Enum.sort()
+      }
+    end)
+  end
+
+  @doc "Whether a Track is held more than once as the same file type: a Duplicate."
+  def duplicate?(%Track{audio_files: files}) when is_list(files) do
+    files
+    |> Enum.reject(& &1.missing_since)
+    |> Enum.frequencies_by(&FileType.of/1)
+    |> Enum.any?(fn {_type, n} -> n > 1 end)
+  end
 
   defp paginate(query, opts) do
     per_page = Keyword.get(opts, :per_page, 48)

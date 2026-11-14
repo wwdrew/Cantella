@@ -184,14 +184,17 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
     end
   end
 
-  # A missing file, and a file first seen just now with the same audio.
+  # A missing file, and a file first seen after it with the same audio.
+  # Both times come from here, as in a Scan, not the database's clock.
   defp possible_move! do
     hash = :crypto.strong_rand_bytes(32)
+    now = DateTime.utc_now()
 
     old =
       file!(
         relative_path: "Incoming/01.flac",
         audio_hash: hash,
+        last_seen_at: DateTime.add(now, -60),
         missing_since: DateTime.utc_now(:second)
       )
 
@@ -202,7 +205,8 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
         format: :flac,
         size: 1,
         mtime: DateTime.utc_now(:second),
-        last_seen_at: DateTime.utc_now(),
+        last_seen_at: now,
+        first_seen_at: now,
         audio_hash: hash
       })
 

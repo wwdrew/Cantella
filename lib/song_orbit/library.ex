@@ -701,7 +701,9 @@ defmodule SongOrbit.Library do
   only those whose details couldn't be read; `filter: :no_snapshot` only
   those without a Tag Snapshot; `filter: :audio_changed` only those whose
   audio changed and haven't been reviewed; `filter: :possible_moves` only
-  those that may be a missing file moved, for a User to decide.
+  those that may be a missing file moved, for a User to decide;
+  `filter: :duplicates` only Duplicates, files of a Track held more than
+  once as the same file type.
   """
   def list_audio_files(%Scope{} = scope, opts \\ []) do
     per_page = Keyword.get(opts, :per_page, 50)
@@ -726,7 +728,14 @@ defmodule SongOrbit.Library do
     end
   end
 
-  @attention_filters [:missing, :unreadable, :audio_changed, :no_snapshot, :possible_moves]
+  @attention_filters [
+    :missing,
+    :unreadable,
+    :audio_changed,
+    :no_snapshot,
+    :possible_moves,
+    :duplicates
+  ]
 
   # Files of removed Storage Roots are left out everywhere: removing a root
   # was deliberate, so its files don't need attention.
@@ -753,6 +762,33 @@ defmodule SongOrbit.Library do
       [f],
       is_nil(f.missing_since) and not is_nil(f.audio_changed_at)
     )
+  end
+
+  # Present files of a Track that has another present file of the same type
+  # (FileType): same format and codec, and for lossless files the same
+  # resolution. Copies in other formats or qualities don't count.
+  defp filter_audio_files(:duplicates) do
+    from f in filter_audio_files(nil),
+      where:
+        is_nil(f.missing_since) and not is_nil(f.track_id) and
+          exists(
+            from d in AudioFile,
+              where:
+                d.track_id == parent_as(:file).track_id and d.id != parent_as(:file).id and
+                  is_nil(d.missing_since) and d.format == parent_as(:file).format and
+                  fragment("? IS NOT DISTINCT FROM ?", d.codec, parent_as(:file).codec) and
+                  (fragment("? <> 'flac' AND ? IS DISTINCT FROM 'alac'", d.format, d.codec) or
+                     (fragment(
+                        "? IS NOT DISTINCT FROM ?",
+                        d.bit_depth,
+                        parent_as(:file).bit_depth
+                      ) and
+                        fragment(
+                          "? IS NOT DISTINCT FROM ?",
+                          d.sample_rate,
+                          parent_as(:file).sample_rate
+                        )))
+          )
   end
 
   defp filter_audio_files(:possible_moves) do
@@ -804,6 +840,7 @@ defmodule SongOrbit.Library do
        Map.merge(totals, %{
          missing: Repo.aggregate(filter_audio_files(:missing), :count),
          possible_moves: Repo.aggregate(filter_audio_files(:possible_moves), :count),
+         duplicates: Repo.aggregate(filter_audio_files(:duplicates), :count),
          storage_roots: Repo.aggregate(attached_roots(), :count),
          formats: formats,
          examples: Map.new(@attention_filters, &{&1, examples(&1)})
