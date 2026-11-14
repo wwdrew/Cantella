@@ -44,3 +44,10 @@ erl_crash.dump
 /assets/node_modules/
 /priv/static/assets/
 /priv/static/cache_manifest.json
+
+# Secrets, test music, app data and the dev tag-reader venv
+/.env
+/examples/
+/data/
+/.venv/
+/docs/design/

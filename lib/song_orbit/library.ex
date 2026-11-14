@@ -4,6 +4,7 @@ defmodule SongOrbit.Library do
   """
 
   import Ecto.Query
+  require Logger
 
   alias SongOrbit.{Activity, Authorization, Repo, TagSnapshots}
   alias SongOrbit.Accounts.Scope
@@ -70,6 +71,34 @@ defmodule SongOrbit.Library do
 
   @doc "What SongOrbit can currently do in this Storage Root. Touches the filesystem."
   def check_storage_root(%StorageRoot{path: path}), do: StorageCheck.check(path)
+
+  @doc """
+  Logs a warning for each Storage Root the app can't read or write, naming
+  the user it runs as. Run at startup, so a wrong PUID/PGID or NFS export
+  shows up in the container log straight away.
+  """
+  def report_storage_access do
+    user = running_as()
+
+    Repo.all(from r in StorageRoot, order_by: r.name)
+    |> Enum.map(&{&1, check_storage_root(&1)})
+    |> Enum.reject(fn {_root, check} -> check.status == :ok end)
+    |> Enum.map(fn {root, %{status: status, reason: reason}} ->
+      Logger.warning(
+        "Storage Root \"#{root.name}\" (#{root.path}): #{reason}. Running as #{user}."
+      )
+
+      {root, status}
+    end)
+  end
+
+  defp running_as do
+    with {uid, 0} <- System.cmd("id", ["-u"]), {gid, 0} <- System.cmd("id", ["-g"]) do
+      "user #{String.trim(uid)}, group #{String.trim(gid)}"
+    else
+      _ -> "an unknown user"
+    end
+  end
 
   @doc """
   The visible subdirectories of `path`, for picking a Storage Root without
