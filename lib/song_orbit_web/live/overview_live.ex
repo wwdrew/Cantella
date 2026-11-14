@@ -91,6 +91,7 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Missing Audio Files"
               detail="A Scan no longer finds them. Their history is kept."
               navigate={~p"/library/files?filter=missing"}
+              files={@overview.examples.missing}
             />
             <.attention
               :if={@overview.unreadable > 0}
@@ -100,6 +101,7 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Unreadable Audio Files"
               detail="Their tags or audio details couldn't be read."
               navigate={~p"/library/files?filter=unreadable"}
+              files={@overview.examples.unreadable}
             />
             <.attention
               :if={@overview.audio_changed > 0}
@@ -109,6 +111,7 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Audio changed"
               detail="A rescan found different audio at the same path. Check it's what you expect."
               navigate={~p"/library/files?filter=audio_changed"}
+              files={@overview.examples.audio_changed}
             />
             <.attention
               :if={@overview.no_snapshot > 0}
@@ -118,6 +121,7 @@ defmodule SongOrbitWeb.OverviewLive do
               title="No Tag Snapshot"
               detail="Couldn't be snapshotted, so their tags won't be changed."
               navigate={~p"/library/files?filter=no_snapshot"}
+              files={@overview.examples.no_snapshot}
             />
             <.attention
               :if={@scan_problems > 0}
@@ -266,17 +270,33 @@ defmodule SongOrbitWeb.OverviewLive do
   attr :count, :integer, required: true
   attr :title, :string, required: true
   attr :detail, :string, required: true
-  attr :navigate, :any, required: true, doc: "where to see them, or false"
+  attr :navigate, :any, required: true, doc: "where to see them all, or false"
+  attr :files, :list, default: [], doc: "a few of the Audio Files, linked directly"
 
   defp attention(assigns) do
     ~H"""
-    <li id={@id}>
-      <.link :if={@navigate} navigate={@navigate} class="group flex items-center gap-3 py-2.5">
+    <li id={@id} class="py-2.5">
+      <.link :if={@navigate} navigate={@navigate} class="group flex items-center gap-3">
         <.attention_row {assigns} />
       </.link>
-      <div :if={!@navigate} class="flex items-center gap-3 py-2.5">
+      <div :if={!@navigate} class="flex items-center gap-3">
         <.attention_row {assigns} />
       </div>
+      <ul :if={@files != []} class="mt-1.5 ml-8 space-y-0.5 text-xs">
+        <li :for={file <- @files}>
+          <.link
+            navigate={~p"/library/files/#{file.id}"}
+            id={"#{@id}-file-#{file.id}"}
+            class="block truncate text-base-content/70 hover:text-base-content hover:underline"
+            title={"#{file.storage_root.name}: #{file.relative_path}"}
+          >
+            {file.relative_path}
+          </.link>
+        </li>
+        <li :if={@count > length(@files)} class="text-base-content/50">
+          and {@count - length(@files)} more
+        </li>
+      </ul>
     </li>
     """
   end
