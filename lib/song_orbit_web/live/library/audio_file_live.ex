@@ -1,8 +1,9 @@
 defmodule SongOrbitWeb.Library.AudioFileLive do
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.{Authorization, Catalogue, Library, TagSnapshots}
+  alias SongOrbit.{Authorization, Catalogue, Library, Repo, TagSnapshots}
   alias SongOrbitWeb.Format
+  import SongOrbitWeb.TaggingComponents
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
 
@@ -26,6 +27,12 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     {:noreply, socket |> put_flash(:info, "Audio change accepted.") |> load(file)}
   end
 
+  def handle_event(event, %{"ids" => ids}, socket)
+      when event in ["write-unwritten", "discard-unwritten"] do
+    message = handle_unwritten(event, ids, socket.assigns.current_scope)
+    {:noreply, socket |> put_flash(:info, message) |> load(Repo.reload!(socket.assigns.file))}
+  end
+
   def handle_event("join-move", %{"from" => old_id}, socket) do
     %{current_scope: scope, file: file, moved_from: candidates} = socket.assigns
 
@@ -46,6 +53,7 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     socket
     |> assign(:file, file)
     |> assign(:moved_from, Library.moved_from_candidates(file))
+    |> assign(:unwritten, SongOrbit.Tagging.unwritten(audio_file_id: file.id))
     |> assign(:baseline, TagSnapshots.get_baseline(file))
     |> assign(:versions, versions)
     |> assign(:track, Catalogue.track_for(file))
@@ -88,6 +96,12 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
           It's fine
         </button>
       </div>
+      <.unwritten_changes
+        id="unwritten"
+        unwritten={@unwritten}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+        show_file={false}
+      />
       <section
         :if={@moved_from != []}
         id="possible-move"

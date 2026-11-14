@@ -108,6 +108,26 @@ defmodule SongOrbit.Catalogue.TagFields do
     |> Enum.reject(&(&1 == ""))
   end
 
+  @doc """
+  `fields` with edits applied, as Tag Changes name them (`:album`,
+  `:track` as `{number, total}`, …), e.g. edits not yet written to a file.
+  """
+  def apply_edits(fields, edits) do
+    Enum.reduce(edits, fields, fn
+      {:track, {n, total}}, acc -> %{acc | track_number: n, track_total: total}
+      {:disc, {n, total}}, acc -> %{acc | disc_number: n || 1, disc_total: total}
+      {:date, value}, acc -> %{acc | date: date(blank(value)), year: year(date(blank(value)))}
+      {:original_date, value}, acc -> %{acc | original_date: date(blank(value))}
+      {:genre, genres}, acc -> %{acc | genre: genres || []}
+      {:compilation, value}, acc -> %{acc | compilation: value == true}
+      {field, value}, acc -> Map.put(acc, field, blank(value))
+    end)
+  end
+
+  defp blank(value) when value in [nil, ""], do: nil
+  defp blank(value) when is_binary(value), do: String.trim(value)
+  defp blank(value), do: value
+
   defp first(tags, keys) do
     Enum.find_value(keys, fn key ->
       with [value | _] <- tags[key], value = String.trim(value), true <- value != "" do
