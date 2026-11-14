@@ -224,4 +224,25 @@ defmodule SongOrbitWeb.TaggingComponents do
 
   defp field_order(field),
     do: Enum.find_index(Tagging.release_fields() ++ Tagging.track_fields(), &(&1 == field))
+
+  attr :change, :map, required: true
+
+  @doc "A small badge naming what kind of Tag Change it is."
+  def change_kind(assigns) do
+    ~H"""
+    <span class={["badge badge-sm whitespace-nowrap", kind_class(@change.kind)]}>
+      {kind_label(@change.kind)}
+    </span>
+    """
+  end
+
+  defp kind_label(:release_edit), do: "Edit"
+  defp kind_label(:undo), do: "Undo"
+  defp kind_label(:revert), do: "Revert"
+  defp kind_label(:restore), do: "Restore"
+  defp kind_label(:outside_edit), do: "Outside edit"
+
+  defp kind_class(:outside_edit), do: "badge-info badge-soft"
+  defp kind_class(kind) when kind in [:undo, :revert, :restore], do: "badge-secondary badge-soft"
+  defp kind_class(_kind), do: "badge-primary badge-soft"
 end

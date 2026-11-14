@@ -196,7 +196,17 @@ defmodule SongOrbitWeb.Layouts do
           <.nav_item icon="hero-arrow-down-tray">Acquisition</.nav_item>
           <.nav_item icon="hero-tag">Metadata</.nav_item>
           <.nav_item icon="hero-folder">Organisation</.nav_item>
-          <.nav_item icon="hero-clock">Tag History</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-tag-history"
+            icon="hero-clock"
+            navigate={~p"/tags/history"}
+            active={
+              @view in [SongOrbitWeb.Tagging.TagHistoryLive, SongOrbitWeb.Tagging.TagChangeLive]
+            }
+          >
+            Tag History
+          </.nav_item>
           <.nav_item icon="hero-queue-list">Activity & Jobs</.nav_item>
         </.nav_section>
 

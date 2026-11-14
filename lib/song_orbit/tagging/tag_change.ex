@@ -9,8 +9,9 @@ defmodule SongOrbit.Tagging.TagChange do
 
   schema "tag_changes" do
     # :undo and :revert reverse earlier changes field by field; :restore
-    # puts files back to their Baseline Tag Snapshot.
-    field :kind, Ecto.Enum, values: [:release_edit, :undo, :revert, :restore]
+    # puts files back to a Tag Snapshot; :outside_edit is an edit made in
+    # another tool, found by a Scan.
+    field :kind, Ecto.Enum, values: [:release_edit, :undo, :revert, :restore, :outside_edit]
     # e.g. "Blackjazz: album artist, genre"
     field :summary, :string
     field :status, Ecto.Enum, values: [:pending, :running, :completed], default: :pending
