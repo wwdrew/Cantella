@@ -60,6 +60,14 @@ _Avoid_: Backup, tag copy
 **Baseline**:
 The first Tag Snapshot of an Audio File, taken when SongOrbit first reads it. Never replaced, so the file as it was found can always be restored.
 
+**Tag Change**:
+One approved edit to embedded tags across a set of Audio Files, such as setting *Blackjazz*'s album artist on all its files, or an edit noticed from another tool. Can be undone; undoing is itself a Tag Change.
+_Avoid_: Edit, change set
+
+**Unwritten Tag Change**:
+A Tag Change that SongOrbit holds but hasn't written to a particular Audio File yet, because the file couldn't be written. Waits for an Editor to Write or Discard it.
+_Avoid_: Pending write, queued change
+
 **Audio File Version**:
 One recorded change to an Audio File: first seen, moved, tags changed, audio changed, gone missing or found again. Together they are the file's history.
 _Avoid_: Revision, event
