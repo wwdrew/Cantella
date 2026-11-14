@@ -386,18 +386,24 @@ defmodule SongOrbit.Library do
     end
   end
 
-  @doc "A page of Audio Files across all Storage Roots, by root then path."
+  @doc """
+  A page of Audio Files across all Storage Roots, by root then path.
+
+  `filter: :missing` keeps only missing Audio Files; `filter: :unreadable`
+  only those whose details couldn't be read.
+  """
   def list_audio_files(%Scope{} = scope, opts \\ []) do
     per_page = Keyword.get(opts, :per_page, 50)
+    query = filter_audio_files(Keyword.get(opts, :filter))
 
     with :ok <- Authorization.authorize(scope, :view_library) do
-      total = Repo.aggregate(AudioFile, :count)
+      total = Repo.aggregate(query, :count)
       total_pages = max(div(total + per_page - 1, per_page), 1)
       page = opts |> Keyword.get(:page, 1) |> max(1) |> min(total_pages)
 
       entries =
         Repo.all(
-          from f in AudioFile,
+          from f in query,
             join: r in assoc(f, :storage_root),
             order_by: [r.name, f.relative_path],
             offset: ^((page - 1) * per_page),
@@ -406,6 +412,59 @@ defmodule SongOrbit.Library do
         )
 
       {:ok, %{entries: entries, page: page, total_pages: total_pages, total: total}}
+    end
+  end
+
+  defp filter_audio_files(nil), do: AudioFile
+  defp filter_audio_files(:missing), do: where(AudioFile, [f], not is_nil(f.missing_since))
+
+  defp filter_audio_files(:unreadable) do
+    where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.inspection_error))
+  end
+
+  @doc """
+  What the library holds, for the Overview. Totals count only Audio Files
+  that are present; missing ones are counted separately.
+  """
+  def overview(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      present = from f in AudioFile, where: is_nil(f.missing_since)
+
+      totals =
+        Repo.one(
+          from f in present,
+            select: %{
+              audio_files: count(f.id),
+              duration_ms: type(coalesce(sum(f.duration_ms), 0), :integer),
+              size: type(coalesce(sum(f.size), 0), :integer),
+              unreadable: filter(count(f.id), not is_nil(f.inspection_error)),
+              with_artwork: filter(count(f.id), fragment("cardinality(?) > 0", f.pictures))
+            }
+        )
+
+      formats =
+        Repo.all(
+          from f in present,
+            group_by: f.format,
+            order_by: [desc: count(f.id), asc: f.format],
+            select: {f.format, count(f.id)}
+        )
+
+      recent =
+        Repo.all(
+          from f in present,
+            order_by: [desc: f.inserted_at, asc: f.relative_path],
+            limit: 6,
+            preload: :storage_root
+        )
+
+      {:ok,
+       Map.merge(totals, %{
+         missing: Repo.aggregate(filter_audio_files(:missing), :count),
+         storage_roots: Repo.aggregate(StorageRoot, :count),
+         formats: formats,
+         recent: recent
+       })}
     end
   end
 

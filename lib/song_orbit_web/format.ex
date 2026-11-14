@@ -4,12 +4,39 @@ defmodule SongOrbitWeb.Format do
   @kb 1024
   @mb 1024 * 1024
   @gb 1024 * 1024 * 1024
+  @tb 1024 * 1024 * 1024 * 1024
 
   def size(nil), do: nil
   def size(bytes) when bytes < @kb, do: "#{bytes} B"
   def size(bytes) when bytes < @mb, do: "#{Float.round(bytes / @kb, 1)} KB"
   def size(bytes) when bytes < @gb, do: "#{Float.round(bytes / @mb, 1)} MB"
-  def size(bytes), do: "#{Float.round(bytes / @gb, 2)} GB"
+  def size(bytes) when bytes < @tb, do: "#{Float.round(bytes / @gb, 2)} GB"
+  def size(bytes), do: "#{Float.round(bytes / @tb, 2)} TB"
+
+  @doc "A count with thousands separators: 12,486."
+  def count(n) do
+    n
+    |> Integer.to_string()
+    |> String.reverse()
+    |> String.replace(~r/(\d{3})(?=\d)/, "\\1,")
+    |> String.reverse()
+  end
+
+  @doc "A long span of listening, to the nearest minute: 3 d 4 h, 9 h 12 min."
+  def playing_time(ms) do
+    minutes = div(ms + 30_000, 60_000)
+    {d, h, m} = {div(minutes, 1440), div(rem(minutes, 1440), 60), rem(minutes, 60)}
+
+    cond do
+      d > 0 -> "#{d} d #{h} h"
+      h > 0 -> "#{h} h #{m} min"
+      true -> "#{m} min"
+    end
+  end
+
+  def format(:flac), do: "FLAC"
+  def format(:mp3), do: "MP3"
+  def format(:m4a), do: "M4A"
 
   def duration(nil), do: nil
 

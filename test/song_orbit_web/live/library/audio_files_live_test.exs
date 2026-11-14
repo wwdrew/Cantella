@@ -48,4 +48,16 @@ defmodule SongOrbitWeb.Library.AudioFilesLiveTest do
     {:ok, _view, html} = live(conn, ~p"/library/files")
     assert html =~ "Files"
   end
+
+  test "filters to missing Audio Files", %{conn: conn} do
+    insert_files!(2)
+    file = Repo.get_by!(AudioFile, relative_path: "Low/002.flac")
+    Repo.update!(Ecto.Changeset.change(file, missing_since: DateTime.utc_now(:second)))
+
+    {:ok, view, _html} = live(conn, ~p"/library/files?filter=missing")
+    assert has_element?(view, "#files-filter", "1 missing Audio File")
+    assert has_element?(view, "#files", "Low/002.flac")
+    refute has_element?(view, "#files", "Low/001.flac")
+    assert has_element?(view, ~s(#nav-files[aria-current="page"]))
+  end
 end
