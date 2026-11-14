@@ -31,6 +31,7 @@ defmodule SongOrbitWeb.Router do
     pipe_through [:browser, :require_authenticated_user]
 
     delete "/logout", SessionController, :delete
+    get "/artwork/:hash", ArtworkController, :show
 
     # Each LiveView declares the permission it needs with
     # `on_mount {SongOrbitWeb.UserAuth, {:require, action}}`.
@@ -40,6 +41,11 @@ defmodule SongOrbitWeb.Router do
       live "/settings/storage-roots", Settings.StorageRootsLive
       live "/library/files", Library.AudioFilesLive
       live "/library/files/:id", Library.AudioFileLive
+      live "/artists", Catalogue.ArtistsLive
+      live "/artists/:id", Catalogue.ArtistLive
+      live "/releases", Catalogue.ReleasesLive
+      live "/releases/:id", Catalogue.ReleaseLive
+      live "/search", Catalogue.SearchLive
     end
   end
 

@@ -95,11 +95,6 @@ defmodule SongOrbit.Catalogue.TagFields do
     }
   end
 
-  @doc "The first value of one field, e.g. `get(tags, :title)`."
-  def get(tags, field) do
-    tags |> Map.new(fn {k, v} -> {String.downcase(k), v} end) |> first(Map.fetch!(@keys, field))
-  end
-
   defp first(tags, keys) do
     Enum.find_value(keys, fn key ->
       with [value | _] <- tags[key], value = String.trim(value), true <- value != "" do

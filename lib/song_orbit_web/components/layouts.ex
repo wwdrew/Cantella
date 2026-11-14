@@ -55,7 +55,28 @@ defmodule SongOrbitWeb.Layouts do
           </label>
           <span class="font-semibold tracking-tight lg:hidden">SongOrbit</span>
 
+          <form
+            :if={@current_scope && @view != SongOrbitWeb.Catalogue.SearchLive}
+            id="top-search"
+            action={~p"/search"}
+            method="get"
+            class="hidden max-w-sm flex-1 sm:block"
+          >
+            <label class="input input-sm w-full bg-base-100">
+              <.icon name="hero-magnifying-glass" class="size-4 opacity-60" />
+              <input type="search" name="q" placeholder="Search the library" class="grow" />
+            </label>
+          </form>
+
           <div class="ml-auto flex items-center gap-3 text-sm">
+            <.link
+              :if={@current_scope}
+              navigate={~p"/search"}
+              class="btn btn-ghost btn-sm btn-square sm:hidden"
+              aria-label="Search"
+            >
+              <.icon name="hero-magnifying-glass" class="size-5" />
+            </.link>
             <.theme_toggle />
             <div :if={@current_scope} class="dropdown dropdown-end">
               <div
@@ -95,7 +116,7 @@ defmodule SongOrbitWeb.Layouts do
 
       <div class="drawer-side z-50">
         <label for="nav-drawer" class="drawer-overlay" aria-label="Close navigation"></label>
-        <.sidebar current_scope={@current_scope} view={@view} padded={@socket != nil} />
+        <.sidebar current_scope={@current_scope} view={@view} />
       </div>
     </div>
 
@@ -108,7 +129,6 @@ defmodule SongOrbitWeb.Layouts do
 
   attr :current_scope, :map, required: true
   attr :view, :atom, required: true
-  attr :padded, :boolean, required: true
 
   # Spec §10. Sections that aren't built yet are shown, disabled, so the
   # shape of the app is visible from the start.
@@ -116,10 +136,7 @@ defmodule SongOrbitWeb.Layouts do
     ~H"""
     <aside
       id="sidebar"
-      class={[
-        "flex min-h-full w-64 flex-col gap-6 border-r border-base-300 bg-base-200 px-3 py-4",
-        @padded && "pb-16"
-      ]}
+      class="flex min-h-full w-64 flex-col gap-6 border-r border-base-300 bg-base-200 px-3 py-4"
     >
       <.link navigate={~p"/"} class="flex items-center gap-3 px-2">
         <span class="grid size-10 place-items-center rounded-xl bg-base-300">
@@ -152,8 +169,26 @@ defmodule SongOrbitWeb.Layouts do
           >
             Library
           </.nav_item>
-          <.nav_item icon="hero-user-group">Artists</.nav_item>
-          <.nav_item icon="hero-rectangle-stack">Releases</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-artists"
+            icon="hero-user-group"
+            navigate={~p"/artists"}
+            active={@view in [SongOrbitWeb.Catalogue.ArtistsLive, SongOrbitWeb.Catalogue.ArtistLive]}
+          >
+            Artists
+          </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-releases"
+            icon="hero-rectangle-stack"
+            navigate={~p"/releases"}
+            active={
+              @view in [SongOrbitWeb.Catalogue.ReleasesLive, SongOrbitWeb.Catalogue.ReleaseLive]
+            }
+          >
+            Releases
+          </.nav_item>
           <.nav_item icon="hero-sparkles">Discover</.nav_item>
         </.nav_section>
 

@@ -4,12 +4,14 @@ Long-lived: reads requests from stdin and writes responses to stdout, each
 a JSON object framed by a 4-byte big-endian length (Erlang {packet, 4}).
 
 Requests:  {"op": "ping"}  |  {"op": "read", "path": "..."}
+           |  {"op": "front_cover", "path": "..."}
 Responses: {"ok": true, "result": ...}  |  {"ok": false, "error": "..."}
 
 Tags are keyed as mutagen reports them. Every value is a list of strings;
 pictures are summarised separately, never sent as bytes.
 """
 
+import base64
 import json
 import os
 import struct
@@ -116,6 +118,26 @@ def read(path):
     return {"tag_format": tag_format if tags or pictures else None, "tags": tags, "pictures": pictures}
 
 
+def front_cover(path):
+    """The front cover's bytes (base64), else the first picture, else None."""
+    f = mutagen.File(path)
+    if f is None:
+        raise ValueError("Not a recognised audio file")
+    found = []  # (is_front, mime, data)
+    if isinstance(f, FLAC):
+        found = [(p.type == 3, p.mime, p.data) for p in f.pictures]
+    elif isinstance(f, MP4):
+        for value in (f.tags or {}).get("covr", []):
+            mime = "image/png" if value.imageformat == MP4Cover.FORMAT_PNG else "image/jpeg"
+            found.append((True, mime, bytes(value)))
+    elif isinstance(f.tags, ID3):
+        found = [(frame.type == 3, frame.mime, frame.data) for frame in f.tags.getall("APIC")]
+    if not found:
+        return None
+    _front, mime, data = sorted(found, key=lambda p: not p[0])[0]
+    return {"mime": mime, "data": base64.b64encode(data).decode("ascii")}
+
+
 PICTURE_TYPES = {
     0: "Other", 1: "File icon", 2: "Other file icon", 3: "Front cover", 4: "Back cover",
     5: "Leaflet page", 6: "Media", 7: "Lead artist", 8: "Artist", 9: "Conductor",
@@ -131,6 +153,8 @@ def handle(request):
         return {"mutagen": mutagen.version_string}
     if op == "read":
         return read(request["path"])
+    if op == "front_cover":
+        return front_cover(request["path"])
     raise ValueError(f"Unknown op {op!r}")
 
 

@@ -15,6 +15,8 @@ defmodule SongOrbit.Catalogue.Release do
     field :compilation, :boolean, default: false
     field :musicbrainz_id, Ecto.UUID
     field :grouping_key, :string
+    field :artwork_hash, :string
+    field :artwork_checked_at, :utc_datetime
 
     has_many :tracks, SongOrbit.Catalogue.Track
 
