@@ -22,6 +22,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: priv/python/requirements.txt
+      - run: pip install -r priv/python/requirements.txt
       - uses: erlef/setup-beam@v1
         with:
           otp-version: "28.5"
@@ -44,3 +50,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t songorbit:ci .
       - run: docker run --rm --entrypoint sh songorbit:ci -c 'fpcalc -version && ffprobe -version'
+      - name: Tag reader starts in the image
+        run: >-
+          docker run --rm -e DATABASE_URL=ecto://u:p@localhost/db -e SECRET_KEY_BASE=$(openssl rand -hex 32)
+          songorbit:ci bin/song_orbit eval 'IO.inspect({:ok, _} = SongOrbit.Media.Mutagen.self_test())'

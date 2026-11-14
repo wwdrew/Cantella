@@ -18,6 +18,26 @@ defmodule SongOrbit.Library.AudioFile do
     # Set when a complete Scan no longer finds the file. Cleared if it reappears.
     field :missing_since, :utc_datetime
 
+    # Technical info, from ffprobe.
+    field :container, :string
+    field :codec, :string
+    field :bitrate, :integer
+    field :sample_rate, :integer
+    field :bit_depth, :integer
+    field :channels, :integer
+    field :duration_ms, :integer
+
+    # Embedded tags exactly as mutagen reports them: key => [value]. Pictures
+    # are summaries (type, mime, size, dimensions), never the image bytes.
+    field :tag_format, :string
+    field :tags, :map, default: %{}
+    field :pictures, {:array, :map}, default: []
+
+    # When the details above were read. Cleared when a Scan sees the file's
+    # size or mtime change, so it is read again.
+    field :inspected_at, :utc_datetime
+    field :inspection_error, :string
+
     timestamps(type: :utc_datetime)
   end
 

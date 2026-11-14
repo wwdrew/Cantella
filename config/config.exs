@@ -19,8 +19,14 @@ config :song_orbit, SongOrbit.Repo,
 config :song_orbit, Oban,
   engine: Oban.Engines.Basic,
   repo: SongOrbit.Repo,
-  queues: [default: 10, scans: 2],
+  queues: [default: 10, scans: 2, inspect: 1],
   plugins: [{Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60}]
+
+# The Python that runs the mutagen tag reader. `mix setup` creates .venv;
+# the release image sets SONGORBIT_PYTHON.
+config :song_orbit,
+       :python,
+       if(File.exists?(".venv/bin/python"), do: Path.expand(".venv/bin/python"), else: "python3")
 
 # Configure the endpoint
 config :song_orbit, SongOrbitWeb.Endpoint,
