@@ -99,6 +99,10 @@ ENV LC_ALL=en_US.UTF-8
 WORKDIR "/app"
 RUN chown nobody /app
 
+# Tag Snapshots and other app data. Mount a volume here; never a Storage Root.
+RUN mkdir /data && chown nobody /data
+ENV SONGORBIT_DATA_DIR=/data
+
 # set runner ENV
 ENV MIX_ENV="prod"
 

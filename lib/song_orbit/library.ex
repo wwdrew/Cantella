@@ -5,7 +5,7 @@ defmodule SongOrbit.Library do
 
   import Ecto.Query
 
-  alias SongOrbit.{Activity, Authorization, Repo}
+  alias SongOrbit.{Activity, Authorization, Repo, TagSnapshots}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Library.{AudioFile, InspectWorker, Scan, Scanner, ScanProblem, ScanWorker}
   alias SongOrbit.Media.{FFprobe, Mutagen}
@@ -298,9 +298,11 @@ defmodule SongOrbit.Library do
 
   @doc """
   Reads technical info (ffprobe) and tags (mutagen) for every present file
-  in the root that hasn't been read since it last changed. Never writes to
-  the files. A file that can't be read gets an `inspection_error`, not a
-  failed job.
+  in the root that hasn't been read since it last changed, and hashes it.
+  The first time a file is hashed, its baseline Tag Snapshot is taken.
+
+  Never writes to the files. A file that can't be read gets an
+  `inspection_error` or `snapshot_error`, not a failed job.
   """
   def perform_inspection(root_id, on_progress \\ fn _done, _total -> :ok end) do
     case Repo.get(StorageRoot, root_id) do
@@ -312,8 +314,9 @@ defmodule SongOrbit.Library do
           Repo.all(
             from f in AudioFile,
               where:
-                f.storage_root_id == ^root_id and is_nil(f.inspected_at) and
-                  is_nil(f.missing_since),
+                f.storage_root_id == ^root_id and is_nil(f.missing_since) and
+                  (is_nil(f.inspected_at) or
+                     (is_nil(f.audio_hash) and is_nil(f.snapshot_error))),
               order_by: f.relative_path,
               select: f.id
           )
@@ -330,8 +333,12 @@ defmodule SongOrbit.Library do
             ordered: false,
             timeout: :infinity
           )
-          |> Enum.each(fn {:ok, {file, changes}} ->
-            file |> Ecto.Changeset.change(changes) |> Repo.update!()
+          |> Enum.each(fn {:ok, {file, {changes, capture}}} ->
+            Repo.transact(fn ->
+              file = file |> Ecto.Changeset.change(changes) |> Repo.update!()
+              if capture, do: {:ok, _} = TagSnapshots.record_baseline(file, capture)
+              {:ok, file}
+            end)
           end)
 
           done = done + length(chunk)
@@ -347,6 +354,7 @@ defmodule SongOrbit.Library do
     path = Path.join(root.path, file.relative_path)
     probe = FFprobe.probe(path)
     tags = Mutagen.read(path)
+    snapshot = TagSnapshots.capture(path, file.format)
 
     errors =
       for {:error, message} <- [probe, tags] do
@@ -365,12 +373,26 @@ defmodule SongOrbit.Library do
         {:error, _} -> %{tag_format: nil, tags: %{}, pictures: []}
       end
 
-    technical
-    |> Map.merge(tag_values)
-    |> Map.merge(%{
-      inspected_at: DateTime.utc_now(:second),
-      inspection_error: if(errors == [], do: nil, else: Enum.join(errors, "; "))
-    })
+    {hashes, capture} =
+      case snapshot do
+        {:ok, capture} ->
+          {%{file_hash: capture.file_hash, audio_hash: capture.audio_hash, snapshot_error: nil},
+           capture}
+
+        {:error, message} ->
+          {%{file_hash: nil, audio_hash: nil, snapshot_error: message}, nil}
+      end
+
+    changes =
+      technical
+      |> Map.merge(tag_values)
+      |> Map.merge(hashes)
+      |> Map.merge(%{
+        inspected_at: DateTime.utc_now(:second),
+        inspection_error: if(errors == [], do: nil, else: Enum.join(errors, "; "))
+      })
+
+    {changes, capture}
   end
 
   ## Audio Files
@@ -390,7 +412,8 @@ defmodule SongOrbit.Library do
   A page of Audio Files across all Storage Roots, by root then path.
 
   `filter: :missing` keeps only missing Audio Files; `filter: :unreadable`
-  only those whose details couldn't be read.
+  only those whose details couldn't be read; `filter: :no_snapshot` only
+  those without a Tag Snapshot.
   """
   def list_audio_files(%Scope{} = scope, opts \\ []) do
     per_page = Keyword.get(opts, :per_page, 50)
@@ -422,6 +445,10 @@ defmodule SongOrbit.Library do
     where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.inspection_error))
   end
 
+  defp filter_audio_files(:no_snapshot) do
+    where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.snapshot_error))
+  end
+
   @doc """
   What the library holds, for the Overview. Totals count only Audio Files
   that are present; missing ones are counted separately.
@@ -438,6 +465,7 @@ defmodule SongOrbit.Library do
               duration_ms: type(coalesce(sum(f.duration_ms), 0), :integer),
               size: type(coalesce(sum(f.size), 0), :integer),
               unreadable: filter(count(f.id), not is_nil(f.inspection_error)),
+              no_snapshot: filter(count(f.id), not is_nil(f.snapshot_error)),
               with_artwork: filter(count(f.id), fragment("cardinality(?) > 0", f.pictures))
             }
         )
@@ -495,9 +523,19 @@ defmodule SongOrbit.Library do
           limit: 1
       )
 
-    if clash,
-      do:
-        Ecto.Changeset.add_error(changeset, :path, "overlaps the Storage Root \"#{clash.name}\""),
-      else: changeset
+    cond do
+      clash ->
+        Ecto.Changeset.add_error(changeset, :path, "overlaps the Storage Root \"#{clash.name}\"")
+
+      nested?(path, data_dir()) or nested?(data_dir(), path) ->
+        Ecto.Changeset.add_error(changeset, :path, "overlaps SongOrbit's own data folder")
+
+      true ->
+        changeset
+    end
   end
+
+  defp data_dir, do: Path.expand(Application.fetch_env!(:song_orbit, :data_dir))
+
+  defp nested?(path, dir), do: path == dir or String.starts_with?(path, dir <> "/")
 end

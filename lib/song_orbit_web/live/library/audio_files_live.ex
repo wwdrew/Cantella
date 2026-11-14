@@ -6,7 +6,7 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
 
-  @filters %{"missing" => :missing, "unreadable" => :unreadable}
+  @filters %{"missing" => :missing, "unreadable" => :unreadable, "no_snapshot" => :no_snapshot}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -44,9 +44,8 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
             {ngettext("1 Audio File", "%{count} Audio Files", @total)} across all Storage Roots.
           </span>
           <span :if={@filter} id="files-filter">
-            {ngettext("1 %{filter} Audio File", "%{count} %{filter} Audio Files", @total,
-              filter: @filter
-            )} · <.link patch={~p"/library/files"} class="link">Show all</.link>
+            {filter_text(@filter, @total)} ·
+            <.link patch={~p"/library/files"} class="link">Show all</.link>
           </span>
         </:subtitle>
       </.header>
@@ -100,6 +99,20 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
     </Layouts.app>
     """
   end
+
+  defp filter_text(:missing, n),
+    do: ngettext("1 missing Audio File", "%{count} missing Audio Files", n)
+
+  defp filter_text(:unreadable, n),
+    do: ngettext("1 unreadable Audio File", "%{count} unreadable Audio Files", n)
+
+  defp filter_text(:no_snapshot, n),
+    do:
+      ngettext(
+        "1 Audio File without a Tag Snapshot",
+        "%{count} Audio Files without a Tag Snapshot",
+        n
+      )
 
   defp page_path(nil, page), do: ~p"/library/files?#{[page: page]}"
   defp page_path(filter, page), do: ~p"/library/files?#{[filter: filter, page: page]}"
