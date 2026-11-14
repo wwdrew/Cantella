@@ -1,0 +1,56 @@
+# Homelab deployment, with the music library on an NFS share.
+# Copy .env.example to .env, fill it in, then: docker compose up -d
+# See "Homelab deployment" in README.md.
+services:
+  app:
+    build: .
+    image: songorbit:local
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4000}:4000"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-ecto://songorbit:${POSTGRES_PASSWORD:-}@db/songorbit}
+      SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}
+      PHX_HOST: ${PHX_HOST:-localhost}
+      # The app runs as this user and group: match the owner of the NFS share.
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-UTC}
+      # DISCOGS_TOKEN: ${DISCOGS_TOKEN}
+    volumes:
+      # Tag Snapshots and artwork. Back this up; it's how files are restored.
+      - data:/data
+      # Add /music as a Storage Root in SongOrbit.
+      - music:/music
+    depends_on:
+      db:
+        condition: service_healthy
+        required: false
+
+  # Optional: only started when COMPOSE_PROFILES includes "db". Leave it out
+  # and set DATABASE_URL to use an existing Postgres.
+  db:
+    image: postgres:17
+    profiles: [db]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: songorbit
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: songorbit
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U songorbit"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  data:
+  pgdata:
+  music:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=${NFS_SERVER:?set NFS_SERVER in .env},${NFS_OPTIONS:-nfsvers=4.1,rw}"
+      device: ":${NFS_PATH:?set NFS_PATH in .env}"

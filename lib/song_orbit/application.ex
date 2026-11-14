@@ -32,7 +32,8 @@ defmodule SongOrbit.Application do
   end
 
   # Jobs and Scans that were running when the app last stopped will never
-  # finish; mark them failed so they can be retried.
+  # finish; mark them failed so they can be retried. Then report Storage
+  # Roots the app can't use.
   defp recovery(started_at) do
     if Application.get_env(:song_orbit, :recover_interrupted_jobs, true) do
       [
@@ -41,6 +42,7 @@ defmodule SongOrbit.Application do
            fn ->
              SongOrbit.Activity.recover_interrupted(started_at)
              SongOrbit.Library.fail_interrupted_scans(started_at)
+             SongOrbit.Library.report_storage_access()
            end},
           id: :recover_interrupted
         )
