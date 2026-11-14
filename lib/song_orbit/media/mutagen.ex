@@ -1,6 +1,6 @@
 defmodule SongOrbit.Media.Mutagen do
   @moduledoc """
-  Reads tags through one long-lived mutagen process (ADR-0002), talking JSON
+  Reads and writes tags through one long-lived mutagen process (ADR-0002), talking JSON
   over a `{:packet, 4}` port to `priv/python/songorbit_tags.py`.
 
   Requests are handled one at a time. Python is started on first use and
@@ -32,6 +32,27 @@ defmodule SongOrbit.Media.Mutagen do
     case request(server, %{op: "front_cover", path: path}) do
       {:ok, nil} -> {:ok, nil}
       {:ok, %{"mime" => mime, "data" => data}} -> {:ok, %{mime: mime, data: Base.decode64!(data)}}
+      {:error, _} = error -> error
+    end
+  end
+
+  @doc """
+  Changes the tags of the file at `path` in place: deletes the `delete`
+  keys, then sets each key in `set` to its values. `tag_format` is
+  `"vorbis"`, `"id3"` (saved as ID3v2.4, ADR-0002) or `"mp4"`. Callers
+  write to a copy and verify it before it replaces the real file.
+  """
+  @spec write(GenServer.server(), String.t(), String.t(), map(), [String.t()]) ::
+          :ok | {:error, String.t()}
+  def write(server \\ __MODULE__, path, tag_format, set, delete) do
+    case request(server, %{
+           op: "write",
+           path: path,
+           tag_format: tag_format,
+           set: set,
+           delete: delete
+         }) do
+      {:ok, nil} -> :ok
       {:error, _} = error -> error
     end
   end

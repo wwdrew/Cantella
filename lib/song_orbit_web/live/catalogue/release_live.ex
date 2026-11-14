@@ -3,7 +3,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
 
   import SongOrbitWeb.CatalogueComponents
 
-  alias SongOrbit.Catalogue
+  alias SongOrbit.{Authorization, Catalogue, Tagging}
   alias SongOrbit.Library.FileType
   alias SongOrbitWeb.Format
 
@@ -13,12 +13,8 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   def mount(%{"id" => id}, _session, socket) do
     case Catalogue.get_release(socket.assigns.current_scope, id) do
       {:ok, release} ->
-        {:ok,
-         socket
-         |> assign(:page_title, release.title)
-         |> assign(:release, release)
-         |> assign(:copies, Catalogue.copies(release))
-         |> assign(:discs, Enum.group_by(release.tracks, & &1.disc_number) |> Enum.sort())}
+        if connected?(socket), do: Tagging.subscribe(release.id)
+        {:ok, socket |> assign(:page_title, release.title) |> load(release)}
 
       {:error, _} ->
         {:ok,
@@ -26,6 +22,23 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
          |> put_flash(:error, "That Release isn't in the catalogue.")
          |> push_navigate(to: ~p"/releases")}
     end
+  end
+
+  # Tags being written change the files, and then the catalogue.
+  @impl true
+  def handle_info({:tag_change, _change}, socket) do
+    case Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id) do
+      {:ok, release} -> {:noreply, load(socket, release)}
+      {:error, _} -> {:noreply, push_navigate(socket, to: ~p"/releases")}
+    end
+  end
+
+  defp load(socket, release) do
+    socket
+    |> assign(:release, release)
+    |> assign(:copies, Catalogue.copies(release))
+    |> assign(:discs, Enum.group_by(release.tracks, & &1.disc_number) |> Enum.sort())
+    |> assign(:change, recent(Tagging.latest_change(release.id)))
   end
 
   @impl true
@@ -61,8 +74,18 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
             <span :if={length(@discs) > 1}>· {length(@discs)} discs</span>
             · {Format.duration(total_length(@release.tracks))}
           </p>
+          <.link
+            :if={Authorization.can?(@current_scope, :edit_library)}
+            navigate={~p"/releases/#{@release.id}/edit"}
+            id="edit-tags"
+            class="btn btn-sm mt-2"
+          >
+            <.icon name="hero-pencil-square" class="size-4" /> Edit tags
+          </.link>
         </div>
       </div>
+
+      <.change_status :if={@change} change={@change} />
 
       <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
         <li
@@ -135,6 +158,56 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       </section>
     </Layouts.app>
     """
+  end
+
+  # Shown while it's written and for an hour after.
+  defp recent(nil), do: nil
+  defp recent(%{status: status} = change) when status in [:pending, :running], do: change
+
+  defp recent(change),
+    do: if(DateTime.diff(DateTime.utc_now(), change.updated_at) < 3600, do: change)
+
+  attr :change, :map, required: true
+
+  # The latest Tag Change: live while it's written, then its outcome.
+  defp change_status(assigns) do
+    counts = Enum.frequencies_by(assigns.change.files, & &1.status)
+    assigns = assign(assigns, :counts, counts)
+
+    ~H"""
+    <div
+      id="tag-change-status"
+      data-status={@change.status}
+      class={[
+        "alert text-sm",
+        @change.status == :completed && (@counts[:failed] || 0) > 0 && "alert-warning",
+        @change.status == :completed && (@counts[:failed] || 0) == 0 && "alert-success"
+      ]}
+    >
+      <%= if @change.status in [:pending, :running] do %>
+        <span class="loading loading-spinner loading-sm"></span>
+        <span>
+          Writing tags ({@change.summary}): {@counts[:written] || 0} of {length(@change.files) -
+            (@counts[:skipped] || 0)} files…
+        </span>
+      <% else %>
+        <.icon name="hero-check-circle" class="size-5" />
+        <span>
+          Tags written ({@change.summary}): {ngettext(
+            "1 file",
+            "%{count} files",
+            @counts[:written] || 0
+          )}<span :if={@counts[:failed]}>, {@counts[:failed]} failed: {failure(@change)}</span><span :if={
+            @counts[:skipped]
+          }>, {@counts[:skipped]} couldn't be written</span>.
+        </span>
+      <% end %>
+    </div>
+    """
+  end
+
+  defp failure(change) do
+    change.files |> Enum.find(&(&1.status == :failed)) |> then(& &1.error)
   end
 
   # Present files best first, then missing ones.

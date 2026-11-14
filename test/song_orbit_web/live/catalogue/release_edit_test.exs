@@ -1,0 +1,108 @@
+defmodule SongOrbitWeb.Catalogue.ReleaseEditTest do
+  use SongOrbitWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+  import SongOrbit.AccountsFixtures
+  import SongOrbit.AudioFixtures
+
+  alias SongOrbit.{Library, Repo}
+  alias SongOrbit.Catalogue.Release
+  alias SongOrbit.Media.Mutagen
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    admin = scope_fixture(:admin)
+    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    for n <- 1..2 do
+      tags = %{artist: "Shining", album: "Blackjazz", date: "2010", title: "T#{n}", track: "#{n}"}
+      audio_file!(Path.join(dir, "Blackjazz/0#{n}.flac"), tags: tags, seconds: n / 10)
+    end
+
+    audio_file!(Path.join(dir, "phone/Blackjazz/01.m4a"),
+      tags: %{
+        artist: "Shining",
+        album: "Blackjazz",
+        date: "2010",
+        title: "T1 (phone)",
+        track: "1"
+      },
+      seconds: 0.1
+    )
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+    %{root: root, release: Repo.one!(Release)}
+  end
+
+  describe "as an Editor" do
+    setup :log_in_editor
+
+    test "edits, previews and writes a Release, and the page follows live", %{
+      conn: conn,
+      root: root,
+      release: release
+    } do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      assert has_element?(page, "#edit-tags")
+
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+
+      # The phone Copy's title differs: Mixed, best Copy first.
+      assert has_element?(view, "#release-editor .mixed", "T1 (phone)")
+
+      view
+      |> form("#release-editor",
+        release: %{album_artist: "Shining", genre: "Jazz Metal, Avant-garde"}
+      )
+      |> render_submit()
+
+      assert has_element?(view, "#tag-preview", "3 files will change")
+      assert has_element?(view, "#tag-preview", "Shining")
+      assert has_element?(view, "#preview-notices", "M4A holds one genre")
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               view |> element("#write-tags") |> render_click()
+
+      assert to == ~p"/releases/#{release.id}"
+
+      assert has_element?(page, ~s(#tag-change-status[data-status="pending"]))
+      Oban.drain_queue(queue: :tags)
+
+      assert has_element?(page, ~s(#tag-change-status[data-status="completed"]), "3 files")
+      assert has_element?(page, "#release-artist", "Shining")
+
+      {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "Blackjazz/02.flac"))
+      assert tags["ALBUMARTIST"] == ["Shining"]
+      assert tags["GENRE"] == ["Jazz Metal", "Avant-garde"]
+    end
+
+    test "only changed fields are written; resolving a Mixed field writes it everywhere", %{
+      conn: conn,
+      release: release
+    } do
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+
+      view |> form("#release-editor") |> render_submit()
+      assert has_element?(view, "#tag-preview", "Nothing to change")
+      view |> element("#back-to-editor") |> render_click()
+
+      [track_one | _] = Repo.preload(release, :tracks).tracks |> Enum.sort_by(& &1.track_number)
+      view |> element(~s(#edit-track-#{track_one.id} .mixed button)) |> render_click()
+      view |> form("#release-editor") |> render_submit()
+
+      assert has_element?(view, "#tag-preview", "1 file will change")
+      assert has_element?(view, "#tag-preview", "T1 (phone)")
+    end
+  end
+
+  test "Viewers can't edit", %{conn: conn, release: release} do
+    %{conn: conn} = log_in_viewer(%{conn: conn})
+    {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+    refute has_element?(page, "#edit-tags")
+    assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release.id}/edit")
+  end
+end

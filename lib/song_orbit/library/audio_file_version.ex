@@ -8,6 +8,8 @@ defmodule SongOrbit.Library.AudioFileVersion do
     * `:audio_changed` - different Audio Payload; flagged for review
     * `:audio_reviewed` - someone accepted an audio change
     * `:missing` / `:found` - a Scan stopped or started finding it again
+    * `:tags_written` - SongOrbit wrote a Tag Change to it; carries the new
+      Tag Snapshot and `%{"tag_change_id" => id}`
   """
   use Ecto.Schema
 
@@ -16,7 +18,16 @@ defmodule SongOrbit.Library.AudioFileVersion do
 
   @type t :: %__MODULE__{}
 
-  @kinds [:first_seen, :moved, :tags_changed, :audio_changed, :audio_reviewed, :missing, :found]
+  @kinds [
+    :first_seen,
+    :moved,
+    :tags_changed,
+    :audio_changed,
+    :audio_reviewed,
+    :missing,
+    :found,
+    :tags_written
+  ]
 
   schema "audio_file_versions" do
     belongs_to :audio_file, SongOrbit.Library.AudioFile
