@@ -127,7 +127,7 @@ defmodule SongOrbitWeb.Catalogue.BrowseTest do
 
     [file] = Repo.all(from f in AudioFile, where: f.track_id == ^one.id)
 
-    Repo.insert!(%AudioFile{
+    Repo.insert!(%{
       file
       | id: nil,
         relative_path: "Low (copy)/01.flac",
