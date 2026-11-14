@@ -59,6 +59,18 @@ defmodule SongOrbitWeb.Settings.StorageRootsLiveTest do
       assert has_element?(view, ~s(#status-#{root.id}[data-status="read_only"]))
     end
 
+    test "sets how often a root is rescanned", %{conn: conn, tmp_dir: dir, scope: scope} do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      assert has_element?(view, ~s(#rescan-interval-#{root.id} option[value="360"][selected]))
+
+      view |> form("#rescan-#{root.id}", root: %{rescan_interval: ""}) |> render_change()
+      assert Repo.reload!(root).rescan_interval == nil
+
+      view |> form("#rescan-#{root.id}", root: %{rescan_interval: "1440"}) |> render_change()
+      assert Repo.reload!(root).rescan_interval == 1440
+    end
+
     test "renames and removes a root", %{conn: conn, tmp_dir: dir, scope: scope} do
       {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
       {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")

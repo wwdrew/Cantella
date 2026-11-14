@@ -39,6 +39,10 @@ _Avoid_: Backup, tag copy
 **Baseline**:
 The first Tag Snapshot of an Audio File, taken when SongOrbit first reads it. Never replaced, so the file as it was found can always be restored.
 
+**Audio File Version**:
+One recorded change to an Audio File: first seen, moved, tags changed, audio changed, gone missing or found again. Together they are the file's history.
+_Avoid_: Revision, event
+
 **Scan**:
 One pass over a Storage Root that records which Audio Files are in it. A file a complete Scan no longer finds is marked missing, never forgotten.
 _Avoid_: Import, sync

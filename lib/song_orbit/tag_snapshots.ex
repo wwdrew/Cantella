@@ -65,6 +65,13 @@ defmodule SongOrbit.TagSnapshots do
     )
   end
 
+  @doc "Records `capture` as a new Tag Snapshot of the Audio File."
+  def record(%AudioFile{id: id}, kind, capture) when kind != :baseline do
+    %TagSnapshot{audio_file_id: id, kind: kind}
+    |> Ecto.Changeset.change(capture)
+    |> Repo.insert()
+  end
+
   def get_baseline(%AudioFile{id: id}) do
     Repo.one(from s in TagSnapshot, where: s.audio_file_id == ^id and s.kind == :baseline)
   end

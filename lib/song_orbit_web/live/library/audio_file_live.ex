@@ -1,7 +1,7 @@
 defmodule SongOrbitWeb.Library.AudioFileLive do
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.{Library, TagSnapshots}
+  alias SongOrbit.{Authorization, Library, TagSnapshots}
   alias SongOrbitWeb.Format
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
@@ -10,11 +10,7 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
   def mount(%{"id" => id}, _session, socket) do
     case Library.get_audio_file(socket.assigns.current_scope, id) do
       {:ok, file} ->
-        {:ok,
-         socket
-         |> assign(:page_title, Path.basename(file.relative_path))
-         |> assign(:file, file)
-         |> assign(:baseline, TagSnapshots.get_baseline(file))}
+        {:ok, socket |> assign(:page_title, Path.basename(file.relative_path)) |> load(file)}
 
       {:error, _} ->
         {:ok,
@@ -22,6 +18,21 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
          |> put_flash(:error, "That file isn't in the library.")
          |> push_navigate(to: ~p"/library/files")}
     end
+  end
+
+  @impl true
+  def handle_event("accept-audio-change", _params, socket) do
+    {:ok, file} = Library.accept_audio_change(socket.assigns.current_scope, socket.assigns.file)
+    {:noreply, socket |> put_flash(:info, "Audio change accepted.") |> load(file)}
+  end
+
+  defp load(socket, file) do
+    {:ok, versions} = Library.list_versions(socket.assigns.current_scope, file)
+
+    socket
+    |> assign(:file, file)
+    |> assign(:baseline, TagSnapshots.get_baseline(file))
+    |> assign(:versions, versions)
   end
 
   @impl true
@@ -40,6 +51,20 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
 
       <div :if={@file.missing_since} id="file-missing" class="alert alert-warning text-sm">
         A Scan couldn't find this file on {Format.datetime(@file.missing_since)}.
+      </div>
+      <div :if={@file.audio_changed_at} id="audio-changed" class="alert alert-warning text-sm">
+        <span>
+          A rescan on {Format.datetime(@file.audio_changed_at)} found different audio in this file.
+          Its tags and history are kept, but check it's the recording you expect.
+        </span>
+        <button
+          :if={Authorization.can?(@current_scope, :edit_library)}
+          id="accept-audio-change"
+          phx-click="accept-audio-change"
+          class="btn btn-sm"
+        >
+          It's fine
+        </button>
       </div>
       <div :if={@file.inspection_error} id="inspection-error" class="alert alert-error text-sm">
         Couldn't read everything: {@file.inspection_error}
@@ -114,6 +139,33 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
         </table>
       </section>
 
+      <section id="history" class="rounded-lg border border-base-300 p-4">
+        <h2 class="mb-3 font-semibold">History</h2>
+        <p :if={@versions == []} class="text-sm text-base-content/70">
+          Nothing recorded yet. History starts when the file's details are first read.
+        </p>
+        <ol class="space-y-3 text-sm">
+          <li
+            :for={version <- @versions}
+            id={"version-#{version.id}"}
+            data-kind={version.kind}
+            class="flex gap-3"
+          >
+            <.icon
+              name={version_icon(version.kind)}
+              class="mt-0.5 size-4 shrink-0 text-base-content/60"
+            />
+            <div class="min-w-0">
+              <p>{version_text(version)}</p>
+              <p class="text-xs text-base-content/60">
+                {Format.datetime(version.inserted_at)}
+                <span :if={version.tag_snapshot_id}>· Tag Snapshot kept</span>
+              </p>
+            </div>
+          </li>
+        </ol>
+      </section>
+
       <section :if={@file.pictures != []} id="pictures" class="rounded-lg border border-base-300 p-4">
         <h2 class="mb-3 font-semibold">Embedded pictures</h2>
         <ul class="space-y-1 text-sm">
@@ -149,6 +201,25 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
   defp channels(1), do: "Mono"
   defp channels(2), do: "Stereo"
   defp channels(n), do: "#{n} channels"
+
+  defp version_icon(:first_seen), do: "hero-sparkles"
+  defp version_icon(:moved), do: "hero-arrow-right-circle"
+  defp version_icon(:tags_changed), do: "hero-tag"
+  defp version_icon(:audio_changed), do: "hero-arrows-right-left"
+  defp version_icon(:audio_reviewed), do: "hero-check-circle"
+  defp version_icon(:missing), do: "hero-question-mark-circle"
+  defp version_icon(:found), do: "hero-magnifying-glass-circle"
+
+  defp version_text(%{kind: :first_seen}), do: "First read. Baseline Tag Snapshot taken."
+  defp version_text(%{kind: :moved} = v), do: "Moved from #{v.details["from"]}"
+  defp version_text(%{kind: :tags_changed}), do: "Tags changed outside SongOrbit"
+  defp version_text(%{kind: :audio_changed}), do: "Audio changed. Needs review."
+
+  defp version_text(%{kind: :audio_reviewed} = v),
+    do: "Audio change accepted by #{v.details["by"]}"
+
+  defp version_text(%{kind: :missing}), do: "A Scan couldn't find it"
+  defp version_text(%{kind: :found}), do: "Found again"
 
   defp short_hash(hash), do: hash |> Base.encode16(case: :lower) |> binary_part(0, 16)
 end

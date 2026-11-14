@@ -10,6 +10,8 @@ defmodule SongOrbit.Library.StorageRoot do
   schema "storage_roots" do
     field :name, :string
     field :path, :string
+    # Minutes between scheduled Scans; nil means never (ADR-0004).
+    field :rescan_interval, :integer, default: 360
 
     timestamps(type: :utc_datetime)
   end
@@ -35,6 +37,18 @@ defmodule SongOrbit.Library.StorageRoot do
     root
     |> cast(attrs, [:name])
     |> validate_name()
+  end
+
+  @rescan_intervals [nil, 60, 360, 1440, 10_080]
+  def rescan_intervals, do: @rescan_intervals
+
+  # "" means never. Ecto would otherwise turn it into the field's default.
+  def rescan_changeset(root, attrs) do
+    attrs = if attrs["rescan_interval"] == "", do: %{"rescan_interval" => nil}, else: attrs
+
+    root
+    |> cast(attrs, [:rescan_interval], empty_values: [])
+    |> validate_inclusion(:rescan_interval, @rescan_intervals)
   end
 
   defp validate_name(changeset) do
