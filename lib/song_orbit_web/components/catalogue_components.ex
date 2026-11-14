@@ -38,7 +38,8 @@ defmodule SongOrbitWeb.CatalogueComponents do
         :for={type <- @types}
         data-format={type.format}
         class={[
-          "rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-wide text-white shadow-sm backdrop-blur-sm",
+          "rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-wide text-white",
+          "ring-1 ring-white/25 backdrop-blur-md [text-shadow:0_1px_2px_rgb(0_0_0/0.7)]",
           badge_colour(type.format)
         ]}
       >
@@ -48,10 +49,10 @@ defmodule SongOrbitWeb.CatalogueComponents do
     """
   end
 
-  defp badge_colour(:flac), do: "bg-emerald-600/75"
-  defp badge_colour(:mp3), do: "bg-amber-600/80"
-  defp badge_colour(:m4a), do: "bg-sky-600/75"
-  defp badge_colour(format) when format in [:ogg, :opus], do: "bg-violet-600/75"
+  defp badge_colour(:flac), do: "bg-emerald-500/45"
+  defp badge_colour(:mp3), do: "bg-amber-500/45"
+  defp badge_colour(:m4a), do: "bg-sky-500/45"
+  defp badge_colour(format) when format in [:ogg, :opus], do: "bg-violet-500/45"
 
   attr :release, :map, required: true
   attr :show_artist, :boolean, default: true
