@@ -47,15 +47,18 @@ defmodule SongOrbit.Catalogue do
   end
 
   @doc """
-  Catalogues every read Audio File in the root that hasn't been catalogued
-  since it was last read, then removes catalogue entries left without files.
+  Catalogues every present, read Audio File in the root that hasn't been
+  catalogued since it was last read, then removes catalogue entries left
+  without files. Does nothing for a removed root.
   """
   def perform_cataloguing(root_id, on_progress \\ fn _done, _total -> :ok end) do
     ids =
       Repo.all(
         from f in AudioFile,
+          join: r in assoc(f, :storage_root),
           where:
-            f.storage_root_id == ^root_id and is_nil(f.catalogued_at) and
+            f.storage_root_id == ^root_id and is_nil(r.detached_at) and
+              is_nil(f.missing_since) and is_nil(f.catalogued_at) and
               not is_nil(f.inspected_at),
           order_by: f.relative_path,
           select: f.id

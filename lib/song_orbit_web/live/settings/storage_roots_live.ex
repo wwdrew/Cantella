@@ -10,8 +10,13 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
   def mount(_params, _session, socket) do
     scope = socket.assigns.current_scope
     {:ok, roots} = Library.list_storage_roots(scope)
+    {:ok, removed} = Library.list_removed_storage_roots(scope)
     {:ok, scans} = Library.latest_scans(scope)
-    if connected?(socket), do: Library.subscribe_scans()
+
+    if connected?(socket) do
+      Library.subscribe_scans()
+      Library.subscribe_storage_roots()
+    end
 
     {:ok,
      socket
@@ -19,9 +24,11 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
      |> assign(:form, to_form(Library.change_storage_root()))
      |> assign(:renaming_id, nil)
      |> assign(:checks, %{})
+     |> assign(:checking, MapSet.new())
      |> assign(:browser, nil)
      |> assign(:scans, scans)
      |> assign(:problems, %{})
+     |> assign(:removed, removed)
      |> stream(:roots, roots)
      |> check_roots(roots)}
   end
@@ -129,7 +136,7 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
               id={"remove-#{root.id}"}
               phx-click="remove"
               phx-value-id={root.id}
-              data-confirm={"Stop managing \"#{root.name}\"? Files on disk are not touched."}
+              data-confirm={"Stop managing \"#{root.name}\"? Files on disk are not touched, and their history is kept: add the folder again to pick up where you left off."}
               class="btn btn-sm btn-ghost text-error"
             >
               Remove
@@ -162,6 +169,44 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
         </.form>
 
         <.folder_browser :if={@browser} browser={@browser} />
+      </section>
+
+      <section :if={@removed != []} id="removed-roots" class="rounded-lg border border-base-300 p-4">
+        <h2 class="font-semibold">Removed Storage Roots</h2>
+        <p class="mb-3 text-sm text-base-content/70">
+          SongOrbit keeps the history and Tag Snapshots of their files. Add the same folder again to
+          re-attach one, or forget it to delete that history for good.
+        </p>
+        <ul class="divide-y divide-base-300">
+          <li
+            :for={%{root: root, files: files} <- @removed}
+            id={"removed-#{root.id}"}
+            class="flex flex-wrap items-center gap-3 py-3"
+          >
+            <div class="min-w-0 flex-1">
+              <div class="font-medium">{root.name}</div>
+              <div class="truncate font-mono text-xs text-base-content/70">{root.path}</div>
+              <div class="text-xs text-base-content/70">
+                {ngettext("1 Audio File", "%{count} Audio Files", files)} with history · removed {Calendar.strftime(
+                  root.detached_at,
+                  "%-d %b %Y"
+                )}
+              </div>
+            </div>
+            <form id={"forget-#{root.id}"} phx-submit="forget" class="flex items-center gap-2">
+              <input type="hidden" name="root_id" value={root.id} />
+              <input
+                type="text"
+                name="name"
+                placeholder={"Type \"#{root.name}\" to confirm"}
+                aria-label={"Type #{root.name} to confirm forgetting it"}
+                autocomplete="off"
+                class="input input-sm w-56"
+              />
+              <button class="btn btn-sm btn-error btn-outline">Forget</button>
+            </form>
+          </li>
+        </ul>
       </section>
     </Layouts.app>
     """
@@ -350,12 +395,21 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
   def handle_event("create", %{"storage_root" => params}, socket) do
     case Library.create_storage_root(socket.assigns.current_scope, params) do
       {:ok, root} ->
+        reattached? = Enum.any?(socket.assigns.removed, &(&1.root.id == root.id))
+
+        message =
+          if reattached? do
+            Library.start_scan(socket.assigns.current_scope, root)
+            "Re-attached #{root.name}, with its files' history. Scanning it to find them."
+          else
+            "Added #{root.name}."
+          end
+
         {:noreply,
          socket
-         |> put_flash(:info, "Added #{root.name}.")
+         |> put_flash(:info, message)
          |> assign(:form, to_form(Library.change_storage_root()))
-         |> stream_insert(:roots, root)
-         |> check_roots([root])}
+         |> reload_roots()}
 
       {:error, %Ecto.Changeset{} = changeset} ->
         {:noreply, assign(socket, :form, to_form(changeset))}
@@ -393,8 +447,122 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
   end
 
   def handle_event("scan", %{"id" => id}, socket) do
-    root = Library.get_storage_root!(id)
+    with_root(socket, id, fn root -> scan(socket, root) end)
+  end
 
+  def handle_event("set_rescan", %{"root_id" => id, "root" => params}, socket) do
+    with_root(socket, id, fn root ->
+      case Library.change_rescan_interval(socket.assigns.current_scope, root, params) do
+        {:ok, root} ->
+          {:noreply, stream_insert(socket, :roots, root)}
+
+        {:error, _} ->
+          {:noreply, put_flash(socket, :error, "Couldn't change the rescan interval.")}
+      end
+    end)
+  end
+
+  def handle_event("toggle_problems", %{"id" => id}, socket) do
+    with_root(socket, id, fn root ->
+      problems =
+        if socket.assigns.problems[id] do
+          Map.delete(socket.assigns.problems, id)
+        else
+          {:ok, list} =
+            Library.list_scan_problems(socket.assigns.current_scope, socket.assigns.scans[id])
+
+          Map.put(socket.assigns.problems, id, list)
+        end
+
+      {:noreply, socket |> assign(:problems, problems) |> stream_insert(:roots, root)}
+    end)
+  end
+
+  def handle_event("recheck", %{"id" => id}, socket) do
+    with_root(socket, id, fn root ->
+      {:noreply,
+       socket
+       |> update(:checks, &Map.delete(&1, root.id))
+       |> stream_insert(:roots, root)
+       |> check_roots([root])}
+    end)
+  end
+
+  def handle_event("start_rename", %{"id" => id}, socket) do
+    with_root(socket, id, fn root ->
+      {:noreply, socket |> assign(:renaming_id, id) |> stream_insert(:roots, root)}
+    end)
+  end
+
+  def handle_event("cancel_rename", _params, socket) do
+    id = socket.assigns.renaming_id
+    socket = assign(socket, :renaming_id, nil)
+
+    case id && Library.get_storage_root(id) do
+      %StorageRoot{detached_at: nil} = root -> {:noreply, stream_insert(socket, :roots, root)}
+      _ -> {:noreply, reload_roots(socket)}
+    end
+  end
+
+  def handle_event("rename", %{"root_id" => id, "root" => params}, socket) do
+    with_root(socket, id, fn root ->
+      case Library.rename_storage_root(socket.assigns.current_scope, root, params) do
+        {:ok, root} ->
+          {:noreply, socket |> assign(:renaming_id, nil) |> stream_insert(:roots, root)}
+
+        {:error, %Ecto.Changeset{} = changeset} ->
+          [{_field, {message, _}} | _] = changeset.errors
+          {:noreply, put_flash(socket, :error, "Name #{message}.")}
+
+        {:error, :unauthorized} ->
+          {:noreply, put_flash(socket, :error, "You don't have permission to do that.")}
+      end
+    end)
+  end
+
+  # Removing twice, or a root another session removed, is fine.
+  def handle_event("remove", %{"id" => id}, socket) do
+    socket = socket |> cancel_async({:check, id}) |> update(:checking, &MapSet.delete(&1, id))
+
+    case Library.get_storage_root(id) do
+      nil ->
+        {:noreply, reload_roots(socket)}
+
+      root ->
+        case Library.remove_storage_root(socket.assigns.current_scope, root) do
+          {:ok, _} ->
+            {:noreply,
+             socket
+             |> put_flash(:info, "Stopped managing #{root.name}. Its files' history is kept.")
+             |> reload_roots()}
+
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Couldn't remove #{root.name}.")}
+        end
+    end
+  end
+
+  def handle_event("forget", %{"root_id" => id, "name" => typed}, socket) do
+    case Library.get_storage_root(id) do
+      nil ->
+        {:noreply, reload_roots(socket)}
+
+      root ->
+        case Library.forget_storage_root(socket.assigns.current_scope, root, typed) do
+          {:ok, _} ->
+            {:noreply,
+             socket |> put_flash(:info, "Forgot #{root.name} and its history.") |> reload_roots()}
+
+          {:error, :name_mismatch} ->
+            {:noreply, put_flash(socket, :error, "Type \"#{root.name}\" exactly to forget it.")}
+
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Couldn't forget #{root.name}.")}
+        end
+    end
+  end
+
+  defp scan(socket, root) do
     case Library.start_scan(socket.assigns.current_scope, root) do
       {:ok, _scan} ->
         {:noreply, socket}
@@ -402,90 +570,24 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
       {:error, :already_scanning} ->
         {:noreply, put_flash(socket, :error, "#{root.name} is already being scanned.")}
 
-      {:error, :unauthorized} ->
-        {:noreply, put_flash(socket, :error, "You don't have permission to do that.")}
-    end
-  end
-
-  def handle_event("set_rescan", %{"root_id" => id, "root" => params}, socket) do
-    root = Library.get_storage_root!(id)
-
-    case Library.change_rescan_interval(socket.assigns.current_scope, root, params) do
-      {:ok, root} -> {:noreply, stream_insert(socket, :roots, root)}
-      {:error, _} -> {:noreply, put_flash(socket, :error, "Couldn't change the rescan interval.")}
-    end
-  end
-
-  def handle_event("toggle_problems", %{"id" => id}, socket) do
-    problems =
-      if socket.assigns.problems[id] do
-        Map.delete(socket.assigns.problems, id)
-      else
-        {:ok, list} =
-          Library.list_scan_problems(socket.assigns.current_scope, socket.assigns.scans[id])
-
-        Map.put(socket.assigns.problems, id, list)
-      end
-
-    {:noreply,
-     socket |> assign(:problems, problems) |> stream_insert(:roots, Library.get_storage_root!(id))}
-  end
-
-  def handle_event("recheck", %{"id" => id}, socket) do
-    root = Library.get_storage_root!(id)
-
-    {:noreply,
-     socket
-     |> update(:checks, &Map.delete(&1, root.id))
-     |> stream_insert(:roots, root)
-     |> check_roots([root])}
-  end
-
-  def handle_event("start_rename", %{"id" => id}, socket) do
-    {:noreply,
-     socket |> assign(:renaming_id, id) |> stream_insert(:roots, Library.get_storage_root!(id))}
-  end
-
-  def handle_event("cancel_rename", _params, socket) do
-    root = Library.get_storage_root!(socket.assigns.renaming_id)
-    {:noreply, socket |> assign(:renaming_id, nil) |> stream_insert(:roots, root)}
-  end
-
-  def handle_event("rename", %{"root_id" => id, "root" => params}, socket) do
-    root = Library.get_storage_root!(id)
-
-    case Library.rename_storage_root(socket.assigns.current_scope, root, params) do
-      {:ok, root} ->
-        {:noreply, socket |> assign(:renaming_id, nil) |> stream_insert(:roots, root)}
-
-      {:error, %Ecto.Changeset{} = changeset} ->
-        [{_field, {message, _}} | _] = changeset.errors
-        {:noreply, put_flash(socket, :error, "Name #{message}.")}
-
-      {:error, :unauthorized} ->
-        {:noreply, put_flash(socket, :error, "You don't have permission to do that.")}
-    end
-  end
-
-  def handle_event("remove", %{"id" => id}, socket) do
-    root = Library.get_storage_root!(id)
-
-    case Library.delete_storage_root(socket.assigns.current_scope, root) do
-      {:ok, _} ->
+      {:error, :removed} ->
         {:noreply,
-         socket
-         |> put_flash(:info, "Stopped managing #{root.name}.")
-         |> stream_delete(:roots, root)}
+         socket |> put_flash(:error, "That Storage Root was removed.") |> reload_roots()}
 
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Couldn't remove #{root.name}.")}
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "You don't have permission to do that.")}
     end
   end
 
   @impl true
+  def handle_info(:storage_roots_changed, socket), do: {:noreply, reload_roots(socket)}
+
   def handle_info({:scan, scan}, socket) do
     case Library.get_storage_root(scan.storage_root_id) do
       nil ->
+        {:noreply, socket}
+
+      %StorageRoot{detached_at: %DateTime{}} ->
         {:noreply, socket}
 
       root ->
@@ -497,11 +599,41 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
     end
   end
 
+  # Another session may have removed the root since this page loaded.
+  defp with_root(socket, id, fun) do
+    case Library.get_storage_root(id) do
+      %StorageRoot{detached_at: nil} = root ->
+        fun.(root)
+
+      _ ->
+        {:noreply,
+         socket |> put_flash(:error, "That Storage Root was removed.") |> reload_roots()}
+    end
+  end
+
+  # Shows every root as it is now, checking any this page hasn't seen.
+  defp reload_roots(socket) do
+    scope = socket.assigns.current_scope
+    {:ok, roots} = Library.list_storage_roots(scope)
+    {:ok, removed} = Library.list_removed_storage_roots(scope)
+    ids = MapSet.new(roots, & &1.id)
+    seen = MapSet.union(MapSet.new(Map.keys(socket.assigns.checks)), socket.assigns.checking)
+    unchecked = Enum.reject(roots, &MapSet.member?(seen, &1.id))
+
+    socket
+    |> update(:checks, &Map.filter(&1, fn {id, _} -> MapSet.member?(ids, id) end))
+    |> assign(:removed, removed)
+    |> stream(:roots, roots, reset: true)
+    |> check_roots(unchecked)
+  end
+
   # Filesystem checks can be slow on network mounts, so run them off the LiveView process.
   defp check_roots(socket, roots) do
     if connected?(socket) do
       Enum.reduce(roots, socket, fn root, socket ->
-        start_async(socket, {:check, root.id}, fn -> {root, Library.check_storage_root(root)} end)
+        socket
+        |> update(:checking, &MapSet.put(&1, root.id))
+        |> start_async({:check, root.id}, fn -> Library.check_storage_root(root) end)
       end)
     else
       socket
@@ -547,7 +679,7 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
   def handle_async(:browse, {:exit, _reason}, socket),
     do: {:noreply, update(socket, :browser, &%{&1 | loading?: false, error: "Couldn't list it"})}
 
-  def handle_async({:check, id}, {:ok, {_root, check}}, socket),
+  def handle_async({:check, id}, {:ok, check}, socket),
     do: {:noreply, put_check(socket, id, check)}
 
   def handle_async({:check, id}, {:exit, _reason}, socket),
@@ -556,9 +688,14 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
   # A check can finish after its root was renamed or removed, so show the
   # root as it is now, if it's still there.
   defp put_check(socket, id, check) do
+    socket = update(socket, :checking, &MapSet.delete(&1, id))
+
     case Library.get_storage_root(id) do
-      nil -> socket
-      root -> socket |> update(:checks, &Map.put(&1, id, check)) |> stream_insert(:roots, root)
+      %StorageRoot{detached_at: nil} = root ->
+        socket |> update(:checks, &Map.put(&1, id, check)) |> stream_insert(:roots, root)
+
+      _ ->
+        socket
     end
   end
 

@@ -38,7 +38,7 @@ defmodule SongOrbit.Library.FileHistory do
   end
 
   @doc "Records the same kind of Version for many Audio Files: `[{id, relative_path}]`."
-  def add_versions(kind, files) do
+  def add_versions(kind, files, details \\ %{}) do
     now = DateTime.utc_now()
 
     files
@@ -48,7 +48,7 @@ defmodule SongOrbit.Library.FileHistory do
         audio_file_id: id,
         kind: kind,
         relative_path: path,
-        details: %{},
+        details: details,
         inserted_at: now
       }
     end)
