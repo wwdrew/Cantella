@@ -358,7 +358,8 @@ defmodule SongOrbit.Library do
   @doc """
   Reads technical info (ffprobe) and tags (mutagen) for every present file
   in the root that hasn't been read since it last changed, and hashes it.
-  What changed since the last read is recorded by `FileHistory`.
+  What changed since the last read is recorded by `FileHistory`. Queues
+  updating the catalogue afterwards.
 
   Never writes to the files. A file that can't be read gets an
   `inspection_error` or `snapshot_error`, not a failed job.
@@ -401,7 +402,7 @@ defmodule SongOrbit.Library do
           done
         end)
 
-        :ok
+        SongOrbit.Catalogue.start_cataloguing(root)
     end
   end
 
@@ -443,6 +444,7 @@ defmodule SongOrbit.Library do
       |> Map.merge(tag_values)
       |> Map.merge(hashes)
       |> Map.merge(%{
+        catalogued_at: nil,
         inspected_at: DateTime.utc_now(:second),
         inspection_error: if(errors == [], do: nil, else: Enum.join(errors, "; "))
       })

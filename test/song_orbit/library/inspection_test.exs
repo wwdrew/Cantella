@@ -145,4 +145,28 @@ defmodule SongOrbit.Library.InspectionTest do
       assert TagSnapshots.get_baseline(file)
     end
   end
+
+  test "reading details is followed by updating the catalogue", %{admin: admin, root: root} do
+    audio_file!(Path.join(root.path, "Low/01 Speed of Life.mp3"),
+      tags: %{title: "Speed of Life", artist: "David Bowie", album: "Low", track: "1"}
+    )
+
+    scan_and_inspect!(admin, root)
+
+    assert_enqueued(
+      worker: SongOrbit.Catalogue.CatalogueWorker,
+      meta: %{label: "Update catalogue · Music"}
+    )
+
+    assert %{success: 1} = Oban.drain_queue(queue: :catalogue)
+
+    file = file!(root, "Low/01 Speed of Life.mp3") |> Repo.preload(track: [release: :artist])
+    assert file.catalogued_at
+
+    assert %{
+             title: "Speed of Life",
+             track_number: 1,
+             release: %{title: "Low", artist: %{name: "David Bowie"}}
+           } = file.track
+  end
 end
