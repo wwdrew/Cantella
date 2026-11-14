@@ -3,11 +3,100 @@ defmodule SongOrbitWeb.OverviewLiveTest do
 
   import Phoenix.LiveViewTest
 
-  setup :log_in_viewer
+  alias SongOrbit.{Library, Repo}
+  alias SongOrbit.Library.{AudioFile, Scan, StorageRoot}
 
-  test "shows the overview to any logged-in User", %{conn: conn, user: user} do
-    {:ok, _view, html} = live(conn, ~p"/")
-    assert html =~ "Overview"
-    assert html =~ user.username
+  defp insert_file!(root, rel, attrs) do
+    Repo.insert!(
+      struct!(
+        %AudioFile{
+          storage_root_id: root.id,
+          relative_path: rel,
+          format: :flac,
+          size: 31_457_280,
+          duration_ms: 225_000,
+          mtime: DateTime.utc_now(:second),
+          last_seen_at: DateTime.utc_now()
+        },
+        attrs
+      )
+    )
+  end
+
+  describe "as a Viewer" do
+    setup :log_in_viewer
+
+    test "says there's nothing to see in an empty library", %{conn: conn, user: user} do
+      {:ok, view, html} = live(conn, ~p"/")
+      assert html =~ user.username
+      assert has_element?(view, "#stat-audio-files", "0")
+      assert has_element?(view, "#needs-attention", "Nothing needs your attention")
+      assert has_element?(view, "#library-activity", "No Storage Roots yet")
+      refute has_element?(view, "#library-activity a", "Add one")
+    end
+
+    test "shows what's in the library and what needs attention", %{conn: conn} do
+      root = Repo.insert!(%StorageRoot{name: "NAS", path: "/music"})
+
+      insert_file!(root, "Low/01 Speed of Life.flac", %{
+        tags: %{"TITLE" => ["Speed of Life"], "ARTIST" => ["David Bowie"]},
+        pictures: [%{"type" => "Front cover"}]
+      })
+
+      insert_file!(root, "Low/02 Breaking Glass.mp3", %{format: :mp3, inspection_error: "Bad"})
+      insert_file!(root, "Low/03 Gone.flac", %{missing_since: DateTime.utc_now(:second)})
+
+      Repo.insert!(%Scan{
+        storage_root_id: root.id,
+        status: :completed,
+        started_at: DateTime.utc_now(),
+        finished_at: DateTime.utc_now(:second),
+        files_seen: 2,
+        problems_found: 4
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#stat-audio-files", "2")
+      assert has_element?(view, "#stat-playing-time", "8 min")
+      assert has_element?(view, "#stat-storage", "60.0 MB")
+      assert has_element?(view, "#needs-attention", "6 items")
+      assert has_element?(view, ~s(#attention-missing a[href="/library/files?filter=missing"]))
+      assert has_element?(view, "#attention-unreadable", "1")
+      assert has_element?(view, "#attention-scan-problems", "4")
+      refute has_element?(view, "#attention-scan-problems a[href]")
+
+      assert has_element?(
+               view,
+               ~s(#latest-scan-#{root.id}[data-status="completed"]),
+               "2 Audio Files"
+             )
+
+      assert has_element?(view, "#library-health", "1 of 2")
+      assert has_element?(view, "#recently-added", "Speed of Life")
+      assert has_element?(view, "#recently-added", "David Bowie")
+    end
+
+    test "shows unbuilt sections in the sidebar, disabled", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert has_element?(view, ~s(#nav-overview[aria-current="page"]))
+      assert has_element?(view, ~s(#sidebar [aria-disabled="true"]), "Releases")
+      refute has_element?(view, "#nav-storage-roots")
+    end
+  end
+
+  describe "as an Admin" do
+    setup :log_in_admin
+
+    @tag :tmp_dir
+    test "updates live when a Scan changes", %{conn: conn, scope: scope, tmp_dir: dir} do
+      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      assert has_element?(view, "#latest-scan-#{root.id}", "Never scanned")
+
+      {:ok, _scan} = Library.start_scan(scope, root)
+      assert has_element?(view, ~s(#latest-scan-#{root.id}[data-status="queued"]))
+    end
   end
 end

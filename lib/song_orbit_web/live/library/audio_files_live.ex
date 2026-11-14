@@ -6,6 +6,8 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
 
+  @filters %{"missing" => :missing, "unreadable" => :unreadable}
+
   @impl true
   def mount(_params, _session, socket) do
     {:ok, assign(socket, :page_title, "Files")}
@@ -19,10 +21,14 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
         _ -> 1
       end
 
-    {:ok, result} = Library.list_audio_files(socket.assigns.current_scope, page: page)
+    filter = Map.get(@filters, params["filter"])
+
+    {:ok, result} =
+      Library.list_audio_files(socket.assigns.current_scope, page: page, filter: filter)
 
     {:noreply,
      socket
+     |> assign(:filter, filter)
      |> assign(Map.take(result, [:page, :total_pages, :total]))
      |> stream(:files, result.entries, reset: true)}
   end
@@ -34,11 +40,18 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
       <.header>
         Files
         <:subtitle>
-          {ngettext("1 Audio File", "%{count} Audio Files", @total)} across all Storage Roots.
+          <span :if={!@filter}>
+            {ngettext("1 Audio File", "%{count} Audio Files", @total)} across all Storage Roots.
+          </span>
+          <span :if={@filter} id="files-filter">
+            {ngettext("1 %{filter} Audio File", "%{count} %{filter} Audio Files", @total,
+              filter: @filter
+            )} · <.link patch={~p"/library/files"} class="link">Show all</.link>
+          </span>
         </:subtitle>
       </.header>
 
-      <p :if={@total == 0} id="files-empty" class="text-sm text-base-content/70">
+      <p :if={@total == 0 && !@filter} id="files-empty" class="text-sm text-base-content/70">
         No Audio Files yet. Scan a Storage Root to find them.
       </p>
 
@@ -56,7 +69,7 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
           <span :if={file.missing_since} class="ml-1 text-xs text-warning">missing</span>
         </:col>
         <:col :let={{_id, file}} label="Root">{file.storage_root.name}</:col>
-        <:col :let={{_id, file}} label="Format">{format_label(file.format)}</:col>
+        <:col :let={{_id, file}} label="Format">{Format.format(file.format)}</:col>
         <:col :let={{_id, file}} label="Length">
           <span class="tabular-nums">{Format.duration(file.duration_ms)}</span>
         </:col>
@@ -69,7 +82,7 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
         <.link
           :if={@page > 1}
           id="prev-page"
-          patch={~p"/library/files?page=#{@page - 1}"}
+          patch={page_path(@filter, @page - 1)}
           class="btn btn-sm"
         >
           Previous
@@ -78,7 +91,7 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
         <.link
           :if={@page < @total_pages}
           id="next-page"
-          patch={~p"/library/files?page=#{@page + 1}"}
+          patch={page_path(@filter, @page + 1)}
           class="btn btn-sm"
         >
           Next
@@ -88,7 +101,6 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
     """
   end
 
-  defp format_label(:flac), do: "FLAC"
-  defp format_label(:mp3), do: "MP3"
-  defp format_label(:m4a), do: "M4A"
+  defp page_path(nil, page), do: ~p"/library/files?#{[page: page]}"
+  defp page_path(filter, page), do: ~p"/library/files?#{[filter: filter, page: page]}"
 end

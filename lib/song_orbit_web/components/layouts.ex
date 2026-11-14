@@ -38,62 +38,66 @@ defmodule SongOrbitWeb.Layouts do
   slot :inner_block, required: true
 
   def app(assigns) do
-    ~H"""
-    <header class="flex items-center gap-4 border-b border-base-300 px-4 py-2 sm:px-6">
-      <.link navigate={~p"/"} class="flex items-center gap-2 font-semibold tracking-tight">
-        <.icon name="hero-musical-note" class="size-5 text-primary" /> SongOrbit
-      </.link>
-      <nav :if={@current_scope} class="flex items-center gap-1 text-sm">
-        <.link
-          :if={SongOrbit.Authorization.can?(@current_scope, :view_library)}
-          id="nav-files"
-          navigate={~p"/library/files"}
-          class="rounded px-2 py-1 hover:bg-base-200"
-        >
-          Files
-        </.link>
-        <.link
-          :if={SongOrbit.Authorization.can?(@current_scope, :manage_users)}
-          id="nav-users"
-          navigate={~p"/admin/users"}
-          class="rounded px-2 py-1 hover:bg-base-200"
-        >
-          Users
-        </.link>
-        <.link
-          :if={SongOrbit.Authorization.can?(@current_scope, :manage_storage_roots)}
-          id="nav-storage-roots"
-          navigate={~p"/settings/storage-roots"}
-          class="rounded px-2 py-1 hover:bg-base-200"
-        >
-          Storage Roots
-        </.link>
-      </nav>
-      <div class="ml-auto flex items-center gap-3 text-sm">
-        <span :if={@current_scope} id="current-user" class="text-base-content/70">
-          {@current_scope.user.username}
-          <span class="ml-1 rounded bg-base-200 px-1.5 py-0.5 text-xs">
-            {@current_scope.user.role}
-          </span>
-        </span>
-        <.link
-          :if={@current_scope}
-          id="log-out"
-          href={~p"/logout"}
-          method="delete"
-          class="rounded px-2 py-1 hover:bg-base-200"
-        >
-          Log out
-        </.link>
-        <.theme_toggle />
-      </div>
-    </header>
+    assigns = assign(assigns, :view, assigns.socket && assigns.socket.view)
 
-    <main class={["px-4 py-8 sm:px-6 lg:px-8", @socket && "pb-24"]}>
-      <div class="mx-auto max-w-5xl space-y-4">
-        {render_slot(@inner_block)}
+    ~H"""
+    <div class="drawer lg:drawer-open">
+      <input id="nav-drawer" type="checkbox" class="drawer-toggle" />
+
+      <div class="drawer-content flex min-h-screen flex-col">
+        <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-base-300 bg-base-200/90 px-4 py-2 backdrop-blur sm:px-6">
+          <label
+            for="nav-drawer"
+            class="btn btn-ghost btn-sm btn-square lg:hidden"
+            aria-label="Open navigation"
+          >
+            <.icon name="hero-bars-3" class="size-5" />
+          </label>
+          <span class="font-semibold tracking-tight lg:hidden">SongOrbit</span>
+
+          <div class="ml-auto flex items-center gap-3 text-sm">
+            <.theme_toggle />
+            <div :if={@current_scope} class="dropdown dropdown-end">
+              <div
+                id="current-user"
+                tabindex="0"
+                role="button"
+                class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 hover:bg-base-300"
+              >
+                <span class="grid size-7 place-items-center rounded-full bg-base-300 text-xs font-semibold uppercase">
+                  {String.first(@current_scope.user.username)}
+                </span>
+                <span class="hidden sm:inline">{@current_scope.user.username}</span>
+              </div>
+              <ul
+                tabindex="0"
+                class="dropdown-content menu z-40 mt-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+              >
+                <li class="menu-title">
+                  {@current_scope.user.username} · {@current_scope.user.role}
+                </li>
+                <li>
+                  <.link id="log-out" href={~p"/logout"} method="delete">
+                    <.icon name="hero-arrow-right-start-on-rectangle" class="size-4" /> Log out
+                  </.link>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </header>
+
+        <main class={["flex-1 px-4 py-6 sm:px-6 lg:px-8", @socket && "pb-24"]}>
+          <div class="mx-auto max-w-6xl space-y-4">
+            {render_slot(@inner_block)}
+          </div>
+        </main>
       </div>
-    </main>
+
+      <div class="drawer-side z-50">
+        <label for="nav-drawer" class="drawer-overlay" aria-label="Close navigation"></label>
+        <.sidebar current_scope={@current_scope} view={@view} padded={@socket != nil} />
+      </div>
+    </div>
 
     {@socket && @current_scope &&
       live_render(@socket, SongOrbitWeb.ActivityLive, id: "activity", sticky: true)}
@@ -101,6 +105,149 @@ defmodule SongOrbitWeb.Layouts do
     <.flash_group flash={@flash} />
     """
   end
+
+  attr :current_scope, :map, required: true
+  attr :view, :atom, required: true
+  attr :padded, :boolean, required: true
+
+  # Spec §10. Sections that aren't built yet are shown, disabled, so the
+  # shape of the app is visible from the start.
+  defp sidebar(assigns) do
+    ~H"""
+    <aside
+      id="sidebar"
+      class={[
+        "flex min-h-full w-64 flex-col gap-6 border-r border-base-300 bg-base-200 px-3 py-4",
+        @padded && "pb-16"
+      ]}
+    >
+      <.link navigate={~p"/"} class="flex items-center gap-3 px-2">
+        <span class="grid size-10 place-items-center rounded-xl bg-base-300">
+          <.icon name="hero-musical-note" class="size-5 text-primary" />
+        </span>
+        <span>
+          <span class="block font-semibold leading-tight tracking-tight">SongOrbit</span>
+          <span class="block text-xs text-base-content/60">Music management</span>
+        </span>
+      </.link>
+
+      <nav :if={@current_scope} class="flex flex-1 flex-col gap-6 text-sm">
+        <.nav_section title="Workspace">
+          <.nav_item
+            id="nav-overview"
+            icon="hero-squares-2x2"
+            navigate={~p"/"}
+            active={@view == SongOrbitWeb.OverviewLive}
+          >
+            Overview
+          </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-files"
+            icon="hero-musical-note"
+            navigate={~p"/library/files"}
+            active={
+              @view in [SongOrbitWeb.Library.AudioFilesLive, SongOrbitWeb.Library.AudioFileLive]
+            }
+          >
+            Library
+          </.nav_item>
+          <.nav_item icon="hero-user-group">Artists</.nav_item>
+          <.nav_item icon="hero-rectangle-stack">Releases</.nav_item>
+          <.nav_item icon="hero-sparkles">Discover</.nav_item>
+        </.nav_section>
+
+        <.nav_section title="Management">
+          <.nav_item icon="hero-arrow-down-tray">Acquisition</.nav_item>
+          <.nav_item icon="hero-tag">Metadata</.nav_item>
+          <.nav_item icon="hero-folder">Organisation</.nav_item>
+          <.nav_item icon="hero-clock">Tag History</.nav_item>
+          <.nav_item icon="hero-queue-list">Activity & Jobs</.nav_item>
+        </.nav_section>
+
+        <.nav_section title="Configuration" class="mt-auto">
+          <.nav_item icon="hero-puzzle-piece">Integrations</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :manage_storage_roots)}
+            id="nav-storage-roots"
+            icon="hero-server-stack"
+            navigate={~p"/settings/storage-roots"}
+            active={@view == SongOrbitWeb.Settings.StorageRootsLive}
+          >
+            Storage Roots
+          </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :manage_users)}
+            id="nav-users"
+            icon="hero-users"
+            navigate={~p"/admin/users"}
+            active={@view == SongOrbitWeb.Admin.UsersLive}
+          >
+            Users
+          </.nav_item>
+        </.nav_section>
+      </nav>
+    </aside>
+    """
+  end
+
+  attr :title, :string, required: true
+  attr :class, :string, default: nil
+  slot :inner_block, required: true
+
+  defp nav_section(assigns) do
+    ~H"""
+    <div class={@class}>
+      <p class="px-2 pb-1 text-xs font-medium uppercase tracking-wider text-base-content/50">
+        {@title}
+      </p>
+      <ul class="space-y-0.5">{render_slot(@inner_block)}</ul>
+    </div>
+    """
+  end
+
+  attr :id, :string, default: nil
+  attr :icon, :string, required: true
+  attr :navigate, :string, default: nil, doc: "omit for a section that isn't built yet"
+  attr :active, :boolean, default: false
+  slot :inner_block, required: true
+
+  defp nav_item(%{navigate: nil} = assigns) do
+    ~H"""
+    <li>
+      <span
+        class="flex cursor-default items-center gap-3 rounded-lg px-2 py-1.5 text-base-content/35"
+        title="Coming later"
+        aria-disabled="true"
+      >
+        <.icon name={@icon} class="size-5" /> {render_slot(@inner_block)}
+      </span>
+    </li>
+    """
+  end
+
+  defp nav_item(assigns) do
+    ~H"""
+    <li>
+      <.link
+        id={@id}
+        navigate={@navigate}
+        aria-current={@active && "page"}
+        class={[
+          "flex items-center gap-3 rounded-lg px-2 py-1.5",
+          if(@active,
+            do: "bg-base-300 font-medium",
+            else: "text-base-content/75 hover:bg-base-300/60"
+          )
+        ]}
+      >
+        <.icon name={@icon} class="size-5" /> {render_slot(@inner_block)}
+      </.link>
+    </li>
+    """
+  end
+
+  defp can?(scope, action), do: SongOrbit.Authorization.can?(scope, action)
 
   @doc "Centred single-card layout for pages shown before login (login, first-run setup)."
   attr :flash, :map, required: true

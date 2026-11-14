@@ -1,9 +1,48 @@
 defmodule SongOrbitWeb.OverviewLive do
+  @moduledoc """
+  The dashboard (spec §11): what do I have, what's happening, and what needs
+  my attention. Customising the layout comes later.
+  """
   use SongOrbitWeb, :live_view
+
+  alias SongOrbit.{Activity, Authorization, Library}
+  alias SongOrbit.Library.AudioFile
+  alias SongOrbitWeb.Format
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, assign(socket, :page_title, "Overview")}
+    if connected?(socket) do
+      Library.subscribe_scans()
+      Activity.subscribe()
+    end
+
+    {:ok, socket |> assign(:page_title, "Overview") |> load()}
+  end
+
+  # Scans finishing and inspection jobs ending are what change the numbers.
+  @impl true
+  def handle_info({:scan, _scan}, socket), do: {:noreply, load(socket)}
+  def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
+  def handle_info(_progress, socket), do: {:noreply, socket}
+
+  defp load(socket) do
+    scope = socket.assigns.current_scope
+
+    if Authorization.can?(scope, :view_library) do
+      {:ok, overview} = Library.overview(scope)
+      {:ok, roots} = Library.list_storage_roots(scope)
+      {:ok, scans} = Library.latest_scans(scope)
+      latest = Enum.map(roots, &{&1, scans[&1.id]})
+      problems = latest |> Enum.map(fn {_root, scan} -> (scan && scan.problems_found) || 0 end)
+
+      assign(socket,
+        overview: overview,
+        latest_scans: latest,
+        scan_problems: Enum.sum(problems)
+      )
+    else
+      assign(socket, overview: nil, latest_scans: [], scan_problems: 0)
+    end
   end
 
   @impl true
@@ -12,9 +51,258 @@ defmodule SongOrbitWeb.OverviewLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.header>
         Overview
-        <:subtitle>The dashboard comes later. For now, Files lists everything scanned.</:subtitle>
+        <:subtitle>Your music, at a glance</:subtitle>
       </.header>
+
+      <div :if={@overview} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
+        <.stat id="stat-audio-files" icon="hero-musical-note" label="Audio Files">
+          {Format.count(@overview.audio_files)}
+        </.stat>
+        <.stat id="stat-playing-time" icon="hero-clock" label="Playing time">
+          {Format.playing_time(@overview.duration_ms)}
+        </.stat>
+        <.stat id="stat-storage" icon="hero-circle-stack" label="Storage used">
+          {Format.size(@overview.size)}
+        </.stat>
+        <.stat id="stat-storage-roots" icon="hero-server-stack" label="Storage Roots">
+          {@overview.storage_roots}
+        </.stat>
+
+        <.panel id="needs-attention" title="Needs attention">
+          <:badge :if={attention_total(assigns) > 0}>
+            <span class="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+              {ngettext("1 item", "%{count} items", attention_total(assigns))}
+            </span>
+          </:badge>
+          <p :if={attention_total(assigns) == 0} class="text-sm text-base-content/60">
+            Nothing needs your attention.
+          </p>
+          <ul class="divide-y divide-base-300">
+            <.attention
+              :if={@overview.missing > 0}
+              id="attention-missing"
+              icon="hero-question-mark-circle"
+              count={@overview.missing}
+              title="Missing Audio Files"
+              detail="A Scan no longer finds them. Their history is kept."
+              navigate={~p"/library/files?filter=missing"}
+            />
+            <.attention
+              :if={@overview.unreadable > 0}
+              id="attention-unreadable"
+              icon="hero-exclamation-triangle"
+              count={@overview.unreadable}
+              title="Unreadable Audio Files"
+              detail="Their tags or audio details couldn't be read."
+              navigate={~p"/library/files?filter=unreadable"}
+            />
+            <.attention
+              :if={@scan_problems > 0}
+              id="attention-scan-problems"
+              icon="hero-folder-minus"
+              count={@scan_problems}
+              title="Scan Problems"
+              detail="Folders or files a Scan couldn't read or didn't follow."
+              navigate={
+                Authorization.can?(@current_scope, :manage_storage_roots) &&
+                  ~p"/settings/storage-roots"
+              }
+            />
+          </ul>
+        </.panel>
+
+        <.panel id="library-activity" title="Library activity">
+          <p :if={@latest_scans == []} class="text-sm text-base-content/60">
+            No Storage Roots yet.
+            <.link
+              :if={Authorization.can?(@current_scope, :manage_storage_roots)}
+              navigate={~p"/settings/storage-roots"}
+              class="link"
+            >
+              Add one
+            </.link>
+            to start.
+          </p>
+          <ul class="divide-y divide-base-300">
+            <li
+              :for={{root, scan} <- @latest_scans}
+              id={"latest-scan-#{root.id}"}
+              data-status={scan && scan.status}
+              class="flex items-center gap-3 py-2.5"
+            >
+              <.scan_icon scan={scan} />
+              <div class="min-w-0">
+                <p class="font-medium">{root.name}</p>
+                <p class="text-xs text-base-content/60">{scan_summary(scan)}</p>
+              </div>
+            </li>
+          </ul>
+        </.panel>
+
+        <.panel id="library-health" title="Library health">
+          <dl class="space-y-3 text-sm">
+            <div class="flex items-center justify-between">
+              <dt class="text-base-content/70">Embedded artwork</dt>
+              <dd class="tabular-nums">
+                {@overview.with_artwork} of {Format.count(@overview.audio_files)}
+                <span class="text-base-content/50">
+                  ({percent(@overview.with_artwork, @overview.audio_files)})
+                </span>
+              </dd>
+            </div>
+            <div :if={@overview.formats != []}>
+              <dt class="mb-1.5 text-base-content/70">Formats</dt>
+              <dd class="flex h-2 overflow-hidden rounded-full bg-base-300">
+                <span
+                  :for={{{format, count}, i} <- Enum.with_index(@overview.formats)}
+                  class={["h-full", format_color(i)]}
+                  style={"width: #{count / @overview.audio_files * 100}%"}
+                />
+              </dd>
+              <dd class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-base-content/70">
+                <span
+                  :for={{{format, count}, i} <- Enum.with_index(@overview.formats)}
+                  class="flex items-center gap-1.5"
+                >
+                  <span class={["size-2 rounded-full", format_color(i)]} />
+                  {Format.format(format)} <span class="tabular-nums">{count}</span>
+                </span>
+              </dd>
+            </div>
+          </dl>
+        </.panel>
+
+        <.panel id="recently-added" title="Recently added">
+          <p :if={@overview.recent == []} class="text-sm text-base-content/60">
+            Nothing yet.
+          </p>
+          <ul class="divide-y divide-base-300">
+            <li :for={file <- @overview.recent} class="py-2">
+              <.link navigate={~p"/library/files/#{file.id}"} class="group block min-w-0">
+                <p class="truncate font-medium group-hover:underline">
+                  {AudioFile.tag(file, :title) || Path.basename(file.relative_path)}
+                </p>
+                <p class="truncate text-xs text-base-content/60">
+                  {AudioFile.tag(file, :artist) || file.storage_root.name} · {Format.format(
+                    file.format
+                  )}
+                </p>
+              </.link>
+            </li>
+          </ul>
+        </.panel>
+      </div>
     </Layouts.app>
     """
   end
+
+  attr :id, :string, required: true
+  attr :icon, :string, required: true
+  attr :label, :string, required: true
+  slot :inner_block, required: true
+
+  defp stat(assigns) do
+    ~H"""
+    <div id={@id} class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-3">
+      <.icon name={@icon} class="size-5 text-base-content/60" />
+      <p class="mt-2 text-2xl font-semibold tabular-nums">{render_slot(@inner_block)}</p>
+      <p class="text-sm text-base-content/60">{@label}</p>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  slot :badge
+  slot :inner_block, required: true
+
+  defp panel(assigns) do
+    ~H"""
+    <section id={@id} class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-6">
+      <div class="mb-3 flex items-center justify-between gap-2">
+        <h2 class="font-semibold">{@title}</h2>
+        {render_slot(@badge)}
+      </div>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :icon, :string, required: true
+  attr :count, :integer, required: true
+  attr :title, :string, required: true
+  attr :detail, :string, required: true
+  attr :navigate, :any, required: true, doc: "where to see them, or false"
+
+  defp attention(assigns) do
+    ~H"""
+    <li id={@id}>
+      <.link :if={@navigate} navigate={@navigate} class="group flex items-center gap-3 py-2.5">
+        <.attention_row {assigns} />
+      </.link>
+      <div :if={!@navigate} class="flex items-center gap-3 py-2.5">
+        <.attention_row {assigns} />
+      </div>
+    </li>
+    """
+  end
+
+  defp attention_row(assigns) do
+    ~H"""
+    <.icon name={@icon} class="size-5 shrink-0 text-warning" />
+    <div class="min-w-0">
+      <p class="font-medium group-hover:underline">{@title}</p>
+      <p class="text-xs text-base-content/60">{@detail}</p>
+    </div>
+    <span class="ml-auto text-lg font-semibold tabular-nums">{@count}</span>
+    """
+  end
+
+  attr :scan, :any, required: true
+
+  defp scan_icon(%{scan: %{status: status}} = assigns) when status in [:queued, :running] do
+    ~H"""
+    <span class="loading loading-spinner loading-sm shrink-0 text-primary"></span>
+    """
+  end
+
+  defp scan_icon(%{scan: %{status: :failed}} = assigns) do
+    ~H"""
+    <.icon name="hero-exclamation-triangle" class="size-5 shrink-0 text-error" />
+    """
+  end
+
+  defp scan_icon(%{scan: %{status: :completed}} = assigns) do
+    ~H"""
+    <.icon name="hero-check-circle" class="size-5 shrink-0 text-success" />
+    """
+  end
+
+  defp scan_icon(assigns) do
+    ~H"""
+    <.icon name="hero-minus-circle" class="size-5 shrink-0 text-base-content/40" />
+    """
+  end
+
+  defp scan_summary(nil), do: "Never scanned"
+  defp scan_summary(%{status: :queued}), do: "Scan queued"
+  defp scan_summary(%{status: :running}), do: "Scanning…"
+  defp scan_summary(%{status: :failed, error: error}), do: "Last Scan failed: #{error}"
+
+  defp scan_summary(%{status: :completed} = scan) do
+    files = ngettext("1 Audio File", "%{count} Audio Files", scan.files_seen)
+    "Scanned #{Format.datetime(scan.finished_at)} · #{files}"
+  end
+
+  defp attention_total(assigns) do
+    assigns.overview.missing + assigns.overview.unreadable + assigns.scan_problems
+  end
+
+  defp percent(_part, 0), do: "0%"
+  defp percent(part, whole), do: "#{round(part / whole * 100)}%"
+
+  defp format_color(0), do: "bg-primary"
+  defp format_color(1), do: "bg-accent"
+  defp format_color(_), do: "bg-success"
 end
