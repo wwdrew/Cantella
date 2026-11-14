@@ -547,15 +547,19 @@ defmodule SongOrbitWeb.Settings.StorageRootsLive do
   def handle_async(:browse, {:exit, _reason}, socket),
     do: {:noreply, update(socket, :browser, &%{&1 | loading?: false, error: "Couldn't list it"})}
 
-  def handle_async({:check, _id}, {:ok, {root, check}}, socket) do
-    {:noreply,
-     socket |> update(:checks, &Map.put(&1, root.id, check)) |> stream_insert(:roots, root)}
-  end
+  def handle_async({:check, id}, {:ok, {_root, check}}, socket),
+    do: {:noreply, put_check(socket, id, check)}
 
-  def handle_async({:check, id}, {:exit, _reason}, socket) do
-    root = Library.get_storage_root!(id)
-    check = %{status: :unavailable, reason: "Check failed"}
-    {:noreply, socket |> update(:checks, &Map.put(&1, id, check)) |> stream_insert(:roots, root)}
+  def handle_async({:check, id}, {:exit, _reason}, socket),
+    do: {:noreply, put_check(socket, id, %{status: :unavailable, reason: "Check failed"})}
+
+  # A check can finish after its root was renamed or removed, so show the
+  # root as it is now, if it's still there.
+  defp put_check(socket, id, check) do
+    case Library.get_storage_root(id) do
+      nil -> socket
+      root -> socket |> update(:checks, &Map.put(&1, id, check)) |> stream_insert(:roots, root)
+    end
   end
 
   defp rescan_options do
