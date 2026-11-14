@@ -8,9 +8,9 @@ defmodule SongOrbit.TagSnapshots.TagSnapshot do
 
   schema "tag_snapshots" do
     belongs_to :audio_file, SongOrbit.Library.AudioFile
-    # :baseline is the first sight of a file. Later kinds (before a write,
-    # after an outside change) come with tag writing and rescans.
-    field :kind, Ecto.Enum, values: [:baseline]
+    # :baseline is the first sight of a file; :tags_changed and
+    # :audio_changed are taken when a rescan finds the file changed.
+    field :kind, Ecto.Enum, values: [:baseline, :tags_changed, :audio_changed]
     field :container, Ecto.Enum, values: [:flac, :mp3, :mp4]
 
     # The file as it was: restoring must reproduce exactly these bytes.

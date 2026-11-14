@@ -7,7 +7,17 @@ defmodule SongOrbit.Library do
 
   alias SongOrbit.{Activity, Authorization, Repo, TagSnapshots}
   alias SongOrbit.Accounts.Scope
-  alias SongOrbit.Library.{AudioFile, InspectWorker, Scan, Scanner, ScanProblem, ScanWorker}
+
+  alias SongOrbit.Library.{
+    AudioFile,
+    FileHistory,
+    InspectWorker,
+    Scan,
+    Scanner,
+    ScanProblem,
+    ScanWorker
+  }
+
   alias SongOrbit.Media.{FFprobe, Mutagen}
   alias SongOrbit.Library.{StorageCheck, StorageRoot}
 
@@ -91,26 +101,60 @@ defmodule SongOrbit.Library do
   """
   def start_scan(%Scope{} = scope, %StorageRoot{} = root) do
     with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
-      result =
-        Repo.transact(fn ->
-          scan = Repo.insert!(%Scan{storage_root_id: root.id})
+      enqueue_scan(root)
+    end
+  end
 
-          job =
-            ScanWorker.new(%{scan_id: scan.id, storage_root_id: root.id},
-              meta: %{label: "Scan #{root.name}"}
-            )
+  @doc """
+  Starts a Scan of every Storage Root whose rescan interval has passed since
+  its last Scan began (ADR-0004). Run every few minutes by `RescanScheduler`.
+  """
+  def start_due_scans(now \\ DateTime.utc_now()) do
+    latest =
+      Repo.all(
+        from s in Scan,
+          distinct: s.storage_root_id,
+          order_by: [s.storage_root_id, desc: s.inserted_at],
+          select: {s.storage_root_id, s.inserted_at}
+      )
+      |> Map.new()
 
-          case Oban.insert(job) do
-            {:ok, %Oban.Job{conflict?: true}} -> {:error, :already_scanning}
-            {:ok, _job} -> {:ok, scan}
-            {:error, _} = error -> error
-          end
-        end)
+    roots = Repo.all(from r in StorageRoot, where: not is_nil(r.rescan_interval))
 
-      with {:ok, scan} <- result do
-        Activity.broadcast_change()
-        {:ok, broadcast(scan)}
-      end
+    roots
+    |> Enum.filter(fn root ->
+      last = latest[root.id]
+      is_nil(last) or DateTime.diff(now, last, :minute) >= root.rescan_interval
+    end)
+    |> Enum.each(&enqueue_scan/1)
+  end
+
+  def change_rescan_interval(%Scope{} = scope, %StorageRoot{} = root, attrs) do
+    with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
+      root |> StorageRoot.rescan_changeset(attrs) |> Repo.update()
+    end
+  end
+
+  defp enqueue_scan(root) do
+    result =
+      Repo.transact(fn ->
+        scan = Repo.insert!(%Scan{storage_root_id: root.id})
+
+        job =
+          ScanWorker.new(%{scan_id: scan.id, storage_root_id: root.id},
+            meta: %{label: "Scan #{root.name}"}
+          )
+
+        case Oban.insert(job) do
+          {:ok, %Oban.Job{conflict?: true}} -> {:error, :already_scanning}
+          {:ok, _job} -> {:ok, scan}
+          {:error, _} = error -> error
+        end
+      end)
+
+    with {:ok, scan} <- result do
+      Activity.broadcast_change()
+      {:ok, broadcast(scan)}
     end
   end
 
@@ -207,11 +251,23 @@ defmodule SongOrbit.Library do
     end)
     |> Enum.chunk_every(1000)
     |> Enum.reduce(0, fn rows, done ->
+      paths = Enum.map(rows, & &1.relative_path)
+
+      found =
+        Repo.all(
+          from f in AudioFile,
+            where:
+              f.storage_root_id == ^root_id and f.relative_path in ^paths and
+                not is_nil(f.missing_since),
+            select: {f.id, f.relative_path}
+        )
+
       Repo.insert_all(AudioFile, rows,
         on_conflict: upsert_seen_file(),
         conflict_target: [:storage_root_id, :relative_path]
       )
 
+      FileHistory.add_versions(:found, found)
       done = done + length(rows)
       on_progress.(done, total)
       done
@@ -222,18 +278,21 @@ defmodule SongOrbit.Library do
     |> Enum.chunk_every(1000)
     |> Enum.each(&Repo.insert_all(ScanProblem, &1))
 
-    {missing, _} =
+    {missing, gone} =
       if Enum.any?(problems, & &1.directory?),
-        do: {0, nil},
+        do: {0, []},
         else:
           Repo.update_all(
             from(f in AudioFile,
               where:
                 f.storage_root_id == ^root_id and f.last_seen_at < ^seen_at and
-                  is_nil(f.missing_since)
+                  is_nil(f.missing_since),
+              select: {f.id, f.relative_path}
             ),
             set: [missing_since: now, updated_at: now]
           )
+
+    FileHistory.add_versions(:missing, gone)
 
     [
       files_seen: total,
@@ -299,7 +358,7 @@ defmodule SongOrbit.Library do
   @doc """
   Reads technical info (ffprobe) and tags (mutagen) for every present file
   in the root that hasn't been read since it last changed, and hashes it.
-  The first time a file is hashed, its baseline Tag Snapshot is taken.
+  What changed since the last read is recorded by `FileHistory`.
 
   Never writes to the files. A file that can't be read gets an
   `inspection_error` or `snapshot_error`, not a failed job.
@@ -334,11 +393,7 @@ defmodule SongOrbit.Library do
             timeout: :infinity
           )
           |> Enum.each(fn {:ok, {file, {changes, capture}}} ->
-            Repo.transact(fn ->
-              file = file |> Ecto.Changeset.change(changes) |> Repo.update!()
-              if capture, do: {:ok, _} = TagSnapshots.record_baseline(file, capture)
-              {:ok, file}
-            end)
+            {:ok, _file} = FileHistory.record_read(file, changes, capture)
           end)
 
           done = done + length(chunk)
@@ -408,12 +463,31 @@ defmodule SongOrbit.Library do
     end
   end
 
+  @doc "The Audio File's Versions, newest first."
+  def list_versions(%Scope{} = scope, %AudioFile{} = file) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok, FileHistory.list_versions(file)}
+    end
+  end
+
+  @doc "Accepts the audio change a rescan found, clearing the review flag."
+  def accept_audio_change(%Scope{} = scope, %AudioFile{} = file) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.transact(fn ->
+        file = file |> Ecto.Changeset.change(audio_changed_at: nil) |> Repo.update!()
+        FileHistory.add_version!(file, :audio_reviewed, details: %{"by" => scope.user.username})
+        {:ok, file}
+      end)
+    end
+  end
+
   @doc """
   A page of Audio Files across all Storage Roots, by root then path.
 
   `filter: :missing` keeps only missing Audio Files; `filter: :unreadable`
   only those whose details couldn't be read; `filter: :no_snapshot` only
-  those without a Tag Snapshot.
+  those without a Tag Snapshot; `filter: :audio_changed` only those whose
+  audio changed and haven't been reviewed.
   """
   def list_audio_files(%Scope{} = scope, opts \\ []) do
     per_page = Keyword.get(opts, :per_page, 50)
@@ -445,6 +519,10 @@ defmodule SongOrbit.Library do
     where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.inspection_error))
   end
 
+  defp filter_audio_files(:audio_changed) do
+    where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.audio_changed_at))
+  end
+
   defp filter_audio_files(:no_snapshot) do
     where(AudioFile, [f], is_nil(f.missing_since) and not is_nil(f.snapshot_error))
   end
@@ -466,6 +544,7 @@ defmodule SongOrbit.Library do
               size: type(coalesce(sum(f.size), 0), :integer),
               unreadable: filter(count(f.id), not is_nil(f.inspection_error)),
               no_snapshot: filter(count(f.id), not is_nil(f.snapshot_error)),
+              audio_changed: filter(count(f.id), not is_nil(f.audio_changed_at)),
               with_artwork: filter(count(f.id), fragment("cardinality(?) > 0", f.pictures))
             }
         )

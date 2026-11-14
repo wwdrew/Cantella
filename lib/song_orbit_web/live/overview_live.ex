@@ -97,6 +97,15 @@ defmodule SongOrbitWeb.OverviewLive do
               navigate={~p"/library/files?filter=unreadable"}
             />
             <.attention
+              :if={@overview.audio_changed > 0}
+              id="attention-audio-changed"
+              icon="hero-arrows-right-left"
+              count={@overview.audio_changed}
+              title="Audio changed"
+              detail="A rescan found different audio at the same path. Check it's what you expect."
+              navigate={~p"/library/files?filter=audio_changed"}
+            />
+            <.attention
               :if={@overview.no_snapshot > 0}
               id="attention-no-snapshot"
               icon="hero-shield-exclamation"
@@ -305,8 +314,8 @@ defmodule SongOrbitWeb.OverviewLive do
   end
 
   defp attention_total(assigns) do
-    %{missing: missing, unreadable: unreadable, no_snapshot: no_snapshot} = assigns.overview
-    missing + unreadable + no_snapshot + assigns.scan_problems
+    o = assigns.overview
+    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + assigns.scan_problems
   end
 
   defp percent(_part, 0), do: "0%"

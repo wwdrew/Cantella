@@ -5,6 +5,7 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
 
   alias SongOrbit.Repo
   alias SongOrbit.Library.{AudioFile, StorageRoot}
+  alias SongOrbit.Library.FileHistory
   alias SongOrbit.TagSnapshots.TagSnapshot
 
   setup :log_in_viewer
@@ -111,6 +112,46 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
       file = file!(snapshot_error: "Not a FLAC, MP3 or MP4 file")
       {:ok, view, _html} = live(conn, ~p"/library/files/#{file.id}")
       assert has_element?(view, "#no-snapshot", "won't change this file's tags")
+    end
+  end
+
+  describe "history" do
+    test "lists what happened to the file, newest first", %{conn: conn} do
+      file = file!(%{})
+      FileHistory.add_version!(file, :first_seen)
+      FileHistory.add_version!(file, :moved, details: %{"from" => "Incoming/speed.flac"})
+
+      {:ok, view, _html} = live(conn, ~p"/library/files/#{file.id}")
+
+      assert has_element?(
+               view,
+               ~s(#history [data-kind="moved"]),
+               "Moved from Incoming/speed.flac"
+             )
+
+      assert has_element?(view, ~s(#history [data-kind="first_seen"]))
+      refute has_element?(view, "#accept-audio-change")
+    end
+
+    test "Viewers see an audio change but can't accept it", %{conn: conn} do
+      file = file!(audio_changed_at: DateTime.utc_now(:second))
+      {:ok, view, _html} = live(conn, ~p"/library/files/#{file.id}")
+      assert has_element?(view, "#audio-changed")
+      refute has_element?(view, "#accept-audio-change")
+    end
+  end
+
+  describe "as an Editor" do
+    setup :log_in_editor
+
+    test "accepts an audio change", %{conn: conn} do
+      file = file!(audio_changed_at: DateTime.utc_now(:second))
+      {:ok, view, _html} = live(conn, ~p"/library/files/#{file.id}")
+
+      view |> element("#accept-audio-change") |> render_click()
+      refute has_element?(view, "#audio-changed")
+      assert has_element?(view, ~s(#history [data-kind="audio_reviewed"]))
+      refute Repo.reload!(file).audio_changed_at
     end
   end
 end
