@@ -166,6 +166,23 @@ defmodule SongOrbit.Catalogue do
       |> TagFields.extract()
       |> TagFields.apply_edits(Pending.edits(file.id))
 
+  @doc """
+  Renames an Artist in place after an Artist edit was written, so it keeps
+  its page and links (ADR-0009). If another Artist already has that name,
+  nothing changes here: cataloguing moves the files to that Artist.
+  """
+  def rename_artist!(artist_id, name) do
+    name_key = key(name)
+
+    with %Artist{} = artist <- Repo.get(Artist, artist_id),
+         false <-
+           Repo.exists?(from a in Artist, where: a.name_key == ^name_key and a.id != ^artist_id) do
+      artist |> Ecto.Changeset.change(name: name, name_key: name_key) |> Repo.update!()
+    end
+
+    :ok
+  end
+
   @doc "Places one Audio File in the catalogue from its tags."
   def catalogue_file!(%AudioFile{} = file) do
     fields = effective_fields(file)
@@ -889,9 +906,10 @@ defmodule SongOrbit.Catalogue do
     struct |> Ecto.Changeset.change(changes) |> Repo.insert_or_update!()
   end
 
-  defp key(nil), do: ""
+  @doc "How names are compared: Unicode-normalised, lower case, single spaces."
+  def key(nil), do: ""
 
-  defp key(text) do
+  def key(text) do
     text
     |> String.normalize(:nfc)
     |> String.downcase()

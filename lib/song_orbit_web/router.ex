@@ -48,6 +48,7 @@ defmodule SongOrbitWeb.Router do
       live "/releases/:id/edit", Catalogue.ReleaseEditLive
       live "/releases/:id/revert", Catalogue.RevertLive, :release
       live "/artists/:id/revert", Catalogue.RevertLive, :artist
+      live "/artists/:id/edit", Catalogue.ArtistEditLive
       live "/library/files/:id/revert", Catalogue.RevertLive, :file
       live "/tags/history", Tagging.TagHistoryLive
       live "/tags/changes/:id", Tagging.TagChangeLive

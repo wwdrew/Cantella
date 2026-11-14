@@ -342,6 +342,8 @@ defmodule SongOrbit.Tagging do
               kind: Keyword.fetch!(opts, :kind),
               summary: Keyword.fetch!(opts, :summary),
               release_id: opts[:release_id],
+              artist_id: opts[:artist_id],
+              details: Keyword.get(opts, :details, %{}),
               user_id: scope.user.id
             })
 
@@ -414,6 +416,9 @@ defmodule SongOrbit.Tagging do
 
           broadcast(change)
         end)
+
+        if change.kind == :artist_edit and change.artist_id,
+          do: Catalogue.rename_artist!(change.artist_id, change.details["name"])
 
         Enum.each(affected_releases(change), &Catalogue.recatalogue_release!/1)
         change = change |> Ecto.Changeset.change(status: :completed) |> Repo.update!()
@@ -777,10 +782,20 @@ defmodule SongOrbit.Tagging do
   @doc false
   def broadcast_change(change), do: broadcast(change)
 
-  defp broadcast(%TagChange{release_id: nil}), do: :ok
+  defp broadcast(%TagChange{} = change) do
+    if change.release_id,
+      do: Phoenix.PubSub.broadcast(@pubsub, topic(change.release_id), {:tag_change, change})
 
-  defp broadcast(%TagChange{} = change),
-    do: Phoenix.PubSub.broadcast(@pubsub, topic(change.release_id), {:tag_change, change})
+    if change.artist_id,
+      do: Phoenix.PubSub.broadcast(@pubsub, artist_topic(change.artist_id), {:tag_change, change})
+
+    :ok
+  end
+
+  @doc "Subscribes to `{:tag_change, change}` for Tag Changes made on an Artist."
+  def subscribe_artist(artist_id), do: Phoenix.PubSub.subscribe(@pubsub, artist_topic(artist_id))
+
+  defp artist_topic(artist_id), do: "tag_changes:artist:#{artist_id}"
 
   defp topic(release_id), do: "tag_changes:#{release_id}"
 
