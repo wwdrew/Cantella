@@ -150,6 +150,7 @@ defmodule SongOrbit.Library do
       )
 
     FileHistory.add_versions(:missing, gone, %{"reason" => "storage_root_removed"})
+    gone |> Enum.map(&elem(&1, 0)) |> join_moves()
 
     # Out of the catalogue until they're found again; the Recording stays as
     # the file's identity there.
@@ -419,6 +420,7 @@ defmodule SongOrbit.Library do
         storage_root_id: root_id,
         last_seen_at: seen_at,
         missing_since: nil,
+        first_seen_at: seen_at,
         inserted_at: now,
         updated_at: now
       })
@@ -467,6 +469,7 @@ defmodule SongOrbit.Library do
           )
 
     FileHistory.add_versions(:missing, gone)
+    gone |> Enum.map(&elem(&1, 0)) |> join_moves()
 
     [
       files_seen: total,
@@ -497,6 +500,40 @@ defmodule SongOrbit.Library do
             )
         ]
       ]
+  end
+
+  # Files that went missing may already have been found elsewhere; their
+  # new Storage Roots then need cataloguing again.
+  defp join_moves(missing_ids) do
+    missing_ids
+    |> FileHistory.join_moves()
+    |> Enum.map(& &1.storage_root_id)
+    |> Enum.uniq()
+    |> Enum.each(&(&1 |> get_storage_root() |> SongOrbit.Catalogue.start_cataloguing()))
+  end
+
+  @doc "The missing Audio Files `file` may have been moved from; empty unless it's a possible move."
+  def moved_from_candidates(%AudioFile{} = file), do: FileHistory.moved_from_candidates(file)
+
+  @doc """
+  Records that `file`, a possible move, is the missing Audio File `old`
+  moved: `old` keeps its identity and history at `file`'s place, and `file`
+  is folded into it. For Editors.
+  """
+  def join_move(%Scope{} = scope, %AudioFile{} = file, %AudioFile{} = old) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      result =
+        Repo.transact(fn ->
+          if Enum.any?(FileHistory.moved_from_candidates(file), &(&1.id == old.id)),
+            do: {:ok, FileHistory.take_over!(Repo.reload!(old), Repo.reload!(file))},
+            else: {:error, :not_a_possible_move}
+        end)
+
+      with {:ok, old} <- result do
+        old.storage_root_id |> get_storage_root() |> SongOrbit.Catalogue.start_cataloguing()
+        {:ok, old}
+      end
+    end
   end
 
   defp count_files(root_id),
@@ -663,7 +700,8 @@ defmodule SongOrbit.Library do
   `filter: :missing` keeps only missing Audio Files; `filter: :unreadable`
   only those whose details couldn't be read; `filter: :no_snapshot` only
   those without a Tag Snapshot; `filter: :audio_changed` only those whose
-  audio changed and haven't been reviewed.
+  audio changed and haven't been reviewed; `filter: :possible_moves` only
+  those that may be a missing file moved, for a User to decide.
   """
   def list_audio_files(%Scope{} = scope, opts \\ []) do
     per_page = Keyword.get(opts, :per_page, 50)
@@ -688,7 +726,7 @@ defmodule SongOrbit.Library do
     end
   end
 
-  @attention_filters [:missing, :unreadable, :audio_changed, :no_snapshot]
+  @attention_filters [:missing, :unreadable, :audio_changed, :no_snapshot, :possible_moves]
 
   # Files of removed Storage Roots are left out everywhere: removing a root
   # was deliberate, so its files don't need attention.
@@ -715,6 +753,11 @@ defmodule SongOrbit.Library do
       [f],
       is_nil(f.missing_since) and not is_nil(f.audio_changed_at)
     )
+  end
+
+  defp filter_audio_files(:possible_moves) do
+    from f in filter_audio_files(nil),
+      where: f.id in subquery(select(FileHistory.possible_moves(), [m], m.id))
   end
 
   defp filter_audio_files(:no_snapshot) do
@@ -760,6 +803,7 @@ defmodule SongOrbit.Library do
       {:ok,
        Map.merge(totals, %{
          missing: Repo.aggregate(filter_audio_files(:missing), :count),
+         possible_moves: Repo.aggregate(filter_audio_files(:possible_moves), :count),
          storage_roots: Repo.aggregate(attached_roots(), :count),
          formats: formats,
          examples: Map.new(@attention_filters, &{&1, examples(&1)})

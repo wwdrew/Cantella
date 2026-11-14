@@ -10,7 +10,8 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
     "missing" => :missing,
     "unreadable" => :unreadable,
     "no_snapshot" => :no_snapshot,
-    "audio_changed" => :audio_changed
+    "audio_changed" => :audio_changed,
+    "possible_moves" => :possible_moves
   }
 
   @impl true
@@ -118,6 +119,9 @@ defmodule SongOrbitWeb.Library.AudioFilesLive do
         "%{count} Audio Files whose audio changed",
         n
       )
+
+  defp filter_text(:possible_moves, n),
+    do: ngettext("1 possible move", "%{count} possible moves", n)
 
   defp filter_text(:no_snapshot, n),
     do:

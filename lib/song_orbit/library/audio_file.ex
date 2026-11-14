@@ -15,6 +15,8 @@ defmodule SongOrbit.Library.AudioFile do
     field :size, :integer
     field :mtime, :utc_datetime
     field :last_seen_at, :utc_datetime_usec
+    # When the Scan that first found it started.
+    field :first_seen_at, :utc_datetime_usec, read_after_writes: true
     # Set when a complete Scan no longer finds the file. Cleared if it reappears.
     field :missing_since, :utc_datetime
 
