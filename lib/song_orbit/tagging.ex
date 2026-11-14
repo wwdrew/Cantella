@@ -146,7 +146,6 @@ defmodule SongOrbit.Tagging do
   def plan(%Scope{} = scope, %Release{} = release, edits) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       numbering = numbering(release, edits)
-      writable_roots = writable_roots(present_files(release))
 
       entries =
         for track <- release.tracks,
@@ -155,10 +154,7 @@ defmodule SongOrbit.Tagging do
             entry != nil,
             do: entry
 
-      {unwritable, writable} =
-        entries
-        |> Enum.map(&Map.put(&1, :reason, unwritable_reason(&1.file, writable_roots)))
-        |> Enum.split_with(& &1.reason)
+      %{files: writable, unwritable: unwritable} = split_writable(entries)
 
       unchanged = length(present_files(release)) - length(entries)
 
@@ -213,18 +209,35 @@ defmodule SongOrbit.Tagging do
         changed
       end
 
-    if changed != %{} do
-      tag_format = Profile.tag_format(file.format)
-      instructions = Profile.instructions(tag_format, changed)
+    if changed != %{}, do: build_entry(file, current, changed)
+  end
 
-      %{
-        file: file,
-        tag_format: tag_format,
-        changes: changed,
-        fields: Map.new(changed, fn {field, new} -> {field, {current[field], new}} end),
-        instructions: instructions
-      }
-    end
+  @doc false
+  # What setting `changed` (field => value) means for one file, given its
+  # current values.
+  def build_entry(file, current, changed) do
+    tag_format = Profile.tag_format(file.format)
+
+    %{
+      file: file,
+      tag_format: tag_format,
+      changes: changed,
+      fields: Map.new(changed, fn {field, new} -> {field, {current[field], new}} end),
+      instructions: Profile.instructions(tag_format, changed)
+    }
+  end
+
+  @doc false
+  # Which entries can be written now, which can't and why, and the notices.
+  def split_writable(entries) do
+    writable_roots = entries |> Enum.map(& &1.file) |> writable_roots()
+
+    {unwritable, writable} =
+      entries
+      |> Enum.map(&Map.put(&1, :reason, unwritable_reason(&1.file, writable_roots)))
+      |> Enum.split_with(& &1.reason)
+
+    %{files: writable, unwritable: unwritable, notices: notices(writable)}
   end
 
   defp put_if_different(changed, field, wanted, current),
@@ -296,31 +309,45 @@ defmodule SongOrbit.Tagging do
 
   ## Approving and writing
 
-  @doc "Records an approved plan as a Tag Change and queues writing it."
+  @doc "Records an approved Release edit as a Tag Change and queues writing it."
   def create_change(%Scope{} = scope, %Release{} = release, plan) do
-    with :ok <- Authorization.authorize(scope, :edit_library) do
-      fields =
-        Enum.sort_by(
-          plan.edited,
-          &Enum.find_index(@release_fields ++ @track_fields, fn f -> f == &1 end)
-        )
+    order = @release_fields ++ @track_fields
+    fields = Enum.sort_by(plan.edited, fn f -> Enum.find_index(order, &(&1 == f)) end)
 
+    record_change(scope, plan,
+      kind: :release_edit,
+      summary: "#{release.title}: #{Enum.map_join(fields, ", ", &label/1)}",
+      release_id: release.id,
+      label: release.title
+    )
+  end
+
+  @doc false
+  # Records an approved plan as a Tag Change of `kind`, discards the waiting
+  # edits it lists (`plan.discard`), and queues writing the rest.
+  def record_change(%Scope{} = scope, plan, opts) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
       {:ok, change} =
         Repo.transact(fn ->
           change =
             Repo.insert!(%TagChange{
-              kind: :release_edit,
-              summary: "#{release.title}: #{Enum.map_join(fields, ", ", &label/1)}",
-              release_id: release.id,
+              kind: Keyword.fetch!(opts, :kind),
+              summary: Keyword.fetch!(opts, :summary),
+              release_id: opts[:release_id],
               user_id: scope.user.id
             })
 
           for entry <- plan.files, do: insert_file!(change, entry, :pending, nil)
           for entry <- plan.unwritable, do: insert_file!(change, entry, :unwritten, entry.reason)
 
+          Repo.update_all(
+            from(f in TagChangeFile, where: f.id in ^Map.get(plan, :discard, [])),
+            set: [status: :discarded, updated_at: DateTime.utc_now()]
+          )
+
           {:ok, _job} =
             %{tag_change_id: change.id}
-            |> TagWriteWorker.new(meta: %{label: "Write tags · #{release.title}"})
+            |> TagWriteWorker.new(meta: %{label: "Write tags · #{Keyword.fetch!(opts, :label)}"})
             |> Oban.insert()
 
           {:ok, change}
@@ -343,6 +370,9 @@ defmodule SongOrbit.Tagging do
         end),
       instructions: %{"set" => entry.instructions.set, "delete" => entry.instructions.delete},
       changes: Pending.encode(entry.changes),
+      previous:
+        Pending.encode(Map.new(entry.fields, fn {field, {old, _new}} -> {field, old} end)),
+      restore_snapshot_id: entry[:restore] && entry.restore.id,
       status: status,
       error: error
     })
@@ -364,7 +394,12 @@ defmodule SongOrbit.Tagging do
             order_by: f.inserted_at
         )
         |> Enum.each(fn change_file ->
-          case write_file(change_file) do
+          result =
+            if change_file.restore_snapshot_id,
+              do: restore_file(change_file),
+              else: write_file(change_file)
+
+          case result do
             :ok -> :ok
             {:error, message} -> fail!(change_file, message)
           end
@@ -372,7 +407,7 @@ defmodule SongOrbit.Tagging do
           broadcast(change)
         end)
 
-        if change.release_id, do: Catalogue.recatalogue_release!(change.release_id)
+        Enum.each(affected_releases(change), &Catalogue.recatalogue_release!/1)
         change = change |> Ecto.Changeset.change(status: :completed) |> Repo.update!()
         broadcast(change)
         :ok
@@ -415,6 +450,54 @@ defmodule SongOrbit.Tagging do
     after
       File.rm(tmp)
     end
+  end
+
+  # Puts a file back to a Tag Snapshot, byte for byte (TagSnapshots.restore
+  # writes beside it, checks the result and swaps it in).
+  defp restore_file(%TagChangeFile{} = change_file) do
+    file = AudioFile |> Repo.get!(change_file.audio_file_id) |> Repo.preload(:storage_root)
+    path = Path.join(file.storage_root.path, file.relative_path)
+    snapshot = Repo.get!(TagSnapshots.TagSnapshot, change_file.restore_snapshot_id)
+
+    with :ok <- if(file.missing_since, do: {:error, "Missing"}, else: :ok),
+         {:ok, before} <- TagSnapshots.capture(path, file.format),
+         :ok <- unchanged_since_read(before, file),
+         {:ok, before_snapshot} <- TagSnapshots.ensure(file, before),
+         :ok <- restore(snapshot, path),
+         {:ok, read} <- Mutagen.read(path),
+         {:ok, restored} <- TagSnapshots.capture(path, file.format) do
+      record_written!(file, change_file, path, read, restored, before_snapshot)
+    end
+  end
+
+  defp restore(snapshot, path) do
+    case TagSnapshots.restore(snapshot, path, path) do
+      :ok ->
+        :ok
+
+      {:error, :audio_changed} ->
+        {:error, "Its audio changed since then, so its old tags can't be restored"}
+
+      {:error, message} ->
+        {:error, message}
+    end
+  end
+
+  # The Releases a change's files belong to, which need cataloguing again.
+  defp affected_releases(change) do
+    from_files =
+      Repo.all(
+        from f in TagChangeFile,
+          join: a in AudioFile,
+          on: a.id == f.audio_file_id,
+          join: t in SongOrbit.Catalogue.Track,
+          on: t.id == a.track_id,
+          where: f.tag_change_id == ^change.id,
+          distinct: true,
+          select: t.release_id
+      )
+
+    Enum.uniq(List.wrap(change.release_id) ++ from_files)
   end
 
   defp unchanged_since_read(capture, file) do
@@ -654,6 +737,9 @@ defmodule SongOrbit.Tagging do
   def shown(field, {n, nil}) when field in [:track, :disc], do: "#{n}"
   def shown(field, {n, total}) when field in [:track, :disc], do: "#{n} of #{total}"
   def shown(_field, value), do: to_string(value)
+
+  @doc "Whether two field values are the same, ignoring blanks and spacing."
+  def same_value?(a, b), do: normal(a) == normal(b)
 
   defp normal(value) when is_binary(value), do: String.trim(value) |> blank()
 

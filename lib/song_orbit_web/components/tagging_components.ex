@@ -115,4 +115,113 @@ defmodule SongOrbitWeb.TaggingComponents do
         ngettext("Discarded 1 edit.", "Discarded %{count} edits.", n)
     end
   end
+
+  attr :plan, :map, required: true
+
+  @doc """
+  A plan's preview: notices, every file's field diffs (or the Tag Snapshot
+  it goes back to), the files that can't be written, and Back / Write.
+  Pages handle `\"back\"` and `\"write\"`.
+  """
+  def tag_preview(assigns) do
+    ~H"""
+    <section id="tag-preview" class="space-y-4">
+      <div
+        :if={@plan.files == [] and @plan.unwritable == [] and Map.get(@plan, :discard, []) == []}
+        class="alert text-sm"
+      >
+        Nothing to change: every file already has these values.
+      </div>
+
+      <p :if={Map.get(@plan, :discard, []) != []} id="preview-discard" class="text-sm">
+        {ngettext(
+          "1 edit that never reached its file will be discarded.",
+          "%{count} edits that never reached their files will be discarded.",
+          length(@plan.discard)
+        )}
+      </p>
+
+      <ul :if={@plan.notices != []} id="preview-notices" class="space-y-1 text-sm">
+        <li :for={notice <- @plan.notices} class="flex items-center gap-2 text-info">
+          <.icon name="hero-information-circle" class="size-4" /> {notice}
+        </li>
+      </ul>
+
+      <div :if={@plan.files != []}>
+        <h2 class="mb-2 font-semibold">
+          {ngettext("1 file will change", "%{count} files will change", length(@plan.files))}
+          <span :if={@plan.unchanged > 0} class="font-normal text-base-content/60">
+            · {ngettext("1 already up to date", "%{count} already up to date", @plan.unchanged)}
+          </span>
+        </h2>
+        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+          <li :for={entry <- @plan.files} class="px-4 py-2 text-sm" data-file={entry.file.id}>
+            <p class="font-mono text-xs text-base-content/70">
+              {entry.file.relative_path}
+              <span class="badge badge-ghost badge-xs ml-1">
+                {SongOrbitWeb.Format.file_type(SongOrbit.Library.FileType.of(entry.file))}
+              </span>
+            </p>
+            <p :if={entry[:restore]} class="mt-1 text-base-content/70">
+              Goes back exactly to its Tag Snapshot from {SongOrbitWeb.Format.datetime(
+                entry.restore.inserted_at
+              )}
+            </p>
+            <.diffs :if={!entry[:restore]} fields={entry.fields} />
+          </li>
+        </ul>
+      </div>
+
+      <div :if={@plan.unwritable != []} id="preview-unwritable">
+        <h2 class="mb-2 font-semibold text-warning">
+          {ngettext(
+            "1 file can't be written",
+            "%{count} files can't be written",
+            length(@plan.unwritable)
+          )}
+        </h2>
+        <ul class="divide-y divide-base-300 rounded-box border border-warning/40">
+          <li :for={entry <- @plan.unwritable} class="px-4 py-2 text-sm">
+            <p class="font-mono text-xs">
+              {entry.file.relative_path} · <span class="font-sans text-warning">{entry.reason}</span>
+            </p>
+          </li>
+        </ul>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button id="back-to-editor" phx-click="back" class="btn btn-ghost">Back</button>
+        <button
+          :if={@plan.files != [] or @plan.unwritable != [] or Map.get(@plan, :discard, []) != []}
+          id="write-tags"
+          phx-click="write"
+          class="btn btn-primary"
+        >
+          {if @plan.files != [], do: "Write tags", else: "Keep the edit"}
+        </button>
+      </div>
+    </section>
+    """
+  end
+
+  attr :fields, :map, required: true
+
+  defp diffs(assigns) do
+    ~H"""
+    <dl class="mt-1 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5">
+      <%= for {field, {old, new}} <- Enum.sort_by(@fields, &field_order(elem(&1, 0))) do %>
+        <dt class="capitalize text-base-content/60">{Tagging.label(field)}</dt>
+        <dd>
+          <span class="text-base-content/50 line-through">
+            {Tagging.shown(field, old) || "(none)"}
+          </span>
+          → <span class="font-medium">{Tagging.shown(field, new) || "(removed)"}</span>
+        </dd>
+      <% end %>
+    </dl>
+    """
+  end
+
+  defp field_order(field),
+    do: Enum.find_index(Tagging.release_fields() ++ Tagging.track_fields(), &(&1 == field))
 end

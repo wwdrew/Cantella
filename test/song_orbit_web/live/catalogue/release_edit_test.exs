@@ -99,6 +99,62 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditTest do
     end
   end
 
+  describe "Undo and Revert" do
+    setup :log_in_editor
+
+    defp write_edit!(view) do
+      view |> form("#release-editor", release: %{album_artist: "Shining (NO)"}) |> render_submit()
+      {:error, {:live_redirect, _}} = view |> element("#write-tags") |> render_click()
+      Oban.drain_queue(queue: :tags)
+    end
+
+    test "the change banner's Undo previews and writes the reversal", %{
+      conn: conn,
+      root: root,
+      release: release
+    } do
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      write_edit!(view)
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               page |> element("#undo-change") |> render_click()
+
+      {:ok, revert, _html} = live(conn, to)
+      assert has_element?(revert, "#revert-summary", "Undo: Blackjazz: album artist")
+      assert has_element?(revert, "#tag-preview", "3 files will change")
+
+      {:error, {:live_redirect, _}} = revert |> element("#write-tags") |> render_click()
+      Oban.drain_queue(queue: :tags)
+
+      {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "Blackjazz/01.flac"))
+      refute Map.has_key?(tags, "ALBUMARTIST")
+    end
+
+    test "the Revert page lists the history and goes back to how it was found", %{
+      conn: conn,
+      root: root,
+      release: release
+    } do
+      path = Path.join(root.path, "Blackjazz/02.flac")
+      original = File.read!(path)
+
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      write_edit!(view)
+
+      {:ok, revert, _html} = live(conn, ~p"/releases/#{release.id}/revert")
+      assert has_element?(revert, "#tag-history", "Blackjazz: album artist")
+
+      revert |> element("#back-to-found") |> render_click()
+      assert has_element?(revert, "#tag-preview", "Goes back exactly to its Tag Snapshot")
+      {:error, {:live_redirect, _}} = revert |> element("#write-tags") |> render_click()
+      Oban.drain_queue(queue: :tags)
+
+      assert File.read!(path) == original
+    end
+  end
+
   describe "Unwritten Tag Changes" do
     setup :log_in_editor
 
@@ -151,5 +207,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditTest do
     {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
     refute has_element?(page, "#edit-tags")
     assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release.id}/edit")
+    assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release.id}/revert")
+    refute has_element?(page, "#revert-tags")
   end
 end
