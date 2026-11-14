@@ -50,4 +50,20 @@ defmodule SongOrbit.Library.AudioFile do
       _ -> nil
     end
   end
+
+  # Where each tag format keeps common fields. Vorbis keys are matched
+  # case-insensitively; ID3 and MP4 keys are exact.
+  @tag_keys %{
+    title: ["title", "TIT2", "©nam"],
+    artist: ["artist", "TPE1", "©ART"]
+  }
+
+  @doc "The first value of a common tag, whatever the tag format, or nil."
+  def tag(%__MODULE__{tags: tags}, field) do
+    keys = Map.fetch!(@tag_keys, field)
+
+    Enum.find_value(tags, fn {key, values} ->
+      if key in keys or String.downcase(key) in keys, do: List.first(values)
+    end)
+  end
 end
