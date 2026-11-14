@@ -33,6 +33,15 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
             · appears on {ngettext("1 other", "%{count} others", length(@appears_on))}
           </span>
         </:subtitle>
+        <:actions :if={SongOrbit.Authorization.can?(@current_scope, :edit_library)}>
+          <.link
+            navigate={~p"/artists/#{@artist.id}/revert"}
+            id="revert-artist"
+            class="btn btn-sm btn-ghost"
+          >
+            <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
+          </.link>
+        </:actions>
       </.header>
 
       <.cover_grid :if={@releases != []} id="artist-releases">

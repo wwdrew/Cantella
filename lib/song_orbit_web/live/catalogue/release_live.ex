@@ -95,6 +95,14 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           >
             <.icon name="hero-pencil-square" class="size-4" /> Edit tags
           </.link>
+          <.link
+            :if={Authorization.can?(@current_scope, :edit_library)}
+            navigate={~p"/releases/#{@release.id}/revert"}
+            id="revert-tags"
+            class="btn btn-sm btn-ghost mt-2"
+          >
+            <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert…
+          </.link>
         </div>
       </div>
 
@@ -214,6 +222,13 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           <span>Edit kept ({@change.summary}), but not in any file yet. See below.</span>
         <% else %>
           <.icon name="hero-check-circle" class="size-5" />
+          <.link
+            id="undo-change"
+            navigate={~p"/releases/#{@change.release_id}/revert?undo=#{@change.id}"}
+            class="btn btn-xs order-last"
+          >
+            Undo
+          </.link>
           <span>
             Tags written ({@change.summary}): {ngettext("1 file", "%{count} files", @counts[:written])}<span :if={
               @counts[:unwritten]

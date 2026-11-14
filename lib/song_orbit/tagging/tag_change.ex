@@ -8,7 +8,9 @@ defmodule SongOrbit.Tagging.TagChange do
   @type t :: %__MODULE__{}
 
   schema "tag_changes" do
-    field :kind, Ecto.Enum, values: [:release_edit]
+    # :undo and :revert reverse earlier changes field by field; :restore
+    # puts files back to their Baseline Tag Snapshot.
+    field :kind, Ecto.Enum, values: [:release_edit, :undo, :revert, :restore]
     # e.g. "Blackjazz: album artist, genre"
     field :summary, :string
     field :status, Ecto.Enum, values: [:pending, :running, :completed], default: :pending

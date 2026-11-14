@@ -72,7 +72,8 @@ defmodule SongOrbit.Tagging.Pending do
     end)
   end
 
-  defp decode(changes) do
+  @doc "A change as stored, back to field atoms and tuples."
+  def decode(changes) do
     Map.new(changes, fn
       {field, [n, total]} when field in ["track", "disc"] ->
         {String.to_existing_atom(field), {n, total}}
