@@ -57,7 +57,13 @@ defmodule SongOrbitWeb.DiscographyLiveTest do
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
       assert has_element?(page, "#discography-score", "1 of 7")
       assert has_element?(page, "#discography-album #item-master-227594[data-owned]", "Blackjazz")
-      assert has_element?(page, "#discography-album #item-master-500[data-missing]", "One One One")
+
+      assert has_element?(
+               page,
+               "#discography-album #item-master-500[data-missing]",
+               "One One One"
+             )
+
       assert has_element?(page, "#discography-live", "Live Blackjazz")
       refute has_element?(page, "#discography", "Live In Oslo")
       refute has_element?(page, "#artist-releases")
