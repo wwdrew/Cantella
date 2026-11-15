@@ -25,6 +25,8 @@ defmodule SongOrbit.ExternalLink do
     # for a Candidate rejected with "None of these".
     field :origin, Ecto.Enum, values: [:tags, :confirmed, :added, :candidate]
     belongs_to :user, SongOrbit.Accounts.User
+    # What the link learned, e.g. a Discogs release's "master_id".
+    field :details, :map, default: %{}
 
     timestamps(type: :utc_datetime_usec)
   end

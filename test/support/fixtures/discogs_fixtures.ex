@@ -56,7 +56,121 @@ defmodule SongOrbit.DiscogsFixtures do
     Req.Test.json(conn, %{
       "id" => 2_131_338,
       "title" => "Blackjazz",
+      "master_id" => 227_594,
+      "formats" => [%{"name" => "CD", "qty" => "1", "descriptions" => ["Album"]}],
       "artists" => [%{"id" => 272_635, "name" => "Shining (2)", "anv" => ""}]
+    })
+  end
+
+  # Main releases of Shining (2)'s Masters, for their formats.
+  @formats %{
+    "5001" => [%{"name" => "CD", "descriptions" => ["Album"]}],
+    "5011" => [%{"name" => "File", "descriptions" => ["Single"]}],
+    "5021" => [%{"name" => "CD", "descriptions" => ["Album"]}],
+    "5031" => [%{"name" => "CD", "qty" => "2", "descriptions" => ["Album"]}],
+    "5041" => [%{"name" => "File", "descriptions" => ["Album"]}]
+  }
+
+  def answer(%Plug.Conn{request_path: "/releases/" <> id} = conn)
+      when is_map_key(@formats, id),
+      do: Req.Test.json(conn, %{"id" => id, "formats" => @formats[id]})
+
+  # Shining (2)'s list as Discogs gives it, over two pages, trimmed.
+  @discography [
+    [
+      %{
+        "type" => "master",
+        "id" => 227_594,
+        "title" => "Blackjazz",
+        "year" => 2010,
+        "main_release" => 2_131_338,
+        "role" => "Main",
+        "thumb" => "https://i.discogs.com/bj.jpg"
+      },
+      %{
+        "type" => "master",
+        "id" => 500,
+        "title" => "One One One",
+        "year" => 2013,
+        "main_release" => 5001,
+        "role" => "Main",
+        "thumb" => ""
+      },
+      %{
+        "type" => "master",
+        "id" => 501,
+        "title" => "Animal",
+        "year" => 2018,
+        "main_release" => 5011,
+        "role" => "Main",
+        "thumb" => ""
+      },
+      %{
+        "type" => "master",
+        "id" => 502,
+        "title" => "Animal",
+        "year" => 2018,
+        "main_release" => 5021,
+        "role" => "Main",
+        "thumb" => ""
+      },
+      %{
+        "type" => "release",
+        "id" => 21_578_791,
+        "title" => "House Of Control",
+        "year" => 2015,
+        "format" => "CDr, Single, Promo",
+        "role" => "Main",
+        "thumb" => ""
+      },
+      %{
+        "type" => "release",
+        "id" => 77,
+        "title" => "Metal Hammer Sampler",
+        "year" => 2010,
+        "format" => "CD, Compilation",
+        "role" => "TrackAppearance",
+        "thumb" => ""
+      }
+    ],
+    [
+      %{
+        "type" => "master",
+        "id" => 503,
+        "title" => "Live Blackjazz",
+        "year" => 2011,
+        "main_release" => 5031,
+        "role" => "Main",
+        "thumb" => ""
+      },
+      %{
+        "type" => "release",
+        "id" => 900,
+        "title" => "Live In Oslo",
+        "year" => 2012,
+        "format" => "CD, Unofficial Release",
+        "role" => "Main",
+        "thumb" => ""
+      },
+      %{
+        "type" => "master",
+        "id" => 504,
+        "title" => "Blackjazz Live At The Heavy Water Plant",
+        "year" => 2024,
+        "main_release" => 5041,
+        "role" => "Main",
+        "thumb" => ""
+      }
+    ]
+  ]
+
+  def answer(%Plug.Conn{request_path: "/artists/272635/releases"} = conn) do
+    conn = Plug.Conn.fetch_query_params(conn)
+    page = String.to_integer(conn.query_params["page"] || "1")
+
+    Req.Test.json(conn, %{
+      "pagination" => %{"page" => page, "pages" => length(@discography)},
+      "releases" => Enum.at(@discography, page - 1, [])
     })
   end
 
