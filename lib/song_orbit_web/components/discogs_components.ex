@@ -2,7 +2,11 @@ defmodule SongOrbitWeb.DiscogsComponents do
   @moduledoc "External Links to Discogs, as artist and release pages show them."
   use SongOrbitWeb, :html
 
+  import SongOrbitWeb.CatalogueComponents, only: [cover_grid: 1, release_card: 1]
+
   alias SongOrbit.Discogs
+  alias SongOrbit.Discogs.Checklist
+  alias SongOrbitWeb.Format
 
   attr :link, :any, required: true, doc: "the linked ExternalLink"
   attr :can_edit, :boolean, default: false
@@ -210,6 +214,153 @@ defmodule SongOrbitWeb.DiscogsComponents do
     """
   end
 
+  attr :checklist, :map, required: true
+  attr :artist, :any, required: true
+  attr :can_edit, :boolean, default: false
+
+  @doc "A linked Artist's Discography: owned items with your covers, missing ones dimmed."
+  def discography(assigns) do
+    ~H"""
+    <section id="discography" class="space-y-6">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
+        <span id="discography-score" class="font-semibold text-base-content">
+          {@checklist.score.owned} of {@checklist.score.total}
+        </span>
+        <span>on Discogs</span>
+        <span :if={@checklist.discography.refreshed_at}>
+          · refreshed {Format.datetime(@checklist.discography.refreshed_at)}
+        </span>
+        <span :if={@checklist.refreshing} id="discography-refreshing">
+          · <span class="loading loading-spinner loading-xs" /> fetching from Discogs…
+        </span>
+        <button
+          :if={@can_edit and !@checklist.refreshing}
+          id="discography-refresh"
+          phx-click="discogs-refresh"
+          phx-value-artist={@artist.id}
+          class="btn btn-xs btn-ghost"
+        >
+          <.icon name="hero-arrow-path" class="size-3" /> Refresh now
+        </button>
+      </div>
+
+      <section :for={{kind, entries} <- @checklist.sections} id={"discography-#{kind || "unsorted"}"}>
+        <h2 class="mb-3 font-semibold">{kind_heading(kind)}</h2>
+        <.cover_grid id={"discography-#{kind || "unsorted"}-items"}>
+          <%= for entry <- entries do %>
+            <div
+              :if={entry.owned != []}
+              id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}"}
+              data-owned
+            >
+              <.release_card release={hd(entry.owned)} show_artist={false} />
+            </div>
+            <div
+              :if={entry.owned == []}
+              id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}"}
+              data-missing
+              class={["min-w-0", entry.not_interested && "opacity-40"]}
+            >
+              <a
+                href={item_url(entry.item)}
+                target="_blank"
+                rel="noopener"
+                class="group block"
+                title="Not in your library. Open on Discogs."
+              >
+                <div class="aspect-square overflow-hidden rounded-box bg-base-200">
+                  <img
+                    :if={entry.item.thumb}
+                    src={entry.item.thumb}
+                    alt={entry.item.title}
+                    referrerpolicy="no-referrer"
+                    class="size-full object-cover opacity-40 grayscale"
+                  />
+                  <div
+                    :if={!entry.item.thumb}
+                    class="flex size-full items-center justify-center text-base-content/30"
+                  >
+                    <.icon name="hero-musical-note" class="size-10" />
+                  </div>
+                </div>
+                <p class="mt-2 truncate text-sm text-base-content/70 group-hover:underline">
+                  {entry.item.title}
+                </p>
+              </a>
+              <p class="flex items-center gap-1 text-xs text-base-content/50">
+                <span :if={entry.item.year}>{entry.item.year}</span>
+                <span :if={entry.not_interested}>· Not interested</span>
+                <button
+                  phx-click="discogs-not-interested"
+                  phx-value-type={entry.item.item_type}
+                  phx-value-id={entry.item.discogs_id}
+                  phx-value-skip={to_string(!entry.not_interested)}
+                  class="link ml-auto"
+                >
+                  {if entry.not_interested, do: "Undo", else: "Not interested"}
+                </button>
+              </p>
+            </div>
+          <% end %>
+        </.cover_grid>
+      </section>
+
+      <section :if={@checklist.unmatched != []} id="discography-unmatched" class="space-y-2">
+        <h2 class="font-semibold">Your Releases not matched</h2>
+        <p class="text-xs text-base-content/60">
+          These don't match exactly one item on Discogs by title.
+        </p>
+        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+          <li
+            :for={release <- @checklist.unmatched}
+            id={"unmatched-#{release.id}"}
+            class="flex flex-wrap items-center gap-3 px-4 py-2 text-sm"
+          >
+            <.link navigate={~p"/releases/#{release.id}"} class="flex-1 hover:underline">
+              {release.title}
+              <span :if={release.year} class="text-xs text-base-content/60">· {release.year}</span>
+            </.link>
+            <form :if={@can_edit} phx-submit="discogs-match" class="join">
+              <input type="hidden" name="release" value={release.id} />
+              <select name="item" class="select select-sm join-item" aria-label="Match to">
+                <option value="">Match to…</option>
+                <option
+                  :for={entry <- Enum.flat_map(@checklist.sections, &elem(&1, 1))}
+                  value={"#{entry.item.item_type}:#{entry.item.discogs_id}"}
+                >
+                  {entry.item.title}{entry.item.year && " (#{entry.item.year})"}
+                </option>
+              </select>
+              <button class="btn btn-sm join-item">Match</button>
+            </form>
+            <button
+              :if={@can_edit}
+              phx-click="discogs-not-on-discogs"
+              phx-value-release={release.id}
+              class="btn btn-sm btn-ghost"
+            >
+              Not on Discogs
+            </button>
+          </li>
+        </ul>
+      </section>
+    </section>
+    """
+  end
+
+  defp kind_heading(:album), do: "Albums"
+  defp kind_heading(:ep), do: "EPs"
+  defp kind_heading(:single), do: "Singles"
+  defp kind_heading(:live), do: "Live"
+  defp kind_heading(:compilation), do: "Compilations"
+  defp kind_heading(:other), do: "Other"
+  defp kind_heading(nil), do: "Not sorted yet"
+
+  defp item_url(%{item_type: "master", discogs_id: id}),
+    do: "https://www.discogs.com/master/#{id}"
+
+  defp item_url(%{discogs_id: id}), do: "https://www.discogs.com/release/#{id}"
+
   defp origin(%{origin: :tags}), do: "From tags"
   defp origin(%{origin: :confirmed} = link), do: "Confirmed by #{username(link)}"
   defp origin(%{origin: :added} = link), do: "Added by #{username(link)}"
@@ -238,6 +389,34 @@ defmodule SongOrbitWeb.DiscogsComponents do
 
   def handle_discogs_event("discogs-add", %{"artist" => id, "url" => url}, scope),
     do: result(Discogs.add_artist_link(scope, id, url), "Linked to Discogs.")
+
+  def handle_discogs_event("discogs-refresh", %{"artist" => id}, scope),
+    do: result(Checklist.refresh_now(scope, id), "Refreshing from Discogs.")
+
+  def handle_discogs_event("discogs-match", %{"release" => id, "item" => item}, scope) do
+    case String.split(item, ":", parts: 2) do
+      [type, discogs_id] when type in ["master", "release"] ->
+        result(Checklist.match(scope, id, {type, discogs_id}), "Matched.")
+
+      _ ->
+        {:error, "Choose what it matches first."}
+    end
+  end
+
+  def handle_discogs_event("discogs-not-on-discogs", %{"release" => id}, scope),
+    do: result(Checklist.match(scope, id, nil), "Noted: not on Discogs.")
+
+  def handle_discogs_event(
+        "discogs-not-interested",
+        %{"type" => type, "id" => id, "skip" => skip},
+        scope
+      )
+      when type in ["master", "release"],
+      do:
+        result(
+          Checklist.not_interested(scope, {type, id}, skip == "true"),
+          if(skip == "true", do: "Not interested. It won't count.", else: "Counted again.")
+        )
 
   defp result(:ok, message), do: {:info, message}
   defp result({:ok, _}, message), do: {:info, message}
