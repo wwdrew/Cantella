@@ -46,6 +46,7 @@ defmodule SongOrbitWeb.OverviewLive do
         tagging: SongOrbit.Tagging.attention(),
         renames: SongOrbit.Renaming.attention(),
         discogs: SongOrbit.Discogs.attention(scope),
+        suggestions: SongOrbit.Suggestions.attention(scope),
         grouping:
           if(Authorization.can?(scope, :edit_library),
             do: SongOrbit.Catalogue.Grouping.disagreements(),
@@ -58,7 +59,13 @@ defmodule SongOrbitWeb.OverviewLive do
         scan_problems: Enum.sum(problems)
       )
     else
-      assign(socket, overview: nil, latest_scans: [], scan_problems: 0, grouping: [])
+      assign(socket,
+        overview: nil,
+        latest_scans: [],
+        scan_problems: 0,
+        grouping: [],
+        suggestions: %{values: [], grouping: []}
+      )
     end
   end
 
@@ -205,6 +212,15 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Editions to find on Discogs"
               detail={"SongOrbit wasn't sure which Discogs release these are: #{Enum.map_join(@discogs.editions.examples, ", ", & &1.title)}."}
               navigate={~p"/releases/discogs"}
+            />
+            <.attention
+              :if={@suggestions.values != [] or @suggestions.grouping != []}
+              id="attention-suggested-values"
+              icon="hero-light-bulb"
+              count={length(@suggestions.values) + length(@suggestions.grouping)}
+              title="Suggested values"
+              detail={suggestions_detail(@suggestions)}
+              navigate={~p"/releases/suggestions"}
             />
             <.attention
               :if={@discogs.conflicts.count > 0}
@@ -477,7 +493,19 @@ defmodule SongOrbitWeb.OverviewLive do
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
       assigns.scan_problems + d.candidates.count + d.editions.count + d.conflicts.count +
-      length(assigns.grouping) + if(d.failing, do: 1, else: 0)
+      length(assigns.grouping) + length(assigns.suggestions.values) +
+      length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0)
+  end
+
+  defp suggestions_detail(%{values: values, grouping: grouping}) do
+    [
+      values != [] &&
+        "Discogs has details for #{Enum.map_join(Enum.take(values, 3), ", ", & &1.release.title)}",
+      grouping != [] && ngettext("1 pair to group", "%{count} pairs to group", length(grouping))
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join("; ")
+    |> Kernel.<>(".")
   end
 
   defp grouping_titles(disagreements) do

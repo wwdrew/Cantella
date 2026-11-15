@@ -280,6 +280,7 @@ defmodule SongOrbit.Discogs.Editions do
           tracks -> length(tracks)
         end,
       master_id: release["master_id"],
+      facts: Discogs.facts(release),
       artists: release["artists"] || []
     }
   end
@@ -335,6 +336,17 @@ defmodule SongOrbit.Discogs.Editions do
     end
   end
 
+  @doc false
+  # Whether two values of an Edition detail are the same, as compared here.
+  def same?(field, a, b), do: a != nil and normal(field, a) == normal(field, b)
+
+  defp normal(:label, value), do: Discogs.name_key(value)
+  defp normal(:catalog_number, value), do: plain(value)
+  defp normal(:barcode, value), do: digits(value)
+  defp normal(:country, value), do: country(value)
+  defp normal(:media, value), do: media(value) || plain(value)
+  defp normal(_field, value), do: value |> to_string() |> String.trim()
+
   defp hard?(candidate), do: Enum.any?(candidate.agrees, &(&1 in ["barcode", "catalog_number"]))
 
   defp digits(nil), do: nil
@@ -365,50 +377,7 @@ defmodule SongOrbit.Discogs.Editions do
     end
   end
 
-  # Picard writes country codes ("NO"), Discogs names them ("Norway").
-  @countries %{
-    "no" => "norway",
-    "se" => "sweden",
-    "dk" => "denmark",
-    "fi" => "finland",
-    "de" => "germany",
-    "fr" => "france",
-    "nl" => "netherlands",
-    "be" => "belgium",
-    "it" => "italy",
-    "es" => "spain",
-    "pt" => "portugal",
-    "at" => "austria",
-    "ch" => "switzerland",
-    "pl" => "poland",
-    "cz" => "czech republic",
-    "ie" => "ireland",
-    "gb" => "uk",
-    "uk" => "uk",
-    "us" => "us",
-    "ca" => "canada",
-    "mx" => "mexico",
-    "br" => "brazil",
-    "ar" => "argentina",
-    "au" => "australia",
-    "nz" => "new zealand",
-    "jp" => "japan",
-    "kr" => "south korea",
-    "cn" => "china",
-    "ru" => "russia",
-    "xe" => "europe",
-    "xw" => "worldwide",
-    "united kingdom" => "uk",
-    "united states" => "us",
-    "usa" => "us"
-  }
-
-  defp country(nil), do: nil
-
-  defp country(text) do
-    text = text |> String.trim() |> String.downcase()
-    Map.get(@countries, text, text) |> blank()
-  end
+  defp country(text), do: SongOrbit.Countries.comparable(text)
 
   # Hard matches first, then the most agreement and least disagreement.
   # Rejected releases are marked and listed last.
@@ -433,7 +402,7 @@ defmodule SongOrbit.Discogs.Editions do
           name: candidate.title,
           status: :linked,
           origin: :matched,
-          details: %{"master_id" => candidate[:master_id]}
+          details: %{"master_id" => candidate[:master_id], "facts" => candidate[:facts]}
         })
       end
 

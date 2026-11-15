@@ -23,6 +23,10 @@ defmodule SongOrbit.Tagging.Profile do
   | barcode | BARCODE | TXXX:BARCODE | ----:com.apple.iTunes:BARCODE |
   | media | MEDIA | TMED | ----:com.apple.iTunes:MEDIA |
   | country | RELEASECOUNTRY | TXXX:MusicBrainz Album Release Country | ----:com.apple.iTunes:MusicBrainz Album Release Country |
+  | discogs_release_id | DISCOGS_RELEASE_ID | TXXX:DISCOGS_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_RELEASE_ID |
+  | discogs_master_id | DISCOGS_MASTER_RELEASE_ID | TXXX:DISCOGS_MASTER_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID |
+
+  Picard has no Discogs tags; these are the names Discogs taggers use.
 
   A field's other keys are spellings other tools use. Setting a field
   writes its first key and removes any other spelling the file holds, so
@@ -34,7 +38,7 @@ defmodule SongOrbit.Tagging.Profile do
 
   @fields ~w(title artist album album_artist date original_date genre compilation track disc
              release_mbid release_group_mbid album_artist_mbid
-             label catalog_number barcode media country)a
+             label catalog_number barcode media country discogs_release_id discogs_master_id)a
   def fields, do: @fields
 
   @doc "The tag format a file of `format` is written in."
@@ -68,7 +72,9 @@ defmodule SongOrbit.Tagging.Profile do
     ],
     barcode: ["BARCODE", "UPC", "EAN"],
     media: ["MEDIA", "SOURCEMEDIA"],
-    country: ["RELEASECOUNTRY"]
+    country: ["RELEASECOUNTRY"],
+    discogs_release_id: ["DISCOGS_RELEASE_ID"],
+    discogs_master_id: ["DISCOGS_MASTER_RELEASE_ID"]
   }
 
   @id3 %{
@@ -94,7 +100,9 @@ defmodule SongOrbit.Tagging.Profile do
     ],
     barcode: ["TXXX:BARCODE", "TXXX:UPC", "TXXX:EAN"],
     media: ["TMED", "TXXX:MEDIA"],
-    country: ["TXXX:MusicBrainz Album Release Country", "TXXX:RELEASECOUNTRY"]
+    country: ["TXXX:MusicBrainz Album Release Country", "TXXX:RELEASECOUNTRY"],
+    discogs_release_id: ["TXXX:DISCOGS_RELEASE_ID"],
+    discogs_master_id: ["TXXX:DISCOGS_MASTER_RELEASE_ID"]
   }
 
   @mp4 %{
@@ -115,7 +123,9 @@ defmodule SongOrbit.Tagging.Profile do
     catalog_number: ["----:com.apple.iTunes:CATALOGNUMBER"],
     barcode: ["----:com.apple.iTunes:BARCODE", "----:com.apple.iTunes:UPC"],
     media: ["----:com.apple.iTunes:MEDIA"],
-    country: ["----:com.apple.iTunes:MusicBrainz Album Release Country"]
+    country: ["----:com.apple.iTunes:MusicBrainz Album Release Country"],
+    discogs_release_id: ["----:com.apple.iTunes:DISCOGS_RELEASE_ID"],
+    discogs_master_id: ["----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID"]
   }
 
   @doc "Every tag key that holds `field` in `tag_format`, the written one first."

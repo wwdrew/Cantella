@@ -547,7 +547,8 @@ defmodule SongOrbit.Catalogue do
     |> fill_in(fields)
   end
 
-  @gathered TagFields.edition_fields() ++ [:release_group_mbid, :discogs_master_id]
+  @gathered TagFields.edition_fields() ++
+              [:release_group_mbid, :discogs_master_id, :discogs_release_id]
 
   # Edition details and grouping IDs are filled in as files arrive, never
   # cleared by a file that lacks them; `gather!/1` settles them once the

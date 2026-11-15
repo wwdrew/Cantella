@@ -234,17 +234,19 @@ defmodule SongOrbit.TaggingTest do
     release: release
   } do
     edit_tags!(Path.join(root.path, "flac/Blackjazz/01.flac"), %{
-      "discogs_release_id" => "2131338"
+      "acoustid_id" => "0d3c5d3e-6c8a-4f2b-9b0e-2f5f0f7f6a11"
     })
 
     Repo.update_all(AudioFile, set: [inspected_at: nil])
     scan!(scope_fixture(:admin), root)
 
     {:ok, %{other_tags: other}} = Tagging.editor(editor, release.id)
-    assert Enum.any?(other, &(String.downcase(&1.key) == "discogs_release_id"))
+    assert Enum.any?(other, &(String.downcase(&1.key) == "acoustid_id"))
 
     edit!(editor, release, %{release: %{album_artist: "Shining"}})
-    assert %{"discogs_release_id" => ["2131338"]} = tags_on_disk(root, "flac/Blackjazz/01.flac")
+
+    assert %{"acoustid_id" => ["0d3c5d3e-6c8a-4f2b-9b0e-2f5f0f7f6a11"]} =
+             tags_on_disk(root, "flac/Blackjazz/01.flac")
   end
 
   describe "Unwritten Tag Changes" do
