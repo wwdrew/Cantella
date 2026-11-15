@@ -77,7 +77,7 @@ The rule that turns a Track's catalogue values into a file path, such as `%album
 _Avoid_: Template, format string
 
 **Rename**:
-One approved renaming of a Release's Audio Files to the paths their Naming Pattern gives, moving the other files in their folders with them. Can be undone.
+One approved renaming of a Release's Audio Files to the paths their Naming Pattern gives. A folder's other files (artwork, cue sheets) go too when all of its audio goes to one new folder. Never overwrites anything, and can be undone.
 _Avoid_: Organise, reorganise
 
 **Audio File Version**:

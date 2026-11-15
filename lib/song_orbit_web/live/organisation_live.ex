@@ -79,6 +79,11 @@ defmodule SongOrbitWeb.OrganisationLive do
           How files are named when you rename them. Nothing moves until you choose
           "Rename files…" on a Release.
         </:subtitle>
+        <:actions>
+          <.link navigate={~p"/renames"} id="rename-history" class="btn btn-sm btn-ghost">
+            <.icon name="hero-clock" class="size-4" /> Rename history
+          </.link>
+        </:actions>
       </.header>
 
       <section id="library-pattern" class="space-y-3">
