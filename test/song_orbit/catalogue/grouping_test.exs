@@ -40,8 +40,8 @@ defmodule SongOrbit.Catalogue.GroupingTest do
           # Two Animals: the same title is never enough.
           {"animal-single", %{"album" => "Animal", "date" => "2018"}},
           {"animal-album", %{"album" => "Animal", "date" => "2019"}},
-          # One year, three copies: a phone copy saying nothing of its
-          # edition, the CD rip, and a web download.
+          # The CD rip and a phone copy saying nothing of its edition; a
+          # web download of the same year comes later.
           {"grindstone-a-phone", %{"album" => "Grindstone", "date" => "2007"}},
           {"grindstone-cd",
            %{
@@ -50,8 +50,6 @@ defmodule SongOrbit.Catalogue.GroupingTest do
              "CATALOGNUMBER" => "Indie 027 CD",
              "MEDIA" => "CD"
            }},
-          {"grindstone-web",
-           %{"album" => "Grindstone", "date" => "2007", "MEDIA" => "Digital Media"}},
           # One Master, two MusicBrainz release groups: the tags disagree.
           {"live-blackjazz",
            %{
@@ -80,7 +78,7 @@ defmodule SongOrbit.Catalogue.GroupingTest do
     Oban.drain_queue(queue: :inspect)
     Oban.drain_queue(queue: :catalogue)
 
-    %{editor: scope_fixture(:editor)}
+    %{editor: scope_fixture(:editor), admin: admin, root: root, dir: dir}
   end
 
   defp release(title, year), do: Repo.get_by!(Release, title: title, year: year)
@@ -103,7 +101,29 @@ defmodule SongOrbit.Catalogue.GroupingTest do
     assert Repo.aggregate(ReleaseGroup, :count) == 6
   end
 
-  test "differing Edition details make editions; a missing one never splits" do
+  test "differing Edition details make editions; a missing one never splits", %{
+    admin: admin,
+    root: root,
+    dir: dir
+  } do
+    audio_file!(Path.join([dir, "grindstone-web", "1.flac"]),
+      tags: %{
+        "artist" => "Shining",
+        "album_artist" => "Shining",
+        "album" => "Grindstone",
+        "date" => "2007",
+        "MEDIA" => "Digital Media",
+        "title" => "One",
+        "track" => "1"
+      },
+      seconds: 0.1
+    )
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+
     assert [cd, web] =
              Repo.all(from r in Release, where: r.title == "Grindstone", order_by: r.media)
 
@@ -136,7 +156,7 @@ defmodule SongOrbit.Catalogue.GroupingTest do
     Oban.drain_queue(queue: :tags)
 
     assert %{catalog_number: "INDIE 099", media: "CD"} = Repo.reload!(cd)
-    assert Repo.aggregate(from(r in Release, where: r.title == "Grindstone"), :count) == 2
+    assert Repo.aggregate(from(r in Release, where: r.title == "Grindstone"), :count) == 1
   end
 
   test "one Master with two release groups waits for an Editor", %{editor: editor} do

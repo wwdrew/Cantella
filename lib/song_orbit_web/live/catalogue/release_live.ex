@@ -168,9 +168,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     id = socket.assigns.release.id
 
     assign(socket,
+      discogs_configured: Discogs.configured?(),
       discogs_link: Discogs.linked("release", id),
       discogs_conflict: Discogs.conflict("release", id),
-      discogs_unlinked: Discogs.unlinked_tag_id(id)
+      discogs_unlinked: Discogs.unlinked_tag_id(id),
+      edition_search: Discogs.Editions.search_for(id)
     )
   end
 
@@ -262,6 +264,15 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         <.icon name="hero-link-slash" class="size-4" />
         Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
       </p>
+      <.edition_picker
+        :if={
+          !@discogs_link and @discogs_configured and
+            Authorization.can?(@current_scope, :edit_library)
+        }
+        id="discogs-edition"
+        release={@release}
+        search={@edition_search}
+      />
 
       <.grouping
         release={@release}

@@ -198,6 +198,15 @@ defmodule SongOrbitWeb.OverviewLive do
               navigate={~p"/artists/discogs"}
             />
             <.attention
+              :if={@discogs.editions.count > 0}
+              id="attention-discogs-editions"
+              icon="hero-queue-list"
+              count={@discogs.editions.count}
+              title="Editions to find on Discogs"
+              detail={"SongOrbit wasn't sure which Discogs release these are: #{Enum.map_join(@discogs.editions.examples, ", ", & &1.title)}."}
+              navigate={~p"/releases/discogs"}
+            />
+            <.attention
               :if={@discogs.conflicts.count > 0}
               id="attention-discogs-conflicts"
               icon="hero-link"
@@ -467,7 +476,7 @@ defmodule SongOrbitWeb.OverviewLive do
 
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
-      assigns.scan_problems + d.candidates.count + d.conflicts.count +
+      assigns.scan_problems + d.candidates.count + d.editions.count + d.conflicts.count +
       length(assigns.grouping) + if(d.failing, do: 1, else: 0)
   end
 
