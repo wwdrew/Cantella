@@ -40,6 +40,7 @@ defmodule SongOrbitWeb.OverviewLive do
 
       assign(socket,
         tagging: SongOrbit.Tagging.attention(),
+        renames: SongOrbit.Renaming.attention(),
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -163,6 +164,19 @@ defmodule SongOrbitWeb.OverviewLive do
               detail="Edits SongOrbit couldn't write to these files yet. The catalogue shows them; the files don't."
               navigate={false}
               files={@tagging.unwritten.examples}
+            />
+            <.attention
+              :if={@renames.count > 0}
+              id="attention-interrupted-renames"
+              icon="hero-folder-arrow-down"
+              count={@renames.count}
+              title="Interrupted renames"
+              detail="SongOrbit stopped part way through renaming. Finish or undo them."
+              navigate={
+                if @renames.count == 1,
+                  do: ~p"/renames/#{hd(@renames.examples).id}",
+                  else: ~p"/renames"
+              }
             />
             <.attention
               :if={@overview.no_snapshot > 0}
@@ -405,7 +419,7 @@ defmodule SongOrbitWeb.OverviewLive do
     t = assigns.tagging
 
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
-      t.unwritten.count + t.ready.count + t.conflicts.count +
+      t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
       assigns.scan_problems
   end
 
