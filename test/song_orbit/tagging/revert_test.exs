@@ -15,7 +15,12 @@ defmodule SongOrbit.Tagging.RevertTest do
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
     editor = scope_fixture(:editor)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     for n <- 1..2 do
       tags = %{artist: "Shining", album: "Blackjazz", date: "2010", title: "T#{n}", track: "#{n}"}

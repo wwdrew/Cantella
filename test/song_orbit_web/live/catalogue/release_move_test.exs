@@ -12,7 +12,12 @@ defmodule SongOrbitWeb.Catalogue.ReleaseMoveTest do
 
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     # One album caught as two Releases by a typo in the year.
     for {rel, date, title, n, seconds} <- [

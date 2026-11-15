@@ -11,7 +11,11 @@ defmodule SongOrbitWeb.Library.AudioFileLiveTest do
   setup :log_in_viewer
 
   defp file!(attrs) do
-    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music"})
+    root =
+      Repo.insert!(%StorageRoot{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: "/music/#{System.unique_integer([:positive])}"
+      })
 
     Repo.insert!(
       struct!(

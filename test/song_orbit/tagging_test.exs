@@ -15,7 +15,12 @@ defmodule SongOrbit.TaggingTest do
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
     editor = scope_fixture(:editor)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     for {n, title} <- [{1, "The Madness and the Damage Done"}, {2, "Fisheye"}] do
       tags = %{artist: "Shining", album: "Blackjazz", date: "2010", title: title, track: "#{n}"}
