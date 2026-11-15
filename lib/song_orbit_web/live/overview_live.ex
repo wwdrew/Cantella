@@ -188,7 +188,7 @@ defmodule SongOrbitWeb.OverviewLive do
               count={@discogs.candidates.count}
               title="Artists to link to Discogs"
               detail={"Candidates wait for you to choose: #{names(@discogs.candidates)}."}
-              navigate={~p"/artists/#{hd(@discogs.candidates.examples).id}"}
+              navigate={~p"/artists/discogs"}
             />
             <.attention
               :if={@discogs.conflicts.count > 0}

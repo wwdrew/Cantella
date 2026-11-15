@@ -2,7 +2,8 @@ defmodule SongOrbit.ExternalLink do
   @moduledoc """
   An External Link: a catalogue entry's entry in an external source, such
   as Shining's artist page on Discogs. At most one is `:linked` per entry
-  and source. `:rejected` ones are remembered so nothing links them again;
+  and source. `:rejected` ones are remembered so SongOrbit never links or suggests
+  them again by itself, though an Editor's Search again still shows them;
   a `:conflict` is a link the tags ask for while another is in place.
   `:not_found` records an ID the source doesn't know.
   """

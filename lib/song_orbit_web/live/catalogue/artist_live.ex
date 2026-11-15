@@ -44,45 +44,9 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
   end
 
   @impl true
-  def handle_event("discogs-confirm", %{"id" => id}, socket),
-    do:
-      discogs_result(
-        socket,
-        Discogs.confirm(socket.assigns.current_scope, id),
-        "Linked to Discogs."
-      )
-
-  def handle_event("discogs-dismiss", _params, socket) do
-    result = Discogs.dismiss(socket.assigns.current_scope, socket.assigns.artist.id)
-    discogs_result(socket, result, "None of these, then. They won't be suggested again.")
-  end
-
-  def handle_event("discogs-search", %{"query" => query}, socket) do
-    result = Discogs.search_again(socket.assigns.current_scope, socket.assigns.artist.id, query)
-    discogs_result(socket, result, "Searching Discogs.")
-  end
-
-  def handle_event("discogs-add", %{"url" => url}, socket) do
-    result = Discogs.add_artist_link(socket.assigns.current_scope, socket.assigns.artist.id, url)
-    discogs_result(socket, result, "Linked to Discogs.")
-  end
-
-  def handle_event(event, params, socket) do
+  def handle_event("discogs-" <> _ = event, params, socket) do
     {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
-  end
-
-  defp discogs_result(socket, result, message) do
-    case result do
-      error when error in [{:error, :unauthorized}, {:error, :not_found}] ->
-        {:noreply, socket |> put_flash(:error, "That didn't work. Try again.") |> load_discogs()}
-
-      {:error, message} ->
-        {:noreply, socket |> put_flash(:error, message) |> load_discogs()}
-
-      _ok ->
-        {:noreply, socket |> put_flash(:info, message) |> load_discogs()}
-    end
   end
 
   @impl true
@@ -139,13 +103,14 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
         can_edit={@can_edit}
       />
       <.discogs_link :if={@discogs_link} link={@discogs_link} can_edit={@can_edit} />
-      <.discogs_candidates
+      <.candidate_picker
         :if={
           !@discogs_link and @can_edit and @discogs_configured and
             (@discogs_search != nil or @releases != [])
         }
+        id="discogs-candidates"
         artist={@artist}
-        artist_releases={@releases}
+        release_count={length(@releases)}
         search={@discogs_search}
       />
 
@@ -160,114 +125,6 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
         </.cover_grid>
       </section>
     </Layouts.app>
-    """
-  end
-
-  attr :artist, :any, required: true
-  attr :artist_releases, :list, required: true
-  attr :search, :any, required: true
-
-  defp discogs_candidates(assigns) do
-    ~H"""
-    <section id="discogs-candidates" class="space-y-3 rounded-box border border-base-300 p-4">
-      <h2 class="text-sm font-semibold">Which {@artist.name} is this on Discogs?</h2>
-
-      <p
-        :if={is_nil(@search) or is_nil(@search.searched_at)}
-        id="discogs-searching"
-        class="text-sm text-base-content/60"
-      >
-        <span class="loading loading-spinner loading-xs" /> Looking on Discogs…
-      </p>
-
-      <%= if @search && @search.searched_at do %>
-        <p
-          :if={@search.candidates == [] or @search.dismissed_at}
-          id="discogs-no-candidates"
-          class="text-sm text-base-content/60"
-        >
-          {if @search.dismissed_at,
-            do: "None of the suggestions were right.",
-            else: "Discogs found nothing for \"#{@search.query}\"."} Search again or paste a link.
-        </p>
-
-        <ul :if={!@search.dismissed_at and @search.candidates != []} class="space-y-2">
-          <li
-            :for={candidate <- @search.candidates}
-            id={"discogs-candidate-#{candidate.id}"}
-            class="flex items-start gap-3"
-          >
-            <img
-              :if={candidate.image_url}
-              src={candidate.image_url}
-              alt=""
-              class="size-12 shrink-0 rounded object-cover"
-              referrerpolicy="no-referrer"
-            />
-            <div :if={!candidate.image_url} class="size-12 shrink-0 rounded bg-base-200" />
-            <div class="min-w-0 flex-1 text-sm">
-              <p>
-                <a
-                  href={Discogs.url(candidate)}
-                  target="_blank"
-                  rel="noopener"
-                  class="link font-medium"
-                >
-                  {candidate.name}
-                </a>
-                <span class="text-xs text-base-content/70">
-                  · {candidate.overlap} of your {length(@artist_releases)} {ngettext(
-                    "Release",
-                    "Releases",
-                    length(@artist_releases)
-                  )}
-                </span>
-              </p>
-              <p :if={candidate.profile} class="line-clamp-2 text-xs text-base-content/60">
-                {candidate.profile}
-              </p>
-            </div>
-            <button
-              phx-click="discogs-confirm"
-              phx-value-id={candidate.id}
-              class="btn btn-sm"
-            >
-              This one
-            </button>
-          </li>
-        </ul>
-
-        <button
-          :if={!@search.dismissed_at and @search.candidates != []}
-          id="discogs-dismiss"
-          phx-click="discogs-dismiss"
-          class="btn btn-sm btn-ghost"
-        >
-          None of these
-        </button>
-      <% end %>
-
-      <div class="flex flex-wrap gap-3">
-        <form id="discogs-search-form" phx-submit="discogs-search" class="join">
-          <input
-            name="query"
-            value={(@search && @search.query) || @artist.name}
-            class="input input-sm join-item"
-            aria-label="Search Discogs for"
-          />
-          <button class="btn btn-sm join-item">Search again</button>
-        </form>
-        <form id="discogs-add-form" phx-submit="discogs-add" class="join">
-          <input
-            name="url"
-            placeholder="https://www.discogs.com/artist/…"
-            class="input input-sm join-item"
-            aria-label="Discogs artist link"
-          />
-          <button class="btn btn-sm join-item">Link</button>
-        </form>
-      </div>
-    </section>
     """
   end
 end
