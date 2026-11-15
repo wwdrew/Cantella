@@ -11,7 +11,12 @@ defmodule SongOrbit.Library.OggTest do
 
   test "Ogg Vorbis and Opus are scanned, snapshotted and catalogued", %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     tags = %{artist: "Shining", album: "Blackjazz", title: "Fisheye"}
     audio_file!(Path.join(dir, "Blackjazz/01.ogg"), tags: Map.put(tags, :track, "1"))

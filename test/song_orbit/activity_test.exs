@@ -11,7 +11,13 @@ defmodule SongOrbit.ActivityTest do
 
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
     %{admin: admin, root: root}
   end
 
@@ -33,7 +39,9 @@ defmodule SongOrbit.ActivityTest do
     {:ok, _scan} = Library.start_scan(admin, root)
     assert_receive :activity_changed
 
-    assert {:ok, %{active: [%{label: "Scan Music", state: :available}], recent: []}} =
+    label = "Scan #{root.name}"
+
+    assert {:ok, %{active: [%{label: ^label, state: :available}], recent: []}} =
              Activity.list_jobs(scope_fixture(:viewer))
   end
 

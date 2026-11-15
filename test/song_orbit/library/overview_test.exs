@@ -10,7 +10,12 @@ defmodule SongOrbit.Library.OverviewTest do
 
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     audio_file!(Path.join(dir, "Low/01 Speed of Life.flac"),
       tags: %{title: "Speed of Life", artist: "David Bowie"}

@@ -195,7 +195,15 @@ defmodule SongOrbitWeb.Layouts do
         <.nav_section title="Management">
           <.nav_item icon="hero-arrow-down-tray">Acquisition</.nav_item>
           <.nav_item icon="hero-tag">Metadata</.nav_item>
-          <.nav_item icon="hero-folder">Organisation</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-organisation"
+            icon="hero-folder"
+            navigate={~p"/organisation"}
+            active={@view == SongOrbitWeb.OrganisationLive}
+          >
+            Organisation
+          </.nav_item>
           <.nav_item
             :if={can?(@current_scope, :view_library)}
             id="nav-tag-history"

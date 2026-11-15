@@ -17,7 +17,12 @@ defmodule SongOrbit.Tagging.MoveTest do
 
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     track = fn rel, tags, seconds ->
       tags = Map.merge(%{artist: "Pantera", album_artist: "Pantera", date: "1990"}, tags)

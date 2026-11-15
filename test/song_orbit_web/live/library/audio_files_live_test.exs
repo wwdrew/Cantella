@@ -9,7 +9,12 @@ defmodule SongOrbitWeb.Library.AudioFilesLiveTest do
   setup :log_in_viewer
 
   defp insert_files!(count) do
-    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music"})
+    root =
+      Repo.insert!(%StorageRoot{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: "/music/#{System.unique_integer([:positive])}"
+      })
+
     now = DateTime.utc_now(:second)
 
     for n <- 1..count do
