@@ -602,15 +602,21 @@ defmodule SongOrbit.Renaming do
 
   ## Reading Renames
 
-  @doc "Interrupted Renames, for Needs attention."
+  @doc """
+  Interrupted Renames not yet undone, for Needs attention. Read in one
+  query, so the count always matches the examples.
+  """
   def attention do
-    query =
-      from r in Rename,
-        where: r.status == :interrupted,
-        where: not exists(from u in Rename, where: u.undo_of_id == parent_as(:rename).id)
+    interrupted =
+      Repo.all(
+        from r in Rename,
+          as: :rename,
+          where: r.status == :interrupted,
+          where: not exists(from u in Rename, where: u.undo_of_id == parent_as(:rename).id),
+          order_by: [desc: r.inserted_at]
+      )
 
-    query = from r in query, as: :rename
-    %{count: Repo.aggregate(query, :count), examples: Repo.all(from r in query, limit: 3)}
+    %{count: length(interrupted), examples: Enum.take(interrupted, 3)}
   end
 
   @doc "A page of Renames, newest first, with their files."
