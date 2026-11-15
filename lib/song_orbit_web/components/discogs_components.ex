@@ -146,6 +146,15 @@ defmodule SongOrbitWeb.DiscogsComponents do
                   )}
                 </span>
               </p>
+              <p
+                :if={candidate.rejection}
+                id={"discogs-candidate-#{candidate.id}-rejected"}
+                class="text-xs text-warning"
+              >
+                {if candidate.rejection == :unlinked,
+                  do: "You unlinked this before.",
+                  else: "You chose None of these for this before."}
+              </p>
               <p :if={candidate.profile} class="line-clamp-2 text-xs text-base-content/60">
                 {candidate.profile}
               </p>

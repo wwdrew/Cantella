@@ -151,6 +151,21 @@ defmodule SongOrbitWeb.DiscogsLiveTest do
       assert has_element?(page, "#discogs-link-origin", "Added by")
     end
 
+    test "an unlinked Artist shows up again when searched again, marked", %{
+      conn: conn,
+      blackjazz: blackjazz
+    } do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{blackjazz.artist_id}")
+      page |> element("#discogs-unlink") |> render_click()
+      page |> form("#discogs-candidates-search-form", query: "Shining") |> render_submit()
+      Oban.drain_queue(queue: :discogs, with_safety: false)
+
+      assert has_element?(page, "#discogs-candidates li:last-child", "Shining (2)")
+      assert has_element?(page, "#discogs-candidates li:last-child", "You unlinked this before.")
+      page |> element("#discogs-candidates li:last-child button", "This one") |> render_click()
+      assert has_element?(page, "#discogs-link", "Shining (2) on Discogs")
+    end
+
     test "can't open Integrations", %{conn: conn} do
       assert {:error, {:redirect, _}} = live(conn, ~p"/settings/integrations")
     end
