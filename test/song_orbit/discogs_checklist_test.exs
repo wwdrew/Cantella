@@ -82,7 +82,7 @@ defmodule SongOrbit.Discogs.ChecklistTest do
 
     # Blackjazz by its tag-linked release's Master, Heavy Water Plant by title.
     # Two Animals, and no London show: unmatched, not guessed.
-    assert checklist.score == %{owned: 2, total: 7}
+    assert %{owned: 2, total: 7} = checklist.score
 
     assert Enum.map(checklist.unmatched, & &1.title) |> Enum.sort() == [
              "2011-11-10 London",
@@ -98,7 +98,7 @@ defmodule SongOrbit.Discogs.ChecklistTest do
 
     checklist = Checklist.checklist(editor, shining.id)
     assert checklist.unmatched == []
-    assert checklist.score == %{owned: 3, total: 7}
+    assert %{owned: 3, total: 7} = checklist.score
 
     assert {:error, :unauthorized} =
              Checklist.match(scope_fixture(:viewer), release("Animal").id, nil)
@@ -117,7 +117,7 @@ defmodule SongOrbit.Discogs.ChecklistTest do
 
     checklist = Checklist.checklist(editor, shining.id)
     assert Enum.map(checklist.unmatched, & &1.title) == ["Animal"]
-    assert checklist.score == %{owned: 2, total: 7}
+    assert %{owned: 2, total: 7} = checklist.score
   end
 
   test "Not interested is each User's own", %{editor: editor, shining: shining} do

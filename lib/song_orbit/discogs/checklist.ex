@@ -16,7 +16,7 @@ defmodule SongOrbit.Discogs.Checklist do
   alias SongOrbit.{Authorization, Discogs, ExternalLink, Repo}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.{Artist, Release}
-  alias SongOrbit.Discogs.{Discography, Item, Match, NotInterested}
+  alias SongOrbit.Discogs.{Completionist, Discography, Item, Match, NotInterested}
 
   @stale_after_days 7
 
@@ -63,6 +63,7 @@ defmodule SongOrbit.Discogs.Checklist do
            :ok <- classify(discography),
            :ok <- learn_masters(artist_id) do
         discography |> Ecto.Changeset.change(refreshed_at: DateTime.utc_now()) |> Repo.update!()
+        SongOrbit.Discogs.Completionist.queue_needed()
         Discogs.broadcast()
       end
     else
@@ -286,16 +287,33 @@ defmodule SongOrbit.Discogs.Checklist do
 
       owners = owners(items, releases)
       skipped = not_interested(scope)
+      settings = Completionist.settings(scope)
+
+      tracked =
+        for item <- items,
+            item.item_type == "master",
+            Completionist.on?(settings, artist_id, item.discogs_id),
+            into: MapSet.new(),
+            do: item.discogs_id
+
+      versions = Completionist.versions(MapSet.to_list(tracked))
+      by_edition = by_edition(releases)
 
       entries =
         for item <- items do
           key = key(item)
+          owned = Map.get(owners, key, [])
 
           %{
             item: item,
-            owned: Map.get(owners, key, []),
-            not_interested: MapSet.member?(skipped, key)
+            owned: owned,
+            not_interested: MapSet.member?(skipped, key),
+            completionist:
+              item.item_type == "master" &&
+                Completionist.setting(settings, :master, item.discogs_id),
+            tracked: MapSet.member?(tracked, item.discogs_id)
           }
+          |> Map.merge(editions(item, tracked, versions, by_edition, owned, skipped))
         end
 
       counted = Enum.reject(entries, &(&1.not_interested and &1.owned == []))
@@ -306,12 +324,29 @@ defmodule SongOrbit.Discogs.Checklist do
             section != [],
             do: {kind, section}
 
+      editions =
+        case Enum.filter(entries, & &1.edition_score) do
+          [] ->
+            nil
+
+          scored ->
+            %{
+              owned: Enum.sum_by(scored, & &1.edition_score.owned),
+              total: Enum.sum_by(scored, & &1.edition_score.total)
+            }
+        end
+
       %{
         discography: discography,
         refreshing: refreshing?(artist_id),
         sections: sections,
         unmatched: unmatched(releases, owners),
-        score: %{owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
+        completionist: Completionist.setting(settings, :artist, artist_id),
+        score: %{
+          owned: Enum.count(counted, &(&1.owned != [])),
+          total: length(counted),
+          editions: editions
+        }
       }
     else
       _ -> nil
@@ -326,6 +361,48 @@ defmodule SongOrbit.Discogs.Checklist do
   end
 
   defp key(%Item{item_type: type, discogs_id: id}), do: {type, id}
+
+  # Discogs release id => the Releases linked to exactly it.
+  defp by_edition(releases) do
+    ids = Enum.map(releases, & &1.id)
+    by_id = Map.new(releases, &{&1.id, &1})
+
+    Repo.all(
+      from l in ExternalLink,
+        where: l.subject_type == "release" and l.source == "discogs" and l.status == :linked,
+        where: l.subject_id in ^ids,
+        select: {l.external_id, l.subject_id}
+    )
+    |> Enum.group_by(&elem(&1, 0), &by_id[elem(&1, 1)])
+  end
+
+  # A tracked Master's versions, each owned only through an exact link;
+  # the album's own Releases linked to none of them are "which version?".
+  defp editions(item, tracked, versions, by_edition, owned, skipped) do
+    case {MapSet.member?(tracked, item.discogs_id), versions[item.discogs_id]} do
+      {true, list} when is_list(list) ->
+        rows =
+          for version <- list do
+            %{
+              version: version,
+              owned: Map.get(by_edition, version.discogs_id, []),
+              not_interested: MapSet.member?(skipped, {"release", version.discogs_id})
+            }
+          end
+
+        exact = rows |> Enum.flat_map(& &1.owned) |> MapSet.new(& &1.id)
+        counted = Enum.reject(rows, &(&1.not_interested and &1.owned == []))
+
+        %{
+          versions: rows,
+          unsure: Enum.reject(owned, &MapSet.member?(exact, &1.id)),
+          edition_score: %{owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
+        }
+
+      _ ->
+        %{versions: nil, unsure: [], edition_score: nil}
+    end
+  end
 
   # Item key => the Releases owning it.
   defp owners(items, releases) do
