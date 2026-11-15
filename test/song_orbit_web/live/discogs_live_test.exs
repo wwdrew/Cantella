@@ -41,6 +41,12 @@ defmodule SongOrbitWeb.DiscogsLiveTest do
 
     album.("low", %{artist: "David Bowie", album_artist: "David Bowie", album: "Low"})
 
+    album.("cowboys", %{
+      artist: "Pantera",
+      album_artist: "Pantera",
+      album: "Cowboys from Hell"
+    })
+
     {:ok, _} = Library.start_scan(admin, root)
     Oban.drain_queue(queue: :scans)
     Oban.drain_queue(queue: :inspect)
@@ -77,50 +83,67 @@ defmodule SongOrbitWeb.DiscogsLiveTest do
       assert has_element?(artist, "#discogs-link", "Shining (2) on Discogs")
     end
 
-    test "chooses an Artist's Candidate, from Needs attention", %{conn: conn} do
+    test "chooses each Artist's Candidate in turn on one page, from Needs attention", %{
+      conn: conn
+    } do
+      {:ok, artists, _html} = live(conn, ~p"/artists")
+      assert has_element?(artists, "#link-to-discogs", "Link 2 Artists to Discogs")
+
       {:ok, overview, _html} = live(conn, ~p"/")
 
       assert has_element?(
                overview,
                "#attention-discogs-candidates",
-               "Candidates wait for you to choose: David Bowie."
+               "Candidates wait for you to choose: David Bowie, Pantera."
              )
 
       {:ok, page, _html} =
         overview
         |> element("#attention-discogs-candidates a")
         |> render_click()
-        |> follow_redirect(conn)
+        |> follow_redirect(conn, ~p"/artists/discogs")
 
-      assert has_element?(page, "#discogs-candidates li", "1 of your 1 Release")
-      page |> element("#discogs-candidates li button", "This one") |> render_click()
+      bowie = "#discogs-artist-#{Repo.get_by!(Artist, name: "David Bowie").id}"
+      pantera = "#discogs-artist-#{Repo.get_by!(Artist, name: "Pantera").id}"
+      assert has_element?(page, "#{bowie} li", "1 of your 1 Release")
+      assert has_element?(page, pantera)
 
-      assert has_element?(page, "#discogs-link", "David Bowie on Discogs")
-      assert has_element?(page, "#discogs-link-origin", "Confirmed by")
-      refute has_element?(page, "#discogs-candidates")
+      page |> element("#{bowie} li button", "This one") |> render_click()
+      refute has_element?(page, bowie)
+      assert has_element?(page, pantera)
+
+      page |> element("#{pantera}-dismiss") |> render_click()
+      assert has_element?(page, "#discogs-candidates-empty")
 
       {:ok, overview, _html} = live(conn, ~p"/")
       refute has_element?(overview, "#attention-discogs-candidates")
+
+      {:ok, artist, _html} =
+        live(conn, ~p"/artists/#{Repo.get_by!(Artist, name: "David Bowie").id}")
+
+      assert has_element?(artist, "#discogs-link-origin", "Confirmed by")
     end
 
     test "searches again, and pastes a link", %{conn: conn, bowie: bowie} do
       {:ok, page, _html} = live(conn, ~p"/artists/#{bowie.id}")
 
-      page |> form("#discogs-search-form", query: "Nobody At All") |> render_submit()
-      assert has_element?(page, "#discogs-searching")
+      page |> form("#discogs-candidates-search-form", query: "Nobody At All") |> render_submit()
+      assert has_element?(page, "#discogs-candidates-searching")
       Oban.drain_queue(queue: :discogs, with_safety: false)
 
       assert has_element?(
                page,
-               "#discogs-no-candidates",
+               "#discogs-candidates-none",
                ~s(Discogs found nothing for "Nobody At All")
              )
 
-      page |> form("#discogs-add-form", url: "not a link") |> render_submit()
+      page |> form("#discogs-candidates-add-form", url: "not a link") |> render_submit()
       assert render(page) =~ "That isn&#39;t a Discogs artist link."
 
       page
-      |> form("#discogs-add-form", url: "https://www.discogs.com/artist/10263-David-Bowie")
+      |> form("#discogs-candidates-add-form",
+        url: "https://www.discogs.com/artist/10263-David-Bowie"
+      )
       |> render_submit()
 
       Oban.drain_queue(queue: :discogs, with_safety: false)

@@ -43,6 +43,7 @@ defmodule SongOrbitWeb.Router do
       live "/library/files", Library.AudioFilesLive
       live "/library/files/:id", Library.AudioFileLive
       live "/artists", Catalogue.ArtistsLive
+      live "/artists/discogs", Catalogue.DiscogsCandidatesLive
       live "/artists/:id", Catalogue.ArtistLive
       live "/releases", Catalogue.ReleasesLive
       live "/releases/:id", Catalogue.ReleaseLive

@@ -18,24 +18,21 @@ defmodule SongOrbit.DiscogsFixtures do
   @artists %{
     "272635" => %{
       "name" => "Shining (2)",
-      "profile" => "[a=Jørgen Munkeby]'s Norwegian jazz/metal band from Oslo. [a123]",
-      "releases" => [
-        %{"title" => "Blackjazz", "role" => "Main", "type" => "master"},
-        %{"title" => "One One One", "role" => "Main", "type" => "master"},
-        %{"title" => "Metal Hammer Sampler", "role" => "TrackAppearance"}
-      ]
+      "profile" => "[a=Jørgen Munkeby]'s Norwegian jazz/metal band from Oslo. [a123]"
     },
     "517" => %{
       "name" => "Shining",
-      "profile" => "Swedish black metal band.",
-      "releases" => [%{"title" => "V - Halmstad", "role" => "Main", "type" => "master"}]
+      "profile" => "Swedish black metal band."
     },
     "10263" => %{
       "name" => "David Bowie",
-      "profile" => "English singer-songwriter.",
-      "releases" => [%{"title" => "Low", "role" => "Main", "type" => "master"}]
+      "profile" => "English singer-songwriter."
     },
-    "1" => %{"name" => "Wrong", "profile" => nil, "releases" => []}
+    "1" => %{"name" => "Wrong", "profile" => nil},
+    "41" => %{
+      "name" => "Pantera",
+      "profile" => "American heavy metal band from Arlington, Texas."
+    }
   }
 
   @searches %{
@@ -48,7 +45,8 @@ defmodule SongOrbit.DiscogsFixtures do
         "cover_image" => "https://i.discogs.com/272635.jpg"
       }
     ],
-    "david bowie" => [%{"id" => 10263, "title" => "David Bowie", "thumb" => ""}]
+    "david bowie" => [%{"id" => 10263, "title" => "David Bowie", "thumb" => ""}],
+    "pantera" => [%{"id" => 41, "title" => "Pantera", "thumb" => ""}]
   }
 
   def answer(%Plug.Conn{request_path: "/oauth/identity"} = conn),
@@ -62,19 +60,32 @@ defmodule SongOrbit.DiscogsFixtures do
     })
   end
 
+  # Releases and masters by title, as Discogs names them: "Artist - Title".
+  @titles %{
+    "blackjazz" => [
+      %{"type" => "master", "title" => "Shining (2) - Blackjazz"},
+      %{"type" => "release", "title" => "Shining (2) - Blackjazz"},
+      %{"type" => "release", "title" => "Shining (2) - Blackjazz Live At The Heavy Water Plant"}
+    ],
+    "low" => [%{"type" => "master", "title" => "David Bowie - Low"}]
+  }
+
   def answer(%Plug.Conn{request_path: "/database/search"} = conn) do
     conn = Plug.Conn.fetch_query_params(conn)
-    results = Map.get(@searches, String.downcase(conn.query_params["q"]), [])
+
+    results =
+      case conn.query_params do
+        %{"release_title" => title} -> Map.get(@titles, String.downcase(title), [])
+        %{"q" => q} -> Map.get(@searches, String.downcase(q), [])
+      end
+
     Req.Test.json(conn, %{"results" => results})
   end
 
   def answer(%Plug.Conn{request_path: "/artists/" <> rest} = conn) do
     case {String.split(rest, "/"), conn} do
       {[id], conn} when is_map_key(@artists, id) ->
-        Req.Test.json(conn, Map.drop(@artists[id], ["releases"]))
-
-      {[id, "releases"], conn} when is_map_key(@artists, id) ->
-        Req.Test.json(conn, %{"releases" => @artists[id]["releases"]})
+        Req.Test.json(conn, @artists[id])
 
       _ ->
         not_found(conn)

@@ -16,7 +16,8 @@ services:
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
-      # DISCOGS_TOKEN: ${DISCOGS_TOKEN}
+      # A Discogs personal access token; Discogs stays off without one.
+      DISCOGS_TOKEN: ${DISCOGS_TOKEN:-}
     volumes:
       # Tag Snapshots and artwork. Back this up; it's how files are restored.
       - data:/data
