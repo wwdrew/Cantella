@@ -23,6 +23,7 @@ defmodule SongOrbit.Catalogue.Release do
     # The types of Audio File present for this Release, best first
     # (SongOrbit.Library.FileType).
     field :file_types, {:array, :map}, virtual: true, default: []
+    field :track_count, :integer, virtual: true
 
     timestamps(type: :utc_datetime)
   end

@@ -94,9 +94,12 @@ defmodule SongOrbit.Catalogue do
 
   @doc """
   Catalogues a Release's present files again after SongOrbit wrote their
-  tags, keeping the Release itself (ADR-0009): its grouping key follows
-  the new tags first, so an edited title or album artist doesn't make a
-  new Release. If another Release already has that key, the files join it.
+  tags, keeping the Release itself (ADR-0009): when all its files now say
+  the same new title, album artist or year, its grouping key follows them,
+  so an edit doesn't make a new Release. If another Release already has
+  that key, the files join it. When only some files changed, as when
+  tracks are moved to another Release, the Release stays put and those
+  files leave it.
   """
   def recatalogue_release!(release_id) do
     with %Release{} = release <- Repo.get(Release, release_id) do
@@ -130,26 +133,38 @@ defmodule SongOrbit.Catalogue do
   defp rekey!(_release, []), do: :ok
 
   defp rekey!(release, files) do
-    [best | _] =
-      Enum.sort_by(files, fn file ->
-        types = files |> Enum.map(&{FileType.of(&1), &1.bitrate}) |> FileType.sort()
-        Enum.find_index(types, &(&1 == FileType.of(file)))
+    {:ok, _} =
+      Repo.transact(fn ->
+        lock_catalogue!()
+
+        keys =
+          files
+          |> Enum.map(fn file ->
+            fields = effective_fields(file)
+
+            if fields.album do
+              artist =
+                fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
+
+              grouping_key(fields, album_artist!(file, fields, artist))
+            end
+          end)
+          |> Enum.uniq()
+
+        with [new_key] when is_binary(new_key) <- keys,
+             true <- new_key != release.grouping_key,
+             false <- Repo.exists?(from r in Release, where: r.grouping_key == ^new_key) do
+          release |> Ecto.Changeset.change(grouping_key: new_key) |> Repo.update!()
+        end
+
+        {:ok, :done}
       end)
-
-    fields = effective_fields(best)
-
-    if fields.album do
-      artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
-      new_key = grouping_key(fields, album_artist!(best, fields, artist))
-
-      if new_key != release.grouping_key and
-           not Repo.exists?(from r in Release, where: r.grouping_key == ^new_key) do
-        release |> Ecto.Changeset.change(grouping_key: new_key) |> Repo.update!()
-      end
-    end
 
     :ok
   end
+
+  @doc "The key a Release with these fields and album artist is grouped by."
+  def grouping_key_for(fields, album_artist), do: grouping_key(fields, album_artist)
 
   # Cataloguing runs from Scans' catalogue jobs, tag writes and discards,
   # which can overlap: two of them creating the same new Artist or Release
@@ -786,6 +801,62 @@ defmodule SongOrbit.Catalogue do
              )
          }}
       end
+    end
+  end
+
+  @doc """
+  Releases to choose from, e.g. where to move tracks to. With fewer than two
+  characters typed, the Releases credited to `:artist_id`; otherwise any
+  whose title or album artist matches. `:except` leaves one out. Each comes
+  with its file types and `track_count`.
+  """
+  def choose_releases(%Scope{} = scope, text, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      text = String.trim(text || "")
+
+      query =
+        from r in Release,
+          left_join: a in assoc(r, :artist),
+          limit: 20,
+          preload: [artist: a],
+          select_merge: %{
+            track_count: fragment("(SELECT count(*) FROM tracks t WHERE t.release_id = ?)", r.id)
+          }
+
+      query = if opts[:except], do: where(query, [r], r.id != ^opts[:except]), else: query
+
+      query =
+        cond do
+          String.length(text) < 2 and is_nil(opts[:artist_id]) ->
+            where(query, false)
+
+          String.length(text) < 2 ->
+            from [r, a] in query,
+              where: r.artist_id == ^opts[:artist_id],
+              order_by: [r.year, r.title]
+
+          true ->
+            contains = "%" <> String.replace(text, ~w(\\ % _), &("\\" <> &1)) <> "%"
+
+            from [r, a] in query,
+              where:
+                ilike(r.title, ^contains) or ilike(a.name, ^contains) or
+                  fragment("word_similarity(?, ?) > 0.45", ^text, r.title) or
+                  fragment("word_similarity(?, ?) > 0.45", ^text, a.name),
+              order_by: [
+                desc:
+                  fragment(
+                    "greatest(word_similarity(?, ?), word_similarity(?, coalesce(?, '')))",
+                    ^text,
+                    r.title,
+                    ^text,
+                    a.name
+                  ),
+                asc: r.title
+              ]
+        end
+
+      {:ok, query |> Repo.all() |> with_file_types()}
     end
   end
 

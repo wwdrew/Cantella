@@ -101,7 +101,7 @@ defmodule SongOrbit.Tagging.OutsideEdit do
       |> Enum.map(&String.to_existing_atom/1)
 
     all = Enum.uniq(existing ++ fields)
-    order = Tagging.release_fields() ++ Tagging.track_fields()
+    order = Tagging.fields()
 
     labels =
       all

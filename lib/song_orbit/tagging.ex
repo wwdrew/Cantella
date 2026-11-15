@@ -25,8 +25,15 @@ defmodule SongOrbit.Tagging do
 
   @release_fields [:album, :album_artist, :date, :original_date, :genre, :compilation]
   @track_fields [:title, :artist, :track, :disc]
+  # The release-level MusicBrainz IDs: not edited by hand, but a move
+  # brings them into line with the Release the files join.
+  @id_fields [:release_mbid, :release_group_mbid, :album_artist_mbid]
   def release_fields, do: @release_fields
   def track_fields, do: @track_fields
+  def id_fields, do: @id_fields
+
+  @doc "Every field, in the order they're shown."
+  def fields, do: @release_fields ++ @track_fields ++ @id_fields
 
   @labels %{
     album: "title",
@@ -38,7 +45,10 @@ defmodule SongOrbit.Tagging do
     title: "track title",
     artist: "track artist",
     track: "track number",
-    disc: "disc number"
+    disc: "disc number",
+    release_mbid: "MusicBrainz album ID",
+    release_group_mbid: "MusicBrainz release group ID",
+    album_artist_mbid: "MusicBrainz album artist ID"
   }
   def label(field), do: Map.fetch!(@labels, field)
 
@@ -69,7 +79,10 @@ defmodule SongOrbit.Tagging do
       title: f.title,
       artist: f.artist,
       track: {f.track_number, f.track_total},
-      disc: {f.disc_number, f.disc_total}
+      disc: {f.disc_number, f.disc_total},
+      release_mbid: f.release_mbid,
+      release_group_mbid: f.release_group_mbid,
+      album_artist_mbid: f.album_artist_mbid
     }
   end
 
@@ -91,7 +104,7 @@ defmodule SongOrbit.Tagging do
       {:ok,
        %{
          release: release,
-         values: field_values(files, @release_fields),
+         values: field_values(files, @release_fields ++ @id_fields),
          tracks: tracks,
          other_tags: other_tags(files)
        }}
@@ -319,8 +332,7 @@ defmodule SongOrbit.Tagging do
 
   @doc "Records an approved Release edit as a Tag Change and queues writing it."
   def create_change(%Scope{} = scope, %Release{} = release, plan) do
-    order = @release_fields ++ @track_fields
-    fields = Enum.sort_by(plan.edited, fn f -> Enum.find_index(order, &(&1 == f)) end)
+    fields = Enum.sort_by(plan.edited, fn f -> Enum.find_index(fields(), &(&1 == f)) end)
 
     record_change(scope, plan,
       kind: :release_edit,
@@ -602,8 +614,18 @@ defmodule SongOrbit.Tagging do
   oldest first, each with its file and whether it could be written now.
   Never written without an Editor asking (ADR-0009).
   """
-  def unwritten(release_id: release_id),
-    do: unwritten_where(dynamic([f, c], c.release_id == ^release_id))
+  def unwritten(release_id: release_id) do
+    on_release =
+      from a in AudioFile,
+        join: t in Catalogue.Track,
+        on: t.id == a.track_id,
+        where: t.release_id == ^release_id,
+        select: a.id
+
+    unwritten_where(
+      dynamic([f, c], c.release_id == ^release_id or f.audio_file_id in subquery(on_release))
+    )
+  end
 
   def unwritten(audio_file_id: file_id),
     do: unwritten_where(dynamic([f], f.audio_file_id == ^file_id))
@@ -706,7 +728,7 @@ defmodule SongOrbit.Tagging do
         )
 
       for change <- Repo.all(from c in TagChange, where: c.id in ^Enum.uniq(rows)) do
-        if change.release_id, do: Catalogue.recatalogue_release!(change.release_id)
+        Enum.each(affected_releases(change), &Catalogue.recatalogue_release!/1)
         broadcast(change)
       end
 
@@ -765,11 +787,13 @@ defmodule SongOrbit.Tagging do
   def get_change!(id),
     do: TagChange |> Repo.get!(id) |> Repo.preload([:user, files: [audio_file: :storage_root]])
 
-  @doc "The Release's most recent Tag Change, or nil."
+  @doc "The Release's most recent Tag Change (or Move into it), or nil."
   def latest_change(release_id) do
     Repo.one(
       from c in TagChange,
-        where: c.release_id == ^release_id,
+        where:
+          c.release_id == ^release_id or
+            (c.kind == :move and fragment("?->>'to' = ?", c.details, ^release_id)),
         order_by: [desc: c.inserted_at],
         limit: 1,
         preload: [:files]
@@ -785,6 +809,10 @@ defmodule SongOrbit.Tagging do
   defp broadcast(%TagChange{} = change) do
     if change.release_id,
       do: Phoenix.PubSub.broadcast(@pubsub, topic(change.release_id), {:tag_change, change})
+
+    # A Move also shows on the Release it moved tracks to.
+    if change.kind == :move and change.details["to"],
+      do: Phoenix.PubSub.broadcast(@pubsub, topic(change.details["to"]), {:tag_change, change})
 
     if change.artist_id,
       do: Phoenix.PubSub.broadcast(@pubsub, artist_topic(change.artist_id), {:tag_change, change})

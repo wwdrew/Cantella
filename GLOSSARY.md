@@ -68,6 +68,10 @@ _Avoid_: Edit, change set
 A Tag Change that SongOrbit holds but hasn't written to a particular Audio File yet, because the file couldn't be written. Waits for an Editor to Write or Discard it.
 _Avoid_: Pending write, queued change
 
+**Track Move**:
+A Tag Change that puts Tracks into another Release by writing that Release's album details into their files: merging a Release into another (every Track), splitting Tracks off into a new Release, or moving some across. Not an Audio File moved on disk (see Possible Move).
+_Avoid_: Regroup, reassign
+
 **Audio File Version**:
 One recorded change to an Audio File: first seen, moved, tags changed, audio changed, gone missing or found again. Together they are the file's history.
 _Avoid_: Revision, event
