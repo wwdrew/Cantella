@@ -26,7 +26,12 @@ defmodule SongOrbitWeb.ActivityLiveTest do
       assert has_element?(drawer(view), "#activity-panel", "No background jobs yet.")
       assert has_element?(view, "h1", "Files")
 
-      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, root} =
+        Library.create_storage_root(scope, %{
+          name: "Music #{System.unique_integer([:positive])}",
+          path: dir
+        })
+
       {:ok, _scan} = Library.start_scan(scope, root)
       assert has_element?(drawer(view), "#activity-summary", "1 queued")
       assert has_element?(drawer(view), "#activity-panel", "Scan Music")
@@ -36,7 +41,12 @@ defmodule SongOrbitWeb.ActivityLiveTest do
   describe "a failed job" do
     setup %{conn: conn, tmp_dir: dir} do
       admin = SongOrbit.AccountsFixtures.scope_fixture(:admin)
-      {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+      {:ok, root} =
+        Library.create_storage_root(admin, %{
+          name: "Music #{System.unique_integer([:positive])}",
+          path: dir
+        })
 
       {:ok, job} =
         Oban.insert(

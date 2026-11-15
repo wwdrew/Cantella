@@ -12,7 +12,12 @@ defmodule SongOrbitWeb.Catalogue.ArtistEditTest do
 
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     audio_file!(Path.join(dir, "Blackjazz/01.flac"),
       tags: %{artist: "Shinning", album: "Blackjazz", title: "A", track: "1"}

@@ -36,7 +36,11 @@ defmodule SongOrbitWeb.OverviewLiveTest do
     end
 
     test "shows what's in the library and what needs attention", %{conn: conn} do
-      root = Repo.insert!(%StorageRoot{name: "NAS", path: "/music"})
+      root =
+        Repo.insert!(%StorageRoot{
+          name: "NAS #{System.unique_integer([:positive])}",
+          path: "/music/#{System.unique_integer([:positive])}"
+        })
 
       insert_file!(root, "Low/01 Speed of Life.flac", %{
         tags: %{"TITLE" => ["Speed of Life"], "ARTIST" => ["David Bowie"]},
@@ -97,7 +101,11 @@ defmodule SongOrbitWeb.OverviewLiveTest do
     end
 
     test "lists the first few files of each problem, then how many more", %{conn: conn} do
-      root = Repo.insert!(%StorageRoot{name: "NAS", path: "/music"})
+      root =
+        Repo.insert!(%StorageRoot{
+          name: "NAS #{System.unique_integer([:positive])}",
+          path: "/music/#{System.unique_integer([:positive])}"
+        })
 
       for n <- 1..5 do
         insert_file!(root, "Spawn/0#{n}.m4a", %{missing_since: DateTime.utc_now(:second)})
@@ -125,7 +133,11 @@ defmodule SongOrbitWeb.OverviewLiveTest do
 
     @tag :tmp_dir
     test "updates live when a Scan changes", %{conn: conn, scope: scope, tmp_dir: dir} do
-      {:ok, root} = Library.create_storage_root(scope, %{name: "Music", path: dir})
+      {:ok, root} =
+        Library.create_storage_root(scope, %{
+          name: "Music #{System.unique_integer([:positive])}",
+          path: dir
+        })
 
       {:ok, view, _html} = live(conn, ~p"/")
       assert has_element?(view, "#latest-scan-#{root.id}", "Never scanned")

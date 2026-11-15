@@ -8,7 +8,13 @@ defmodule SongOrbit.CatalogueTest do
   alias SongOrbit.Library.{AudioFile, FileType, StorageRoot}
 
   setup do
-    %{root: Repo.insert!(%StorageRoot{name: "Music", path: "/music"})}
+    %{
+      root:
+        Repo.insert!(%StorageRoot{
+          name: "Music #{System.unique_integer([:positive])}",
+          path: "/music/#{System.unique_integer([:positive])}"
+        })
+    }
   end
 
   defp file!(root, path, tags) do

@@ -11,7 +11,11 @@ defmodule SongOrbitWeb.Catalogue.BrowseTest do
   setup :log_in_viewer
 
   setup do
-    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music"})
+    root =
+      Repo.insert!(%StorageRoot{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: "/music/#{System.unique_integer([:positive])}"
+      })
 
     file = fn path, format, tags ->
       Repo.insert!(%AudioFile{

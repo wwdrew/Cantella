@@ -72,6 +72,14 @@ _Avoid_: Pending write, queued change
 A Tag Change that puts Tracks into another Release by writing that Release's album details into their files: merging a Release into another (every Track), splitting Tracks off into a new Release, or moving some across. Not an Audio File moved on disk (see Possible Move).
 _Avoid_: Regroup, reassign
 
+**Naming Pattern**:
+The rule that turns a Track's catalogue values into a file path, such as `%albumartist%/%date% - %album%/$num(%tracknumber%,2) %title%`, written in MusicBrainz Picard's script syntax. There's one for the library, which a Storage Root can override.
+_Avoid_: Template, format string
+
+**Rename**:
+One approved renaming of a Release's Audio Files to the paths their Naming Pattern gives, moving the other files in their folders with them. Can be undone.
+_Avoid_: Organise, reorganise
+
 **Audio File Version**:
 One recorded change to an Audio File: first seen, moved, tags changed, audio changed, gone missing or found again. Together they are the file's history.
 _Avoid_: Revision, event

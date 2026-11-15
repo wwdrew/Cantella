@@ -12,7 +12,13 @@ defmodule SongOrbit.Library.InspectionTest do
 
   setup %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
     %{admin: admin, root: root}
   end
 
@@ -32,7 +38,7 @@ defmodule SongOrbit.Library.InspectionTest do
 
     {:ok, _scan} = Library.start_scan(admin, root)
     Oban.drain_queue(queue: :scans)
-    assert_enqueued(worker: InspectWorker, meta: %{label: "Read file details · Music"})
+    assert_enqueued(worker: InspectWorker, meta: %{label: "Read file details · #{root.name}"})
 
     assert %{success: 1} = Oban.drain_queue(queue: :inspect)
 
@@ -155,7 +161,7 @@ defmodule SongOrbit.Library.InspectionTest do
 
     assert_enqueued(
       worker: SongOrbit.Catalogue.CatalogueWorker,
-      meta: %{label: "Update catalogue · Music"}
+      meta: %{label: "Update catalogue · #{root.name}"}
     )
 
     assert %{success: 1} = Oban.drain_queue(queue: :catalogue)
