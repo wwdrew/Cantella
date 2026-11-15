@@ -14,6 +14,7 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
       {:ok, result} ->
         if connected?(socket) do
           SongOrbit.Tagging.subscribe_artist(result.artist.id)
+          SongOrbit.Catalogue.Grouping.subscribe()
           Discogs.subscribe()
         end
 
@@ -57,6 +58,13 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
 
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
+
+  def handle_info({:release_groups, :changed}, socket) do
+    case Catalogue.get_artist(socket.assigns.current_scope, socket.assigns.artist.id) do
+      {:ok, result} -> {:noreply, socket |> assign(result) |> load_discogs()}
+      {:error, _} -> {:noreply, socket}
+    end
+  end
 
   # An Artist edit renames this Artist in place, or merges it into one
   # that already had the new name.
@@ -124,7 +132,11 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
       <.discography :if={@checklist} checklist={@checklist} artist={@artist} can_edit={@can_edit} />
 
       <.cover_grid :if={!@checklist and @releases != []} id="artist-releases">
-        <.release_card :for={release <- @releases} release={release} show_artist={false} />
+        <.release_group_card
+          :for={entry <- Catalogue.by_release_group(@releases)}
+          entry={entry}
+          show_artist={false}
+        />
       </.cover_grid>
 
       <section :if={@appears_on != []} class="space-y-3 pt-4">

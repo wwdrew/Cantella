@@ -14,6 +14,10 @@ _Avoid_: Song, tune
 A specific published edition of a set of Tracks, such as the 2010 CD or a 2024 web release.
 _Avoid_: Album (when meaning a specific edition)
 
+**Edition details**:
+What tells one Release apart from other editions: label, catalogue number, barcode, media and country, such as Indie Recordings INDIE045CD for the Blackjazz CD. Kept in the files' standard tags. Outside sources can confirm them but never replace them.
+_Avoid_: Pressing info, release info
+
 **Release Group**:
 An album, EP or single across all of its editions, such as Blackjazz whatever the label, country or format. Each Release belongs to one Release Group.
 _Avoid_: Master, album (when meaning a specific edition)
@@ -42,6 +46,10 @@ A Release whose Tracks are by different artists, such as a soundtrack or a vario
 **Provenance**:
 Where a catalogue value came from: imported from embedded tags, supplied by a metadata provider, or edited by a User.
 _Avoid_: Source (alone)
+
+**Suggested value**:
+A value an outside source holds for a field that a Release leaves empty or holds differently, such as Discogs giving Indie Recordings as the Blackjazz CD's label. Never written until a User accepts it. Keeping the file's own value instead is remembered.
+_Avoid_: Candidate (that's a possible External Link), correction
 
 **Duplicate**:
 Two or more Audio Files holding the same Track in the same format and quality, such as an accidental second copy of a FLAC. Something to tidy up. A Recording appearing on several Releases is not a Duplicate.

@@ -45,8 +45,55 @@ defmodule SongOrbit.Catalogue.TagFields do
       "musicbrainz_albumartistid",
       "txxx:musicbrainz album artist id",
       "----:com.apple.itunes:musicbrainz album artist id"
+    ],
+    # Edition details: Picard's names first, then other spellings in use.
+    label: [
+      "label",
+      "organization",
+      "publisher",
+      "tpub",
+      "txxx:label",
+      "----:com.apple.itunes:label"
+    ],
+    catalog_number: [
+      "catalognumber",
+      "catalog #",
+      "catalogue #",
+      "cataloguenumber",
+      "catalog number",
+      "catalogue number",
+      "catno",
+      "txxx:catalognumber",
+      "txxx:catalog #",
+      "txxx:catalog number",
+      "txxx:cataloguenumber",
+      "----:com.apple.itunes:catalognumber"
+    ],
+    barcode: [
+      "barcode",
+      "upc",
+      "ean",
+      "txxx:barcode",
+      "txxx:upc",
+      "txxx:ean",
+      "----:com.apple.itunes:barcode",
+      "----:com.apple.itunes:upc"
+    ],
+    media: ["media", "sourcemedia", "tmed", "txxx:media", "----:com.apple.itunes:media"],
+    country: [
+      "releasecountry",
+      "txxx:musicbrainz album release country",
+      "txxx:releasecountry",
+      "----:com.apple.itunes:musicbrainz album release country"
+    ],
+    discogs_master_id: [
+      "discogs_master_release_id",
+      "txxx:discogs_master_release_id",
+      "----:com.apple.itunes:discogs_master_release_id"
     ]
   }
+
+  @edition_fields [:label, :catalog_number, :barcode, :media, :country]
 
   @type t :: %{
           title: String.t() | nil,
@@ -68,7 +115,13 @@ defmodule SongOrbit.Catalogue.TagFields do
           release_mbid: String.t() | nil,
           release_group_mbid: String.t() | nil,
           artist_mbid: String.t() | nil,
-          album_artist_mbid: String.t() | nil
+          album_artist_mbid: String.t() | nil,
+          label: String.t() | nil,
+          catalog_number: String.t() | nil,
+          barcode: String.t() | nil,
+          media: String.t() | nil,
+          country: String.t() | nil,
+          discogs_master_id: String.t() | nil
         }
 
   @doc "The catalogue fields in `tags`. Missing or unparseable values are nil."
@@ -103,6 +156,18 @@ defmodule SongOrbit.Catalogue.TagFields do
       artist_mbid: mbid(get.(:artist_mbid)),
       album_artist_mbid: mbid(get.(:album_artist_mbid))
     }
+    |> Map.merge(Map.new(@edition_fields, &{&1, given(get.(&1))}))
+    |> Map.put(:discogs_master_id, plain_number([get.(:discogs_master_id)]))
+  end
+
+  @doc "The fields that tell one edition of a Release from another."
+  def edition_fields, do: @edition_fields
+
+  # Placeholders such as "[None]" or "N/A" mean the tag says nothing.
+  defp given(nil), do: nil
+
+  defp given(value) do
+    if Regex.match?(~r/^\[?\s*(none|n\/?a|unknown|-+)\s*\]?$/i, value), do: nil, else: value
   end
 
   # Every genre from the first key that has any. A "; "-joined value (how
