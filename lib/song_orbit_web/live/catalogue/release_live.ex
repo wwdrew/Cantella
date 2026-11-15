@@ -3,8 +3,9 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
 
   import SongOrbitWeb.CatalogueComponents
   import SongOrbitWeb.TaggingComponents
+  import SongOrbitWeb.DiscogsComponents
 
-  alias SongOrbit.{Authorization, Catalogue, Renaming, Tagging}
+  alias SongOrbit.{Authorization, Catalogue, Discogs, Renaming, Tagging}
   alias SongOrbit.Tagging.Move
   alias SongOrbit.Library.FileType
   alias SongOrbitWeb.Format
@@ -18,6 +19,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         if connected?(socket) do
           Tagging.subscribe(release.id)
           Renaming.subscribe(release.id)
+          Discogs.subscribe()
         end
 
         {:ok, socket |> assign(:page_title, release.title) |> load(release)}
@@ -41,8 +43,15 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     {:noreply, socket |> put_flash(:info, message) |> load(release)}
   end
 
-  # A Rename moves files, which changes the Copies' folders.
+  def handle_event("discogs-" <> _ = event, params, socket) do
+    {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
+    {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+  end
+
   @impl true
+  def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
+
+  # A Rename moves files, which changes the Copies' folders.
   def handle_info({:rename, _rename}, socket) do
     case Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id) do
       {:ok, release} -> {:noreply, load(socket, release)}
@@ -80,6 +89,17 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
+    |> load_discogs()
+  end
+
+  defp load_discogs(socket) do
+    id = socket.assigns.release.id
+
+    assign(socket,
+      discogs_link: Discogs.linked("release", id),
+      discogs_conflict: Discogs.conflict("release", id),
+      discogs_unlinked: Discogs.unlinked_tag_id(id)
+    )
   end
 
   @impl true
@@ -149,6 +169,26 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           </.link>
         </div>
       </div>
+
+      <.discogs_conflict
+        :if={@discogs_conflict}
+        conflict={@discogs_conflict}
+        current={@discogs_link}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
+      <.discogs_link
+        :if={@discogs_link}
+        link={@discogs_link}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
+      <p
+        :if={!@discogs_link && @discogs_unlinked}
+        id="discogs-unlinked-note"
+        class="text-sm text-base-content/60"
+      >
+        <.icon name="hero-link-slash" class="size-4" />
+        Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
+      </p>
 
       <.change_status :if={@change} change={@change} />
       <.rename_status :if={@rename} rename={@rename} />
