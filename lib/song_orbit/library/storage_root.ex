@@ -14,6 +14,8 @@ defmodule SongOrbit.Library.StorageRoot do
     field :rescan_interval, :integer, default: 360
     # Set when the root is removed; its files keep their history.
     field :detached_at, :utc_datetime
+    # Its own Naming Pattern (ADR-0010); nil uses the library's.
+    field :naming_pattern, :string
 
     timestamps(type: :utc_datetime)
   end
@@ -51,6 +53,12 @@ defmodule SongOrbit.Library.StorageRoot do
     root
     |> cast(attrs, [:rescan_interval], empty_values: [])
     |> validate_inclusion(:rescan_interval, @rescan_intervals)
+  end
+
+  def naming_changeset(root, attrs) do
+    root
+    |> cast(attrs, [:naming_pattern])
+    |> SongOrbit.Naming.validate_pattern(:naming_pattern)
   end
 
   defp validate_name(changeset) do
