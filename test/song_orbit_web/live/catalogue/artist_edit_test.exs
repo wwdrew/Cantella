@@ -50,6 +50,10 @@ defmodule SongOrbitWeb.Catalogue.ArtistEditTest do
 
       assert render(page) =~ "Shining"
       refute render(page) =~ "Shinning"
+
+      # Listed in Tag History as an Artist edit.
+      {:ok, history, _html} = live(conn, ~p"/tags/history")
+      assert render(history) =~ "Artist edit"
     end
   end
 

@@ -15,12 +15,16 @@ defmodule SongOrbit.Tagging.Profile do
   | compilation | COMPILATION=1 | TCMP=1 | cpil |
   | track | TRACKNUMBER, TRACKTOTAL | TRCK n/total | trkn |
   | disc | DISCNUMBER, DISCTOTAL | TPOS n/total | disk |
+  | release_mbid | MUSICBRAINZ_ALBUMID | TXXX:MusicBrainz Album Id | ----:com.apple.iTunes:MusicBrainz Album Id |
+  | release_group_mbid | MUSICBRAINZ_RELEASEGROUPID | TXXX:MusicBrainz Release Group Id | ----:com.apple.iTunes:MusicBrainz Release Group Id |
+  | album_artist_mbid | MUSICBRAINZ_ALBUMARTISTID | TXXX:MusicBrainz Album Artist Id | ----:com.apple.iTunes:MusicBrainz Album Artist Id |
 
   Changes are a map of field to new value; nil or "" (or [] for genre)
   removes the field. `track` and `disc` take `{number, total}`.
   """
 
-  @fields ~w(title artist album album_artist date original_date genre compilation track disc)a
+  @fields ~w(title artist album album_artist date original_date genre compilation track disc
+             release_mbid release_group_mbid album_artist_mbid)a
   def fields, do: @fields
 
   @doc "The tag format a file of `format` is written in."
@@ -38,7 +42,10 @@ defmodule SongOrbit.Tagging.Profile do
     genre: ["GENRE"],
     compilation: ["COMPILATION"],
     track: ["TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS"],
-    disc: ["DISCNUMBER", "DISCTOTAL", "TOTALDISCS"]
+    disc: ["DISCNUMBER", "DISCTOTAL", "TOTALDISCS"],
+    release_mbid: ["MUSICBRAINZ_ALBUMID"],
+    release_group_mbid: ["MUSICBRAINZ_RELEASEGROUPID"],
+    album_artist_mbid: ["MUSICBRAINZ_ALBUMARTISTID"]
   }
 
   @id3 %{
@@ -51,7 +58,10 @@ defmodule SongOrbit.Tagging.Profile do
     genre: ["TCON"],
     compilation: ["TCMP"],
     track: ["TRCK"],
-    disc: ["TPOS"]
+    disc: ["TPOS"],
+    release_mbid: ["TXXX:MusicBrainz Album Id"],
+    release_group_mbid: ["TXXX:MusicBrainz Release Group Id"],
+    album_artist_mbid: ["TXXX:MusicBrainz Album Artist Id"]
   }
 
   @mp4 %{
@@ -64,7 +74,10 @@ defmodule SongOrbit.Tagging.Profile do
     genre: ["©gen"],
     compilation: ["cpil"],
     track: ["trkn"],
-    disc: ["disk"]
+    disc: ["disk"],
+    release_mbid: ["----:com.apple.iTunes:MusicBrainz Album Id"],
+    release_group_mbid: ["----:com.apple.iTunes:MusicBrainz Release Group Id"],
+    album_artist_mbid: ["----:com.apple.iTunes:MusicBrainz Album Artist Id"]
   }
 
   @doc "Every tag key that holds `field` in `tag_format`, the written one first."

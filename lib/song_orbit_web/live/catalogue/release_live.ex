@@ -5,6 +5,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.TaggingComponents
 
   alias SongOrbit.{Authorization, Catalogue, Tagging}
+  alias SongOrbit.Tagging.Move
   alias SongOrbit.Library.FileType
   alias SongOrbitWeb.Format
 
@@ -38,10 +39,23 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
 
   # Tags being written change the files, and then the catalogue.
   @impl true
-  def handle_info({:tag_change, _change}, socket) do
+  def handle_info({:tag_change, change}, socket) do
     case Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id) do
-      {:ok, release} -> {:noreply, load(socket, release)}
-      {:error, _} -> {:noreply, push_navigate(socket, to: ~p"/releases")}
+      {:ok, release} ->
+        {:noreply, load(socket, release)}
+
+      # Merged into another Release: follow its tracks there.
+      {:error, _} ->
+        case change.kind == :move && Move.landed(change) do
+          id when is_binary(id) ->
+            {:noreply,
+             socket
+             |> put_flash(:info, change.summary)
+             |> push_navigate(to: ~p"/releases/#{id}")}
+
+          _ ->
+            {:noreply, push_navigate(socket, to: ~p"/releases")}
+        end
     end
   end
 
@@ -102,6 +116,14 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
             class="btn btn-sm btn-ghost mt-2"
           >
             <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert…
+          </.link>
+          <.link
+            :if={Authorization.can?(@current_scope, :edit_library)}
+            navigate={~p"/releases/#{@release.id}/move"}
+            id="move-tracks"
+            class="btn btn-sm btn-ghost mt-2"
+          >
+            <.icon name="hero-arrows-right-left" class="size-4" /> Move tracks…
           </.link>
         </div>
       </div>
@@ -224,7 +246,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           <.icon name="hero-check-circle" class="size-5" />
           <.link
             id="undo-change"
-            navigate={~p"/releases/#{@change.release_id}/revert?undo=#{@change.id}"}
+            navigate={undo_path(@change)}
             class="btn btn-xs order-last"
           >
             Undo
@@ -239,6 +261,12 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     </div>
     """
   end
+
+  # A Move's files may have left this Release, so it's undone from its own page.
+  defp undo_path(%{kind: :move} = change), do: ~p"/tags/changes/#{change.id}?undo=1"
+
+  defp undo_path(change),
+    do: ~p"/releases/#{change.release_id}/revert?undo=#{change.id}"
 
   # Present files best first, then missing ones.
   defp best_first(files) do

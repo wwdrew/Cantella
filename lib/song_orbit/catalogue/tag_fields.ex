@@ -36,6 +36,11 @@ defmodule SongOrbit.Catalogue.TagFields do
       "txxx:musicbrainz artist id",
       "----:com.apple.itunes:musicbrainz artist id"
     ],
+    release_group_mbid: [
+      "musicbrainz_releasegroupid",
+      "txxx:musicbrainz release group id",
+      "----:com.apple.itunes:musicbrainz release group id"
+    ],
     album_artist_mbid: [
       "musicbrainz_albumartistid",
       "txxx:musicbrainz album artist id",
@@ -61,6 +66,7 @@ defmodule SongOrbit.Catalogue.TagFields do
           album_artist_sort: String.t() | nil,
           recording_mbid: String.t() | nil,
           release_mbid: String.t() | nil,
+          release_group_mbid: String.t() | nil,
           artist_mbid: String.t() | nil,
           album_artist_mbid: String.t() | nil
         }
@@ -93,6 +99,7 @@ defmodule SongOrbit.Catalogue.TagFields do
       album_artist_sort: get.(:album_artist_sort),
       recording_mbid: mbid(get.(:recording_mbid)),
       release_mbid: mbid(get.(:release_mbid)),
+      release_group_mbid: mbid(get.(:release_group_mbid)),
       artist_mbid: mbid(get.(:artist_mbid)),
       album_artist_mbid: mbid(get.(:album_artist_mbid))
     }

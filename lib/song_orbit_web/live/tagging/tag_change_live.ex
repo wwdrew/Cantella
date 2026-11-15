@@ -46,6 +46,21 @@ defmodule SongOrbitWeb.Tagging.TagChangeLive do
     |> assign(:unwritten, Tagging.unwritten(tag_change_id: id))
   end
 
+  # Undo from a Release page's banner opens straight on its preview.
+  @impl true
+  def handle_params(%{"undo" => _}, _uri, %{assigns: %{change: %{status: :completed}}} = socket) do
+    %{current_scope: scope, change: change} = socket.assigns
+
+    if Authorization.can?(scope, :edit_library) do
+      {:ok, plan} = Revert.plan(scope, {:change, change.id}, {:undo, change.id})
+      {:noreply, assign(socket, :plan, plan)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
+
   @impl true
   def handle_info({:tag_change, _change}, socket),
     do: {:noreply, load(socket, socket.assigns.change.id)}
@@ -163,6 +178,6 @@ defmodule SongOrbitWeb.Tagging.TagChangeLive do
 
   defp field_order(field) do
     atom = String.to_existing_atom(field)
-    Enum.find_index(Tagging.release_fields() ++ Tagging.track_fields(), &(&1 == atom))
+    Enum.find_index(Tagging.fields(), &(&1 == atom))
   end
 end
