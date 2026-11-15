@@ -89,6 +89,7 @@ defmodule SongOrbit.Catalogue do
 
     remove_orphans!()
     Artwork.refresh_pending()
+    SongOrbit.Discogs.after_cataloguing()
     :ok
   end
 
@@ -626,7 +627,7 @@ defmodule SongOrbit.Catalogue do
       )
     end
 
-    :ok
+    SongOrbit.Discogs.remove_orphans!()
   end
 
   ## Reading

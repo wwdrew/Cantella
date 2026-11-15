@@ -17,6 +17,7 @@ defmodule SongOrbit.Application do
         {DNSCluster, query: Application.get_env(:song_orbit, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: SongOrbit.PubSub},
         SongOrbit.Media.Mutagen,
+        SongOrbit.Discogs.Pacer,
         {Oban, Application.fetch_env!(:song_orbit, Oban)}
       ] ++
         recovery(started_at) ++
@@ -33,7 +34,7 @@ defmodule SongOrbit.Application do
 
   # Jobs and Scans that were running when the app last stopped will never
   # finish; mark them failed so they can be retried. Then report Storage
-  # Roots the app can't use.
+  # Roots the app can't use, and connect to Discogs.
   defp recovery(started_at) do
     if Application.get_env(:song_orbit, :recover_interrupted_jobs, true) do
       [
@@ -44,6 +45,7 @@ defmodule SongOrbit.Application do
              SongOrbit.Library.fail_interrupted_scans(started_at)
              SongOrbit.Renaming.recover_interrupted(started_at)
              SongOrbit.Library.report_storage_access()
+             SongOrbit.Discogs.connect()
            end},
           id: :recover_interrupted
         )

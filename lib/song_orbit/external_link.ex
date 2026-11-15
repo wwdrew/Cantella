@@ -1,0 +1,30 @@
+defmodule SongOrbit.ExternalLink do
+  @moduledoc """
+  An External Link: a catalogue entry's entry in an external source, such
+  as Shining's artist page on Discogs. At most one is `:linked` per entry
+  and source. `:rejected` ones are remembered so nothing links them again;
+  a `:conflict` is a link the tags ask for while another is in place.
+  `:not_found` records an ID the source doesn't know.
+  """
+  use Ecto.Schema
+
+  @primary_key {:id, :binary_id, autogenerate: true}
+  @foreign_key_type :binary_id
+
+  @type t :: %__MODULE__{}
+
+  schema "external_links" do
+    field :subject_type, :string
+    field :subject_id, :binary_id
+    field :source, :string
+    field :external_id, :string
+    field :name, :string
+    field :status, Ecto.Enum, values: [:linked, :rejected, :conflict, :not_found]
+    # From tags, confirmed from Candidates, or added by hand; `:candidate`
+    # for a Candidate rejected with "None of these".
+    field :origin, Ecto.Enum, values: [:tags, :confirmed, :added, :candidate]
+    belongs_to :user, SongOrbit.Accounts.User
+
+    timestamps(type: :utc_datetime_usec)
+  end
+end

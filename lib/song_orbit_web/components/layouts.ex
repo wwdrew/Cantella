@@ -219,7 +219,15 @@ defmodule SongOrbitWeb.Layouts do
         </.nav_section>
 
         <.nav_section title="Configuration" class="mt-auto">
-          <.nav_item icon="hero-puzzle-piece">Integrations</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :manage_settings)}
+            id="nav-integrations"
+            icon="hero-puzzle-piece"
+            navigate={~p"/settings/integrations"}
+            active={@view == SongOrbitWeb.Settings.IntegrationsLive}
+          >
+            Integrations
+          </.nav_item>
           <.nav_item
             :if={can?(@current_scope, :manage_storage_roots)}
             id="nav-storage-roots"

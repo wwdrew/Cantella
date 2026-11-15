@@ -52,3 +52,8 @@ config :song_orbit, :storage_check, SongOrbit.GatedStorageCheck
 
 # Cheap password hashing keeps the suite fast.
 config :bcrypt_elixir, :log_rounds, 1
+
+# Discogs answers come from Req.Test stubs, without pacing.
+config :song_orbit, :discogs,
+  interval_ms: 0,
+  req_options: [plug: {Req.Test, SongOrbit.Discogs.Client}, retry: false]

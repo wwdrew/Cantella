@@ -115,6 +115,51 @@ defmodule SongOrbit.Catalogue.TagFields do
     |> Enum.reject(&(&1 == ""))
   end
 
+  @discogs_id_keys [
+    "discogs_release_id",
+    "txxx:discogs_release_id",
+    "----:com.apple.itunes:discogs_release_id",
+    "discogs",
+    "txxx:discogs",
+    "----:com.apple.itunes:discogs"
+  ]
+
+  @doc """
+  The Discogs release ID the tags give: a plain number in DISCOGS_RELEASE_ID
+  or DISCOGS, or a discogs.com release link in any URL tag (ID3 W*** frames,
+  or tags named like URL_DISCOGS_RELEASE_SITE). Free text, such as
+  Notes_Discogs, doesn't count.
+  """
+  @spec discogs_release_id(map()) :: String.t() | nil
+  def discogs_release_id(tags) do
+    tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+
+    with nil <- Enum.find_value(@discogs_id_keys, &plain_number(tags[&1])) do
+      Enum.find_value(tags, fn {key, values} ->
+        if url_key?(key), do: Enum.find_value(List.wrap(values), &discogs_release_link/1)
+      end)
+    end
+  end
+
+  defp plain_number([value | _]) when is_binary(value) do
+    value = String.trim(value)
+    if Regex.match?(~r/^0*[1-9]\d*$/, value), do: String.trim_leading(value, "0")
+  end
+
+  defp plain_number(_), do: nil
+
+  defp url_key?(key),
+    do: String.contains?(key, "url") or Regex.match?(~r/^w[a-z0-9]{3}(:|$)/, key)
+
+  defp discogs_release_link(value) when is_binary(value) do
+    case Regex.run(~r{discogs\.com/(?:[^/\s]+/)*release/(\d+)}, value) do
+      [_, id] -> id
+      nil -> nil
+    end
+  end
+
+  defp discogs_release_link(_), do: nil
+
   @doc """
   `fields` with edits applied, as Tag Changes name them (`:album`,
   `:track` as `{number, total}`, …), e.g. edits not yet written to a file.

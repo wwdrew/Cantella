@@ -15,6 +15,7 @@ defmodule SongOrbitWeb.OverviewLive do
     if connected?(socket) do
       Library.subscribe_scans()
       Activity.subscribe()
+      SongOrbit.Discogs.subscribe()
     end
 
     {:ok, socket |> assign(:page_title, "Overview") |> load()}
@@ -24,6 +25,7 @@ defmodule SongOrbitWeb.OverviewLive do
   @impl true
   def handle_info({:scan, _scan}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
+  def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(_progress, socket), do: {:noreply, socket}
 
   defp load(socket) do
@@ -41,6 +43,7 @@ defmodule SongOrbitWeb.OverviewLive do
       assign(socket,
         tagging: SongOrbit.Tagging.attention(),
         renames: SongOrbit.Renaming.attention(),
+        discogs: SongOrbit.Discogs.attention(scope),
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -177,6 +180,33 @@ defmodule SongOrbitWeb.OverviewLive do
                   do: ~p"/renames/#{hd(@renames.examples).id}",
                   else: ~p"/renames"
               }
+            />
+            <.attention
+              :if={@discogs.candidates.count > 0}
+              id="attention-discogs-candidates"
+              icon="hero-user-group"
+              count={@discogs.candidates.count}
+              title="Artists to link to Discogs"
+              detail={"Candidates wait for you to choose: #{names(@discogs.candidates)}."}
+              navigate={~p"/artists/#{hd(@discogs.candidates.examples).id}"}
+            />
+            <.attention
+              :if={@discogs.conflicts.count > 0}
+              id="attention-discogs-conflicts"
+              icon="hero-link"
+              count={@discogs.conflicts.count}
+              title="Discogs link conflicts"
+              detail="Tags name a different Discogs entry from the one linked."
+              navigate={subject_path(hd(@discogs.conflicts.examples))}
+            />
+            <.attention
+              :if={@discogs.failing}
+              id="attention-discogs-failing"
+              icon="hero-signal-slash"
+              count={1}
+              title="Discogs connection failing"
+              detail="Discogs refused the token or hasn't answered for over an hour."
+              navigate={~p"/settings/integrations"}
             />
             <.attention
               :if={@overview.no_snapshot > 0}
@@ -417,11 +447,21 @@ defmodule SongOrbitWeb.OverviewLive do
     o = assigns.overview
 
     t = assigns.tagging
+    d = assigns.discogs
 
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
-      assigns.scan_problems
+      assigns.scan_problems + d.candidates.count + d.conflicts.count +
+      if(d.failing, do: 1, else: 0)
   end
+
+  defp names(%{count: count, examples: examples}) do
+    names = Enum.map_join(examples, ", ", & &1.name)
+    if count > length(examples), do: "#{names} and #{count - length(examples)} more", else: names
+  end
+
+  defp subject_path(%{subject_type: "artist", subject_id: id}), do: ~p"/artists/#{id}"
+  defp subject_path(%{subject_type: "release", subject_id: id}), do: ~p"/releases/#{id}"
 
   defp percent(_part, 0), do: "0%"
   defp percent(part, whole), do: "#{round(part / whole * 100)}%"

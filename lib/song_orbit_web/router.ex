@@ -39,6 +39,7 @@ defmodule SongOrbitWeb.Router do
       live "/", OverviewLive
       live "/admin/users", Admin.UsersLive
       live "/settings/storage-roots", Settings.StorageRootsLive
+      live "/settings/integrations", Settings.IntegrationsLive
       live "/library/files", Library.AudioFilesLive
       live "/library/files/:id", Library.AudioFileLive
       live "/artists", Catalogue.ArtistsLive

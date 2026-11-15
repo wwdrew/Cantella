@@ -1,0 +1,39 @@
+defmodule SongOrbit.Discogs.Client do
+  @moduledoc """
+  Discogs API requests, one at a time through `Pacer`. Answers are the
+  decoded JSON, or why there isn't one: the token was `:refused`, Discogs
+  doesn't have it (`:not_found`), or it's `:unavailable` for now (rate
+  limited, down, or unreachable).
+  """
+
+  alias SongOrbit.Discogs.Pacer
+
+  @user_agent "SongOrbit/#{Mix.Project.config()[:version]} +https://github.com/wwdrew/SongOrbit"
+
+  @type error :: :refused | :not_found | :unavailable
+
+  @spec get(String.t(), String.t(), keyword) :: {:ok, map} | {:error, error}
+  def get(token, path, params \\ []) do
+    Pacer.wait()
+
+    [
+      base_url: "https://api.discogs.com",
+      url: path,
+      params: params,
+      headers: [
+        user_agent: @user_agent,
+        authorization: "Discogs token=#{token}"
+      ],
+      receive_timeout: 15_000
+    ]
+    |> Keyword.merge(Application.fetch_env!(:song_orbit, :discogs)[:req_options])
+    |> Req.request()
+    |> case do
+      {:ok, %Req.Response{status: 200, body: body}} when is_map(body) -> {:ok, body}
+      {:ok, %Req.Response{status: status}} when status in [401, 403] -> {:error, :refused}
+      {:ok, %Req.Response{status: 404}} -> {:error, :not_found}
+      {:ok, %Req.Response{}} -> {:error, :unavailable}
+      {:error, _exception} -> {:error, :unavailable}
+    end
+  end
+end
