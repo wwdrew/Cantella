@@ -19,11 +19,14 @@ config :song_orbit, SongOrbit.Repo,
 config :song_orbit, Oban,
   engine: Oban.Engines.Basic,
   repo: SongOrbit.Repo,
-  queues: [default: 10, scans: 2, inspect: 1, catalogue: 1, tags: 1],
+  queues: [default: 10, scans: 2, inspect: 1, catalogue: 1, tags: 1, discogs: 1],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
     {Oban.Plugins.Cron, crontab: [{"*/5 * * * *", SongOrbit.Library.RescanScheduler}]}
   ]
+
+# Discogs requests go one at a time, spaced to stay under its 60 a minute.
+config :song_orbit, :discogs, interval_ms: 1_100, req_options: []
 
 # The Python that runs the mutagen tag reader. `mix setup` creates .venv;
 # the release image sets SONGORBIT_PYTHON.

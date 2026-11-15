@@ -8,6 +8,12 @@ if data_dir = System.get_env("SONGORBIT_DATA_DIR") do
   config :song_orbit, :data_dir, data_dir
 end
 
+# The Discogs personal access token; without one, Discogs stays off.
+# Tests set their own.
+if config_env() != :test do
+  config :song_orbit, :discogs_token, System.get_env("DISCOGS_TOKEN")
+end
+
 # config/runtime.exs is executed for all environments, including
 # during releases. It is executed after compilation and before the
 # system starts, so it is typically used to load production configuration

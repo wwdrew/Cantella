@@ -21,6 +21,14 @@ _Avoid_: Master, album (when meaning a specific edition)
 **Discography**:
 Every Release Group an artist has published, as listed by an external source, whether or not the library holds it.
 
+**External Link**:
+An Artist, Release Group or Release's entry in an outside source, such as Shining's page on Discogs. It records where it came from: the tags, a confirmed Candidate, or added by hand. An unlinked one is remembered, so it's never linked again without someone choosing it.
+_Avoid_: Match, mapping
+
+**Candidate**:
+An entry in an outside source that might be the same Artist, waiting for an Editor to confirm it or choose "None of these". A Candidate is never linked by itself.
+_Avoid_: Suggestion, match
+
 **Completionist**:
 A User's choice to track every edition of a Release Group rather than just the Release Group. Set for the whole library, an artist or a Release Group; the most specific setting wins.
 
