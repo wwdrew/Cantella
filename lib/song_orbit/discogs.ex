@@ -37,16 +37,22 @@ defmodule SongOrbit.Discogs do
 
   @doc """
   At startup: forgets a refusal (the token may have changed), checks who
-  the token belongs to, and looks for anything new to link.
+  the token belongs to, and looks for anything new to link. Waits for
+  the next start while migrations are pending.
   """
   def connect do
-    if configured?() do
+    if configured?() and migrated?() do
       update_status(%{"refused" => false})
       queue(%{"task" => "identify"}, "Discogs · check the connection")
       queue_sweep()
     end
 
     :ok
+  end
+
+  # A server started before `mix ecto.migrate` would fail on missing tables.
+  defp migrated? do
+    Ecto.Migrator.migrations(Repo) |> Enum.all?(fn {status, _, _} -> status == :up end)
   end
 
   @doc """
@@ -159,7 +165,10 @@ defmodule SongOrbit.Discogs do
 
   def perform(%{"task" => "sweep"}), do: sweep()
   def perform(%{"task" => "link_release", "release_id" => id}), do: link_release(id)
-  def perform(%{"task" => "search", "search_id" => id}), do: search(id)
+
+  def perform(%{"task" => "search", "search_id" => id} = args),
+    do: search(id, args["asked"] == true)
+
   def perform(%{"task" => "name", "link_id" => id}), do: name_link(id)
 
   # Releases whose files carry a Discogs ID not yet looked at, then Artists
@@ -206,8 +215,14 @@ defmodule SongOrbit.Discogs do
     :ok
   end
 
-  defp queue_search(search, name),
-    do: queue(%{"task" => "search", "search_id" => search.id}, "Discogs · find #{name}", 1)
+  # `asked`: an Editor's Search again, which shows rejected entries too.
+  defp queue_search(search, name, asked \\ false),
+    do:
+      queue(
+        %{"task" => "search", "search_id" => search.id, "asked" => asked},
+        "Discogs · find #{name}",
+        1
+      )
 
   # Album artists, but not Various Artists, with no Discogs link or search.
   defp unsearched_artists do
@@ -323,21 +338,26 @@ defmodule SongOrbit.Discogs do
 
   ## Searching
 
-  defp search(search_id) do
+  # SongOrbit's own searches leave out what was rejected; a search an
+  # Editor asks for shows it too, listed last.
+  defp search(search_id, asked) do
     with %Search{} = search <- Repo.get(Search, search_id) |> Repo.preload(:artist),
          nil <- linked("artist", search.artist_id) do
       rejected = rejected_ids(search.artist_id)
 
       with {:ok, %{"results" => results}} <-
              request("/database/search", q: search.query, type: "artist", per_page: 10),
-           results = results |> Enum.reject(&("#{&1["id"]}" in rejected)) |> Enum.take(5),
-           {:ok, candidates} <- describe(results, search.artist) do
+           results =
+             results
+             |> Enum.reject(&(not asked and "#{&1["id"]}" in rejected))
+             |> Enum.take(5),
+           {:ok, candidates} <- describe(results, search) do
         Repo.transaction(fn ->
           Repo.delete_all(from c in Candidate, where: c.search_id == ^search.id)
 
           candidates
           |> Enum.with_index()
-          |> Enum.sort_by(fn {c, i} -> {-c.overlap, i} end)
+          |> Enum.sort_by(fn {c, i} -> {c.discogs_id in rejected, -c.overlap, i} end)
           |> Enum.with_index()
           |> Enum.each(fn {{c, _}, position} ->
             Repo.insert!(%{c | search_id: search.id, position: position})
@@ -361,39 +381,65 @@ defmodule SongOrbit.Discogs do
     end
   end
 
-  # Each result's profile, and how many of the Artist's Release titles its
-  # discography shares.
-  defp describe(results, artist) do
+  # Each result's profile, and how many of the Artist's Release titles it
+  # has. Titles are looked up once each, covering every result: Discogs
+  # names a release "Shining (2) - Blackjazz", so the credited name says
+  # which Shining it's by.
+  defp describe(results, search) do
     titles =
-      Repo.all(from r in Release, where: r.artist_id == ^artist.id, select: r.title)
-      |> Enum.map(&name_key/1)
-      |> Enum.uniq()
+      Repo.all(from r in Release, where: r.artist_id == ^search.artist_id, select: r.title)
+      |> Enum.uniq_by(&name_key/1)
 
-    Enum.reduce_while(results, {:ok, []}, fn result, {:ok, acc} ->
-      with {:ok, details} <- request("/artists/#{result["id"]}"),
-           {:ok, %{"releases" => releases}} <-
-             request("/artists/#{result["id"]}/releases", per_page: 100) do
-        theirs =
-          for r <- releases,
-              r["role"] in [nil, "Main"],
-              into: MapSet.new(),
-              do: name_key(r["title"])
+    with {:ok, credited} <- credited_titles(titles, search.query) do
+      Enum.reduce_while(results, {:ok, []}, fn result, {:ok, acc} ->
+        case request("/artists/#{result["id"]}") do
+          {:ok, details} ->
+            name = details["name"] || result["title"]
 
-        candidate = %Candidate{
-          discogs_id: "#{result["id"]}",
-          name: details["name"] || result["title"],
-          profile: profile(details["profile"]),
-          image_url: image(result["thumb"]) || image(result["cover_image"]),
-          overlap: Enum.count(titles, &MapSet.member?(theirs, &1))
-        }
+            candidate = %Candidate{
+              discogs_id: "#{result["id"]}",
+              name: name,
+              profile: profile(details["profile"]),
+              image_url: image(result["thumb"]) || image(result["cover_image"]),
+              overlap: Enum.count(titles, &MapSet.member?(credited, {key(name), name_key(&1)}))
+            }
 
-        {:cont, {:ok, acc ++ [candidate]}}
-      else
-        {:error, :not_found} -> {:cont, {:ok, acc}}
-        error -> {:halt, error}
+            {:cont, {:ok, acc ++ [candidate]}}
+
+          {:error, :not_found} ->
+            {:cont, {:ok, acc}}
+
+          error ->
+            {:halt, error}
+        end
+      end)
+    end
+  end
+
+  # {credited artist, title} for every Discogs release or master matching
+  # one of `titles` by an artist matching `query`.
+  defp credited_titles(titles, query) do
+    Enum.reduce_while(titles, {:ok, MapSet.new()}, fn title, {:ok, acc} ->
+      case request("/database/search", release_title: title, artist: query, per_page: 50) do
+        {:ok, %{"results" => results}} ->
+          found =
+            for %{"type" => type, "title" => full} <- results,
+                type in ["master", "release"],
+                [artist, title] <- [String.split(full, " - ", parts: 2)],
+                do: {key(artist), name_key(title)}
+
+          {:cont, {:ok, MapSet.union(acc, MapSet.new(found))}}
+
+        {:ok, _other} ->
+          {:cont, {:ok, acc}}
+
+        error ->
+          {:halt, error}
       end
     end)
   end
+
+  defp key(name), do: Catalogue.key(name)
 
   # Discogs markup: [a=Name] and [l=Label] keep their names; [a123] goes.
   defp profile(nil), do: nil
@@ -473,8 +519,31 @@ defmodule SongOrbit.Discogs do
   end
 
   @doc "An Artist's search and its Candidates, or nil when there's none."
-  def search_for(artist_id),
-    do: Repo.one(from s in Search, where: s.artist_id == ^artist_id, preload: :candidates)
+  def search_for(artist_id) do
+    with %Search{} = search <-
+           Repo.one(from s in Search, where: s.artist_id == ^artist_id, preload: :candidates),
+         do: mark_rejections(search)
+  end
+
+  # Why each Candidate was rejected before, if it was: :unlinked or
+  # :none_of_these.
+  defp mark_rejections(search) do
+    rejections =
+      Repo.all(
+        from l in ExternalLink,
+          where: ^subject("artist", search.artist_id),
+          where: l.status == :rejected,
+          select: {l.external_id, l.origin}
+      )
+      |> Map.new(fn {id, origin} ->
+        {id, if(origin == :candidate, do: :none_of_these, else: :unlinked)}
+      end)
+
+    %{
+      search
+      | candidates: Enum.map(search.candidates, &%{&1 | rejection: rejections[&1.discogs_id]})
+    }
+  end
 
   @doc "A Discogs page for a link."
   def url(%ExternalLink{subject_type: "artist", external_id: id}),
@@ -486,6 +555,57 @@ defmodule SongOrbit.Discogs do
   def url(%Candidate{discogs_id: id}), do: "https://www.discogs.com/artist/#{id}"
 
   @doc """
+  Every Artist with Candidates waiting, or being searched for, by name:
+  `%{artist, search, releases}`, with the search's Candidates and the
+  Artist's Release count.
+  """
+  def waiting(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      {:ok,
+       Repo.all(
+         from [s, a] in waiting_query(:with_searching),
+           select: %{
+             artist: a,
+             search: s,
+             releases:
+               subquery(
+                 from r in Release, where: r.artist_id == parent_as(:a).id, select: count()
+               )
+           }
+       )
+       |> Enum.map(&%{&1 | search: &1.search |> Repo.preload(:candidates) |> mark_rejections()})}
+    end
+  end
+
+  defp waiting_query(include \\ :waiting) do
+    waiting =
+      dynamic(
+        [s],
+        not is_nil(s.searched_at) and is_nil(s.dismissed_at) and
+          exists(from c in Candidate, where: c.search_id == parent_as(:s).id)
+      )
+
+    filter =
+      if include == :with_searching,
+        do: dynamic([s], ^waiting or is_nil(s.searched_at)),
+        else: waiting
+
+    from s in Search,
+      as: :s,
+      join: a in assoc(s, :artist),
+      as: :a,
+      where: ^filter,
+      where:
+        not exists(
+          from l in ExternalLink,
+            where:
+              l.subject_type == "artist" and l.subject_id == parent_as(:s).artist_id and
+                l.status == :linked
+        ),
+      order_by: a.name
+  end
+
+  @doc """
   What needs attention: Artists with Candidates waiting, links the tags
   ask for while another is in place, and (for Admins) a failing connection.
   """
@@ -493,25 +613,7 @@ defmodule SongOrbit.Discogs do
     can_edit = Authorization.can?(scope, :edit_library)
 
     waiting =
-      if can_edit,
-        do:
-          Repo.all(
-            from s in Search,
-              as: :s,
-              join: a in assoc(s, :artist),
-              where: not is_nil(s.searched_at) and is_nil(s.dismissed_at),
-              where: exists(from c in Candidate, where: c.search_id == parent_as(:s).id),
-              where:
-                not exists(
-                  from l in ExternalLink,
-                    where:
-                      l.subject_type == "artist" and l.subject_id == parent_as(:s).artist_id and
-                        l.status == :linked
-                ),
-              order_by: a.name,
-              select: a
-          ),
-        else: []
+      if can_edit, do: Repo.all(from [s, a] in waiting_query(), select: a), else: []
 
     conflicts =
       if can_edit,
@@ -582,7 +684,7 @@ defmodule SongOrbit.Discogs do
         |> Repo.insert_or_update!()
 
       Repo.delete_all(from c in Candidate, where: c.search_id == ^search.id)
-      queue_search(search, query)
+      queue_search(search, query, true)
       broadcast()
     else
       nil -> {:error, :not_found}

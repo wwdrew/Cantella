@@ -17,6 +17,9 @@ defmodule SongOrbit.Discogs.Candidate do
     field :image_url, :string
     field :overlap, :integer, default: 0
     field :position, :integer
+    # Set when this was rejected before (:unlinked or :none_of_these); an
+    # Editor's Search again still shows it.
+    field :rejection, :any, virtual: true
 
     timestamps(type: :utc_datetime_usec)
   end

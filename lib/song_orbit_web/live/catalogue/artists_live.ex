@@ -8,7 +8,10 @@ defmodule SongOrbitWeb.Catalogue.ArtistsLive do
   on_mount {SongOrbitWeb.UserAuth, {:require, :view_library}}
 
   @impl true
-  def mount(_params, _session, socket), do: {:ok, assign(socket, :page_title, "Artists")}
+  def mount(_params, _session, socket) do
+    %{candidates: %{count: waiting}} = SongOrbit.Discogs.attention(socket.assigns.current_scope)
+    {:ok, socket |> assign(:page_title, "Artists") |> assign(:discogs_waiting, waiting)}
+  end
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -25,6 +28,16 @@ defmodule SongOrbitWeb.Catalogue.ArtistsLive do
       <.header>
         Artists
         <:subtitle>{ngettext("1 Artist", "%{count} Artists", @total)}</:subtitle>
+        <:actions :if={@discogs_waiting > 0}>
+          <.link navigate={~p"/artists/discogs"} id="link-to-discogs" class="btn btn-sm">
+            <.icon name="hero-link" class="size-4" />
+            {ngettext(
+              "Link 1 Artist to Discogs",
+              "Link %{count} Artists to Discogs",
+              @discogs_waiting
+            )}
+          </.link>
+        </:actions>
       </.header>
 
       <p :if={@total == 0} id="artists-empty" class="text-sm text-base-content/70">

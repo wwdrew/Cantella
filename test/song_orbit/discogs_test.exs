@@ -190,19 +190,24 @@ defmodule SongOrbit.DiscogsTest do
       assert %{candidates: %{count: 0}} = Discogs.attention(editor)
     end
 
-    test "None of these rejects them for good, even when searching again", %{
-      editor: editor,
-      shining: shining
-    } do
+    test "None of these is remembered: SongOrbit won't suggest them, but Search again shows them",
+         %{editor: editor, shining: shining} do
       :ok = Discogs.dismiss(editor, shining.id)
       assert %{candidates: %{count: 0}} = Discogs.attention(editor)
 
+      # SongOrbit's own search leaves them out.
+      Discogs.perform(%{"task" => "search", "search_id" => Discogs.search_for(shining.id).id})
+      assert Discogs.search_for(shining.id).candidates == []
+
+      # An Editor's Search again shows them, marked.
       :ok = Discogs.search_again(editor, shining.id, "Shining")
       drain()
-      assert Discogs.search_for(shining.id).candidates == []
+
+      assert [%{rejection: :none_of_these}, %{rejection: :none_of_these}] =
+               Discogs.search_for(shining.id).candidates
     end
 
-    test "a pasted link is named from Discogs, and unlinking is remembered", %{
+    test "a pasted link is named from Discogs; unlinked, it can be chosen again", %{
       editor: editor,
       shining: shining
     } do
@@ -223,9 +228,18 @@ defmodule SongOrbit.DiscogsTest do
       :ok = Discogs.unlink(editor, link.id)
       assert Discogs.linked("artist", shining.id) == nil
 
+      # Searching again shows it, marked and last, and it can be chosen again.
+      :ok = Discogs.dismiss(editor, shining.id)
       :ok = Discogs.search_again(editor, shining.id, nil)
       drain()
-      refute "272635" in Enum.map(Discogs.search_for(shining.id).candidates, & &1.discogs_id)
+
+      # Both were rejected, so they keep the overlap order.
+      assert [again, %{name: "Shining", rejection: :none_of_these}] =
+               Discogs.search_for(shining.id).candidates
+
+      assert %{discogs_id: "272635", rejection: :unlinked} = again
+      {:ok, _} = Discogs.confirm(editor, again.id)
+      assert %{external_id: "272635", origin: :confirmed} = Discogs.linked("artist", shining.id)
     end
 
     test "Viewers can't change links", %{shining: shining} do
