@@ -156,8 +156,17 @@ defmodule SongOrbit.Discogs do
   # Linking from tags goes before searches, so an Artist the tags link is
   # never searched for.
   @doc false
-  def queue(args, label, priority \\ 0) do
-    {:ok, _} = args |> Worker.new(meta: %{label: label}, priority: priority) |> Oban.insert()
+  def queue(args, label, priority \\ 0, opts \\ []) do
+    unique =
+      if opts[:unique],
+        do: [
+          unique: [period: :infinity, states: [:available, :scheduled, :executing, :retryable]]
+        ],
+        else: []
+
+    {:ok, _} =
+      args |> Worker.new([meta: %{label: label}, priority: priority] ++ unique) |> Oban.insert()
+
     :ok
   end
 
@@ -229,6 +238,16 @@ defmodule SongOrbit.Discogs do
       queue_search(search, search.artist.name)
     end
 
+    # Release links from before SongOrbit kept what Discogs says of them.
+    for link <-
+          Repo.all(
+            from l in ExternalLink,
+              where: l.subject_type == "release" and l.source == @source and l.status == :linked,
+              where: not fragment("? \\? 'facts'", l.details)
+          ),
+        do:
+          queue(%{"task" => "release_details", "link_id" => link.id}, "Discogs · read a release")
+
     # A Master ID alone doesn't say which edition.
     Editions.queue_unsearched(for {id, ids} <- tagged, Enum.any?(ids), do: id)
     :ok
@@ -293,7 +312,8 @@ defmodule SongOrbit.Discogs do
       case request("/releases/#{id}") do
         {:ok, discogs} ->
           from_tags("release", release.id, id, discogs["title"], %{
-            "master_id" => discogs["master_id"]
+            "master_id" => discogs["master_id"],
+            "facts" => facts(discogs)
           })
 
           link_credited_artist(release.artist, discogs["artists"] || [])
@@ -310,6 +330,40 @@ defmodule SongOrbit.Discogs do
       _ -> :ok
     end
   end
+
+  @doc false
+  # What a Discogs release says of a Release, as standard tags hold it:
+  # its first label and catalogue number, barcode, media, country code and
+  # Master. Unknown values are left out.
+  def facts(release) do
+    label = List.first(release["labels"] || []) || %{}
+
+    barcode =
+      for(
+        %{"type" => "Barcode", "value" => value} <- release["identifiers"] || [],
+        digits = String.replace(value, ~r/\D/, ""),
+        String.length(digits) in 8..14,
+        do: digits
+      )
+      |> List.first()
+
+    %{
+      "label" => label["name"] && String.replace(label["name"], ~r/\s*\(\d+\)$/, ""),
+      "catalog_number" =>
+        if(String.downcase(label["catno"] || "none") != "none", do: label["catno"]),
+      "barcode" => barcode,
+      "media" => media_tag(List.first(release["formats"] || [])),
+      "country" => SongOrbit.Countries.code(release["country"]),
+      "master_id" => if(release["master_id"] not in [nil, 0], do: "#{release["master_id"]}")
+    }
+    |> Map.reject(fn {_field, value} -> value in [nil, ""] end)
+  end
+
+  # Discogs format names as Picard writes MEDIA.
+  defp media_tag(%{"name" => "File"}), do: "Digital Media"
+  defp media_tag(%{"name" => "CDr"}), do: "CD-R"
+  defp media_tag(%{"name" => name}) when is_binary(name), do: name
+  defp media_tag(_format), do: nil
 
   @doc false
   # Links the Release's Artist to the Discogs release's credited artist of
@@ -826,7 +880,11 @@ defmodule SongOrbit.Discogs do
           link
           |> Ecto.Changeset.change(
             name: link.name || discogs["title"],
-            details: Map.put(link.details, "master_id", discogs["master_id"])
+            details:
+              Map.merge(link.details, %{
+                "master_id" => discogs["master_id"],
+                "facts" => facts(discogs)
+              })
           )
           |> Repo.update!()
 

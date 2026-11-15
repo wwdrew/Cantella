@@ -26,6 +26,7 @@ defmodule SongOrbit.Catalogue.Release do
     # What the tags say about its Release Group.
     field :release_group_mbid, Ecto.UUID
     field :discogs_master_id, :string
+    field :discogs_release_id, :string
     field :grouping_key, :string
     field :artwork_hash, :string
     field :artwork_checked_at, :utc_datetime

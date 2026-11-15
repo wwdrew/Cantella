@@ -58,7 +58,13 @@ defmodule SongOrbit.DiscogsFixtures do
       "title" => "Blackjazz",
       "master_id" => 227_594,
       "formats" => [%{"name" => "CD", "qty" => "1", "descriptions" => ["Album"]}],
-      "artists" => [%{"id" => 272_635, "name" => "Shining (2)", "anv" => ""}]
+      "artists" => [%{"id" => 272_635, "name" => "Shining (2)", "anv" => ""}],
+      "labels" => [%{"name" => "Indie Recordings", "catno" => "INDIE045CD"}],
+      "country" => "Norway",
+      "identifiers" => [
+        %{"type" => "Barcode", "value" => "7 090014 381281"},
+        %{"type" => "Matrix / Runout", "value" => "INDIE045CD 01"}
+      ]
     })
   end
 
@@ -96,6 +102,18 @@ defmodule SongOrbit.DiscogsFixtures do
       "artists" => [%{"id" => 9, "name" => "KMFDM"}],
       "labels" => [%{"name" => "KMFDM Records", "catno" => "KMFDM004"}],
       "formats" => [%{"name" => "File", "descriptions" => ["FLAC"]}],
+      "identifiers" => [],
+      "tracklist" => [%{"type_" => "track"}, %{"type_" => "track"}]
+    },
+    # A web edition of Blackjazz, under its Master.
+    "30010" => %{
+      "title" => "Blackjazz",
+      "year" => 2024,
+      "country" => "Norway",
+      "master_id" => 227_594,
+      "artists" => [%{"id" => 272_635, "name" => "Shining (2)"}],
+      "labels" => [%{"name" => "Indie Recordings", "catno" => "none"}],
+      "formats" => [%{"name" => "File", "descriptions" => ["FLAC", "Album"]}],
       "identifiers" => [],
       "tracklist" => [%{"type_" => "track"}, %{"type_" => "track"}]
     },
