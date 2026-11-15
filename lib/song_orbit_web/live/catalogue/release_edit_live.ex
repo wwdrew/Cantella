@@ -1,7 +1,9 @@
 defmodule SongOrbitWeb.Catalogue.ReleaseEditLive do
   @moduledoc """
   Editing a Release's tags (ADR-0009): the form, then a preview of what
-  each file will get, then approval, which queues writing.
+  each file will get, then approval, which queues writing. Opened with
+  `?use=label,country`, it goes straight to the preview of accepting those
+  Suggested values.
   """
   use SongOrbitWeb, :live_view
 
@@ -31,6 +33,24 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditLive do
          |> push_navigate(to: ~p"/releases")}
     end
   end
+
+  @impl true
+  def handle_params(%{"use" => use}, _uri, socket) do
+    %{current_scope: scope, editor: editor} = socket.assigns
+    wanted = String.split(use, ",")
+    fields = Enum.filter(SongOrbit.Suggestions.fields(), &(to_string(&1) in wanted))
+
+    case SongOrbit.Suggestions.edits(editor.release, fields) do
+      edits when edits == %{} ->
+        {:noreply, put_flash(socket, :error, "Those suggestions no longer apply.")}
+
+      edits ->
+        {:ok, plan} = Tagging.plan(scope, editor.release, %{release: edits, tracks: %{}})
+        {:noreply, assign(socket, :plan, plan)}
+    end
+  end
+
+  def handle_params(_params, _uri, socket), do: {:noreply, socket}
 
   @impl true
   def handle_event("change", %{"release" => release, "tracks" => tracks}, socket) do

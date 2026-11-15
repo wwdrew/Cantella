@@ -4,6 +4,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.CatalogueComponents
   import SongOrbitWeb.TaggingComponents
   import SongOrbitWeb.DiscogsComponents
+  import SongOrbitWeb.SuggestionComponents
 
   alias SongOrbit.{Authorization, Catalogue, Discogs, Renaming, Tagging}
   alias SongOrbit.Catalogue.Grouping
@@ -44,6 +45,13 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id)
 
     {:noreply, socket |> put_flash(:info, message) |> load(release)}
+  end
+
+  def handle_event("suggestions-" <> _ = event, params, socket) do
+    case handle_suggestion_event(event, params, socket.assigns.current_scope) do
+      {:navigate, path} -> {:noreply, push_navigate(socket, to: path)}
+      {kind, message} -> {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+    end
   end
 
   def handle_event("discogs-" <> _ = event, params, socket) do
@@ -88,7 +96,8 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
 
-  def handle_info({:release_groups, :changed}, socket), do: {:noreply, load_grouping(socket)}
+  def handle_info({:release_groups, :changed}, socket),
+    do: {:noreply, socket |> load_grouping() |> load_discogs()}
 
   # A Rename moves files, which changes the Copies' folders.
   def handle_info({:rename, _rename}, socket) do
@@ -172,7 +181,16 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       discogs_link: Discogs.linked("release", id),
       discogs_conflict: Discogs.conflict("release", id),
       discogs_unlinked: Discogs.unlinked_tag_id(id),
-      edition_search: Discogs.Editions.search_for(id)
+      edition_search: Discogs.Editions.search_for(id),
+      suggestions:
+        case Repo.get(SongOrbit.Catalogue.Release, id) do
+          nil -> []
+          release -> SongOrbit.Suggestions.for_release(release)
+        end,
+      grouping_suggestions:
+        Enum.filter(SongOrbit.Suggestions.grouping(), fn %{releases: {a, b}} ->
+          id in [a.id, b.id]
+        end)
     )
   end
 
@@ -264,6 +282,19 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         <.icon name="hero-link-slash" class="size-4" />
         Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
       </p>
+      <%= if Authorization.can?(@current_scope, :edit_library) do %>
+        <.grouping_suggestion
+          :for={pair <- @grouping_suggestions}
+          id={"grouping-suggestion-#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"}
+          pair={pair}
+        />
+        <.suggested_values
+          :if={@suggestions != []}
+          id="suggested"
+          release={@release}
+          suggestions={@suggestions}
+        />
+      <% end %>
       <.edition_picker
         :if={
           !@discogs_link and @discogs_configured and
