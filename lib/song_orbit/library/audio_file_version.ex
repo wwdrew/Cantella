@@ -10,6 +10,8 @@ defmodule SongOrbit.Library.AudioFileVersion do
     * `:missing` / `:found` - a Scan stopped or started finding it again
     * `:tags_written` - SongOrbit wrote a Tag Change to it; carries the new
       Tag Snapshot and `%{"tag_change_id" => id}`
+    * `:renamed` - SongOrbit renamed it to its Naming Pattern;
+      `%{"from" => old path, "rename_id" => id}`
   """
   use Ecto.Schema
 
@@ -26,7 +28,8 @@ defmodule SongOrbit.Library.AudioFileVersion do
     :audio_reviewed,
     :missing,
     :found,
-    :tags_written
+    :tags_written,
+    :renamed
   ]
 
   schema "audio_file_versions" do

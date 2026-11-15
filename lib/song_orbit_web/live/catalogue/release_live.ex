@@ -4,7 +4,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.CatalogueComponents
   import SongOrbitWeb.TaggingComponents
 
-  alias SongOrbit.{Authorization, Catalogue, Tagging}
+  alias SongOrbit.{Authorization, Catalogue, Renaming, Tagging}
   alias SongOrbit.Tagging.Move
   alias SongOrbit.Library.FileType
   alias SongOrbitWeb.Format
@@ -15,7 +15,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   def mount(%{"id" => id}, _session, socket) do
     case Catalogue.get_release(socket.assigns.current_scope, id) do
       {:ok, release} ->
-        if connected?(socket), do: Tagging.subscribe(release.id)
+        if connected?(socket) do
+          Tagging.subscribe(release.id)
+          Renaming.subscribe(release.id)
+        end
+
         {:ok, socket |> assign(:page_title, release.title) |> load(release)}
 
       {:error, _} ->
@@ -37,8 +41,16 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     {:noreply, socket |> put_flash(:info, message) |> load(release)}
   end
 
-  # Tags being written change the files, and then the catalogue.
+  # A Rename moves files, which changes the Copies' folders.
   @impl true
+  def handle_info({:rename, _rename}, socket) do
+    case Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id) do
+      {:ok, release} -> {:noreply, load(socket, release)}
+      {:error, _} -> {:noreply, socket}
+    end
+  end
+
+  # Tags being written change the files, and then the catalogue.
   def handle_info({:tag_change, change}, socket) do
     case Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id) do
       {:ok, release} ->
@@ -66,6 +78,8 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:discs, Enum.group_by(release.tracks, & &1.disc_number) |> Enum.sort())
     |> assign(:change, recent(Tagging.latest_change(release.id)))
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
+    |> assign(:rename, recent(Renaming.latest(release.id)))
+    |> assign(:mismatched, Renaming.mismatched(release))
   end
 
   @impl true
@@ -125,15 +139,40 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           >
             <.icon name="hero-arrows-right-left" class="size-4" /> Move tracks…
           </.link>
+          <.link
+            :if={Authorization.can?(@current_scope, :edit_library)}
+            navigate={~p"/releases/#{@release.id}/rename"}
+            id="rename-files"
+            class="btn btn-sm btn-ghost mt-2"
+          >
+            <.icon name="hero-folder-arrow-down" class="size-4" /> Rename files…
+          </.link>
         </div>
       </div>
 
       <.change_status :if={@change} change={@change} />
+      <.rename_status :if={@rename} rename={@rename} />
       <.unwritten_changes
         id="unwritten-changes"
         unwritten={@unwritten}
         can_edit={Authorization.can?(@current_scope, :edit_library)}
       />
+
+      <p :if={@mismatched > 0} id="naming-note" class="text-sm text-base-content/60">
+        <.icon name="hero-document-text" class="size-4" />
+        {ngettext(
+          "1 file name doesn't match your Naming Pattern",
+          "%{count} file names don't match your Naming Pattern",
+          @mismatched
+        )}
+        <.link
+          :if={Authorization.can?(@current_scope, :edit_library)}
+          navigate={~p"/releases/#{@release.id}/rename"}
+          class="link"
+        >
+          · Rename files…
+        </.link>
+      </p>
 
       <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
         <li
@@ -260,6 +299,71 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       <% end %>
     </div>
     """
+  end
+
+  attr :rename, :map, required: true
+
+  # The latest Rename: live while it runs, then its outcome. Counts are of
+  # Audio Files; the other files that followed are mentioned after.
+  defp rename_status(assigns) do
+    counts =
+      assigns.rename.files |> Enum.filter(& &1.audio_file_id) |> Enum.frequencies_by(& &1.status)
+
+    assigns = assign(assigns, :counts, counts)
+
+    ~H"""
+    <div
+      id="rename-status"
+      data-status={@rename.status}
+      class={[
+        "alert text-sm",
+        @rename.status == :interrupted && "alert-warning",
+        @rename.status == :completed && "alert-success"
+      ]}
+    >
+      <%= cond do %>
+        <% @rename.status in [:pending, :running] -> %>
+          <span class="loading loading-spinner loading-sm"></span>
+          <span>
+            Renaming files: {@counts[:renamed] || 0} of {(@counts[:renamed] || 0) +
+              (@counts[:pending] || 0)}…
+          </span>
+        <% @rename.status == :interrupted -> %>
+          <.icon name="hero-exclamation-triangle" class="size-5" />
+          <.link navigate={~p"/renames/#{@rename.id}"} class="btn btn-xs order-last">See it</.link>
+          <span>Renaming was interrupted part way ({@rename.summary}).</span>
+        <% true -> %>
+          <.icon name="hero-check-circle" class="size-5" />
+          <.link
+            :if={@rename.kind == :rename and (@counts[:renamed] || 0) > 0}
+            id="undo-rename"
+            navigate={~p"/renames/#{@rename.id}?undo=1"}
+            class="btn btn-xs order-last"
+          >
+            Undo
+          </.link>
+          <.link navigate={~p"/renames/#{@rename.id}"} class="hover:underline">
+            {rename_outcome(@rename)}
+          </.link>
+      <% end %>
+    </div>
+    """
+  end
+
+  defp rename_outcome(rename) do
+    audio = Enum.filter(rename.files, & &1.audio_file_id)
+    renamed = Enum.count(audio, &(&1.status == :renamed))
+    others = Enum.count(rename.files, &(is_nil(&1.audio_file_id) and &1.status == :renamed))
+    left = Enum.count(rename.files, &(&1.status in [:skipped, :failed]))
+
+    [
+      "#{if rename.kind == :undo, do: "Put back", else: "Renamed"} #{ngettext("1 file", "%{count} files", renamed)}",
+      others > 0 && ", with #{ngettext("1 other file", "%{count} other files", others)}",
+      left > 0 && "; #{ngettext("1 left where it was", "%{count} left where they were", left)}",
+      "."
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join()
   end
 
   # A Move's files may have left this Release, so it's undone from its own page.

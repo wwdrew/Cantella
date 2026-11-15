@@ -42,6 +42,7 @@ defmodule SongOrbit.Application do
            fn ->
              SongOrbit.Activity.recover_interrupted(started_at)
              SongOrbit.Library.fail_interrupted_scans(started_at)
+             SongOrbit.Renaming.recover_interrupted(started_at)
              SongOrbit.Library.report_storage_access()
            end},
           id: :recover_interrupted
