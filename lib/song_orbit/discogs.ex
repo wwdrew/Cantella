@@ -2,9 +2,11 @@ defmodule SongOrbit.Discogs do
   @moduledoc """
   Discogs, connected with the `DISCOGS_TOKEN` personal access token
   (ADR-0008). Links Releases and their Artists from Discogs release IDs in
-  tags, and finds Candidates for the other Artists for an Editor to
-  confirm. Nothing is linked from a search alone, a link never replaces
-  another by itself, and a rejected link is never made again by itself.
+  tags, finds the other Releases' editions from their Edition details
+  (`Editions`), and finds Candidates for the other Artists for an Editor
+  to confirm. An Artist is never linked from a search alone, a link never
+  replaces another by itself, and a rejected link is never made again by
+  itself.
 
   All requests go through the one `:discogs` queue (`Worker`), paced by
   `Pacer`. Changes are broadcast on the `"discogs"` topic.
@@ -15,7 +17,7 @@ defmodule SongOrbit.Discogs do
   alias SongOrbit.{Authorization, Catalogue, ExternalLink, Repo, Settings}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.{Artist, Release, TagFields, Track}
-  alias SongOrbit.Discogs.{Candidate, Checklist, Client, Search, Worker}
+  alias SongOrbit.Discogs.{Candidate, Checklist, Client, Editions, Search, Worker}
   alias SongOrbit.Library.AudioFile
 
   @pubsub SongOrbit.PubSub
@@ -174,6 +176,11 @@ defmodule SongOrbit.Discogs do
     do: search(id, args["asked"] == true)
 
   def perform(%{"task" => "name", "link_id" => id}), do: name_link(id)
+
+  def perform(%{"task" => "match_edition", "release_id" => id} = args),
+    do: Editions.perform(id, args["asked"] == true)
+
+  def perform(%{"task" => "release_details", "link_id" => id}), do: release_details(id)
   def perform(%{"task" => "discography", "artist_id" => id}), do: Checklist.refresh(id)
 
   def perform(%{"task" => "refresh_due"}) do
@@ -182,7 +189,7 @@ defmodule SongOrbit.Discogs do
   end
 
   # Releases whose files carry a Discogs ID not yet looked at, then Artists
-  # never searched for.
+  # never searched for, then the editions of the other Releases.
   defp sweep do
     tagged =
       Repo.all(
@@ -222,6 +229,8 @@ defmodule SongOrbit.Discogs do
       queue_search(search, search.artist.name)
     end
 
+    # A Master ID alone doesn't say which edition.
+    Editions.queue_unsearched(for {id, ids} <- tagged, Enum.any?(ids), do: id)
     :ok
   end
 
@@ -302,10 +311,13 @@ defmodule SongOrbit.Discogs do
     end
   end
 
-  defp link_credited_artist(nil, _credits), do: :ok
-  defp link_credited_artist(%Artist{musicbrainz_id: @various_artists_mbid}, _credits), do: :ok
+  @doc false
+  # Links the Release's Artist to the Discogs release's credited artist of
+  # the same name, unless that was already looked at.
+  def link_credited_artist(nil, _credits), do: :ok
+  def link_credited_artist(%Artist{musicbrainz_id: @various_artists_mbid}, _credits), do: :ok
 
-  defp link_credited_artist(artist, credits) do
+  def link_credited_artist(artist, credits) do
     case Enum.find(credits, &(name_key(&1["name"]) == name_key(artist.name))) do
       %{"id" => id, "name" => name} ->
         unless Repo.get_by(ExternalLink, subject("artist", artist.id) ++ [external_id: "#{id}"]),
@@ -571,6 +583,9 @@ defmodule SongOrbit.Discogs do
 
   def url(%Candidate{discogs_id: id}), do: "https://www.discogs.com/artist/#{id}"
 
+  def url(%SongOrbit.Discogs.EditionCandidate{discogs_id: id}),
+    do: "https://www.discogs.com/release/#{id}"
+
   @doc """
   Every Artist with Candidates waiting, or being searched for, by name:
   `%{artist, search, releases}`, with the search's Candidates and the
@@ -623,8 +638,9 @@ defmodule SongOrbit.Discogs do
   end
 
   @doc """
-  What needs attention: Artists with Candidates waiting, links the tags
-  ask for while another is in place, and (for Admins) a failing connection.
+  What needs attention: Artists with Candidates waiting, Releases whose
+  edition waits for an Editor, links the tags ask for while another is in
+  place, and (for Admins) a failing connection.
   """
   def attention(scope) do
     can_edit = Authorization.can?(scope, :edit_library)
@@ -638,8 +654,11 @@ defmodule SongOrbit.Discogs do
           Repo.all(from l in ExternalLink, where: l.status == :conflict, order_by: l.inserted_at),
         else: []
 
+    editions = if can_edit, do: Editions.attention(), else: []
+
     %{
       candidates: %{count: length(waiting), examples: Enum.take(waiting, 3)},
+      editions: %{count: length(editions), examples: Enum.take(editions, 3)},
       conflicts: %{count: length(conflicts), examples: Enum.take(conflicts, 3)},
       failing: Authorization.can?(scope, :manage_settings) and failing?()
     }
@@ -755,6 +774,78 @@ defmodule SongOrbit.Discogs do
     end
   end
 
+  @doc """
+  Links a Release to a pasted Discogs release link, such as
+  `https://www.discogs.com/release/2131338-Shining-Blackjazz`.
+  """
+  def add_release_link(%Scope{} = scope, release_id, text) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         :ok <- connected(),
+         [_, id] <- Regex.run(~r{discogs\.com/(?:[^/\s]+/)*release/(\d+)}, text || "") do
+      link_release_by_user(scope, release_id, id, nil, :added)
+    else
+      nil -> {:error, "That isn't a Discogs release link."}
+      error -> error
+    end
+  end
+
+  @doc false
+  # An Editor's link of a Release: its title, Master and Artist come after,
+  # from the release itself.
+  def link_release_by_user(scope, release_id, id, name, origin) do
+    if linked("release", release_id) do
+      {:error, "This Release is already linked."}
+    else
+      link =
+        case Repo.get_by(ExternalLink, subject("release", release_id) ++ [external_id: id]) do
+          nil ->
+            insert_link!("release", release_id, id, name, :linked, origin, scope.user.id)
+
+          link ->
+            link
+            |> Ecto.Changeset.change(
+              status: :linked,
+              origin: origin,
+              user_id: scope.user.id,
+              name: name || link.name
+            )
+            |> Repo.update!()
+        end
+
+      queue(%{"task" => "release_details", "link_id" => link.id}, "Discogs · read a release")
+      broadcast()
+      {:ok, link}
+    end
+  end
+
+  defp release_details(link_id) do
+    with %ExternalLink{status: :linked, subject_type: "release"} = link <-
+           Repo.get(ExternalLink, link_id) do
+      case request("/releases/#{link.external_id}") do
+        {:ok, discogs} ->
+          link
+          |> Ecto.Changeset.change(
+            name: link.name || discogs["title"],
+            details: Map.put(link.details, "master_id", discogs["master_id"])
+          )
+          |> Repo.update!()
+
+          release = Repo.get(Release, link.subject_id) |> Repo.preload(:artist)
+          if release, do: link_credited_artist(release.artist, discogs["artists"] || [])
+          broadcast()
+
+        {:error, :not_found} ->
+          link |> Ecto.Changeset.change(status: :not_found) |> Repo.update!()
+          broadcast()
+
+        error ->
+          error
+      end
+    else
+      _ -> :ok
+    end
+  end
+
   @doc "Unlinks; the link is remembered as rejected, so nothing makes it again."
   def unlink(%Scope{} = scope, link_id) do
     with :ok <- Authorization.authorize(scope, :edit_library),
@@ -800,7 +891,8 @@ defmodule SongOrbit.Discogs do
     end
   end
 
-  defp reject_or_insert!(type, subject_id, id, name, scope) do
+  @doc false
+  def reject_or_insert!(type, subject_id, id, name, scope) do
     case Repo.get_by(ExternalLink, subject(type, subject_id) ++ [external_id: id]) do
       nil -> insert_link!(type, subject_id, id, name, :rejected, :candidate, scope.user.id)
       %ExternalLink{status: :linked} = link -> link

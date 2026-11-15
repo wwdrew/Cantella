@@ -5,7 +5,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
   import SongOrbitWeb.CatalogueComponents, only: [cover_grid: 1, release_card: 1]
 
   alias SongOrbit.Discogs
-  alias SongOrbit.Discogs.Checklist
+  alias SongOrbit.Discogs.{Checklist, Editions}
   alias SongOrbitWeb.Format
 
   attr :link, :any, required: true, doc: "the linked ExternalLink"
@@ -214,6 +214,162 @@ defmodule SongOrbitWeb.DiscogsComponents do
     """
   end
 
+  attr :id, :string, required: true
+  attr :release, :any, required: true
+  attr :search, :any, required: true, doc: "the Release's EditionSearch, or nil"
+  attr :title, :boolean, default: true, doc: "ask which edition this is"
+
+  @doc """
+  A Release's edition Candidates, each with the Edition details it agrees
+  and disagrees with, plus None of these, Search again and paste a link.
+  """
+  def edition_picker(assigns) do
+    ~H"""
+    <section id={@id} class="space-y-3 rounded-box border border-base-300 p-4">
+      <h2 :if={@title} class="text-sm font-semibold">Which edition is this on Discogs?</h2>
+      <h2 :if={!@title} class="font-semibold">
+        <.link navigate={~p"/releases/#{@release.id}"} class="hover:underline">
+          {@release.title}
+        </.link>
+        <span class="text-xs font-normal text-base-content/60">
+          · {(@release.artist && @release.artist.name) || "Unknown artist"} · {SongOrbitWeb.CatalogueComponents.edition_line(
+            @release
+          )}
+        </span>
+      </h2>
+
+      <p
+        :if={@search && is_nil(@search.searched_at)}
+        id={"#{@id}-searching"}
+        class="text-sm text-base-content/60"
+      >
+        <span class="loading loading-spinner loading-xs" /> Looking on Discogs…
+      </p>
+
+      <p
+        :if={@search && @search.searched_at && (@search.candidates == [] or @search.dismissed_at)}
+        id={"#{@id}-none"}
+        class="text-sm text-base-content/60"
+      >
+        {if @search.dismissed_at,
+          do: "None of the suggestions were right.",
+          else: "Discogs found nothing for this edition."} Search again or paste a link.
+      </p>
+
+      <ul
+        :if={@search && @search.searched_at && !@search.dismissed_at && @search.candidates != []}
+        class="space-y-2"
+      >
+        <li
+          :for={candidate <- @search.candidates}
+          id={"edition-candidate-#{candidate.id}"}
+          class="flex items-start gap-3"
+        >
+          <img
+            :if={candidate.thumb}
+            src={candidate.thumb}
+            alt=""
+            class="size-12 shrink-0 rounded object-cover"
+            referrerpolicy="no-referrer"
+          />
+          <div :if={!candidate.thumb} class="size-12 shrink-0 rounded bg-base-200" />
+          <div class="min-w-0 flex-1 text-sm">
+            <p>
+              <a href={Discogs.url(candidate)} target="_blank" rel="noopener" class="link font-medium">
+                {candidate.title}
+              </a>
+              <span class="text-xs text-base-content/70">· {candidate_line(candidate)}</span>
+            </p>
+            <p class="flex flex-wrap gap-1 pt-0.5">
+              <span
+                :for={field <- candidate.agrees}
+                class="badge badge-xs badge-success badge-outline"
+                data-agrees={field}
+              >
+                {detail_label(field)} agrees
+              </span>
+              <span
+                :for={field <- candidate.disagrees}
+                class="badge badge-xs badge-warning badge-outline"
+                data-disagrees={field}
+              >
+                {detail_label(field)} differs
+              </span>
+            </p>
+            <p
+              :if={candidate.rejection}
+              id={"edition-candidate-#{candidate.id}-rejected"}
+              class="text-xs text-warning"
+            >
+              {if candidate.rejection == :unlinked,
+                do: "You unlinked this before.",
+                else: "You chose None of these for this before."}
+            </p>
+          </div>
+          <button phx-click="discogs-edition-choose" phx-value-id={candidate.id} class="btn btn-sm">
+            This one
+          </button>
+        </li>
+      </ul>
+
+      <div class="flex flex-wrap gap-3">
+        <button
+          :if={@search && @search.searched_at && !@search.dismissed_at && @search.candidates != []}
+          id={"#{@id}-dismiss"}
+          phx-click="discogs-edition-dismiss"
+          phx-value-release={@release.id}
+          class="btn btn-sm btn-ghost"
+        >
+          None of these
+        </button>
+        <button
+          id={"#{@id}-search"}
+          phx-click="discogs-edition-search"
+          phx-value-release={@release.id}
+          class="btn btn-sm btn-ghost"
+        >
+          Search again
+        </button>
+        <form id={"#{@id}-add-form"} phx-submit="discogs-release-add" class="join">
+          <input type="hidden" name="release" value={@release.id} />
+          <input
+            name="url"
+            placeholder="https://www.discogs.com/release/…"
+            class="input input-sm join-item"
+            aria-label="Discogs release link"
+          />
+          <button class="btn btn-sm join-item">Link</button>
+        </form>
+      </div>
+    </section>
+    """
+  end
+
+  defp candidate_line(candidate) do
+    label =
+      [Enum.join(candidate.labels, ", "), Enum.join(candidate.catnos, ", ")]
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(" ")
+
+    [
+      candidate.year,
+      candidate.formats |> Enum.take(3) |> Enum.join(", "),
+      label,
+      candidate.country,
+      candidate.tracks && ngettext("1 track", "%{count} tracks", candidate.tracks)
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" · ")
+  end
+
+  defp detail_label("barcode"), do: "Barcode"
+  defp detail_label("catalog_number"), do: "Catalogue number"
+  defp detail_label("label"), do: "Label"
+  defp detail_label("country"), do: "Country"
+  defp detail_label("year"), do: "Year"
+  defp detail_label("media"), do: "Media"
+  defp detail_label("tracks"), do: "Track count"
+
   attr :checklist, :map, required: true
   attr :artist, :any, required: true
   attr :can_edit, :boolean, default: false
@@ -364,6 +520,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
   defp origin(%{origin: :tags}), do: "From tags"
   defp origin(%{origin: :confirmed} = link), do: "Confirmed by #{username(link)}"
   defp origin(%{origin: :added} = link), do: "Added by #{username(link)}"
+  defp origin(%{origin: :matched}), do: "Matched from your Edition details"
 
   defp username(%{user: %{username: username}}), do: username
   defp username(_link), do: "a former User"
@@ -389,6 +546,18 @@ defmodule SongOrbitWeb.DiscogsComponents do
 
   def handle_discogs_event("discogs-add", %{"artist" => id, "url" => url}, scope),
     do: result(Discogs.add_artist_link(scope, id, url), "Linked to Discogs.")
+
+  def handle_discogs_event("discogs-edition-choose", %{"id" => id}, scope),
+    do: result(Editions.choose(scope, id), "Linked to Discogs.")
+
+  def handle_discogs_event("discogs-edition-dismiss", %{"release" => id}, scope),
+    do: result(Editions.dismiss(scope, id), "None of these, then. They won't be suggested again.")
+
+  def handle_discogs_event("discogs-edition-search", %{"release" => id}, scope),
+    do: result(Editions.search_again(scope, id), "Searching Discogs.")
+
+  def handle_discogs_event("discogs-release-add", %{"release" => id, "url" => url}, scope),
+    do: result(Discogs.add_release_link(scope, id, url), "Linked to Discogs.")
 
   def handle_discogs_event("discogs-refresh", %{"artist" => id}, scope),
     do: result(Checklist.refresh_now(scope, id), "Refreshing from Discogs.")

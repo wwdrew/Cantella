@@ -75,6 +75,98 @@ defmodule SongOrbit.DiscogsFixtures do
       when is_map_key(@formats, id),
       do: Req.Test.json(conn, %{"id" => id, "formats" => @formats[id]})
 
+  # Editions found by barcode or catalogue number, in full.
+  @editions %{
+    "30001" => %{
+      "title" => "Blackjazz Live At The Heavy Water Plant",
+      "year" => 2024,
+      "country" => "Norway",
+      "master_id" => 504,
+      "artists" => [%{"id" => 272_635, "name" => "Shining (2)"}],
+      "labels" => [%{"name" => "Indie Recordings", "catno" => "INDIE300"}],
+      "formats" => [%{"name" => "File", "descriptions" => ["FLAC", "Album"]}],
+      "identifiers" => [%{"type" => "Barcode", "value" => "3 617387 955389"}],
+      "tracklist" => [%{"type_" => "track"}, %{"type_" => "track"}]
+    },
+    "30002" => %{
+      "title" => "Dirty Bomb (KGC)",
+      "year" => 2006,
+      "country" => "US",
+      "master_id" => nil,
+      "artists" => [%{"id" => 9, "name" => "KMFDM"}],
+      "labels" => [%{"name" => "KMFDM Records", "catno" => "KMFDM004"}],
+      "formats" => [%{"name" => "File", "descriptions" => ["FLAC"]}],
+      "identifiers" => [],
+      "tracklist" => [%{"type_" => "track"}, %{"type_" => "track"}]
+    },
+    # The catalogue number agrees, but Discogs lists ten tracks.
+    "30003" => %{
+      "title" => "Grindstone",
+      "year" => 2007,
+      "country" => "Norway",
+      "master_id" => 505,
+      "artists" => [%{"id" => 272_635, "name" => "Shining (2)"}],
+      "labels" => [%{"name" => "Rune Grammofon", "catno" => "RCD2066"}],
+      "formats" => [%{"name" => "CD", "descriptions" => ["Album"]}],
+      "identifiers" => [],
+      "tracklist" => Enum.map(1..10, fn _ -> %{"type_" => "track"} end)
+    }
+  }
+
+  def answer(%Plug.Conn{request_path: "/releases/" <> id} = conn)
+      when is_map_key(@editions, id),
+      do: Req.Test.json(conn, Map.put(@editions[id], "id", String.to_integer(id)))
+
+  @found %{
+    {"barcode", "3617387955389"} => [
+      %{
+        "id" => 30_001,
+        "type" => "release",
+        "title" => "Shining (2) - Blackjazz Live At The Heavy Water Plant",
+        "year" => "2024",
+        "country" => "Norway",
+        "format" => ["File", "FLAC", "Album"],
+        "label" => ["Indie Recordings"],
+        "catno" => "INDIE300",
+        "barcode" => ["3 617387 955389"]
+      }
+    ],
+    {"catno", "KMFDM004"} => [
+      %{
+        "id" => 30_002,
+        "type" => "release",
+        "title" => "KMFDM - Dirty Bomb (KGC)",
+        "year" => "2006",
+        "country" => "US",
+        "format" => ["File", "FLAC"],
+        "label" => ["KMFDM Records"],
+        "catno" => "KMFDM004",
+        "barcode" => []
+      }
+    ],
+    {"catno", "RCD2066"} => [
+      %{
+        "id" => 30_003,
+        "type" => "release",
+        "title" => "Shining (2) - Grindstone",
+        "year" => "2007",
+        "country" => "Norway",
+        "format" => ["CD", "Album"],
+        "label" => ["Rune Grammofon"],
+        "catno" => "RCD2066",
+        "barcode" => []
+      },
+      # Someone else's record with the same number.
+      %{
+        "id" => 30_009,
+        "type" => "release",
+        "title" => "Supersilent - 6",
+        "catno" => "RCD2066",
+        "label" => ["Rune Grammofon"]
+      }
+    ]
+  }
+
   # Shining (2)'s list as Discogs gives it, over two pages, trimmed.
   @discography [
     [
@@ -164,6 +256,35 @@ defmodule SongOrbit.DiscogsFixtures do
     ]
   ]
 
+  # A Master's versions as Discogs lists them: "format" holds only the
+  # descriptions, the media are in "major_formats".
+  def answer(%Plug.Conn{request_path: "/masters/500/versions"} = conn) do
+    Req.Test.json(conn, %{
+      "versions" => [
+        %{
+          "id" => 6001,
+          "title" => "One One One",
+          "format" => "Album",
+          "major_formats" => ["CD"],
+          "label" => "Indie Recordings",
+          "catno" => "INDIE166CD",
+          "country" => "Norway",
+          "released" => "2013"
+        },
+        %{
+          "id" => 6002,
+          "title" => "One One One",
+          "format" => "LP, Album",
+          "major_formats" => ["Vinyl"],
+          "label" => "Indie Recordings",
+          "catno" => "INDIE166LP",
+          "country" => "Norway",
+          "released" => "2013"
+        }
+      ]
+    })
+  end
+
   def answer(%Plug.Conn{request_path: "/artists/272635/releases"} = conn) do
     conn = Plug.Conn.fetch_query_params(conn)
     page = String.to_integer(conn.query_params["page"] || "1")
@@ -181,7 +302,12 @@ defmodule SongOrbit.DiscogsFixtures do
       %{"type" => "release", "title" => "Shining (2) - Blackjazz"},
       %{"type" => "release", "title" => "Shining (2) - Blackjazz Live At The Heavy Water Plant"}
     ],
-    "low" => [%{"type" => "master", "title" => "David Bowie - Low"}]
+    "low" => [%{"type" => "master", "title" => "David Bowie - Low"}],
+    # Two Animals, and nothing to tell them apart but the title.
+    "animal" => [
+      %{"id" => 5011, "type" => "release", "title" => "Shining (2) - Animal", "year" => "2018"},
+      %{"id" => 5021, "type" => "release", "title" => "Shining (2) - Animal", "year" => "2018"}
+    ]
   }
 
   def answer(%Plug.Conn{request_path: "/database/search"} = conn) do
@@ -189,6 +315,8 @@ defmodule SongOrbit.DiscogsFixtures do
 
     results =
       case conn.query_params do
+        %{"barcode" => code} -> Map.get(@found, {"barcode", code}, [])
+        %{"catno" => catno} -> Map.get(@found, {"catno", catno}, [])
         %{"release_title" => title} -> Map.get(@titles, String.downcase(title), [])
         %{"q" => q} -> Map.get(@searches, String.downcase(q), [])
       end
