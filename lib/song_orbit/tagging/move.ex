@@ -20,7 +20,9 @@ defmodule SongOrbit.Tagging.Move do
   alias SongOrbit.Catalogue.{Release, TagFields}
   alias SongOrbit.Library.FileType
 
-  @written [:album, :album_artist, :date, :compilation] ++ Tagging.id_fields()
+  # Edition details follow an existing Release; a new one keeps the files'.
+  @written [:album, :album_artist, :date, :compilation] ++
+             Tagging.id_fields() ++ TagFields.edition_fields()
 
   @doc """
   What moving `source`'s tracks would do, to preview before `create/3`.
@@ -100,15 +102,17 @@ defmodule SongOrbit.Tagging.Move do
        %{
          id: release.id,
          release: release,
-         values: %{
-           album: value.(:album) || release.title,
-           album_artist: value.(:album_artist) || (release.artist && release.artist.name),
-           date: value.(:date) || release.date,
-           compilation: value.(:compilation) || false,
-           release_mbid: value.(:release_mbid),
-           release_group_mbid: value.(:release_group_mbid),
-           album_artist_mbid: value.(:album_artist_mbid)
-         }
+         values:
+           %{
+             album: value.(:album) || release.title,
+             album_artist: value.(:album_artist) || (release.artist && release.artist.name),
+             date: value.(:date) || release.date,
+             compilation: value.(:compilation) || false,
+             release_mbid: value.(:release_mbid),
+             release_group_mbid: value.(:release_group_mbid),
+             album_artist_mbid: value.(:album_artist_mbid)
+           }
+           |> Map.merge(Map.new(TagFields.edition_fields(), &{&1, value.(&1)}))
        }}
     end
   end
@@ -133,6 +137,7 @@ defmodule SongOrbit.Tagging.Move do
   defp changes(current, values, disc) do
     changes =
       for field <- @written,
+          Map.has_key?(values, field),
           not Tagging.same_value?(values[field], current[field]),
           into: %{},
           do: {field, values[field]}

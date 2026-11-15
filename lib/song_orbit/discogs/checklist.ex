@@ -5,8 +5,8 @@ defmodule SongOrbit.Discogs.Checklist do
 
   An item is owned by, in order: an Editor's Match; a linked Release's
   Master (or the release itself when it has no Master); a Release whose
-  title matches exactly one item. Anything else is unmatched, never
-  guessed. The score is owned of listed, leaving out what the User marked
+  title matches exactly one item; another edition in the Release's Release
+  Group owning one. Anything else is unmatched, never guessed. The score is owned of listed, leaving out what the User marked
   Not interested. Only what the checklist shows changes: files and tags
   are never touched.
   """
@@ -344,21 +344,35 @@ defmodule SongOrbit.Discogs.Checklist do
       )
       |> Map.new(&{&1.subject_id, &1})
 
-    releases
-    |> Enum.map(fn release ->
-      owner =
-        case matches[release.id] do
-          %Match{discogs_id: nil} -> :not_on_discogs
-          %Match{item_type: type, discogs_id: id} -> found(by_key, {type, id})
-          nil -> nil
-        end ||
-          linked_item(by_key, links[release.id]) ||
-          case by_title[Discogs.name_key(release.title)] do
-            [item] -> key(item)
-            _ -> nil
-          end
+    owned =
+      Enum.map(releases, fn release ->
+        owner =
+          case matches[release.id] do
+            %Match{discogs_id: nil} -> :not_on_discogs
+            %Match{item_type: type, discogs_id: id} -> found(by_key, {type, id})
+            nil -> nil
+          end ||
+            linked_item(by_key, links[release.id]) ||
+            case by_title[Discogs.name_key(release.title)] do
+              [item] -> key(item)
+              _ -> nil
+            end
 
-      {owner, release}
+        {owner, release}
+      end)
+
+    # An edition with no owner of its own takes its Release Group's.
+    by_group =
+      for {owner, release} <- owned,
+          owner not in [nil, :not_on_discogs],
+          release.release_group_id != nil,
+          into: %{},
+          do: {release.release_group_id, owner}
+
+    owned
+    |> Enum.map(fn
+      {nil, release} -> {by_group[release.release_group_id], release}
+      other -> other
     end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end

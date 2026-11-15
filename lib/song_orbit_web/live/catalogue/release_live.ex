@@ -6,6 +6,8 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.DiscogsComponents
 
   alias SongOrbit.{Authorization, Catalogue, Discogs, Renaming, Tagging}
+  alias SongOrbit.Catalogue.Grouping
+  alias SongOrbit.Repo
   alias SongOrbit.Tagging.Move
   alias SongOrbit.Library.FileType
   alias SongOrbitWeb.Format
@@ -19,6 +21,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         if connected?(socket) do
           Tagging.subscribe(release.id)
           Renaming.subscribe(release.id)
+          Grouping.subscribe()
           Discogs.subscribe()
         end
 
@@ -48,8 +51,44 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
   end
 
+  def handle_event("same-album", %{"other" => other}, socket) when other != "" do
+    grouping(
+      socket,
+      Grouping.same_album(socket.assigns.current_scope, socket.assigns.release.id, other)
+    )
+  end
+
+  def handle_event("same-album", _params, socket), do: {:noreply, socket}
+
+  def handle_event("not-same-album", _params, socket) do
+    grouping(
+      socket,
+      Grouping.not_same_album(socket.assigns.current_scope, socket.assigns.release.id)
+    )
+  end
+
+  def handle_event("settle", %{"other" => other, "how" => how}, socket)
+      when how in ~w(keep follow same apart) do
+    result =
+      Grouping.settle(
+        socket.assigns.current_scope,
+        socket.assigns.release.id,
+        other,
+        String.to_existing_atom(how)
+      )
+
+    grouping(socket, result)
+  end
+
+  defp grouping(socket, :ok), do: {:noreply, load_grouping(socket)}
+
+  defp grouping(socket, {:error, _}),
+    do: {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
+
+  def handle_info({:release_groups, :changed}, socket), do: {:noreply, load_grouping(socket)}
 
   # A Rename moves files, which changes the Copies' folders.
   def handle_info({:rename, _rename}, socket) do
@@ -89,7 +128,40 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
+    |> load_grouping()
     |> load_discogs()
+  end
+
+  # The Release may be gone, merged into another a moment ago.
+  defp load_grouping(socket) do
+    case Repo.get(SongOrbit.Catalogue.Release, socket.assigns.release.id) do
+      nil -> assign(socket, editions: [], same_album_choices: [], disagreements: [])
+      release -> load_grouping(socket, release)
+    end
+  end
+
+  defp load_grouping(socket, release) do
+    editions = Grouping.editions(release)
+    in_group = MapSet.new([release.id | Enum.map(editions, & &1.id)])
+
+    choices =
+      if Authorization.can?(socket.assigns.current_scope, :edit_library) and release.artist_id do
+        {:ok, releases} =
+          Catalogue.choose_releases(socket.assigns.current_scope, "",
+            artist_id: release.artist_id,
+            except: release.id
+          )
+
+        Enum.reject(releases, &MapSet.member?(in_group, &1.id))
+      else
+        []
+      end
+
+    assign(socket,
+      editions: editions,
+      same_album_choices: choices,
+      disagreements: Grouping.disagreements(release.id)
+    )
   end
 
   defp load_discogs(socket) do
@@ -135,6 +207,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
             <span :if={length(@discs) > 1}>· {length(@discs)} discs</span>
             · {Format.duration(total_length(@release.tracks))}
           </p>
+          <.edition_details release={@release} />
           <.link
             :if={Authorization.can?(@current_scope, :edit_library)}
             navigate={~p"/releases/#{@release.id}/edit"}
@@ -189,6 +262,14 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         <.icon name="hero-link-slash" class="size-4" />
         Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
       </p>
+
+      <.grouping
+        release={@release}
+        editions={@editions}
+        choices={@same_album_choices}
+        disagreements={@disagreements}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
 
       <.change_status :if={@change} change={@change} />
       <.rename_status :if={@rename} rename={@rename} />
@@ -286,6 +367,133 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     </Layouts.app>
     """
   end
+
+  attr :release, :map, required: true
+
+  defp edition_details(assigns) do
+    assigns =
+      assign(assigns,
+        details:
+          for(
+            {field, label} <- [
+              label: "Label",
+              catalog_number: "Catalogue number",
+              barcode: "Barcode",
+              media: "Media",
+              country: "Country"
+            ],
+            value = Map.get(assigns.release, field),
+            value != nil,
+            do: {field, label, value}
+          )
+      )
+
+    ~H"""
+    <dl :if={@details != []} id="edition-details" class="flex flex-wrap gap-x-4 text-sm">
+      <div :for={{field, label, value} <- @details} id={"edition-#{field}"} class="flex gap-1">
+        <dt class="text-base-content/60">{label}</dt>
+        <dd class="font-medium">{value}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  attr :release, :map, required: true
+  attr :editions, :list, required: true
+  attr :choices, :list, required: true
+  attr :disagreements, :list, required: true
+  attr :can_edit, :boolean, required: true
+
+  # Other editions in the library, choosing what's the same album, and
+  # where tags and choices disagree.
+  defp grouping(assigns) do
+    ~H"""
+    <section
+      :if={@editions != [] or @disagreements != [] or (@can_edit and @choices != [])}
+      id="release-group"
+      class="space-y-2"
+    >
+      <div
+        :for={d <- @disagreements}
+        id={"grouping-disagreement-#{other(d, @release).id}"}
+        class="alert alert-warning text-sm"
+      >
+        <.icon name="hero-exclamation-triangle" class="size-5" />
+        <span>{disagreement_text(d, other(d, @release))}</span>
+        <span :if={@can_edit} class="flex gap-1">
+          <%= for {how, label} <- settle_options(d) do %>
+            <button
+              type="button"
+              phx-click="settle"
+              phx-value-other={other(d, @release).id}
+              phx-value-how={how}
+              class="btn btn-xs"
+            >
+              {label}
+            </button>
+          <% end %>
+        </span>
+      </div>
+
+      <div :if={@editions != []} id="other-editions">
+        <h2 class="mb-1 text-sm font-semibold">Other editions in your library</h2>
+        <ul class="space-y-1 text-sm">
+          <li :for={edition <- @editions} id={"other-edition-#{edition.id}"}>
+            <.link navigate={~p"/releases/#{edition.id}"} class="hover:underline">
+              {edition.title}
+            </.link>
+            <span class="text-base-content/60">· {edition_line(edition)}</span>
+          </li>
+        </ul>
+        <button
+          :if={@can_edit}
+          type="button"
+          id="not-same-album"
+          phx-click="not-same-album"
+          class="btn btn-xs btn-ghost mt-1"
+        >
+          Not the same album
+        </button>
+      </div>
+
+      <.form
+        :if={@can_edit and @choices != []}
+        for={%{}}
+        id="same-album-form"
+        phx-submit="same-album"
+        class="flex items-center gap-2 text-sm"
+      >
+        <label for="same-album-other" class="text-base-content/70">Same album as</label>
+        <select id="same-album-other" name="other" class="select select-sm">
+          <option value="">Choose a Release…</option>
+          <option :for={choice <- @choices} value={choice.id}>
+            {choice.title} · {edition_line(choice)}
+          </option>
+        </select>
+        <button class="btn btn-sm">Group</button>
+      </.form>
+    </section>
+    """
+  end
+
+  defp other(%{releases: {a, b}}, release), do: if(a.id == release.id, do: b, else: a)
+
+  defp disagreement_text(%{reason: :tags_disagree}, other),
+    do:
+      "Your tags give this and #{other.title} (#{edition_line(other)}) one Discogs Master but different MusicBrainz release groups. Are they the same album?"
+
+  defp disagreement_text(%{reason: :tags_say_apart}, other),
+    do:
+      "You said this is the same album as #{other.title} (#{edition_line(other)}), but their tags give different MusicBrainz release groups."
+
+  defp disagreement_text(%{reason: :tags_say_same}, other),
+    do:
+      "You said this isn't the same album as #{other.title} (#{edition_line(other)}), but their tags say it is."
+
+  defp settle_options(%{choice: nil}),
+    do: [{"same", "Same album"}, {"apart", "Not the same album"}]
+
+  defp settle_options(_), do: [{"keep", "Keep my choice"}, {"follow", "Follow the tags"}]
 
   # Shown while it's written and for an hour after.
   defp recent(nil), do: nil

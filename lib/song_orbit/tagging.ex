@@ -23,7 +23,8 @@ defmodule SongOrbit.Tagging do
 
   @pubsub SongOrbit.PubSub
 
-  @release_fields [:album, :album_artist, :date, :original_date, :genre, :compilation]
+  @release_fields [:album, :album_artist, :date, :original_date, :genre, :compilation] ++
+                    TagFields.edition_fields()
   @track_fields [:title, :artist, :track, :disc]
   # The release-level MusicBrainz IDs: not edited by hand, but a move
   # brings them into line with the Release the files join.
@@ -48,7 +49,12 @@ defmodule SongOrbit.Tagging do
     disc: "disc number",
     release_mbid: "MusicBrainz album ID",
     release_group_mbid: "MusicBrainz release group ID",
-    album_artist_mbid: "MusicBrainz album artist ID"
+    album_artist_mbid: "MusicBrainz album artist ID",
+    label: "label",
+    catalog_number: "catalogue number",
+    barcode: "barcode",
+    media: "media",
+    country: "country"
   }
   def label(field), do: Map.fetch!(@labels, field)
 
@@ -84,6 +90,7 @@ defmodule SongOrbit.Tagging do
       release_group_mbid: f.release_group_mbid,
       album_artist_mbid: f.album_artist_mbid
     }
+    |> Map.merge(Map.take(f, TagFields.edition_fields()))
   end
 
   @doc """
@@ -244,7 +251,7 @@ defmodule SongOrbit.Tagging do
       tag_format: tag_format,
       changes: changed,
       fields: Map.new(changed, fn {field, new} -> {field, {current[field], new}} end),
-      instructions: Profile.instructions(tag_format, changed)
+      instructions: Profile.instructions(tag_format, changed, file.tags)
     }
   end
 

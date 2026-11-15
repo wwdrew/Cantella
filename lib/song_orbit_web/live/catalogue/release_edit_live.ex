@@ -295,6 +295,9 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditLive do
 
   defp placeholder(:genre), do: "Jazz Metal, Avant-garde"
   defp placeholder(field) when field in [:date, :original_date], do: "2010 or 2010-01-25"
+  defp placeholder(:catalog_number), do: "INDIE045CD"
+  defp placeholder(:media), do: "CD, Vinyl or Digital Media"
+  defp placeholder(:country), do: "NO"
   defp placeholder(_field), do: nil
 
   attr :info, :map, required: true

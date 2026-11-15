@@ -104,6 +104,22 @@ defmodule SongOrbit.Discogs.ChecklistTest do
              Checklist.match(scope_fixture(:viewer), release("Animal").id, nil)
   end
 
+  test "an edition with no owner of its own takes its Release Group's", %{
+    editor: editor,
+    shining: shining
+  } do
+    :ok =
+      SongOrbit.Catalogue.Grouping.same_album(
+        editor,
+        release("2011-11-10 London").id,
+        release("Blackjazz").id
+      )
+
+    checklist = Checklist.checklist(editor, shining.id)
+    assert Enum.map(checklist.unmatched, & &1.title) == ["Animal"]
+    assert checklist.score == %{owned: 2, total: 7}
+  end
+
   test "Not interested is each User's own", %{editor: editor, shining: shining} do
     viewer = scope_fixture(:viewer)
     :ok = Checklist.not_interested(viewer, {"release", "21578791"}, true)
