@@ -14,6 +14,18 @@ defmodule SongOrbit.Catalogue.Release do
     field :year, :integer
     field :compilation, :boolean, default: false
     field :musicbrainz_id, Ecto.UUID
+    belongs_to :release_group, SongOrbit.Catalogue.ReleaseGroup
+
+    # Edition details, from the files' standard tags.
+    field :label, :string
+    field :catalog_number, :string
+    field :barcode, :string
+    field :media, :string
+    field :country, :string
+
+    # What the tags say about its Release Group.
+    field :release_group_mbid, Ecto.UUID
+    field :discogs_master_id, :string
     field :grouping_key, :string
     field :artwork_hash, :string
     field :artwork_checked_at, :utc_datetime

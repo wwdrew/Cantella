@@ -26,8 +26,10 @@ defmodule SongOrbit.Catalogue do
     Artwork,
     CatalogueWorker,
     FieldProvenance,
+    Grouping,
     Recording,
-    Release
+    Release,
+    ReleaseGroup
   }
 
   alias SongOrbit.Catalogue.{TagFields, Track}
@@ -88,9 +90,30 @@ defmodule SongOrbit.Catalogue do
     end
 
     remove_orphans!()
+    Grouping.regroup!()
     Artwork.refresh_pending()
     SongOrbit.Discogs.after_cataloguing()
     :ok
+  end
+
+  @doc """
+  Queues cataloguing for every Storage Root with present files that were
+  read but not catalogued since, e.g. after an upgrade asked for it.
+  """
+  def resume do
+    Repo.all(
+      from r in StorageRoot,
+        as: :r,
+        where:
+          is_nil(r.detached_at) and
+            exists(
+              from f in AudioFile,
+                where:
+                  f.storage_root_id == parent_as(:r).id and is_nil(f.missing_since) and
+                    is_nil(f.catalogued_at) and not is_nil(f.inspected_at)
+            )
+    )
+    |> Enum.each(&start_cataloguing/1)
   end
 
   @doc """
@@ -125,6 +148,7 @@ defmodule SongOrbit.Catalogue do
       end
 
       remove_orphans!()
+      Grouping.regroup!()
       Artwork.refresh_pending()
     end
 
@@ -441,6 +465,13 @@ defmodule SongOrbit.Catalogue do
       year: fields.year,
       compilation: fields.compilation or various?(album_artist && album_artist.name),
       musicbrainz_id: fields.release_mbid,
+      release_group_mbid: fields.release_group_mbid,
+      discogs_master_id: fields.discogs_master_id,
+      label: fields.label,
+      catalog_number: fields.catalog_number,
+      barcode: fields.barcode,
+      media: fields.media,
+      country: fields.country,
       artwork_checked_at: nil
     })
   end
@@ -668,6 +699,50 @@ defmodule SongOrbit.Catalogue do
 
       {:ok, query |> paginate(opts) |> Map.update!(:entries, &with_file_types/1)}
     end
+  end
+
+  @doc """
+  A page of Release Groups, by album artist then year: each `%{group,
+  releases}`, its Releases earliest first with their file types.
+  """
+  def list_release_groups(%Scope{} = scope, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      query =
+        from g in ReleaseGroup,
+          left_join: a in assoc(g, :artist),
+          order_by: [
+            fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name),
+            g.year,
+            g.title
+          ]
+
+      page = paginate(query, opts)
+      ids = Enum.map(page.entries, & &1.id)
+
+      releases =
+        Repo.all(
+          from r in Release,
+            where: r.release_group_id in ^ids,
+            order_by: [asc_nulls_last: r.year, asc: r.title],
+            preload: :artist
+        )
+        |> with_file_types()
+        |> Enum.group_by(& &1.release_group_id)
+
+      {:ok,
+       %{page | entries: Enum.map(page.entries, &%{group: &1, releases: releases[&1.id] || []})}}
+    end
+  end
+
+  @doc """
+  `releases` gathered by Release Group, in the order the groups first
+  appear: `[%{group: nil, releases}]`. A Release with no group yet stands
+  alone.
+  """
+  def by_release_group(releases) do
+    key = &(&1.release_group_id || {:alone, &1.id})
+    groups = Enum.group_by(releases, key)
+    releases |> Enum.map(key) |> Enum.uniq() |> Enum.map(&%{group: nil, releases: groups[&1]})
   end
 
   @doc "The most recently catalogued Releases."

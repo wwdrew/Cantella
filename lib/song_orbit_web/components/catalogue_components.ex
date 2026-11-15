@@ -71,6 +71,89 @@ defmodule SongOrbitWeb.CatalogueComponents do
     """
   end
 
+  attr :entry, :map, required: true, doc: "`%{group, releases}`, releases earliest first"
+  attr :show_artist, :boolean, default: true
+
+  @doc """
+  A Release Group in a grid: its one Release as a plain card, or, with
+  several editions, one cover that opens to list them.
+  """
+  def release_group_card(%{entry: %{releases: [release]}} = assigns) do
+    assigns = assign(assigns, :release, release)
+
+    ~H"""
+    <.release_card release={@release} show_artist={@show_artist} />
+    """
+  end
+
+  def release_group_card(assigns) do
+    releases = assigns.entry.releases
+    first = hd(releases)
+
+    assigns =
+      assign(assigns,
+        first: first,
+        id: "group-#{first.release_group_id}",
+        hash: Enum.find_value(releases, & &1.artwork_hash),
+        types:
+          releases
+          |> Enum.flat_map(& &1.file_types)
+          |> Enum.uniq_by(&SongOrbitWeb.Format.file_type/1)
+      )
+
+    ~H"""
+    <div id={@id} class="min-w-0" data-editions={length(@entry.releases)}>
+      <button
+        type="button"
+        phx-click={JS.toggle(to: "##{@id}-editions")}
+        class="group block w-full min-w-0 text-left"
+        aria-controls={"#{@id}-editions"}
+      >
+        <div class="relative">
+          <.cover hash={@hash} alt={@first.title} file_types={@types} />
+          <span class="badge badge-sm badge-neutral absolute left-1.5 top-1.5">
+            {length(@entry.releases)} editions
+          </span>
+        </div>
+        <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@first.title}</p>
+        <p class="truncate text-xs text-base-content/60">
+          <span :if={@show_artist}>{artist_name(@first.artist)}</span>
+          <span :if={@show_artist && @first.year}>·</span>
+          <span :if={@first.year}>{@first.year}</span>
+        </p>
+      </button>
+      <ul id={"#{@id}-editions"} class="mt-2 hidden space-y-1 text-xs">
+        <li :for={release <- @entry.releases} id={"edition-#{release.id}"}>
+          <.link
+            navigate={~p"/releases/#{release.id}"}
+            class="block rounded-box border border-base-300 px-2 py-1 hover:bg-base-200"
+          >
+            <span class="block truncate font-medium">{edition_line(release)}</span>
+            <span :if={release.file_types != []} class="block truncate text-base-content/60">
+              {Enum.map_join(release.file_types, ", ", &SongOrbitWeb.Format.file_type/1)}
+            </span>
+          </.link>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  @doc ~S"""
+  What tells an edition apart, as one line: "2010 · CD · Indie Recordings
+  INDIE045CD · NO". Falls back to the title when nothing else is known.
+  """
+  def edition_line(release) do
+    label = [release.label, release.catalog_number] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+
+    [release.year, release.media, label, release.country]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> release.title
+      parts -> Enum.join(parts, " · ")
+    end
+  end
+
   attr :id, :string, required: true
   slot :inner_block, required: true
 

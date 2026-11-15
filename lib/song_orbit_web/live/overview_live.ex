@@ -16,6 +16,7 @@ defmodule SongOrbitWeb.OverviewLive do
       Library.subscribe_scans()
       Activity.subscribe()
       SongOrbit.Discogs.subscribe()
+      SongOrbit.Catalogue.Grouping.subscribe()
     end
 
     {:ok, socket |> assign(:page_title, "Overview") |> load()}
@@ -26,6 +27,7 @@ defmodule SongOrbitWeb.OverviewLive do
   def handle_info({:scan, _scan}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(_progress, socket), do: {:noreply, socket}
 
   defp load(socket) do
@@ -44,6 +46,11 @@ defmodule SongOrbitWeb.OverviewLive do
         tagging: SongOrbit.Tagging.attention(),
         renames: SongOrbit.Renaming.attention(),
         discogs: SongOrbit.Discogs.attention(scope),
+        grouping:
+          if(Authorization.can?(scope, :edit_library),
+            do: SongOrbit.Catalogue.Grouping.disagreements(),
+            else: []
+          ),
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -51,7 +58,7 @@ defmodule SongOrbitWeb.OverviewLive do
         scan_problems: Enum.sum(problems)
       )
     else
-      assign(socket, overview: nil, latest_scans: [], scan_problems: 0)
+      assign(socket, overview: nil, latest_scans: [], scan_problems: 0, grouping: [])
     end
   end
 
@@ -198,6 +205,15 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Discogs link conflicts"
               detail="Tags name a different Discogs entry from the one linked."
               navigate={subject_path(hd(@discogs.conflicts.examples))}
+            />
+            <.attention
+              :if={@grouping != []}
+              id="attention-grouping"
+              icon="hero-square-2-stack"
+              count={length(@grouping)}
+              title="Editions to sort out"
+              detail={"Tags and choices disagree about which albums these are: #{grouping_titles(@grouping)}."}
+              navigate={~p"/releases/#{elem(hd(@grouping).releases, 0).id}"}
             />
             <.attention
               :if={@discogs.failing}
@@ -452,7 +468,15 @@ defmodule SongOrbitWeb.OverviewLive do
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
       assigns.scan_problems + d.candidates.count + d.conflicts.count +
-      if(d.failing, do: 1, else: 0)
+      length(assigns.grouping) + if(d.failing, do: 1, else: 0)
+  end
+
+  defp grouping_titles(disagreements) do
+    disagreements
+    |> Enum.flat_map(fn %{releases: {a, b}} -> [a.title, b.title] end)
+    |> Enum.uniq()
+    |> Enum.take(4)
+    |> Enum.join(", ")
   end
 
   defp names(%{count: count, examples: examples}) do

@@ -34,7 +34,8 @@ defmodule SongOrbit.Application do
 
   # Jobs and Scans that were running when the app last stopped will never
   # finish; mark them failed so they can be retried. Then report Storage
-  # Roots the app can't use, and connect to Discogs.
+  # Roots the app can't use, finish any cataloguing left to do, and
+  # connect to Discogs.
   defp recovery(started_at) do
     if Application.get_env(:song_orbit, :recover_interrupted_jobs, true) do
       [
@@ -45,6 +46,7 @@ defmodule SongOrbit.Application do
              SongOrbit.Library.fail_interrupted_scans(started_at)
              SongOrbit.Renaming.recover_interrupted(started_at)
              SongOrbit.Library.report_storage_access()
+             SongOrbit.Catalogue.resume()
              SongOrbit.Discogs.connect()
            end},
           id: :recover_interrupted

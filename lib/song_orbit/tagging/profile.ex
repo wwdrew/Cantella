@@ -18,13 +18,23 @@ defmodule SongOrbit.Tagging.Profile do
   | release_mbid | MUSICBRAINZ_ALBUMID | TXXX:MusicBrainz Album Id | ----:com.apple.iTunes:MusicBrainz Album Id |
   | release_group_mbid | MUSICBRAINZ_RELEASEGROUPID | TXXX:MusicBrainz Release Group Id | ----:com.apple.iTunes:MusicBrainz Release Group Id |
   | album_artist_mbid | MUSICBRAINZ_ALBUMARTISTID | TXXX:MusicBrainz Album Artist Id | ----:com.apple.iTunes:MusicBrainz Album Artist Id |
+  | label | LABEL | TPUB | ----:com.apple.iTunes:LABEL |
+  | catalog_number | CATALOGNUMBER | TXXX:CATALOGNUMBER | ----:com.apple.iTunes:CATALOGNUMBER |
+  | barcode | BARCODE | TXXX:BARCODE | ----:com.apple.iTunes:BARCODE |
+  | media | MEDIA | TMED | ----:com.apple.iTunes:MEDIA |
+  | country | RELEASECOUNTRY | TXXX:MusicBrainz Album Release Country | ----:com.apple.iTunes:MusicBrainz Album Release Country |
+
+  A field's other keys are spellings other tools use. Setting a field
+  writes its first key and removes any other spelling the file holds, so
+  it never carries two catalogue numbers.
 
   Changes are a map of field to new value; nil or "" (or [] for genre)
   removes the field. `track` and `disc` take `{number, total}`.
   """
 
   @fields ~w(title artist album album_artist date original_date genre compilation track disc
-             release_mbid release_group_mbid album_artist_mbid)a
+             release_mbid release_group_mbid album_artist_mbid
+             label catalog_number barcode media country)a
   def fields, do: @fields
 
   @doc "The tag format a file of `format` is written in."
@@ -45,7 +55,20 @@ defmodule SongOrbit.Tagging.Profile do
     disc: ["DISCNUMBER", "DISCTOTAL", "TOTALDISCS"],
     release_mbid: ["MUSICBRAINZ_ALBUMID"],
     release_group_mbid: ["MUSICBRAINZ_RELEASEGROUPID"],
-    album_artist_mbid: ["MUSICBRAINZ_ALBUMARTISTID"]
+    album_artist_mbid: ["MUSICBRAINZ_ALBUMARTISTID"],
+    label: ["LABEL", "ORGANIZATION", "PUBLISHER"],
+    catalog_number: [
+      "CATALOGNUMBER",
+      "CATALOG #",
+      "CATALOGUE #",
+      "CATALOGUENUMBER",
+      "CATALOG NUMBER",
+      "CATALOGUE NUMBER",
+      "CATNO"
+    ],
+    barcode: ["BARCODE", "UPC", "EAN"],
+    media: ["MEDIA", "SOURCEMEDIA"],
+    country: ["RELEASECOUNTRY"]
   }
 
   @id3 %{
@@ -61,7 +84,17 @@ defmodule SongOrbit.Tagging.Profile do
     disc: ["TPOS"],
     release_mbid: ["TXXX:MusicBrainz Album Id"],
     release_group_mbid: ["TXXX:MusicBrainz Release Group Id"],
-    album_artist_mbid: ["TXXX:MusicBrainz Album Artist Id"]
+    album_artist_mbid: ["TXXX:MusicBrainz Album Artist Id"],
+    label: ["TPUB", "TXXX:LABEL"],
+    catalog_number: [
+      "TXXX:CATALOGNUMBER",
+      "TXXX:CATALOG #",
+      "TXXX:CATALOG NUMBER",
+      "TXXX:CATALOGUENUMBER"
+    ],
+    barcode: ["TXXX:BARCODE", "TXXX:UPC", "TXXX:EAN"],
+    media: ["TMED", "TXXX:MEDIA"],
+    country: ["TXXX:MusicBrainz Album Release Country", "TXXX:RELEASECOUNTRY"]
   }
 
   @mp4 %{
@@ -77,7 +110,12 @@ defmodule SongOrbit.Tagging.Profile do
     disc: ["disk"],
     release_mbid: ["----:com.apple.iTunes:MusicBrainz Album Id"],
     release_group_mbid: ["----:com.apple.iTunes:MusicBrainz Release Group Id"],
-    album_artist_mbid: ["----:com.apple.iTunes:MusicBrainz Album Artist Id"]
+    album_artist_mbid: ["----:com.apple.iTunes:MusicBrainz Album Artist Id"],
+    label: ["----:com.apple.iTunes:LABEL"],
+    catalog_number: ["----:com.apple.iTunes:CATALOGNUMBER"],
+    barcode: ["----:com.apple.iTunes:BARCODE", "----:com.apple.iTunes:UPC"],
+    media: ["----:com.apple.iTunes:MEDIA"],
+    country: ["----:com.apple.iTunes:MusicBrainz Album Release Country"]
   }
 
   @doc "Every tag key that holds `field` in `tag_format`, the written one first."
@@ -98,10 +136,29 @@ defmodule SongOrbit.Tagging.Profile do
   What to send the tag writer for `changes`: keys to set, keys to delete,
   and notices where the format can't hold a value as given.
   """
-  def instructions(tag_format, changes) do
-    Enum.reduce(changes, %{set: %{}, delete: [], notices: []}, fn {field, value}, acc ->
+  def instructions(tag_format, changes, tags \\ %{}) do
+    changes
+    |> Enum.reduce(%{set: %{}, delete: [], notices: []}, fn {field, value}, acc ->
       apply_change(acc, tag_format, field, blank(value))
     end)
+    |> remove_other_spellings(tag_format, Map.keys(changes), tags)
+  end
+
+  # The keys `tags` holds for the changed fields under a spelling other
+  # than the one being written, exactly as the file spells them.
+  defp remove_other_spellings(acc, tag_format, fields, tags) do
+    holds = Enum.flat_map(fields, &keys(tag_format, &1)) |> MapSet.new(&String.downcase/1)
+    written = acc.set |> Map.keys() |> MapSet.new(&String.downcase/1)
+
+    others =
+      for key <- Map.keys(tags || %{}),
+          lower = String.downcase(key),
+          MapSet.member?(holds, lower),
+          not MapSet.member?(written, lower),
+          key not in acc.delete,
+          do: key
+
+    %{acc | delete: acc.delete ++ others}
   end
 
   defp apply_change(acc, tag_format, field, nil),
