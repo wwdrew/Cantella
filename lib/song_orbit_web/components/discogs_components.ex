@@ -5,7 +5,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
   import SongOrbitWeb.CatalogueComponents, only: [cover_grid: 1, release_card: 1]
 
   alias SongOrbit.Discogs
-  alias SongOrbit.Discogs.{Checklist, Editions}
+  alias SongOrbit.Discogs.{Checklist, Completionist, Editions}
   alias SongOrbitWeb.Format
 
   attr :link, :any, required: true, doc: "the linked ExternalLink"
@@ -383,6 +383,20 @@ defmodule SongOrbitWeb.DiscogsComponents do
           {@checklist.score.owned} of {@checklist.score.total}
         </span>
         <span>on Discogs</span>
+        <span :if={@checklist.score[:editions]} id="discography-editions">
+          ·
+          <span class="font-semibold text-base-content">
+            {@checklist.score.editions.owned} of {@checklist.score.editions.total}
+          </span>
+          editions
+        </span>
+        <.completionist_select
+          id="completionist-artist"
+          level="artist"
+          subject={@artist.id}
+          value={@checklist.completionist}
+          label="Every edition"
+        />
         <span :if={@checklist.discography.refreshed_at}>
           · refreshed {Format.datetime(@checklist.discography.refreshed_at)}
         </span>
@@ -410,6 +424,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
               data-owned
             >
               <.release_card release={hd(entry.owned)} show_artist={false} />
+              <.album_completionist :if={entry.item.item_type == "master"} entry={entry} />
             </div>
             <div
               :if={entry.owned == []}
@@ -456,7 +471,9 @@ defmodule SongOrbitWeb.DiscogsComponents do
                   {if entry.not_interested, do: "Undo", else: "Not interested"}
                 </button>
               </p>
+              <.album_completionist :if={entry.item.item_type == "master"} entry={entry} />
             </div>
+            <.editions :if={entry.tracked} entry={entry} />
           <% end %>
         </.cover_grid>
       </section>
@@ -502,6 +519,130 @@ defmodule SongOrbitWeb.DiscogsComponents do
       </section>
     </section>
     """
+  end
+
+  attr :id, :string, required: true
+  attr :level, :string, required: true
+  attr :subject, :string, required: true
+  attr :value, :atom, required: true
+  attr :label, :string, required: true
+
+  # On, Off or Inherit for this User, at an Artist or a Master.
+  defp completionist_select(assigns) do
+    ~H"""
+    <form id={@id} phx-change="discogs-completionist" class="flex items-center gap-1 text-xs">
+      <input type="hidden" name="level" value={@level} />
+      <input type="hidden" name="subject" value={@subject} />
+      <label for={"#{@id}-value"} class="text-base-content/60">{@label}</label>
+      <select id={"#{@id}-value"} name="value" class="select select-xs">
+        <option value="inherit" selected={@value == :inherit}>Inherit</option>
+        <option value="on" selected={@value == :on}>On</option>
+        <option value="off" selected={@value == :off}>Off</option>
+      </select>
+    </form>
+    """
+  end
+
+  attr :entry, :map, required: true
+
+  defp album_completionist(assigns) do
+    ~H"""
+    <.completionist_select
+      id={"completionist-master-#{@entry.item.discogs_id}"}
+      level="master"
+      subject={@entry.item.discogs_id}
+      value={@entry.completionist}
+      label="Every edition"
+    />
+    """
+  end
+
+  attr :entry, :map, required: true
+
+  # A tracked Master's versions: owned only through an exact link, the
+  # rest missing.
+  defp editions(assigns) do
+    ~H"""
+    <div
+      id={"editions-#{@entry.item.discogs_id}"}
+      class="col-span-2 space-y-1 text-xs sm:col-span-3 md:col-span-4 xl:col-span-6"
+      data-tracked={@entry.tracked}
+    >
+      <p :if={@entry.tracked and is_nil(@entry.versions)} class="text-base-content/60">
+        <span class="loading loading-spinner loading-xs" /> Fetching its versions from Discogs…
+      </p>
+      <details :if={@entry.versions} open class="rounded-box border border-base-300 px-3 py-2">
+        <summary class="cursor-pointer">
+          <span id={"edition-score-#{@entry.item.discogs_id}"} class="font-semibold">
+            {@entry.edition_score.owned} of {@entry.edition_score.total} editions
+          </span>
+          of {@entry.item.title}
+        </summary>
+        <p
+          :for={release <- @entry.unsure}
+          id={"unsure-#{release.id}"}
+          class="mt-1 text-warning"
+        >
+          <.link navigate={~p"/releases/#{release.id}"} class="link">{release.title}</.link>
+          is yours, but which version? Find your edition on its page.
+        </p>
+        <ul class="mt-1 divide-y divide-base-300">
+          <li
+            :for={row <- @entry.versions}
+            id={"version-#{row.version.discogs_id}"}
+            data-owned={row.owned != []}
+            class={[
+              "flex flex-wrap items-center gap-2 py-1",
+              row.owned == [] && "text-base-content/60",
+              row.not_interested && row.owned == [] && "opacity-40"
+            ]}
+          >
+            <.icon
+              name={if row.owned != [], do: "hero-check-circle", else: "hero-minus-circle"}
+              class={["size-4", row.owned != [] && "text-success"]}
+            />
+            <a
+              href={"https://www.discogs.com/release/#{row.version.discogs_id}"}
+              target="_blank"
+              rel="noopener"
+              class="hover:underline"
+            >
+              {version_line(row.version)}
+            </a>
+            <.link
+              :for={release <- row.owned}
+              navigate={~p"/releases/#{release.id}"}
+              class="link"
+            >
+              yours
+            </.link>
+            <span :if={row.not_interested and row.owned == []}>· Not interested</span>
+            <button
+              :if={row.owned == []}
+              phx-click="discogs-not-interested"
+              phx-value-type="release"
+              phx-value-id={row.version.discogs_id}
+              phx-value-skip={to_string(!row.not_interested)}
+              class="link ml-auto"
+            >
+              {if row.not_interested, do: "Undo", else: "Not interested"}
+            </button>
+          </li>
+        </ul>
+      </details>
+    </div>
+    """
+  end
+
+  defp version_line(version) do
+    [
+      version.year,
+      version.formats |> Enum.uniq() |> Enum.take(3) |> Enum.join(", "),
+      [version.label, version.catno] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" "),
+      version.country
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" · ")
   end
 
   defp kind_heading(:album), do: "Albums"
@@ -558,6 +699,23 @@ defmodule SongOrbitWeb.DiscogsComponents do
 
   def handle_discogs_event("discogs-release-add", %{"release" => id, "url" => url}, scope),
     do: result(Discogs.add_release_link(scope, id, url), "Linked to Discogs.")
+
+  def handle_discogs_event(
+        "discogs-completionist",
+        %{"level" => level, "subject" => subject, "value" => value},
+        scope
+      )
+      when level in ["artist", "master"] and value in ["on", "off", "inherit"] do
+    result(
+      Completionist.set(
+        scope,
+        String.to_existing_atom(level),
+        subject,
+        String.to_existing_atom(value)
+      ),
+      "Saved for you."
+    )
+  end
 
   def handle_discogs_event("discogs-refresh", %{"artist" => id}, scope),
     do: result(Checklist.refresh_now(scope, id), "Refreshing from Discogs.")

@@ -190,10 +190,18 @@ defmodule SongOrbit.Discogs do
     do: Editions.perform(id, args["asked"] == true)
 
   def perform(%{"task" => "release_details", "link_id" => id}), do: release_details(id)
+
+  def perform(%{"task" => "versions", "master_id" => id}),
+    do: SongOrbit.Discogs.Completionist.fetch(id)
+
   def perform(%{"task" => "discography", "artist_id" => id}), do: Checklist.refresh(id)
 
   def perform(%{"task" => "refresh_due"}) do
-    if configured?() and migrated?(), do: Checklist.queue_due()
+    if configured?() and migrated?() do
+      Checklist.queue_due()
+      SongOrbit.Discogs.Completionist.queue_needed()
+    end
+
     :ok
   end
 

@@ -220,6 +220,14 @@ defmodule SongOrbitWeb.Layouts do
 
         <.nav_section title="Configuration" class="mt-auto">
           <.nav_item
+            id="nav-your-settings"
+            icon="hero-user-circle"
+            navigate={~p"/settings/you"}
+            active={@view == SongOrbitWeb.Settings.YourSettingsLive}
+          >
+            Your settings
+          </.nav_item>
+          <.nav_item
             :if={can?(@current_scope, :manage_settings)}
             id="nav-integrations"
             icon="hero-puzzle-piece"

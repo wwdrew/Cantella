@@ -276,6 +276,32 @@ defmodule SongOrbit.DiscogsFixtures do
 
   # A Master's versions as Discogs lists them: "format" holds only the
   # descriptions, the media are in "major_formats".
+  # Blackjazz's versions as Discogs lists them, with a bootleg left out.
+  def answer(%Plug.Conn{request_path: "/masters/227594/versions"} = conn) do
+    version = fn id, format, country, catno ->
+      %{
+        "id" => id,
+        "title" => "Blackjazz",
+        "format" => format,
+        "major_formats" => ["CD"],
+        "label" => "Indie Recordings",
+        "catno" => catno,
+        "country" => country,
+        "released" => "2010"
+      }
+    end
+
+    Req.Test.json(conn, %{
+      "pagination" => %{"page" => 1, "pages" => 1},
+      "versions" => [
+        version.(2_131_338, "Album", "Norway", "INDIE045CD"),
+        version.(3_308_196, "Album, Promo", "Norway", "INDIE045CD"),
+        version.(2_494_167, "Album", "Russia", "INDIE045CD"),
+        version.(999_001, "Album, Unofficial Release", "Russia", "none")
+      ]
+    })
+  end
+
   def answer(%Plug.Conn{request_path: "/masters/500/versions"} = conn) do
     Req.Test.json(conn, %{
       "versions" => [

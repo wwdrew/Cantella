@@ -71,7 +71,8 @@ defmodule SongOrbitWeb.Catalogue.ArtistsLive do
             class="text-center text-xs text-base-content/60"
             title="Owned of the Artist's Discogs discography"
           >
-            {score.owned} of {score.total} on Discogs
+            {score.owned} of {score.total} on Discogs<span :if={score[:editions]}>
+              · {score.editions.owned} of {score.editions.total} editions</span>
           </p>
         </.link>
       </.cover_grid>
