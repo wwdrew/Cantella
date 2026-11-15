@@ -46,6 +46,7 @@ defmodule SongOrbitWeb.Router do
       live "/releases", Catalogue.ReleasesLive
       live "/releases/:id", Catalogue.ReleaseLive
       live "/releases/:id/edit", Catalogue.ReleaseEditLive
+      live "/releases/:id/move", Catalogue.ReleaseMoveLive
       live "/releases/:id/revert", Catalogue.RevertLive, :release
       live "/artists/:id/revert", Catalogue.RevertLive, :artist
       live "/artists/:id/edit", Catalogue.ArtistEditLive

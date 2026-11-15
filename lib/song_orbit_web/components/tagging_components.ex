@@ -141,6 +141,16 @@ defmodule SongOrbitWeb.TaggingComponents do
         )}
       </p>
 
+      <div :if={Map.get(@plan, :blocked)} id="preview-blocked" class="alert alert-error text-sm">
+        <.icon name="hero-no-symbol" class="size-5" /> {@plan.blocked}
+      </div>
+
+      <ul :if={Map.get(@plan, :warnings, []) != []} id="preview-warnings" class="space-y-1 text-sm">
+        <li :for={warning <- @plan.warnings} class="flex items-center gap-2 text-warning">
+          <.icon name="hero-exclamation-triangle" class="size-4" /> {warning}
+        </li>
+      </ul>
+
       <ul :if={@plan.notices != []} id="preview-notices" class="space-y-1 text-sm">
         <li :for={notice <- @plan.notices} class="flex items-center gap-2 text-info">
           <.icon name="hero-information-circle" class="size-4" /> {notice}
@@ -192,7 +202,10 @@ defmodule SongOrbitWeb.TaggingComponents do
       <div class="flex justify-end gap-2">
         <button id="back-to-editor" phx-click="back" class="btn btn-ghost">Back</button>
         <button
-          :if={@plan.files != [] or @plan.unwritable != [] or Map.get(@plan, :discard, []) != []}
+          :if={
+            !Map.get(@plan, :blocked) and
+              (@plan.files != [] or @plan.unwritable != [] or Map.get(@plan, :discard, []) != [])
+          }
           id="write-tags"
           phx-click="write"
           class="btn btn-primary"
@@ -223,7 +236,7 @@ defmodule SongOrbitWeb.TaggingComponents do
   end
 
   defp field_order(field),
-    do: Enum.find_index(Tagging.release_fields() ++ Tagging.track_fields(), &(&1 == field))
+    do: Enum.find_index(Tagging.fields(), &(&1 == field))
 
   attr :change, :map, required: true
 
@@ -237,6 +250,8 @@ defmodule SongOrbitWeb.TaggingComponents do
   end
 
   defp kind_label(:release_edit), do: "Edit"
+  defp kind_label(:artist_edit), do: "Artist edit"
+  defp kind_label(:move), do: "Move"
   defp kind_label(:undo), do: "Undo"
   defp kind_label(:revert), do: "Revert"
   defp kind_label(:restore), do: "Restore"

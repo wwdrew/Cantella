@@ -177,7 +177,11 @@ def write(path, tag_format, set_, delete):
             f.tags.delall(key)
         for key, values in set_.items():
             f.tags.delall(key)
-            f.tags.add(getattr(mutagen.id3, key)(encoding=3, text=[str(v) for v in values]))
+            text = [str(v) for v in values]
+            if key.startswith("TXXX:"):
+                f.tags.add(mutagen.id3.TXXX(encoding=3, desc=key[5:], text=text))
+            else:
+                f.tags.add(getattr(mutagen.id3, key)(encoding=3, text=text))
         f.save(v2_version=4)
     elif tag_format == "mp4":
         for key in delete:

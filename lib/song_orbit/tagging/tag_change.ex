@@ -11,16 +11,18 @@ defmodule SongOrbit.Tagging.TagChange do
     # :undo and :revert reverse earlier changes field by field; :restore
     # puts files back to a Tag Snapshot; :outside_edit is an edit made in
     # another tool, found by a Scan.
-    # :artist_edit renames an Artist wherever it's credited.
+    # :artist_edit renames an Artist wherever it's credited; :move moves
+    # tracks to another Release.
     field :kind, Ecto.Enum,
-      values: [:release_edit, :artist_edit, :undo, :revert, :restore, :outside_edit]
+      values: [:release_edit, :artist_edit, :move, :undo, :revert, :restore, :outside_edit]
 
     # e.g. "Blackjazz: album artist, genre"
     field :summary, :string
     field :status, Ecto.Enum, values: [:pending, :running, :completed], default: :pending
     belongs_to :release, SongOrbit.Catalogue.Release
     belongs_to :artist, SongOrbit.Catalogue.Artist
-    # Kind-specific, e.g. %{"name" => new name} for an :artist_edit.
+    # Kind-specific, e.g. %{"name" => new name} for an :artist_edit, or
+    # %{"to" => Release id or nil for a new one, "to_title" => title} for a :move.
     field :details, :map, default: %{}
     belongs_to :user, SongOrbit.Accounts.User
     has_many :files, SongOrbit.Tagging.TagChangeFile
