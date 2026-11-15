@@ -18,7 +18,13 @@ defmodule SongOrbitWeb.Catalogue.ArtistsLive do
     {:ok, result} =
       Catalogue.list_artists(socket.assigns.current_scope, page: page_param(params))
 
-    {:noreply, assign(socket, result)}
+    scores =
+      SongOrbit.Discogs.Checklist.scores(
+        socket.assigns.current_scope,
+        Enum.map(result.entries, & &1.artist.id)
+      )
+
+    {:noreply, socket |> assign(result) |> assign(:scores, scores)}
   end
 
   @impl true
@@ -58,6 +64,14 @@ defmodule SongOrbitWeb.Catalogue.ArtistsLive do
             {if releases > 0,
               do: ngettext("1 Release", "%{count} Releases", releases),
               else: "Appears on Releases"}
+          </p>
+          <p
+            :if={score = @scores[artist.id]}
+            id={"score-#{artist.id}"}
+            class="text-center text-xs text-base-content/60"
+            title="Owned of the Artist's Discogs discography"
+          >
+            {score.owned} of {score.total} on Discogs
           </p>
         </.link>
       </.cover_grid>

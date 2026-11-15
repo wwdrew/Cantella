@@ -22,7 +22,12 @@ config :song_orbit, Oban,
   queues: [default: 10, scans: 2, inspect: 1, catalogue: 1, tags: 1, discogs: 1],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
-    {Oban.Plugins.Cron, crontab: [{"*/5 * * * *", SongOrbit.Library.RescanScheduler}]}
+    {Oban.Plugins.Cron,
+     crontab: [
+       {"*/5 * * * *", SongOrbit.Library.RescanScheduler},
+       # Discographies over a week old.
+       {"17 * * * *", SongOrbit.Discogs.Worker, args: %{"task" => "refresh_due"}}
+     ]}
   ]
 
 # Discogs requests go one at a time, spaced to stay under its 60 a minute.

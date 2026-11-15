@@ -39,7 +39,13 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
       discogs_configured: Discogs.configured?(),
       discogs_link: Discogs.linked("artist", id),
       discogs_conflict: Discogs.conflict("artist", id),
-      discogs_search: Discogs.search_for(id)
+      discogs_search: Discogs.search_for(id),
+      checklist:
+        SongOrbit.Discogs.Checklist.checklist(
+          socket.assigns.current_scope,
+          id,
+          socket.assigns.releases
+        )
     )
   end
 
@@ -57,7 +63,8 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
   def handle_info({:tag_change, change}, socket) do
     case Catalogue.get_artist(socket.assigns.current_scope, socket.assigns.artist.id) do
       {:ok, result} ->
-        {:noreply, socket |> assign(:page_title, result.artist.name) |> assign(result)}
+        {:noreply,
+         socket |> assign(:page_title, result.artist.name) |> assign(result) |> load_discogs()}
 
       {:error, _} ->
         name = change.details["name"]
@@ -114,7 +121,9 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
         search={@discogs_search}
       />
 
-      <.cover_grid :if={@releases != []} id="artist-releases">
+      <.discography :if={@checklist} checklist={@checklist} artist={@artist} can_edit={@can_edit} />
+
+      <.cover_grid :if={!@checklist and @releases != []} id="artist-releases">
         <.release_card :for={release <- @releases} release={release} show_artist={false} />
       </.cover_grid>
 

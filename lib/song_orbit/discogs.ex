@@ -15,7 +15,7 @@ defmodule SongOrbit.Discogs do
   alias SongOrbit.{Authorization, Catalogue, ExternalLink, Repo, Settings}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.{Artist, Release, TagFields, Track}
-  alias SongOrbit.Discogs.{Candidate, Client, Search, Worker}
+  alias SongOrbit.Discogs.{Candidate, Checklist, Client, Search, Worker}
   alias SongOrbit.Library.AudioFile
 
   @pubsub SongOrbit.PubSub
@@ -89,6 +89,9 @@ defmodule SongOrbit.Discogs do
             DateTime.diff(DateTime.utc_now(), status.failing_since) > 3600))
   end
 
+  @doc false
+  def get(path, params \\ []), do: request(path, params)
+
   # A refusal is retried at most every five minutes, without asking Discogs
   # in between.
   defp request(path, params \\ []) do
@@ -150,7 +153,8 @@ defmodule SongOrbit.Discogs do
 
   # Linking from tags goes before searches, so an Artist the tags link is
   # never searched for.
-  defp queue(args, label, priority \\ 0) do
+  @doc false
+  def queue(args, label, priority \\ 0) do
     {:ok, _} = args |> Worker.new(meta: %{label: label}, priority: priority) |> Oban.insert()
     :ok
   end
@@ -170,6 +174,12 @@ defmodule SongOrbit.Discogs do
     do: search(id, args["asked"] == true)
 
   def perform(%{"task" => "name", "link_id" => id}), do: name_link(id)
+  def perform(%{"task" => "discography", "artist_id" => id}), do: Checklist.refresh(id)
+
+  def perform(%{"task" => "refresh_due"}) do
+    if configured?() and migrated?(), do: Checklist.queue_due()
+    :ok
+  end
 
   # Releases whose files carry a Discogs ID not yet looked at, then Artists
   # never searched for.
@@ -273,7 +283,10 @@ defmodule SongOrbit.Discogs do
          nil <- Repo.get_by(ExternalLink, subject("release", release_id) ++ [external_id: id]) do
       case request("/releases/#{id}") do
         {:ok, discogs} ->
-          from_tags("release", release.id, id, discogs["title"])
+          from_tags("release", release.id, id, discogs["title"], %{
+            "master_id" => discogs["master_id"]
+          })
+
           link_credited_artist(release.artist, discogs["artists"] || [])
           broadcast()
 
@@ -304,9 +317,12 @@ defmodule SongOrbit.Discogs do
   end
 
   # Linked, or a conflict when something else already is.
-  defp from_tags(type, subject_id, id, name) do
+  defp from_tags(type, subject_id, id, name, details \\ %{}) do
     status = if linked(type, subject_id), do: :conflict, else: :linked
-    insert_link!(type, subject_id, id, name, status, :tags)
+    link = insert_link!(type, subject_id, id, name, status, :tags)
+    link = link |> Ecto.Changeset.change(details: details) |> Repo.update!()
+    if type == "artist" and status == :linked, do: Checklist.queue(subject_id)
+    link
   end
 
   defp insert_link!(type, subject_id, id, name, status, origin, user_id \\ nil) do
@@ -457,11 +473,12 @@ defmodule SongOrbit.Discogs do
     end
   end
 
-  defp image(url) when is_binary(url) and url != "" do
+  @doc false
+  def image(url) when is_binary(url) and url != "" do
     unless String.ends_with?(url, "spacer.gif"), do: url
   end
 
-  defp image(_), do: nil
+  def image(_), do: nil
 
   defp name_link(link_id) do
     with %ExternalLink{status: :linked, name: nil} = link <- Repo.get(ExternalLink, link_id) do
@@ -732,6 +749,7 @@ defmodule SongOrbit.Discogs do
             |> Repo.update!()
         end
 
+      Checklist.queue(artist_id)
       broadcast()
       {:ok, link}
     end
@@ -766,6 +784,7 @@ defmodule SongOrbit.Discogs do
           end
 
           link |> Ecto.Changeset.change(status: :linked) |> Repo.update!()
+          if link.subject_type == "artist", do: Checklist.queue(link.subject_id)
         else
           link
           |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id)
@@ -821,7 +840,8 @@ defmodule SongOrbit.Discogs do
 
   def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
 
-  defp broadcast do
+  @doc false
+  def broadcast do
     Phoenix.PubSub.broadcast(@pubsub, @topic, {:discogs, :changed})
     :ok
   end
