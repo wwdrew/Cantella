@@ -4,7 +4,8 @@ defmodule SongOrbit.Catalogue.Grouping do
 
   Only the files and Editors decide (ADR-0011). Releases are grouped when
   their tags share a MusicBrainz release group ID or a Discogs Master ID,
-  or when an Editor said "Same album as…"; never by title. An Editor's "Not
+  when they're editions split from one Release by their Edition details,
+  or when an Editor said "Same album as…"; never by title alone. An Editor's "Not
   the same album" keeps two Releases apart whatever their tags say.
 
   Where tags and Editors disagree, the Editor's choice stands and the pair
@@ -41,7 +42,8 @@ defmodule SongOrbit.Catalogue.Grouping do
               :year,
               :release_group_id,
               :release_group_mbid,
-              :discogs_master_id
+              :discogs_master_id,
+              :grouping_key
             ])
       )
 
@@ -83,8 +85,18 @@ defmodule SongOrbit.Catalogue.Grouping do
           not differ?(a.release_group_mbid, b.release_group_mbid),
           do: edge
 
-    Enum.map(by_mbid ++ by_master, fn {a, b} -> {a.id, b.id} end)
+    # Same album artist, title and year, told apart only by Edition details.
+    split =
+      for {base, members} <- Enum.group_by(releases, &split_from/1),
+          base != nil,
+          edge <- pairs(members),
+          do: edge
+
+    Enum.map(by_mbid ++ by_master ++ split, fn {a, b} -> {a.id, b.id} end)
   end
+
+  defp split_from(%{grouping_key: "tags:" <> _ = key}), do: key |> String.split("|ed:") |> hd()
+  defp split_from(_release), do: nil
 
   defp pairs(members),
     do: for({a, i} <- Enum.with_index(members), b <- Enum.drop(members, i + 1), do: {a, b})

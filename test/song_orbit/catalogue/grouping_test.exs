@@ -40,6 +40,18 @@ defmodule SongOrbit.Catalogue.GroupingTest do
           # Two Animals: the same title is never enough.
           {"animal-single", %{"album" => "Animal", "date" => "2018"}},
           {"animal-album", %{"album" => "Animal", "date" => "2019"}},
+          # One year, three copies: a phone copy saying nothing of its
+          # edition, the CD rip, and a web download.
+          {"grindstone-a-phone", %{"album" => "Grindstone", "date" => "2007"}},
+          {"grindstone-cd",
+           %{
+             "album" => "Grindstone",
+             "date" => "2007",
+             "CATALOGNUMBER" => "Indie 027 CD",
+             "MEDIA" => "CD"
+           }},
+          {"grindstone-web",
+           %{"album" => "Grindstone", "date" => "2007", "MEDIA" => "Digital Media"}},
           # One Master, two MusicBrainz release groups: the tags disagree.
           {"live-blackjazz",
            %{
@@ -88,7 +100,43 @@ defmodule SongOrbit.Catalogue.GroupingTest do
 
     assert %{catalog_number: "INDIE045CD", label: "Indie Recordings", barcode: nil} = cd
 
-    assert Repo.aggregate(ReleaseGroup, :count) == 5
+    assert Repo.aggregate(ReleaseGroup, :count) == 6
+  end
+
+  test "differing Edition details make editions; a missing one never splits" do
+    assert [cd, web] =
+             Repo.all(from r in Release, where: r.title == "Grindstone", order_by: r.media)
+
+    assert %{media: "CD", catalog_number: "Indie 027 CD"} = cd
+    assert %{media: "Digital Media", catalog_number: nil} = web
+
+    # The phone copy is a Copy of the CD, not an edition of its own.
+    assert Repo.aggregate(
+             from(t in SongOrbit.Catalogue.Track,
+               join: f in assoc(t, :audio_files),
+               where: t.release_id == ^cd.id
+             ),
+             :count
+           ) == 2
+
+    assert together?(cd, web)
+  end
+
+  test "editing an edition's catalogue number keeps its Release", %{editor: editor} do
+    cd = Repo.get_by!(Release, title: "Grindstone", media: "CD")
+    {:ok, release} = Catalogue.get_release(editor, cd.id)
+
+    {:ok, plan} =
+      SongOrbit.Tagging.plan(editor, release, %{
+        release: %{catalog_number: "INDIE 099"},
+        tracks: %{}
+      })
+
+    {:ok, _change} = SongOrbit.Tagging.create_change(editor, release, plan)
+    Oban.drain_queue(queue: :tags)
+
+    assert %{catalog_number: "INDIE 099", media: "CD"} = Repo.reload!(cd)
+    assert Repo.aggregate(from(r in Release, where: r.title == "Grindstone"), :count) == 2
   end
 
   test "one Master with two release groups waits for an Editor", %{editor: editor} do

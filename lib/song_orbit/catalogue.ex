@@ -71,9 +71,14 @@ defmodule SongOrbit.Catalogue do
     on_progress.(0, total)
 
     Process.put(:catalogue_folders, %{})
+    Process.put(:catalogue_releases, MapSet.new())
 
     try do
       Pending.preloaded(fn ->
+        # Their Releases first take the files' current Edition details, so
+        # a changed catalogue number doesn't look like another edition.
+        ids |> releases_of() |> gather!()
+
         ids
         |> Enum.chunk_every(200)
         |> Enum.reduce(0, fn chunk, done ->
@@ -84,9 +89,12 @@ defmodule SongOrbit.Catalogue do
           on_progress.(done, total)
           done
         end)
+
+        gather!(Process.get(:catalogue_releases))
       end)
     after
       Process.delete(:catalogue_folders)
+      Process.delete(:catalogue_releases)
     end
 
     remove_orphans!()
@@ -137,14 +145,18 @@ defmodule SongOrbit.Catalogue do
         )
 
       Process.put(:catalogue_folders, %{})
+      Process.put(:catalogue_releases, MapSet.new([release.id]))
 
       try do
         Pending.preloaded(fn ->
+          gather!(MapSet.new([release.id]))
           rekey!(release, files)
           Enum.each(files, &catalogue_file!/1)
+          gather!(Process.get(:catalogue_releases))
         end)
       after
         Process.delete(:catalogue_folders)
+        Process.delete(:catalogue_releases)
       end
 
       remove_orphans!()
@@ -289,6 +301,10 @@ defmodule SongOrbit.Catalogue do
 
   defp place_values(file, fields, artist, album_artist) do
     release = release!(fields, album_artist)
+
+    if touched = Process.get(:catalogue_releases),
+      do: Process.put(:catalogue_releases, MapSet.put(touched, release.id))
+
     {existing, attrs} = track_position(release, fields, artist, file)
 
     reusable =
@@ -448,11 +464,72 @@ defmodule SongOrbit.Catalogue do
 
   ## Releases and Tracks
 
+  # Releases with the same album artist, title and year are one Release,
+  # unless their files carry differing Edition details (catalogue number,
+  # barcode or media): then each edition is its own Release, keyed
+  # "…|ed:…". A missing value never differs, so a file that says nothing
+  # about its edition joins the plain Release, or the only edition there is.
   defp grouping_key(fields, album_artist) do
-    if fields.release_mbid,
-      do: "mb:#{fields.release_mbid}",
-      else: "tags:#{album_artist && album_artist.name_key}|#{key(fields.album)}|#{fields.year}"
+    if fields.release_mbid do
+      "mb:#{fields.release_mbid}"
+    else
+      base = "tags:#{album_artist && album_artist.name_key}|#{key(fields.album)}|#{fields.year}"
+      edition_key(base, edition(fields))
+    end
   end
+
+  @split_by [:catalog_number, :barcode, :media]
+
+  defp edition(values), do: Map.new(@split_by, &{&1, comparable(Map.get(values, &1))})
+
+  # INDIE045CD, "INDIE 045 CD" and "indie-045-cd" are one catalogue number.
+  defp comparable(nil), do: nil
+
+  defp comparable(value) do
+    case value |> String.downcase() |> String.replace(~r/[\s._\/-]/u, "") do
+      "" -> nil
+      value -> value
+    end
+  end
+
+  defp edition_key(base, edition) do
+    candidates =
+      Repo.all(
+        from r in Release,
+          where:
+            r.grouping_key == ^base or
+              fragment("starts_with(?, ?)", r.grouping_key, ^"#{base}|ed:"),
+          order_by: [desc: r.grouping_key == ^base, asc: r.inserted_at]
+      )
+
+    own = "#{base}|ed:#{Enum.map_join(@split_by, ";", &(edition[&1] || ""))}"
+
+    cond do
+      Enum.all?(edition, fn {_field, value} -> is_nil(value) end) ->
+        case candidates do
+          [%Release{grouping_key: key} | _] -> key
+          [] -> base
+        end
+
+      found = Enum.find(candidates, &(&1.grouping_key == own)) ->
+        found.grouping_key
+
+      found = Enum.find(candidates, &compatible?(edition(&1), edition)) ->
+        found.grouping_key
+
+      candidates == [] ->
+        base
+
+      true ->
+        own
+    end
+  end
+
+  defp compatible?(a, b),
+    do:
+      Enum.all?(@split_by, fn field ->
+        is_nil(a[field]) or is_nil(b[field]) or a[field] == b[field]
+      end)
 
   defp release!(fields, album_artist) do
     grouping_key = grouping_key(fields, album_artist)
@@ -465,15 +542,70 @@ defmodule SongOrbit.Catalogue do
       year: fields.year,
       compilation: fields.compilation or various?(album_artist && album_artist.name),
       musicbrainz_id: fields.release_mbid,
-      release_group_mbid: fields.release_group_mbid,
-      discogs_master_id: fields.discogs_master_id,
-      label: fields.label,
-      catalog_number: fields.catalog_number,
-      barcode: fields.barcode,
-      media: fields.media,
-      country: fields.country,
       artwork_checked_at: nil
     })
+    |> fill_in(fields)
+  end
+
+  @gathered TagFields.edition_fields() ++ [:release_group_mbid, :discogs_master_id]
+
+  # Edition details and grouping IDs are filled in as files arrive, never
+  # cleared by a file that lacks them; `gather!/1` settles them once the
+  # Release's files are all in.
+  defp fill_in(release, fields) do
+    changes =
+      for field <- @gathered,
+          is_nil(Map.get(release, field)),
+          value = Map.get(fields, field),
+          value != nil,
+          into: %{},
+          do: {field, value}
+
+    if changes == %{}, do: release, else: upsert!(release, changes)
+  end
+
+  defp releases_of(file_ids) do
+    Repo.all(
+      from f in AudioFile,
+        join: t in Track,
+        on: f.track_id == t.id,
+        where: f.id in ^file_ids,
+        distinct: true,
+        select: t.release_id
+    )
+    |> MapSet.new()
+  end
+
+  # Each Release's Edition details and grouping IDs as most of its present
+  # files give them, waiting edits included.
+  defp gather!(release_ids) do
+    tags =
+      Repo.all(
+        from f in AudioFile,
+          join: t in Track,
+          on: f.track_id == t.id,
+          where: t.release_id in ^MapSet.to_list(release_ids) and is_nil(f.missing_since),
+          select: {t.release_id, f}
+      )
+      |> Enum.group_by(&elem(&1, 0), &effective_fields(elem(&1, 1)))
+
+    for {id, fields} <- tags do
+      values =
+        Map.new(@gathered, fn field ->
+          common =
+            fields
+            |> Enum.map(&Map.get(&1, field))
+            |> Enum.reject(&is_nil/1)
+            |> Enum.frequencies()
+            |> Enum.max_by(&elem(&1, 1), fn -> {nil, 0} end)
+
+          {field, elem(common, 0)}
+        end)
+
+      Repo.update_all(from(r in Release, where: r.id == ^id), set: Map.to_list(values))
+    end
+
+    :ok
   end
 
   # The Track at this file's position on the Release, if there is one yet,
