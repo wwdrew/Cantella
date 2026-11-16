@@ -85,7 +85,7 @@ defmodule SongOrbitWeb.EditionComponents do
                 class="badge badge-xs badge-success badge-outline"
                 data-agrees={field}
               >
-                {detail_label(field)} agrees
+                {agrees(field)}
               </span>
               <span
                 :for={field <- candidate.disagrees}
@@ -163,6 +163,9 @@ defmodule SongOrbitWeb.EditionComponents do
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join(" · ")
   end
+
+  defp agrees("recordings"), do: "Same recordings (AcoustID)"
+  defp agrees(field), do: "#{detail_label(field)} agrees"
 
   defp detail_label("barcode"), do: "Barcode"
   defp detail_label("catalog_number"), do: "Catalogue number"
