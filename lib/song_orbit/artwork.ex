@@ -107,6 +107,26 @@ defmodule SongOrbit.Artwork do
     end)
   end
 
+  # The Cover Art Archive's image types (Picard uses the same names).
+  @image_types ~w(Front Back Booklet Medium Tray Obi Spine Liner Sticker Poster)
+
+  def image_types_offered, do: @image_types
+
+  @doc "The image types to fetch for a Release's folder: Front only unless an Admin asks for more."
+  def image_types, do: Settings.get("artwork_image_types", ["Front"])
+
+  @doc "Sets the image types (Front is always one). Admins only."
+  def set_image_types(%Scope{} = scope, types) do
+    with true <- Authorization.can?(scope, :manage_settings) || {:error, :unauthorized} do
+      Settings.put("artwork_image_types", [
+        "Front" | Enum.filter(types, &(&1 in @image_types and &1 != "Front"))
+      ])
+
+      queue_check(Repo.all(from c in Check, select: c.release_id))
+      broadcast()
+    end
+  end
+
   ## Checking
 
   @doc "At startup: checks every Release not yet checked."
@@ -220,6 +240,7 @@ defmodule SongOrbit.Artwork do
 
         images = images(folders)
         edition = List.first(Sources.covers(release_id))
+        album_cover = List.first(Sources.covers(release_id, album: true))
         edition_image = edition && Repo.get(Image, edition["sha256"])
 
         changes = [
@@ -229,6 +250,8 @@ defmodule SongOrbit.Artwork do
             images |> Enum.map(&min(&1.width || 0, &1.height || 0)) |> Enum.max(fn -> nil end),
           signature: signature(folders),
           edition: edition,
+          album_cover: album_cover,
+          extras: extras(release_id, folders),
           edition_linked: Sources.links(release_id) != [],
           # Your art shows another picture than the edition's (a warning).
           edition_differs:
@@ -264,6 +287,37 @@ defmodule SongOrbit.Artwork do
     broadcast()
     :ok
   end
+
+  # The edition's other images of the types asked for that the Release's
+  # folder doesn't have yet, each named as Picard names an image with its
+  # "Primary image type as the file name" option: its first type, with
+  # " (1)", " (2)"… for repeats: "back.jpg", "booklet.jpg", "booklet (1).jpg".
+  defp extras(release_id, [first | _]) do
+    wanted = image_types() -- ["Front"]
+    present = first["path"] |> File.ls() |> elem_or([]) |> MapSet.new(&String.downcase/1)
+
+    Sources.extras(release_id)
+    |> Enum.filter(fn extra -> Enum.any?(extra["types"], &(&1 in wanted)) end)
+    |> Enum.map_reduce(%{}, fn extra, seen ->
+      # Picard's "primary image type as the file name": the first type.
+      type = extra["types"] |> List.first() |> String.downcase()
+      n = Map.get(seen, type, 0)
+      stem = if n == 0, do: type, else: "#{type} (#{n})"
+
+      ext =
+        extra["url"] |> URI.parse() |> Map.get(:path, "") |> Path.extname() |> String.downcase()
+
+      name = stem <> if(ext in [".jpg", ".jpeg", ".png", ".gif"], do: ext, else: ".jpg")
+      {Map.merge(extra, %{"name" => name}), Map.put(seen, type, n + 1)}
+    end)
+    |> elem(0)
+    |> Enum.reject(&MapSet.member?(present, String.downcase(&1["name"])))
+  end
+
+  defp extras(_release_id, []), do: []
+
+  defp elem_or({:ok, value}, _default), do: value
+  defp elem_or(_error, default), do: default
 
   # The Release's present files: {absolute path, embedded picture summaries}.
   defp files(release_id) do

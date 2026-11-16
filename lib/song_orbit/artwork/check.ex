@@ -26,6 +26,8 @@ defmodule SongOrbit.Artwork.Check do
     field :edition, :map
     field :edition_linked, :boolean, default: false
     field :edition_differs, :boolean, default: false
+    field :album_cover, :map
+    field :extras, {:array, :map}, default: []
     field :kept_signature, :string
     belongs_to :kept_by, SongOrbit.Accounts.User
     field :kept_at, :utc_datetime

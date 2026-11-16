@@ -30,7 +30,8 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
       rows: Artwork.list(socket.assigns.rule),
       counts: Artwork.counts(),
       min_size: Artwork.min_size(),
-      embed_sizes: Artwork.embed_sizes()
+      embed_sizes: Artwork.embed_sizes(),
+      image_types: Artwork.image_types()
     )
   end
 
@@ -67,6 +68,15 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
     case Artwork.set_embed_sizes(socket.assigns.current_scope, sizes) do
       :ok -> {:noreply, socket |> put_flash(:info, "Embedded cover sizes saved.") |> load()}
       _ -> {:noreply, put_flash(socket, :error, "Give sizes between 100 and 10000 pixels.")}
+    end
+  end
+
+  def handle_event("image-types", params, socket) do
+    types = Map.get(params, "types", [])
+
+    case Artwork.set_image_types(socket.assigns.current_scope, types) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Image types saved.") |> load()}
+      _ -> {:noreply, put_flash(socket, :error, "That couldn't be saved.")}
     end
   end
 
@@ -142,6 +152,27 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
           <span class="text-base-content/70">{label}</span>
         </label>
         <span class="text-base-content/70">px</span>
+        <button class="btn btn-xs">Save</button>
+      </form>
+
+      <form
+        :if={Authorization.can?(@current_scope, :manage_settings)}
+        id="artwork-image-types"
+        phx-submit="image-types"
+        class="flex flex-wrap items-center gap-3 text-sm"
+      >
+        <span class="text-base-content/70">Images for the folder:</span>
+        <label :for={type <- Artwork.image_types_offered()} class="flex items-center gap-1">
+          <input
+            type="checkbox"
+            name="types[]"
+            value={type}
+            checked={type in @image_types}
+            disabled={type == "Front"}
+            class="checkbox checkbox-xs"
+          />
+          {type}
+        </label>
         <button class="btn btn-xs">Save</button>
       </form>
 

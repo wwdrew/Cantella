@@ -331,7 +331,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         can_edit={Authorization.can?(@current_scope, :edit_library)}
       />
       <.artwork_status
-        :if={@artwork && (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept)}
+        :if={
+          @artwork &&
+            (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept or
+               @artwork.check.extras != [])
+        }
         id="release-artwork"
         row={@artwork}
         title={false}
