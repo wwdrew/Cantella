@@ -17,7 +17,7 @@ defmodule SongOrbit.Discogs do
   alias SongOrbit.{Authorization, Catalogue, ExternalLink, Repo, Settings}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.{Artist, Release, TagFields, Track}
-  alias SongOrbit.Discogs.{Candidate, Checklist, Client, Editions, Search, Worker}
+  alias SongOrbit.Discogs.{Candidate, Checklist, Client, Collection, Editions, Search, Worker}
   alias SongOrbit.Library.AudioFile
 
   @pubsub SongOrbit.PubSub
@@ -92,11 +92,11 @@ defmodule SongOrbit.Discogs do
   end
 
   @doc false
-  def get(path, params \\ []), do: request(path, params)
+  def get(path, params \\ [], opts \\ []), do: request(path, params, opts)
 
   # A refusal is retried at most every five minutes, without asking Discogs
   # in between.
-  defp request(path, params \\ []) do
+  defp request(path, params \\ [], opts \\ []) do
     status = Settings.get("discogs_status", %{})
     checked = datetime(status["checked_at"])
 
@@ -104,7 +104,7 @@ defmodule SongOrbit.Discogs do
          DateTime.diff(DateTime.utc_now(), checked) < 300 do
       {:error, :refused}
     else
-      result = Client.get(token(), path, params)
+      result = Client.get(token(), path, params, opts)
       record(result)
       result
     end
@@ -198,11 +198,13 @@ defmodule SongOrbit.Discogs do
     do: SongOrbit.Discogs.Completionist.fetch(id)
 
   def perform(%{"task" => "discography", "artist_id" => id}), do: Checklist.refresh(id)
+  def perform(%{"task" => "collection", "user_id" => id}), do: Collection.refresh(id)
 
   def perform(%{"task" => "refresh_due"}) do
     if configured?() and migrated?() do
       Checklist.queue_due()
       SongOrbit.Discogs.Completionist.queue_needed()
+      Collection.queue_due()
     end
 
     :ok
@@ -379,12 +381,13 @@ defmodule SongOrbit.Discogs do
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
   end
 
+  @doc false
   # Discogs credits as a tag gives them: "Shining (2)" is "Shining", an
   # artist name variation stands, and joins ("&", ",") sit between.
-  defp credit(nil), do: nil
-  defp credit([]), do: nil
+  def credit(nil), do: nil
+  def credit([]), do: nil
 
-  defp credit(artists) do
+  def credit(artists) do
     artists
     |> Enum.map_join(fn artist ->
       name =
