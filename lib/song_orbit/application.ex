@@ -19,6 +19,7 @@ defmodule SongOrbit.Application do
         SongOrbit.Media.Mutagen,
         SongOrbit.Discogs.Pacer,
         SongOrbit.MusicBrainz.Pacer,
+        SongOrbit.AcoustID.Pacer,
         {Oban, Application.fetch_env!(:song_orbit, Oban)}
       ] ++
         recovery(started_at) ++
@@ -50,6 +51,7 @@ defmodule SongOrbit.Application do
              SongOrbit.Catalogue.resume()
              SongOrbit.Discogs.connect()
              SongOrbit.MusicBrainz.connect()
+             SongOrbit.AcoustID.connect()
            end},
           id: :recover_interrupted
         )

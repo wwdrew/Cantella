@@ -180,6 +180,9 @@ def write(path, tag_format, set_, delete):
             text = [str(v) for v in values]
             if key.startswith("TXXX:"):
                 f.tags.add(mutagen.id3.TXXX(encoding=3, desc=key[5:], text=text))
+            elif key.startswith("UFID:"):
+                # A unique file identifier, such as Picard's MusicBrainz recording ID.
+                f.tags.add(mutagen.id3.UFID(owner=key[5:], data=text[0].encode("utf-8")))
             else:
                 f.tags.add(getattr(mutagen.id3, key)(encoding=3, text=text))
         f.save(v2_version=4)

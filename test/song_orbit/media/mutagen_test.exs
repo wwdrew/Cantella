@@ -67,6 +67,18 @@ defmodule SongOrbit.Media.MutagenTest do
     end
   end
 
+  test "writes the MusicBrainz recording ID to MP3 as Picard does, in a UFID frame", %{
+    reader: reader,
+    tmp_dir: dir
+  } do
+    path = audio_file!(Path.join(dir, "a.mp3"))
+    mbid = "4f6d1f6a-0000-4000-8000-000000000001"
+    :ok = Mutagen.write(reader, path, "id3", %{"UFID:http://musicbrainz.org" => [mbid]}, [])
+    {:ok, %{tags: tags}} = Mutagen.read(reader, path)
+    assert tags["UFID:http://musicbrainz.org"] == [mbid]
+    assert SongOrbit.Catalogue.TagFields.extract(tags).recording_mbid == mbid
+  end
+
   test "reports files it can't read without dying", %{reader: reader, tmp_dir: dir} do
     garbage = Path.join(dir, "garbage.flac")
     File.write!(garbage, "not audio at all")

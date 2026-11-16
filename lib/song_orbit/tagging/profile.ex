@@ -25,6 +25,8 @@ defmodule SongOrbit.Tagging.Profile do
   | country | RELEASECOUNTRY | TXXX:MusicBrainz Album Release Country | ----:com.apple.iTunes:MusicBrainz Album Release Country |
   | discogs_release_id | DISCOGS_RELEASE_ID | TXXX:DISCOGS_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_RELEASE_ID |
   | discogs_master_id | DISCOGS_MASTER_RELEASE_ID | TXXX:DISCOGS_MASTER_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID |
+  | recording_mbid | MUSICBRAINZ_TRACKID | UFID:http://musicbrainz.org | ----:com.apple.iTunes:MusicBrainz Track Id |
+  | acoustid_id | ACOUSTID_ID | TXXX:Acoustid Id | ----:com.apple.iTunes:Acoustid Id |
 
   Picard has no Discogs tags; these are the names Discogs taggers use.
 
@@ -38,7 +40,8 @@ defmodule SongOrbit.Tagging.Profile do
 
   @fields ~w(title artist album album_artist date original_date genre compilation track disc
              release_mbid release_group_mbid album_artist_mbid
-             label catalog_number barcode media country discogs_release_id discogs_master_id)a
+             label catalog_number barcode media country discogs_release_id discogs_master_id
+             recording_mbid acoustid_id)a
   def fields, do: @fields
 
   @doc "The tag format a file of `format` is written in."
@@ -74,7 +77,9 @@ defmodule SongOrbit.Tagging.Profile do
     media: ["MEDIA", "SOURCEMEDIA"],
     country: ["RELEASECOUNTRY"],
     discogs_release_id: ["DISCOGS_RELEASE_ID"],
-    discogs_master_id: ["DISCOGS_MASTER_RELEASE_ID"]
+    discogs_master_id: ["DISCOGS_MASTER_RELEASE_ID"],
+    recording_mbid: ["MUSICBRAINZ_TRACKID"],
+    acoustid_id: ["ACOUSTID_ID"]
   }
 
   @id3 %{
@@ -102,7 +107,9 @@ defmodule SongOrbit.Tagging.Profile do
     media: ["TMED", "TXXX:MEDIA"],
     country: ["TXXX:MusicBrainz Album Release Country", "TXXX:RELEASECOUNTRY"],
     discogs_release_id: ["TXXX:DISCOGS_RELEASE_ID"],
-    discogs_master_id: ["TXXX:DISCOGS_MASTER_RELEASE_ID"]
+    discogs_master_id: ["TXXX:DISCOGS_MASTER_RELEASE_ID"],
+    recording_mbid: ["UFID:http://musicbrainz.org"],
+    acoustid_id: ["TXXX:Acoustid Id"]
   }
 
   @mp4 %{
@@ -125,7 +132,9 @@ defmodule SongOrbit.Tagging.Profile do
     media: ["----:com.apple.iTunes:MEDIA"],
     country: ["----:com.apple.iTunes:MusicBrainz Album Release Country"],
     discogs_release_id: ["----:com.apple.iTunes:DISCOGS_RELEASE_ID"],
-    discogs_master_id: ["----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID"]
+    discogs_master_id: ["----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID"],
+    recording_mbid: ["----:com.apple.iTunes:MusicBrainz Track Id"],
+    acoustid_id: ["----:com.apple.iTunes:Acoustid Id"]
   }
 
   @doc "Every tag key that holds `field` in `tag_format`, the written one first."

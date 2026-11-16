@@ -1,8 +1,8 @@
 defmodule SongOrbitWeb.Settings.IntegrationsLive do
-  @moduledoc "How SongOrbit is connected to Discogs and MusicBrainz, live as requests go."
+  @moduledoc "How SongOrbit is connected to Discogs, MusicBrainz and AcoustID, live as requests go."
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.{Activity, Discogs, ExternalLink, MusicBrainz, Repo}
+  alias SongOrbit.{AcoustID, Activity, Discogs, ExternalLink, MusicBrainz, Repo}
   alias SongOrbitWeb.Format
 
   import Ecto.Query
@@ -14,6 +14,7 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
     if connected?(socket) do
       Discogs.subscribe()
       MusicBrainz.subscribe()
+      AcoustID.subscribe()
       Activity.subscribe()
     end
 
@@ -23,6 +24,7 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -44,7 +46,9 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
       musicbrainz: MusicBrainz.status(),
       musicbrainz_queued: MusicBrainz.queued(),
       musicbrainz_artists: Map.get(links, {"musicbrainz", "artist"}, 0),
-      musicbrainz_releases: Map.get(links, {"musicbrainz", "release"}, 0)
+      musicbrainz_releases: Map.get(links, {"musicbrainz", "release"}, 0),
+      acoustid: AcoustID.status(),
+      acoustid_queued: AcoustID.queued()
     )
   end
 
@@ -134,6 +138,48 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
               "1 Release",
               "%{count} Releases",
               @musicbrainz_releases
+            )}
+          </dd>
+        </dl>
+      </section>
+
+      <section id="acoustid" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">AcoustID</h2>
+
+        <%= cond do %>
+          <% !@acoustid.configured -> %>
+            <p id="acoustid-status" data-status="not-configured" class="text-sm">
+              Off: set <code class="font-mono">ACOUSTID_KEY</code>
+              to an AcoustID application key (free from acoustid.org) and restart SongOrbit.
+              Fingerprints are made on this machine; only the lookup goes to AcoustID.
+            </p>
+          <% @acoustid.refused -> %>
+            <p id="acoustid-status" data-status="refused" class="text-sm text-error">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              AcoustID refused the key. Check <code class="font-mono">ACOUSTID_KEY</code>
+              and restart SongOrbit. AcoustID work is paused until then.
+            </p>
+          <% true -> %>
+            <p id="acoustid-status" data-status="connected" class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" /> On
+            </p>
+        <% end %>
+
+        <dl :if={@acoustid.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="acoustid-last-answer">{Format.datetime(@acoustid.last_ok_at) || "Never"}</dd>
+          <dt :if={@acoustid.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@acoustid.failing_since} id="acoustid-failing" class="text-warning">
+            {Format.datetime(@acoustid.failing_since)} · trying again every minute
+          </dd>
+          <dt class="text-base-content/60">Queued</dt>
+          <dd id="acoustid-queued">{@acoustid_queued}</dd>
+          <dt class="text-base-content/60">Identified</dt>
+          <dd id="acoustid-identified">
+            {@acoustid.identified} of {ngettext(
+              "1 track looked up",
+              "%{count} tracks looked up",
+              @acoustid.looked_up
             )}
           </dd>
         </dl>

@@ -27,6 +27,8 @@ defmodule SongOrbit.Suggestions do
   alias SongOrbit.Suggestions.KeptValue
 
   @sources ["discogs", "musicbrainz"]
+  # Every Track's MusicBrainz recording and AcoustID IDs, as one suggestion.
+  @track_ids :track_ids
   @fields [
     :label,
     :catalog_number,
@@ -65,7 +67,7 @@ defmodule SongOrbit.Suggestions do
   def for_release(%Release{} = release) do
     links = links([release.id])
     kept = kept([release.id])
-    suggest(Repo.preload(release, :artist), links[release.id], kept)
+    suggest(Repo.preload(release, :artist), links[release.id], kept) ++ track_ids(release)
   end
 
   @doc """
@@ -75,16 +77,17 @@ defmodule SongOrbit.Suggestions do
   def waiting(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       links = links(:all)
-      kept = kept(Map.keys(links))
+      ids = Enum.uniq(Map.keys(links) ++ identified_release_ids())
+      kept = kept(ids)
 
       {:ok,
        Repo.all(
          from r in Release,
-           where: r.id in ^Map.keys(links),
+           where: r.id in ^ids,
            order_by: r.title,
            preload: :artist
        )
-       |> Enum.map(&%{release: &1, suggestions: suggest(&1, links[&1.id], kept)})
+       |> Enum.map(&%{release: &1, suggestions: suggest(&1, links[&1.id], kept) ++ track_ids(&1)})
        |> Enum.reject(&(&1.suggestions == []))}
     end
   end
@@ -144,6 +147,75 @@ defmodule SongOrbit.Suggestions do
         _ -> []
       end
     end)
+  end
+
+  # Releases holding audio AcoustID identified.
+  defp identified_release_ids do
+    Repo.all(
+      from t in SongOrbit.Catalogue.Track,
+        join: f in SongOrbit.Library.AudioFile,
+        on: f.track_id == t.id,
+        join: p in SongOrbit.AcoustID.Fingerprint,
+        on: p.audio_hash == f.audio_hash,
+        where: is_nil(f.missing_since) and p.outcome == :identified,
+        distinct: true,
+        select: t.release_id
+    )
+  end
+
+  # The recording and AcoustID IDs AcoustID identified for Tracks whose
+  # files carry neither, as one gap: `tracks` is `track_id => edits`. A
+  # file's own recording ID always stands.
+  defp track_ids(release) do
+    files =
+      Repo.all(
+        from f in SongOrbit.Library.AudioFile,
+          join: t in SongOrbit.Catalogue.Track,
+          on: f.track_id == t.id,
+          where: t.release_id == ^release.id and is_nil(f.missing_since)
+      )
+
+    identified =
+      files
+      |> Enum.map(& &1.audio_hash)
+      |> Enum.reject(&is_nil/1)
+      |> SongOrbit.AcoustID.identified()
+
+    tracks =
+      for {track_id, files} <- Enum.group_by(files, & &1.track_id),
+          print = Enum.find_value(files, &identified[&1.audio_hash]),
+          print != nil,
+          tagged = Enum.map(files, &SongOrbit.Catalogue.TagFields.extract(&1.tags || %{})),
+          edits =
+            Map.reject(
+              %{
+                recording_mbid:
+                  if(Enum.all?(tagged, &is_nil(&1.recording_mbid)), do: print.recording_mbid),
+                acoustid_id: if(Enum.all?(tagged, &is_nil(&1.acoustid_id)), do: print.acoustid_id)
+              },
+              fn {_field, value} -> is_nil(value) end
+            ),
+          edits != %{},
+          into: %{},
+          do: {track_id, edits}
+
+    if tracks == %{} do
+      []
+    else
+      [
+        %{
+          field: @track_ids,
+          kind: :gap,
+          ours: nil,
+          theirs:
+            "recording and AcoustID IDs for #{length(Map.keys(tracks))} #{if map_size(tracks) == 1, do: "track", else: "tracks"}",
+          sources: ["acoustid"],
+          options: [],
+          signature: "",
+          tracks: tracks
+        }
+      ]
+    end
   end
 
   defp ours(release, :release_mbid), do: release.musicbrainz_id
@@ -275,6 +347,7 @@ defmodule SongOrbit.Suggestions do
 
     for want <- wanted,
         {field, source} = if(is_tuple(want), do: want, else: {want, nil}),
+        field != @track_ids,
         %{} = suggestion <- [suggestions[field]],
         value = value(suggestion, source),
         not is_nil(value),
@@ -288,6 +361,18 @@ defmodule SongOrbit.Suggestions do
   defp value(%{theirs: theirs, sources: sources}, source),
     do: if(is_nil(source) or source in sources, do: theirs)
 
+  @doc "The Track edits accepting `wanted` would make: `%{track_id => edits}`."
+  def track_edits(%Release{} = release, wanted) do
+    if @track_ids in wanted do
+      case Enum.find(track_ids(release), &(&1.field == @track_ids)) do
+        %{tracks: tracks} -> tracks
+        nil -> %{}
+      end
+    else
+      %{}
+    end
+  end
+
   @doc """
   Parses what the Release editor is asked to use: `"label"` or
   `"country:musicbrainz"`, comma-separated.
@@ -295,7 +380,7 @@ defmodule SongOrbit.Suggestions do
   def parse_wanted(text) do
     for part <- String.split(text || "", ",", trim: true),
         [name | source] = String.split(part, ":", parts: 2),
-        field = Enum.find(@fields, &(to_string(&1) == name)),
+        field = Enum.find([@track_ids | @fields], &(to_string(&1) == name)),
         field != nil do
       case source do
         [source] when source in @sources -> {field, source}

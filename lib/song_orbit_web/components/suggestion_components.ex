@@ -38,7 +38,7 @@ defmodule SongOrbitWeb.SuggestionComponents do
         >
           <%= if s.kind == :conflict do %>
             <span class="w-[calc(9rem+1.5rem)] shrink-0 capitalize text-base-content/70">
-              {Tagging.label(s.field)}
+              {label(s.field)}
             </span>
             <span :if={s.ours} class="font-medium">{s.ours}</span>
             <span class="text-base-content/50">
@@ -68,7 +68,7 @@ defmodule SongOrbitWeb.SuggestionComponents do
                 class="checkbox checkbox-sm"
               />
               <span class="w-36 shrink-0 capitalize text-base-content/70">
-                {Tagging.label(s.field)}
+                {label(s.field)}
               </span>
             </label>
             <%= if s.kind == :gap do %>
@@ -147,6 +147,9 @@ defmodule SongOrbitWeb.SuggestionComponents do
     </div>
     """
   end
+
+  defp label(:track_ids), do: "track IDs"
+  defp label(field), do: Tagging.label(field)
 
   defp sources(sources), do: Enum.map_join(sources, " and ", &Suggestions.source_name/1)
 

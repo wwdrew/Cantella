@@ -234,18 +234,18 @@ defmodule SongOrbit.TaggingTest do
     release: release
   } do
     edit_tags!(Path.join(root.path, "flac/Blackjazz/01.flac"), %{
-      "acoustid_id" => "0d3c5d3e-6c8a-4f2b-9b0e-2f5f0f7f6a11"
+      "replaygain_track_gain" => "-7.21 dB"
     })
 
     Repo.update_all(AudioFile, set: [inspected_at: nil])
     scan!(scope_fixture(:admin), root)
 
     {:ok, %{other_tags: other}} = Tagging.editor(editor, release.id)
-    assert Enum.any?(other, &(String.downcase(&1.key) == "acoustid_id"))
+    assert Enum.any?(other, &(String.downcase(&1.key) == "replaygain_track_gain"))
 
     edit!(editor, release, %{release: %{album_artist: "Shining"}})
 
-    assert %{"acoustid_id" => ["0d3c5d3e-6c8a-4f2b-9b0e-2f5f0f7f6a11"]} =
+    assert %{"replaygain_track_gain" => ["-7.21 dB"]} =
              tags_on_disk(root, "flac/Blackjazz/01.flac")
   end
 

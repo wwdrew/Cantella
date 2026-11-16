@@ -102,6 +102,7 @@ defmodule SongOrbit.Catalogue do
     Artwork.refresh_pending()
     SongOrbit.Discogs.after_cataloguing()
     SongOrbit.MusicBrainz.after_cataloguing()
+    SongOrbit.AcoustID.after_cataloguing()
     :ok
   end
 
@@ -662,9 +663,10 @@ defmodule SongOrbit.Catalogue do
     )
   end
 
-  # A MusicBrainz recording ID joins Tracks to one Recording. Otherwise the
-  # Track (or file) keeps its own, unless that one is MusicBrainz-identified
-  # and this file no longer says so.
+  # A MusicBrainz recording ID, from the tags or else AcoustID's sure match
+  # (ADR-0003), joins Tracks to one Recording. Otherwise the Track (or
+  # file) keeps its own, unless that one is MusicBrainz-identified and this
+  # file no longer says so.
   defp recording!(fields, artist, file, reusable) do
     changes = %{
       title: fields.title || Path.rootname(Path.basename(file.relative_path)),
@@ -672,7 +674,7 @@ defmodule SongOrbit.Catalogue do
       length_ms: file.duration_ms
     }
 
-    if mbid = fields.recording_mbid do
+    if mbid = fields.recording_mbid || SongOrbit.AcoustID.recording_for(file) do
       existing = Repo.one(from r in Recording, where: r.musicbrainz_id == ^mbid)
       upsert!(existing || %Recording{musicbrainz_id: mbid}, changes)
     else

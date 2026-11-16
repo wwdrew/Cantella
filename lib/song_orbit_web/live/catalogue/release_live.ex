@@ -27,6 +27,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           Grouping.subscribe()
           Discogs.subscribe()
           MusicBrainz.subscribe()
+          SongOrbit.AcoustID.subscribe()
         end
 
         {:ok, socket |> assign(:page_title, release.title) |> load(release)}
@@ -109,6 +110,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
+  def handle_info({:acoustid, :changed}, socket), do: {:noreply, load_discogs(socket)}
 
   def handle_info({:release_groups, :changed}, socket),
     do: {:noreply, socket |> load_grouping() |> load_discogs()}

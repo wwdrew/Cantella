@@ -62,3 +62,9 @@ config :song_orbit, :discogs,
 config :song_orbit, :musicbrainz,
   interval_ms: 0,
   req_options: [plug: {Req.Test, SongOrbit.MusicBrainz.Client}, retry: false]
+
+# So do AcoustID's; fingerprints come from the audio's hash, not fpcalc.
+config :song_orbit, :acoustid,
+  interval_ms: 0,
+  req_options: [plug: {Req.Test, SongOrbit.AcoustID.Client}, retry: false],
+  fingerprinter: SongOrbit.FakeFingerprinter
