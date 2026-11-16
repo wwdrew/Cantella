@@ -3,18 +3,20 @@ defmodule SongOrbit.Discogs.Client do
   Discogs API requests, one at a time through `Pacer`. Answers are the
   decoded JSON, or why there isn't one: the token was `:refused`, Discogs
   doesn't have it (`:not_found`), or it's `:unavailable` for now (rate
-  limited, down, or unreachable).
+  limited, down, or unreachable). With `private: true`, a 403 means the
+  User's collection or wantlist is `:private`, not that the token was refused.
   """
 
   alias SongOrbit.Discogs.Pacer
 
   @user_agent "SongOrbit/#{Mix.Project.config()[:version]} +https://github.com/wwdrew/SongOrbit"
 
-  @type error :: :refused | :not_found | :unavailable
+  @type error :: :refused | :not_found | :unavailable | :private
 
-  @spec get(String.t(), String.t(), keyword) :: {:ok, map} | {:error, error}
-  def get(token, path, params \\ []) do
+  @spec get(String.t(), String.t(), keyword, keyword) :: {:ok, map} | {:error, error}
+  def get(token, path, params \\ [], opts \\ []) do
     Pacer.wait()
+    private = opts[:private] == true
 
     [
       base_url: "https://api.discogs.com",
@@ -30,6 +32,7 @@ defmodule SongOrbit.Discogs.Client do
     |> Req.request()
     |> case do
       {:ok, %Req.Response{status: 200, body: body}} when is_map(body) -> {:ok, body}
+      {:ok, %Req.Response{status: 403}} when private -> {:error, :private}
       {:ok, %Req.Response{status: status}} when status in [401, 403] -> {:error, :refused}
       {:ok, %Req.Response{status: 404}} -> {:error, :not_found}
       {:ok, %Req.Response{}} -> {:error, :unavailable}
