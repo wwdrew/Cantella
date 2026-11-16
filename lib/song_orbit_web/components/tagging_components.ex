@@ -127,7 +127,10 @@ defmodule SongOrbitWeb.TaggingComponents do
     ~H"""
     <section id="tag-preview" class="space-y-4">
       <div
-        :if={@plan.files == [] and @plan.unwritable == [] and Map.get(@plan, :discard, []) == []}
+        :if={
+          @plan.files == [] and @plan.unwritable == [] and Map.get(@plan, :discard, []) == [] and
+            Map.get(@plan, :folder, []) == []
+        }
         class="alert text-sm"
       >
         Nothing to change: every file already has these values.
@@ -182,6 +185,22 @@ defmodule SongOrbitWeb.TaggingComponents do
         </ul>
       </div>
 
+      <div :if={Map.get(@plan, :folder, []) != []} id="preview-folder">
+        <h2 class="mb-2 font-semibold">
+          {ngettext(
+            "1 folder image will change",
+            "%{count} folder images will change",
+            length(@plan.folder)
+          )}
+        </h2>
+        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+          <li :for={step <- @plan.folder} class="px-4 py-2 text-sm" data-path={step["path"]}>
+            <p class="font-mono text-xs text-base-content/70">{step["path"]}</p>
+            <p class="mt-1">{folder_step(step)}</p>
+          </li>
+        </ul>
+      </div>
+
       <div :if={@plan.unwritable != []} id="preview-unwritable">
         <h2 class="mb-2 font-semibold text-warning">
           {ngettext(
@@ -204,18 +223,27 @@ defmodule SongOrbitWeb.TaggingComponents do
         <button
           :if={
             !Map.get(@plan, :blocked) and
-              (@plan.files != [] or @plan.unwritable != [] or Map.get(@plan, :discard, []) != [])
+              (@plan.files != [] or @plan.unwritable != [] or Map.get(@plan, :discard, []) != [] or
+                 Map.get(@plan, :folder, []) != [])
           }
           id="write-tags"
           phx-click="write"
           class="btn btn-primary"
         >
-          {if @plan.files != [], do: "Write tags", else: "Keep the edit"}
+          {cond do
+            @plan.files != [] -> "Write tags"
+            Map.get(@plan, :folder, []) != [] -> "Write images"
+            true -> "Keep the edit"
+          end}
         </button>
       </div>
     </section>
     """
   end
+
+  defp folder_step(%{"from" => nil}), do: "Written: a new folder image"
+  defp folder_step(%{"to" => nil}), do: "Removed (SongOrbit keeps a copy)"
+  defp folder_step(_step), do: "Replaced (SongOrbit keeps a copy of the old one)"
 
   attr :fields, :map, required: true
 
@@ -256,6 +284,7 @@ defmodule SongOrbitWeb.TaggingComponents do
   defp kind_label(:revert), do: "Revert"
   defp kind_label(:restore), do: "Restore"
   defp kind_label(:outside_edit), do: "Outside edit"
+  defp kind_label(:artwork), do: "Artwork"
 
   defp kind_class(:outside_edit), do: "badge-info badge-soft"
   defp kind_class(kind) when kind in [:undo, :revert, :restore], do: "badge-secondary badge-soft"
