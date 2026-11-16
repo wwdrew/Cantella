@@ -171,6 +171,77 @@ defmodule SongOrbit.MusicBrainzFixtures do
     end
   end
 
+  # Shining's official release groups, as browsing gives them, with the
+  # Discogs Masters MusicBrainz links them to.
+  @release_groups [
+    {"cd5183e5-d9b2-44f2-8a66-63a20c08614c", "Blackjazz", "2010-01-18", "Album", [], "227594"},
+    {"6c0c2f6a-0000-4000-8000-000000002013", "One One One", "2013-04-08", "Album", [], "500"},
+    {"6c0c2f6a-0000-4000-8000-000000002011", "Live Blackjazz", "2011-11-11", "Album", ["Live"],
+     nil},
+    {"8f0c1e7a-0000-4000-8000-000000000002", "Blackjazz Live at the Heavy Water Plant",
+     "2024-06-13", "Album", ["Live"], nil},
+    {"6c0c2f6a-0000-4000-8000-000000002001", "Where the Ragged People Go", "2001-11-05", "Album",
+     [], nil}
+  ]
+
+  def answer(%Plug.Conn{request_path: "/ws/2/release-group"} = conn) do
+    conn = Plug.Conn.fetch_query_params(conn)
+
+    groups =
+      if conn.query_params["artist"] == @shining,
+        do:
+          for(
+            {id, title, date, primary, secondary, master} <- @release_groups,
+            do: %{
+              "id" => id,
+              "title" => title,
+              "first-release-date" => date,
+              "primary-type" => primary,
+              "secondary-types" => secondary,
+              "relations" =>
+                if(master,
+                  do: [
+                    %{
+                      "type" => "discogs",
+                      "url" => %{"resource" => "https://www.discogs.com/master/#{master}"}
+                    }
+                  ],
+                  else: []
+                )
+            }
+          ),
+        else: []
+
+    Req.Test.json(conn, %{"release-group-count" => length(groups), "release-groups" => groups})
+  end
+
+  def answer(%Plug.Conn{request_path: "/ws/2/artist/" <> @shining} = conn) do
+    Req.Test.json(conn, %{
+      "id" => @shining,
+      "name" => "Shining",
+      "relations" => [
+        %{"type" => "discogs", "url" => %{"resource" => "https://www.discogs.com/artist/272635"}}
+      ]
+    })
+  end
+
+  def answer(%Plug.Conn{request_path: "/ws/2/url"} = conn) do
+    conn = Plug.Conn.fetch_query_params(conn)
+
+    case conn.query_params["resource"] do
+      "https://www.discogs.com/artist/272635" ->
+        Req.Test.json(conn, %{
+          "resource" => "https://www.discogs.com/artist/272635",
+          "relations" => [
+            %{"type" => "discogs", "artist" => %{"id" => @shining, "name" => "Shining"}}
+          ]
+        })
+
+      _ ->
+        conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"error" => "Not Found"})
+    end
+  end
+
   def answer(%Plug.Conn{request_path: "/ws/2/release"} = conn) do
     conn = Plug.Conn.fetch_query_params(conn)
     releases = Enum.map(Map.get(@searches, conn.query_params["query"], []), &found/1)

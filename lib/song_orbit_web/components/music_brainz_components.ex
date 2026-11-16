@@ -80,6 +80,7 @@ defmodule SongOrbitWeb.MusicBrainzComponents do
   defp origin(%{origin: :confirmed} = link), do: "Confirmed by #{username(link)}"
   defp origin(%{origin: :added} = link), do: "Added by #{username(link)}"
   defp origin(%{origin: :matched}), do: "Matched from your Edition details"
+  defp origin(%{origin: :crossed}), do: "Linked through Discogs"
   defp origin(_link), do: nil
 
   defp username(%{user: %{username: username}}), do: username
