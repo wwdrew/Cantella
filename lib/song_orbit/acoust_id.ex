@@ -201,7 +201,13 @@ defmodule SongOrbit.AcoustID do
         )
         |> Repo.update!()
 
-      if print.outcome == :identified, do: recatalogue(print.audio_hash)
+      if print.outcome == :identified do
+        recatalogue(print.audio_hash)
+
+        if SongOrbit.MusicBrainz.configured?(),
+          do: SongOrbit.MusicBrainz.Editions.reconsider(print.audio_hash)
+      end
+
       broadcast()
     else
       {:error, reason} when reason in [:refused, :unavailable] -> {:error, reason}
