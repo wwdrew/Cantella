@@ -316,6 +316,15 @@ defmodule SongOrbitWeb.DiscogsComponents do
                 >
                   {SongOrbit.Editions.source_name(entry.only)} only
                 </span>
+                <.link
+                  :for={release <- entry.uncatalogued}
+                  navigate={~p"/releases/#{release.id}"}
+                  data-uncatalogued={release.id}
+                  title="Yours, but not an edition: it isn't counted."
+                  class="badge badge-info badge-soft badge-xs"
+                >
+                  {SongOrbit.Catalogue.Uncatalogued.label(release.uncatalogued_kind)}
+                </.link>
                 <span :if={entry.not_interested}>· Not interested</span>
                 <button
                   phx-click="discogs-not-interested"
@@ -437,6 +446,15 @@ defmodule SongOrbitWeb.DiscogsComponents do
           </span>
           of {@entry.item.title}
         </summary>
+        <p
+          :for={release <- Map.get(@entry, :uncatalogued, [])}
+          id={"uncatalogued-#{release.id}"}
+          class="mt-1 text-base-content/70"
+        >
+          <.link navigate={~p"/releases/#{release.id}"} class="link">{release.title}</.link>
+          is yours too: {SongOrbit.Catalogue.Uncatalogued.label(release.uncatalogued_kind)
+          |> String.downcase()}, not counted as an edition.
+        </p>
         <p
           :for={release <- @entry.unsure}
           id={"unsure-#{release.id}"}
