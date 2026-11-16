@@ -30,6 +30,9 @@ defmodule SongOrbit.Suggestions do
   # Every Track's MusicBrainz recording and AcoustID IDs, as one suggestion.
   @track_ids :track_ids
   @fields [
+    :album,
+    :album_artist,
+    :date,
     :label,
     :catalog_number,
     :barcode,
@@ -87,8 +90,14 @@ defmodule SongOrbit.Suggestions do
            order_by: r.title,
            preload: :artist
        )
-       |> Enum.map(&%{release: &1, suggestions: suggest(&1, links[&1.id], kept) ++ track_ids(&1)})
-       |> Enum.reject(&(&1.suggestions == []))}
+       |> Enum.map(
+         &%{
+           release: &1,
+           suggestions: suggest(&1, links[&1.id], kept) ++ track_ids(&1),
+           tracks: suggest_tracks(&1, links[&1.id] || [], kept)
+         }
+       )
+       |> Enum.reject(&(&1.suggestions == [] and &1.tracks == []))}
     end
   end
 
@@ -218,6 +227,132 @@ defmodule SongOrbit.Suggestions do
     end
   end
 
+  @track_fields [:title, :artist, :track]
+
+  @doc """
+  What linked sources say differently of a Release's Tracks, matched by
+  disc and number (or, where the files number none, by order): each
+  Track's `changes`, shaped like Suggested values with `key`
+  `"track:<id>:<field>"`. Track numbers are only ever filled in.
+  """
+  def tracks_for_release(%Release{} = release) do
+    links = links([release.id])[release.id] || []
+    kept = kept([release.id])
+    suggest_tracks(release, links, kept)
+  end
+
+  defp suggest_tracks(_release, [], _kept), do: []
+
+  defp suggest_tracks(release, links, kept) do
+    ours = our_tracks(release)
+
+    said =
+      for link <- links,
+          tracks = link.details["facts"]["tracks"] || [],
+          tracks != [],
+          do: {link.source, match(ours, tracks)}
+
+    for %{track: track} = our <- ours,
+        changes = track_changes(our, said, kept),
+        changes != [],
+        do: %{track: track, changes: changes}
+  end
+
+  # The Release's Tracks with what their files say: `%{track, title,
+  # artist, track_number, disc}`, from the first present file.
+  defp our_tracks(release) do
+    Repo.all(
+      from t in SongOrbit.Catalogue.Track,
+        join: f in SongOrbit.Library.AudioFile,
+        on: f.track_id == t.id,
+        where: t.release_id == ^release.id and is_nil(f.missing_since),
+        order_by: [t.disc_number, t.track_number, t.position_key, f.relative_path],
+        select: {t, f.tags}
+    )
+    |> Enum.uniq_by(fn {t, _tags} -> t.id end)
+    |> Enum.map(fn {track, tags} ->
+      fields = SongOrbit.Catalogue.TagFields.extract(tags || %{})
+
+      %{
+        track: track,
+        title: fields.title,
+        artist: fields.artist,
+        track_number: fields.track_number,
+        disc: fields.disc_number
+      }
+    end)
+  end
+
+  # track id => what a source lists at that place.
+  defp match(ours, theirs) do
+    by_place = Map.new(theirs, &{{&1["disc"], &1["number"]}, &1})
+    in_order = length(ours) == length(theirs)
+
+    ours
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {our, i} ->
+      case {our.track_number, in_order} do
+        {nil, true} -> [{our.track.id, Enum.at(theirs, i)}]
+        {nil, false} -> []
+        {n, _} -> if t = by_place[{our.disc, n}], do: [{our.track.id, t}], else: []
+      end
+    end)
+    |> Map.new()
+  end
+
+  defp track_changes(our, said, kept) do
+    Enum.flat_map(@track_fields, fn field ->
+      ours = if field == :track, do: our.track_number, else: Map.get(our, field)
+      key = "track:#{our.track.id}:#{field}"
+
+      differing =
+        for {source, matched} <- said,
+            theirs = matched[our.track.id],
+            value = their_track_value(theirs, field),
+            not is_nil(value),
+            not Editions.same?(field, ours && to_string(ours), to_string(value)),
+            do: {source, value}
+
+      options =
+        differing
+        |> Enum.group_by(fn {_source, value} -> value |> to_string() |> String.trim() end)
+        |> Enum.map(fn {_key, [{_, value} | _] = held} ->
+          %{value: value, sources: Enum.map(held, &elem(&1, 0))}
+        end)
+        |> Enum.sort_by(&hd(&1.sources))
+
+      kind =
+        case options do
+          [] -> nil
+          [_, _ | _] -> %{kind: :conflict, theirs: nil, sources: []}
+          [%{value: v, sources: s}] when is_nil(ours) -> %{kind: :gap, theirs: v, sources: s}
+          _ when field == :track -> nil
+          [%{value: v, sources: s}] -> %{kind: :differs, theirs: v, sources: s}
+        end
+
+      with %{} = suggestion <- kind,
+           false <- kept?(kept[{our.track.release_id, key}], ours && to_string(ours), differing) do
+        [
+          Map.merge(suggestion, %{
+            field: field,
+            key: key,
+            ours: ours,
+            options: options,
+            signature: signature(differing)
+          })
+        ]
+      else
+        _ -> []
+      end
+    end)
+  end
+
+  defp their_track_value(theirs, :track), do: theirs["number"]
+  defp their_track_value(theirs, field), do: theirs[to_string(field)]
+
+  defp ours(release, :album), do: release.title
+  defp ours(%{artist: %{name: name}}, :album_artist), do: name
+  defp ours(_release, :album_artist), do: nil
   defp ours(release, :release_mbid), do: release.musicbrainz_id
   defp ours(%{artist: %{musicbrainz_id: mbid}}, :album_artist_mbid), do: mbid
   defp ours(_release, :album_artist_mbid), do: nil
@@ -227,6 +362,9 @@ defmodule SongOrbit.Suggestions do
     facts = link.details["facts"] || %{}
 
     %{
+      album: facts["album"],
+      album_artist: facts["album_artist"],
+      date: facts["date"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],
       barcode: facts["barcode"],
@@ -241,6 +379,9 @@ defmodule SongOrbit.Suggestions do
     facts = link.details["facts"] || %{}
 
     %{
+      album: facts["album"],
+      album_artist: facts["album_artist"],
+      date: facts["date"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],
       barcode: facts["barcode"],
@@ -257,9 +398,18 @@ defmodule SongOrbit.Suggestions do
 
   defp kind(field, ours, [%{value: value, sources: sources}]) do
     cond do
-      is_nil(ours) -> %{kind: :gap, theirs: value, sources: sources}
-      field in @ids -> nil
-      true -> %{kind: :differs, theirs: value, sources: sources}
+      is_nil(ours) ->
+        %{kind: :gap, theirs: value, sources: sources}
+
+      field in @ids ->
+        nil
+
+      # A fuller date than the files' ("2010-01-18" for "2010") fills a gap.
+      field == :date and String.starts_with?(value, ours) ->
+        %{kind: :gap, theirs: value, sources: sources}
+
+      true ->
+        %{kind: :differs, theirs: value, sources: sources}
     end
   end
 
@@ -346,6 +496,7 @@ defmodule SongOrbit.Suggestions do
     suggestions = Map.new(for_release(release), &{&1.field, &1})
 
     for want <- wanted,
+        not match?({:track, _, _}, want) and not match?({:track, _, _, _}, want),
         {field, source} = if(is_tuple(want), do: want, else: {want, nil}),
         field != @track_ids,
         %{} = suggestion <- [suggestions[field]],
@@ -361,17 +512,48 @@ defmodule SongOrbit.Suggestions do
   defp value(%{theirs: theirs, sources: sources}, source),
     do: if(is_nil(source) or source in sources, do: theirs)
 
-  @doc "The Track edits accepting `wanted` would make: `%{track_id => edits}`."
+  @doc """
+  The Track edits accepting `wanted` would make: `%{track_id => edits}`.
+  Wanted Track details are `{:track, track_id, field}` or `{:track,
+  track_id, field, source}`; `:track_ids` takes every Track's IDs.
+  """
   def track_edits(%Release{} = release, wanted) do
-    if @track_ids in wanted do
-      case Enum.find(track_ids(release), &(&1.field == @track_ids)) do
-        %{tracks: tracks} -> tracks
-        nil -> %{}
+    ids =
+      if @track_ids in wanted do
+        case Enum.find(track_ids(release), &(&1.field == @track_ids)) do
+          %{tracks: tracks} -> tracks
+          nil -> %{}
+        end
+      else
+        %{}
       end
-    else
-      %{}
-    end
+
+    wanted_details = for {:track, _, _, _} = w <- Enum.map(wanted, &with_source/1), do: w
+
+    details =
+      if wanted_details == [] do
+        %{}
+      else
+        changes =
+          for %{track: track, changes: changes} <- tracks_for_release(release),
+              change <- changes,
+              into: %{},
+              do: {{track.id, change.field}, change}
+
+        for {:track, id, field, source} <- wanted_details,
+            %{} = change <- [changes[{id, field}]],
+            value = value(change, source),
+            not is_nil(value),
+            reduce: %{} do
+          acc -> Map.update(acc, id, %{field => value}, &Map.put(&1, field, value))
+        end
+      end
+
+    Map.merge(ids, details, fn _id, a, b -> Map.merge(a, b) end)
   end
+
+  defp with_source({:track, id, field}), do: {:track, id, field, nil}
+  defp with_source(want), do: want
 
   @doc """
   Parses what the Release editor is asked to use: `"label"` or
@@ -379,40 +561,74 @@ defmodule SongOrbit.Suggestions do
   """
   def parse_wanted(text) do
     for part <- String.split(text || "", ",", trim: true),
-        [name | source] = String.split(part, ":", parts: 2),
-        field = Enum.find([@track_ids | @fields], &(to_string(&1) == name)),
-        field != nil do
+        want = parse_want(String.split(part, ":")),
+        want != nil,
+        do: want
+  end
+
+  defp parse_want(["track", id, name | source]) do
+    with field when field != nil <- Enum.find(@track_fields, &(to_string(&1) == name)),
+         {:ok, id} <- Ecto.UUID.cast(id) do
       case source do
-        [source] when source in @sources -> {field, source}
-        _ -> field
+        [source] when source in @sources -> {:track, id, field, source}
+        _ -> {:track, id, field}
       end
+    else
+      _ -> nil
+    end
+  end
+
+  defp parse_want([name | source]) do
+    case {Enum.find([@track_ids | @fields], &(to_string(&1) == name)), source} do
+      {nil, _} -> nil
+      {field, [source]} when source in @sources -> {field, source}
+      {field, _} -> field
     end
   end
 
   @doc "Keep mine: the Release's value stays, and isn't flagged again while the values stay."
-  def keep(%Scope{} = scope, release_id, field) when field in @fields do
+  def keep(%Scope{} = scope, release_id, "track:" <> _ = key) do
     with :ok <- Authorization.authorize(scope, :edit_library),
          %Release{} = release <- Repo.get(Release, release_id),
-         %{} = suggestion <- Enum.find(for_release(release), &(&1.field == field)) do
-      Repo.insert!(
-        %KeptValue{
-          release_id: release.id,
-          source: "*",
-          field: to_string(field),
-          ours: suggestion.ours,
-          theirs: suggestion.signature,
-          user_id: scope.user.id
-        },
-        on_conflict: {:replace, [:ours, :theirs, :user_id, :updated_at]},
-        conflict_target: [:release_id, :source, :field]
-      )
-
-      SongOrbit.Discogs.broadcast()
-      SongOrbit.MusicBrainz.broadcast()
+         %{} = change <-
+           release
+           |> tracks_for_release()
+           |> Enum.flat_map(& &1.changes)
+           |> Enum.find(&(&1.key == key)) do
+      kept!(scope, release.id, key, change.ours && to_string(change.ours), change.signature)
     else
       nil -> {:error, :not_found}
       error -> error
     end
+  end
+
+  def keep(%Scope{} = scope, release_id, field) when field in @fields do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Release{} = release <- Repo.get(Release, release_id),
+         %{} = suggestion <- Enum.find(for_release(release), &(&1.field == field)) do
+      kept!(scope, release.id, to_string(field), suggestion.ours, suggestion.signature)
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp kept!(scope, release_id, field, ours, signature) do
+    Repo.insert!(
+      %KeptValue{
+        release_id: release_id,
+        source: "*",
+        field: field,
+        ours: ours,
+        theirs: signature,
+        user_id: scope.user.id
+      },
+      on_conflict: {:replace, [:ours, :theirs, :user_id, :updated_at]},
+      conflict_target: [:release_id, :source, :field]
+    )
+
+    SongOrbit.Discogs.broadcast()
+    SongOrbit.MusicBrainz.broadcast()
   end
 
   @doc "Accepts or declines a grouping suggestion."

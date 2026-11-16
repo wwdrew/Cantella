@@ -1,0 +1,136 @@
+defmodule SongOrbit.TrackSuggestionsTest do
+  # Tokens and contacts are app-wide config, so these run apart from async tests.
+  use SongOrbit.DataCase, async: false
+
+  import SongOrbit.AccountsFixtures
+  import SongOrbit.AudioFixtures
+  import SongOrbit.DiscogsFixtures
+  import SongOrbit.MusicBrainzFixtures
+
+  alias SongOrbit.{Catalogue, Library, Suggestions, Tagging}
+  alias SongOrbit.Catalogue.{Release, Track}
+  alias SongOrbit.Media.Mutagen
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    connect_discogs()
+    stub_discogs()
+    connect_musicbrainz()
+    stub_musicbrainz()
+    admin = scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    album = %{
+      "album_artist" => "Shining",
+      "album" => "Blackjazz",
+      "date" => "2010",
+      "DISCOGS" => "2131338",
+      "MUSICBRAINZ_ALBUMID" => blackjazz_cd()
+    }
+
+    for {n, tags} <- [
+          {1, %{"title" => "Madness", "artist" => "Shining", "track" => "1"}},
+          # No track artist.
+          {2, %{"title" => "Fisheye", "track" => "2"}},
+          # No track number.
+          {3, %{"title" => "Exit Sun", "artist" => "Shining"}}
+        ] do
+      audio_file!(Path.join([dir, "cd", "#{n}.flac"]),
+        tags: Map.merge(album, tags),
+        seconds: n / 10
+      )
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+    Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
+    Oban.drain_queue(queue: :musicbrainz, with_safety: false, with_recursion: true)
+
+    %{root: root, editor: scope_fixture(:editor), cd: Repo.get_by!(Release, title: "Blackjazz")}
+  end
+
+  defp changes(cd) do
+    for %{track: track, changes: changes} <- Suggestions.tracks_for_release(cd),
+        change <- changes,
+        into: %{},
+        do: {{track.title, change.field}, change}
+  end
+
+  test "the full date fills the year's gap", %{cd: cd} do
+    assert %{kind: :gap, ours: "2010", theirs: "2010-01-18", sources: ["discogs", "musicbrainz"]} =
+             Enum.find(Suggestions.for_release(cd), &(&1.field == :date))
+  end
+
+  test "each Track's title, artist and number, matched by place", %{cd: cd} do
+    changes = changes(cd)
+
+    # The sources spell it differently from each other.
+    assert %{
+             kind: :conflict,
+             ours: "Madness",
+             options: [
+               %{value: "The Madness And The Damage Done", sources: ["discogs"]},
+               %{value: "The Madness and the Damage Done", sources: ["musicbrainz"]}
+             ]
+           } = changes[{"Madness", :title}]
+
+    assert %{kind: :gap, theirs: "Shining", sources: ["discogs", "musicbrainz"]} =
+             changes[{"Fisheye", :artist}]
+
+    # Numbered by order, since the files' count and the sources' agree.
+    assert %{kind: :gap, theirs: 3} = changes[{"Exit Sun", :track}]
+
+    refute Map.has_key?(changes, {"Fisheye", :title})
+  end
+
+  test "accepted Track details are written through the preview", %{
+    cd: cd,
+    editor: editor,
+    root: root
+  } do
+    madness = Repo.get_by!(Track, title: "Madness")
+    fisheye = Repo.get_by!(Track, title: "Fisheye")
+    exit_sun = Repo.get_by!(Track, title: "Exit Sun")
+
+    wanted =
+      Suggestions.parse_wanted(
+        "track:#{madness.id}:title:musicbrainz,track:#{fisheye.id}:artist,track:#{exit_sun.id}:track"
+      )
+
+    {:ok, full} = Catalogue.get_release(editor, cd.id)
+    tracks = Suggestions.track_edits(full, wanted)
+
+    assert tracks == %{
+             madness.id => %{title: "The Madness and the Damage Done"},
+             fisheye.id => %{artist: "Shining"},
+             exit_sun.id => %{track: 3}
+           }
+
+    {:ok, plan} = Tagging.plan(editor, full, %{release: %{}, tracks: tracks})
+    {:ok, _} = Tagging.create_change(editor, full, plan)
+    Oban.drain_queue(queue: :tags)
+
+    tags = fn n ->
+      {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "cd/#{n}.flac"))
+      Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+    end
+
+    assert tags.(1)["title"] == ["The Madness and the Damage Done"]
+    assert tags.(2)["artist"] == ["Shining"]
+    assert tags.(3)["tracknumber"] == ["3"]
+  end
+
+  test "Keep mine keeps a Track's own value", %{cd: cd, editor: editor} do
+    madness = Repo.get_by!(Track, title: "Madness")
+    :ok = Suggestions.keep(editor, cd.id, "track:#{madness.id}:title")
+    refute Map.has_key?(changes(cd), {"Madness", :title})
+  end
+end

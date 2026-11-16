@@ -53,7 +53,18 @@ defmodule SongOrbit.MusicBrainzFixtures do
       "label-info" => [
         %{"catalog-number" => "INDIE045CD", "label" => %{"name" => "Indie Recordings"}}
       ],
-      "media" => [%{"format" => "CD", "track-count" => 9}],
+      "media" => [
+        %{
+          "format" => "CD",
+          "position" => 1,
+          "track-count" => 9,
+          "tracks" => [
+            %{"position" => 1, "title" => "The Madness and the Damage Done"},
+            %{"position" => 2, "title" => "Fisheye"},
+            %{"position" => 3, "title" => "Exit Sun"}
+          ]
+        }
+      ],
       "track-count" => 9,
       "relations" => [
         %{

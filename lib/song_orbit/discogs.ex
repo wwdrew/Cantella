@@ -254,7 +254,7 @@ defmodule SongOrbit.Discogs do
           Repo.all(
             from l in ExternalLink,
               where: l.subject_type == "release" and l.source == @source and l.status == :linked,
-              where: not fragment("? \\? 'facts'", l.details)
+              where: not fragment("coalesce(?->'facts', '{}') \\? 'album'", l.details)
           ),
         do:
           queue(%{"task" => "release_details", "link_id" => link.id}, "Discogs · read a release")
@@ -344,8 +344,9 @@ defmodule SongOrbit.Discogs do
 
   @doc false
   # What a Discogs release says of a Release, as standard tags hold it:
-  # its first label and catalogue number, barcode, media, country code and
-  # Master. Unknown values are left out.
+  # its first label and catalogue number, barcode, media, country code,
+  # Master, title, credited artist, date and tracklist. Unknown values are
+  # left out.
   def facts(release) do
     label = List.first(release["labels"] || []) || %{}
 
@@ -365,9 +366,79 @@ defmodule SongOrbit.Discogs do
       "barcode" => barcode,
       "media" => media_tag(List.first(release["formats"] || [])),
       "country" => SongOrbit.Countries.code(release["country"]),
-      "master_id" => if(release["master_id"] not in [nil, 0], do: "#{release["master_id"]}")
+      "master_id" => if(release["master_id"] not in [nil, 0], do: "#{release["master_id"]}"),
+      "album" => release["title"],
+      "album_artist" => credit(release["artists"]),
+      "date" => date(release["released"]),
+      "tracks" => tracklist(release["tracklist"], credit(release["artists"]))
     }
-    |> Map.reject(fn {_field, value} -> value in [nil, ""] end)
+    |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
+  end
+
+  # Discogs credits as a tag gives them: "Shining (2)" is "Shining", an
+  # artist name variation stands, and joins ("&", ",") sit between.
+  defp credit(nil), do: nil
+  defp credit([]), do: nil
+
+  defp credit(artists) do
+    artists
+    |> Enum.map_join(fn artist ->
+      name =
+        if artist["anv"] in [nil, ""],
+          do: String.replace(artist["name"] || "", ~r/\s*\(\d+\)$/, ""),
+          else: artist["anv"]
+
+      name <>
+        case artist["join"] do
+          join when join in [nil, ""] -> ""
+          "," -> ", "
+          join -> " #{join} "
+        end
+    end)
+    |> String.trim()
+  end
+
+  # "2010-01-18", "2010-01-00" or "2010".
+  defp date(nil), do: nil
+
+  defp date(released) do
+    case String.replace(released, ~r/(-00)+$/, "") do
+      "" -> nil
+      "0" -> nil
+      date -> date
+    end
+  end
+
+  # The tracks in order, each with its disc and number on that disc: a
+  # position of "2-3" is disc 2, and vinyl sides ("A1", "B2") count on.
+  defp tracklist(nil, _artist), do: []
+
+  defp tracklist(tracklist, artist) do
+    tracklist
+    |> Enum.filter(&(&1["type_"] in [nil, "track"]))
+    |> Enum.map(fn track ->
+      disc =
+        case Regex.run(~r/^(?:CD|DVD)?(\d+)[-.]\d+$/i, track["position"] || "") do
+          [_, disc] -> String.to_integer(disc)
+          nil -> 1
+        end
+
+      {disc, track}
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.sort()
+    |> Enum.flat_map(fn {disc, tracks} ->
+      tracks
+      |> Enum.with_index(1)
+      |> Enum.map(fn {track, number} ->
+        %{
+          "disc" => disc,
+          "number" => number,
+          "title" => track["title"],
+          "artist" => credit(track["artists"]) || artist
+        }
+      end)
+    end)
   end
 
   # Discogs format names as Picard writes MEDIA.

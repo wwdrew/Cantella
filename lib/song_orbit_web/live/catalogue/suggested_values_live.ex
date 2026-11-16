@@ -77,6 +77,7 @@ defmodule SongOrbitWeb.Catalogue.SuggestedValuesLive do
           id={"suggested-#{row.release.id}"}
           release={row.release}
           suggestions={row.suggestions}
+          tracks={row.tracks}
           title={false}
         />
       </div>
