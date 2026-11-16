@@ -51,6 +51,8 @@ defmodule SongOrbitWeb.Router do
       live "/releases/musicbrainz", Catalogue.EditionsLive, :musicbrainz
       live "/releases/suggestions", Catalogue.SuggestedValuesLive
       live "/releases/artwork", Catalogue.ArtworkLive
+      live "/releases/artwork/fix", Catalogue.ArtworkFixLive
+      live "/releases/:id/artwork", Catalogue.ArtworkFixLive
       live "/releases/:id", Catalogue.ReleaseLive
       live "/releases/:id/edit", Catalogue.ReleaseEditLive
       live "/releases/:id/move", Catalogue.ReleaseMoveLive

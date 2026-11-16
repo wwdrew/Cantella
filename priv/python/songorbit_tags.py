@@ -4,11 +4,13 @@ Long-lived: reads requests from stdin and writes responses to stdout, each
 a JSON object framed by a 4-byte big-endian length (Erlang {packet, 4}).
 
 Requests:  {"op": "ping"}  |  {"op": "read", "path": "..."}
-           |  {"op": "front_cover", "path": "..."}
+           |  {"op": "front_cover", "path": "..."}  |  {"op": "pictures", "path": "..."}
 Responses: {"ok": true, "result": ...}  |  {"ok": false, "error": "..."}
 
 Tags are keyed as mutagen reports them. Every value is a list of strings;
-pictures are summarised separately, never sent as bytes.
+pictures are summarised separately, never sent as bytes, except by the
+front_cover and pictures ops. A write may also replace a file's pictures
+with a given list, each read from a file.
 """
 
 import base64
@@ -155,15 +157,74 @@ def front_cover(path):
     return {"mime": mime, "data": base64.b64encode(data).decode("ascii")}
 
 
-def write(path, tag_format, set_, delete):
+def pictures(path):
+    """Every embedded picture, in order: type number, mime, description, bytes (base64)."""
+    f = mutagen.File(path)
+    if f is None:
+        raise ValueError("Not a recognised audio file")
+    found = []  # (type, mime, desc, data)
+    if isinstance(f, (FLAC, OggFileType)):
+        found = [(p.type, p.mime, p.desc, p.data) for p in vorbis_pictures(f)]
+    elif isinstance(f, MP4):
+        for value in (f.tags or {}).get("covr", []):
+            mime = "image/png" if value.imageformat == MP4Cover.FORMAT_PNG else "image/jpeg"
+            found.append((3, mime, "", bytes(value)))
+    elif isinstance(f.tags, ID3):
+        found = [(frame.type, frame.mime, frame.desc, frame.data) for frame in f.tags.getall("APIC")]
+    return [
+        {"type": int(kind), "mime": mime, "description": clean(desc), "data": base64.b64encode(data).decode("ascii")}
+        for kind, mime, desc, data in found
+    ]
+
+
+def set_pictures(f, wanted):
+    """Replaces every embedded picture with `wanted`: [{type, mime, description, file}]."""
+    images = []
+    for w in wanted:
+        with open(w["file"], "rb") as source:
+            images.append((int(w["type"]), w["mime"], w.get("description") or "", source.read()))
+    if isinstance(f, FLAC):
+        f.clear_pictures()
+        for kind, mime, desc, data in images:
+            p = Picture()
+            p.type, p.mime, p.desc, p.data = kind, mime, desc, data
+            f.add_picture(p)
+    elif isinstance(f, OggFileType):
+        blocks = []
+        for kind, mime, desc, data in images:
+            p = Picture()
+            p.type, p.mime, p.desc, p.data = kind, mime, desc, data
+            blocks.append(base64.b64encode(p.write()).decode("ascii"))
+        for key in [k for k in f.tags.keys() if k.lower() == "metadata_block_picture"]:
+            del f.tags[key]
+        if blocks:
+            f.tags["metadata_block_picture"] = blocks
+    elif isinstance(f, MP4):
+        f.tags["covr"] = [
+            MP4Cover(data, MP4Cover.FORMAT_PNG if mime == "image/png" else MP4Cover.FORMAT_JPEG)
+            for _kind, mime, _desc, data in images
+        ]
+        if not images:
+            del f.tags["covr"]
+    else:
+        f.tags.delall("APIC")
+        for i, (kind, mime, desc, data) in enumerate(images):
+            # ID3 needs each picture's description to be unique.
+            f.tags.add(mutagen.id3.APIC(encoding=3, mime=mime, type=kind, desc=desc or (" " * i), data=data))
+
+
+def write(path, tag_format, set_, delete, pictures=None):
     """Changes the file's tags in place: deletes `delete` keys, then sets each
-    key in `set_` to its list of values. Everything else is left as it is.
-    The caller works on a copy and verifies it before replacing the file."""
+    key in `set_` to its list of values, and replaces its pictures when
+    `pictures` is given. Everything else is left as it is. The caller works
+    on a copy and verifies it before replacing the file."""
     f = mutagen.File(path)
     if f is None:
         raise ValueError("Not a recognised audio file")
     if f.tags is None:
         f.add_tags()
+    if pictures is not None:
+        set_pictures(f, pictures)
 
     if tag_format == "vorbis":
         for key in delete:
@@ -221,8 +282,10 @@ def handle(request):
         return read(request["path"])
     if op == "front_cover":
         return front_cover(request["path"])
+    if op == "pictures":
+        return pictures(request["path"])
     if op == "write":
-        return write(request["path"], request["tag_format"], request["set"], request["delete"])
+        return write(request["path"], request["tag_format"], request["set"], request["delete"], request.get("pictures"))
     raise ValueError(f"Unknown op {op!r}")
 
 

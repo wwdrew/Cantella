@@ -27,12 +27,28 @@ defmodule SongOrbitWeb.ArtworkComponents do
   }
 
   def label(rule), do: Map.fetch!(@labels, rule)
+
+  # Problems a Release's own images can fix (#85); a missing cover needs a source.
+  @fixable ~w(folder_only embedded_only missing_from_some not_front disagrees)
+
+  @doc "Whether the Release's own images can fix its problems."
+  def fixable?(row),
+    do:
+      row.problems != [] and "no_artwork" not in row.problems and
+        Enum.any?(row.problems, &(&1 in @fixable))
+
+  @doc "Whether that fix has one answer, so it can be approved with others."
+  def one_answer?(row), do: fixable?(row) and "disagrees" not in row.problems
   def explanation(rule), do: Map.get(@explanations, rule)
 
   attr :id, :string, required: true
   attr :row, :map, required: true, doc: "a row from Artwork.list/1"
   attr :can_edit, :boolean, default: false
   attr :title, :boolean, default: true, doc: "whether to name the Release"
+
+  attr :selected, :any,
+    default: nil,
+    doc: "for bulk fixes: whether it's ticked, or nil for no box"
 
   def artwork_status(assigns) do
     ~H"""
@@ -44,7 +60,17 @@ defmodule SongOrbitWeb.ArtworkComponents do
       ]}
     >
       <div class="flex flex-wrap items-start justify-between gap-2">
-        <div class="space-y-1">
+        <input
+          :if={@can_edit and @selected != nil and one_answer?(@row)}
+          id={"#{@id}-select"}
+          type="checkbox"
+          checked={@selected}
+          phx-click="artwork-select"
+          phx-value-id={@row.release.id}
+          aria-label="Fix with others"
+          class="checkbox checkbox-sm mt-1"
+        />
+        <div class="flex-1 space-y-1">
           <.link
             :if={@title}
             navigate={~p"/releases/#{@row.release.id}"}
@@ -79,6 +105,14 @@ defmodule SongOrbitWeb.ArtworkComponents do
           </ul>
         </div>
         <div :if={@can_edit} class="flex gap-2">
+          <.link
+            :if={!@row.kept and fixable?(@row)}
+            id={"#{@id}-fix"}
+            navigate={~p"/releases/#{@row.release.id}/artwork"}
+            class="btn btn-xs btn-primary"
+          >
+            {if "disagrees" in @row.problems, do: "Pick the cover…", else: "Fix…"}
+          </.link>
           <button
             :if={!@row.kept}
             id={"#{@id}-keep"}

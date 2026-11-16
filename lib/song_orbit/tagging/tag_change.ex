@@ -12,9 +12,19 @@ defmodule SongOrbit.Tagging.TagChange do
     # puts files back to a Tag Snapshot; :outside_edit is an edit made in
     # another tool, found by a Scan.
     # :artist_edit renames an Artist wherever it's credited; :move moves
-    # tracks to another Release.
+    # tracks to another Release. :artwork is an Artwork Change: embedded
+    # pictures, with folder images in details["folder"].
     field :kind, Ecto.Enum,
-      values: [:release_edit, :artist_edit, :move, :undo, :revert, :restore, :outside_edit]
+      values: [
+        :release_edit,
+        :artist_edit,
+        :move,
+        :undo,
+        :revert,
+        :restore,
+        :outside_edit,
+        :artwork
+      ]
 
     # e.g. "Blackjazz: album artist, genre"
     field :summary, :string

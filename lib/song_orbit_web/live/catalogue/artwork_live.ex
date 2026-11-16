@@ -16,7 +16,7 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Artwork.subscribe()
-    {:ok, assign(socket, page_title: "Artwork", rule: nil)}
+    {:ok, assign(socket, page_title: "Artwork", rule: nil, selected: MapSet.new())}
   end
 
   @impl true
@@ -29,11 +29,28 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
     assign(socket,
       rows: Artwork.list(socket.assigns.rule),
       counts: Artwork.counts(),
-      min_size: Artwork.min_size()
+      min_size: Artwork.min_size(),
+      embed_sizes: Artwork.embed_sizes()
     )
   end
 
   @impl true
+  def handle_event("artwork-select", %{"id" => id}, socket) do
+    selected = socket.assigns.selected
+
+    selected =
+      if MapSet.member?(selected, id),
+        do: MapSet.delete(selected, id),
+        else: MapSet.put(selected, id)
+
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("artwork-select-all", _params, socket) do
+    ids = for row <- socket.assigns.rows, one_answer?(row), not row.kept, do: row.release.id
+    {:noreply, assign(socket, :selected, MapSet.new(ids))}
+  end
+
   def handle_event("artwork-" <> _ = event, params, socket) do
     {kind, message} = handle_artwork_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load()}
@@ -43,6 +60,13 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
     case Artwork.set_min_size(socket.assigns.current_scope, size) do
       :ok -> {:noreply, socket |> put_flash(:info, "Small is now under #{size}px.") |> load()}
       _ -> {:noreply, put_flash(socket, :error, "Give a size between 100 and 10000 pixels.")}
+    end
+  end
+
+  def handle_event("embed-sizes", %{"sizes" => sizes}, socket) do
+    case Artwork.set_embed_sizes(socket.assigns.current_scope, sizes) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Embedded cover sizes saved.") |> load()}
+      _ -> {:noreply, put_flash(socket, :error, "Give sizes between 100 and 10000 pixels.")}
     end
   end
 
@@ -99,16 +123,53 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
         /> px on the short side <button class="btn btn-xs">Save</button>
       </form>
 
+      <form
+        :if={Authorization.can?(@current_scope, :manage_settings)}
+        id="artwork-embed-sizes"
+        phx-submit="embed-sizes"
+        class="flex flex-wrap items-center gap-2 text-sm"
+      >
+        <span class="text-base-content/70">Embedded covers at most</span>
+        <label :for={{codec, label} <- codecs()} class="flex items-center gap-1">
+          <input
+            type="number"
+            name={"sizes[#{codec}]"}
+            value={@embed_sizes[codec]}
+            min="100"
+            max="10000"
+            class="input input-xs w-20"
+          />
+          <span class="text-base-content/70">{label}</span>
+        </label>
+        <span class="text-base-content/70">px</span>
+        <button class="btn btn-xs">Save</button>
+      </form>
+
       <p :if={@rows == []} id="artwork-empty" class="text-sm text-base-content/60">
         {if @rule, do: "Nothing here.", else: "Every Release's art looks right."}
         <.link navigate={~p"/releases"} class="link">Back to Releases</.link>
       </p>
+
+      <div :if={Enum.any?(@rows, &(one_answer?(&1) and not &1.kept))} class="flex items-center gap-2">
+        <button id="artwork-select-all" phx-click="artwork-select-all" class="btn btn-xs btn-ghost">
+          Tick every one-answer fix
+        </button>
+        <.link
+          :if={MapSet.size(@selected) > 0}
+          id="artwork-fix-selected"
+          navigate={~p"/releases/artwork/fix?ids=#{Enum.join(@selected, ",")}"}
+          class="btn btn-xs btn-primary"
+        >
+          Preview {ngettext("1 fix", "%{count} fixes", MapSet.size(@selected))}
+        </.link>
+      </div>
 
       <div id="artwork-list" class="space-y-3">
         <.artwork_status
           :for={row <- @rows}
           id={"artwork-#{row.release.id}"}
           row={row}
+          selected={!row.kept && MapSet.member?(@selected, row.release.id)}
           can_edit
         />
       </div>
@@ -117,4 +178,14 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
   end
 
   defp rules, do: @rules
+
+  defp codecs,
+    do: [
+      {"flac", "FLAC"},
+      {"alac", "ALAC"},
+      {"mp3", "MP3"},
+      {"aac", "AAC"},
+      {"vorbis", "Vorbis"},
+      {"opus", "Opus"}
+    ]
 end
