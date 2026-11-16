@@ -15,9 +15,11 @@ defmodule SongOrbit.Artwork do
     * `not_front` - an embedded picture isn't marked as the front cover
       (decision 10)
 
-  And one warning, Small: the largest copy of the cover is under the
-  `artwork_min_size` setting on its short side (decision 5). Warnings
-  never count towards Needs attention.
+  And two warnings: Small, when the largest copy of the cover is under the
+  `artwork_min_size` setting on its short side (decision 5), and
+  Different from the edition, when it shows another picture than the
+  linked edition's front cover (decision 6). Warnings never count towards
+  Needs attention.
 
   Keep mine on a Release silences all of it until the art changes. Nothing
   here writes to a Storage Root.
@@ -27,7 +29,7 @@ defmodule SongOrbit.Artwork do
 
   alias SongOrbit.{Authorization, Repo, Settings}
   alias SongOrbit.Accounts.Scope
-  alias SongOrbit.Artwork.{Check, Image, Worker}
+  alias SongOrbit.Artwork.{Check, Image, Sources, Worker}
   alias SongOrbit.Catalogue.{Release, Track}
   alias SongOrbit.Library.AudioFile
   alias SongOrbit.Media.Mutagen
@@ -145,6 +147,36 @@ defmodule SongOrbit.Artwork do
 
   def perform(%{"task" => "sweep"}), do: sweep()
 
+  # The edition's covers, then the Release checked again against them.
+  def perform(%{"task" => "sources", "release_id" => release_id}) do
+    with :ok <- Sources.refresh(release_id) do
+      queue_check([release_id])
+    end
+  end
+
+  def perform(%{"task" => "sources_due"}) do
+    Repo.all(from c in Check, where: not c.stale, select: c.release_id)
+    |> Enum.each(&queue_sources/1)
+  end
+
+  @doc "Queues fetching the edition covers of Releases newly linked, or linked differently."
+  def queue_sources_due do
+    if SongOrbit.MusicBrainz.configured?() or SongOrbit.Discogs.configured?(),
+      do: Oban.insert(Worker.new(%{"task" => "sources_due"}))
+
+    :ok
+  end
+
+  defp queue_sources(release_id) do
+    if Sources.due?(release_id) do
+      Oban.insert(
+        Worker.new(%{"task" => "sources", "release_id" => release_id},
+          meta: %{label: "Artwork · edition covers"}
+        )
+      )
+    end
+  end
+
   # Releases never checked, and those whose folder images changed since
   # (a cover added or replaced by another tool), are checked again.
   defp sweep do
@@ -187,6 +219,8 @@ defmodule SongOrbit.Artwork do
           |> Enum.map(&folder/1)
 
         images = images(folders)
+        edition = List.first(Sources.covers(release_id))
+        edition_image = edition && Repo.get(Image, edition["sha256"])
 
         changes = [
           folders: Enum.map(folders, &Map.delete(&1, :measured)),
@@ -194,6 +228,12 @@ defmodule SongOrbit.Artwork do
           largest:
             images |> Enum.map(&min(&1.width || 0, &1.height || 0)) |> Enum.max(fn -> nil end),
           signature: signature(folders),
+          edition: edition,
+          edition_linked: Sources.links(release_id) != [],
+          # Your art shows another picture than the edition's (a warning).
+          edition_differs:
+            edition_image != nil and images != [] and
+              not Enum.any?(images, &Image.same_picture?(&1, edition_image)),
           listing: listing(Enum.map(folders, & &1["path"])),
           stale: false,
           checked_at: DateTime.utc_now(:second),
@@ -220,6 +260,7 @@ defmodule SongOrbit.Artwork do
         end
     end
 
+    queue_sources(release_id)
     broadcast()
     :ok
   end
@@ -393,9 +434,21 @@ defmodule SongOrbit.Artwork do
     query = where(query, [c], is_nil(c.kept_signature) or c.kept_signature != c.signature)
 
     case rule do
-      "small" -> where(query, [c], c.largest < ^min)
-      rule when rule in @problems -> where(query, [c], ^rule in c.problems)
-      _ -> where(query, [c], fragment("cardinality(?) > 0", c.problems) or c.largest < ^min)
+      "small" ->
+        where(query, [c], c.largest < ^min)
+
+      "different_from_edition" ->
+        where(query, [c], c.edition_differs)
+
+      rule when rule in @problems ->
+        where(query, [c], ^rule in c.problems)
+
+      _ ->
+        where(
+          query,
+          [c],
+          fragment("cardinality(?) > 0", c.problems) or c.largest < ^min or c.edition_differs
+        )
     end
   end
 
@@ -409,10 +462,14 @@ defmodule SongOrbit.Artwork do
     }
   end
 
-  defp warnings(%Check{largest: largest}, min) when is_integer(largest) and largest < min,
-    do: ["small"]
-
-  defp warnings(_check, _min), do: []
+  defp warnings(%Check{} = check, min) do
+    [
+      {is_integer(check.largest) and check.largest < min, "small"},
+      {check.edition_differs, "different_from_edition"}
+    ]
+    |> Enum.filter(&elem(&1, 0))
+    |> Enum.map(&elem(&1, 1))
+  end
 
   defp kept?(%Check{kept_signature: nil}), do: false
   defp kept?(%Check{kept_signature: kept, signature: signature}), do: kept == signature
@@ -432,7 +489,7 @@ defmodule SongOrbit.Artwork do
   def counts do
     rows = list()
 
-    (@problems ++ ["small"])
+    (@problems ++ ["small", "different_from_edition"])
     |> Map.new(fn rule ->
       {rule, Enum.count(rows, &(rule in &1.problems or rule in &1.warnings))}
     end)

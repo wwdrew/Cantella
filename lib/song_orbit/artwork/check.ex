@@ -22,6 +22,10 @@ defmodule SongOrbit.Artwork.Check do
     field :listing, :string
     field :stale, :boolean, default: true
     field :checked_at, :utc_datetime
+    # The linked edition's front cover (`Sources.covers/1`), if it has one.
+    field :edition, :map
+    field :edition_linked, :boolean, default: false
+    field :edition_differs, :boolean, default: false
     field :kept_signature, :string
     belongs_to :kept_by, SongOrbit.Accounts.User
     field :kept_at, :utc_datetime

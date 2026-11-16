@@ -12,6 +12,7 @@ defmodule SongOrbitWeb.ArtworkComponents do
     "disagrees" => "Art disagrees",
     "not_front" => "Cover not marked as front",
     "small" => "Small",
+    "different_from_edition" => "Different from the edition",
     "kept" => "Kept"
   }
 
@@ -23,23 +24,40 @@ defmodule SongOrbitWeb.ArtworkComponents do
     "disagrees" => "The folder image and the embedded covers show different pictures.",
     "not_front" =>
       "An embedded picture isn't marked as the front cover, so some players won't show it.",
-    "small" => "The largest copy of the cover is smaller than you'd like."
+    "small" => "The largest copy of the cover is smaller than you'd like.",
+    "different_from_edition" =>
+      "Your cover shows another picture than your edition's front cover."
   }
 
   def label(rule), do: Map.fetch!(@labels, rule)
+  def explanation(rule), do: Map.get(@explanations, rule)
 
-  # Problems a Release's own images can fix (#85); a missing cover needs a source.
+  # Problems a Release's own images, or its edition's cover, can fix.
   @fixable ~w(folder_only embedded_only missing_from_some not_front disagrees)
 
-  @doc "Whether the Release's own images can fix its problems."
-  def fixable?(row),
-    do:
-      row.problems != [] and "no_artwork" not in row.problems and
-        Enum.any?(row.problems, &(&1 in @fixable))
+  @doc "Whether there's a fix to offer: from the Release's own images, or its edition's cover."
+  def fixable?(row) do
+    edition? = row.check.edition != nil
+
+    cond do
+      "no_artwork" in row.problems -> edition?
+      Enum.any?(row.problems, &(&1 in @fixable)) -> true
+      true -> edition? and row.warnings != []
+    end
+  end
 
   @doc "Whether that fix has one answer, so it can be approved with others."
-  def one_answer?(row), do: fixable?(row) and "disagrees" not in row.problems
-  def explanation(rule), do: Map.get(@explanations, rule)
+  def one_answer?(row),
+    do: fixable?(row) and row.problems != [] and "disagrees" not in row.problems
+
+  defp fix_label(row) do
+    cond do
+      "disagrees" in row.problems -> "Pick the cover…"
+      row.problems == [] -> "Compare with the edition…"
+      "no_artwork" in row.problems -> "Use the edition's cover…"
+      true -> "Fix…"
+    end
+  end
 
   attr :id, :string, required: true
   attr :row, :map, required: true, doc: "a row from Artwork.list/1"
@@ -111,7 +129,7 @@ defmodule SongOrbitWeb.ArtworkComponents do
             navigate={~p"/releases/#{@row.release.id}/artwork"}
             class="btn btn-xs btn-primary"
           >
-            {if "disagrees" in @row.problems, do: "Pick the cover…", else: "Fix…"}
+            {fix_label(@row)}
           </.link>
           <button
             :if={!@row.kept}
@@ -155,7 +173,7 @@ defmodule SongOrbitWeb.ArtworkComponents do
         />
         <p
           :if={folder["images"] == [] and folder["embedded"] == []}
-          class="text-base-content/60"
+          class="self-center text-base-content/60"
         >
           No cover in this folder.
         </p>
@@ -166,6 +184,24 @@ defmodule SongOrbitWeb.ArtworkComponents do
           {ngettext("1 track has no cover", "%{count} tracks have no cover", folder["bare"])}
         </p>
       </div>
+      <div :if={@row.check.edition} class="flex flex-wrap items-start gap-4 text-xs" data-edition>
+        <.picture
+          image={@row.check.edition}
+          caption={SongOrbit.Artwork.Sources.name(@row.check.edition["source"])}
+        />
+      </div>
+      <p
+        :if={"no_artwork" in @row.problems and !@row.check.edition}
+        data-no-source
+        class="text-xs text-base-content/60"
+      >
+        <%= if @row.check.edition_linked do %>
+          Your edition has no front cover on the Cover Art Archive or Discogs.
+        <% else %>
+          Link an edition first: its cover can then be offered.
+          <.link navigate={~p"/releases/#{@row.release.id}"} class="link">Open the Release</.link>
+        <% end %>
+      </p>
     </div>
     """
   end

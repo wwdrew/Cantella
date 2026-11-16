@@ -587,6 +587,8 @@ defmodule SongOrbit.MusicBrainz do
   @doc false
   def broadcast do
     Phoenix.PubSub.broadcast(@pubsub, @topic, {:musicbrainz, :changed})
+    # Links may have changed, so may the edition covers to fetch.
+    SongOrbit.Artwork.queue_sources_due()
     :ok
   end
 end

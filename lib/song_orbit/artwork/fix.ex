@@ -24,19 +24,22 @@ defmodule SongOrbit.Artwork.Fix do
 
   alias SongOrbit.{Artwork, Authorization, Repo, Tagging}
   alias SongOrbit.Accounts.Scope
-  alias SongOrbit.Artwork.{Check, Image, Pictures, Store}
+  alias SongOrbit.Artwork.{Check, Image, Pictures, Sources, Store}
   alias SongOrbit.Catalogue.{Release, Track}
   alias SongOrbit.Library.AudioFile
 
   @doc """
-  The pictures a Release's images show, to pick from when they disagree:
-  `[%{sha256, members, width, height, where}]`: each picture's largest
-  copy, every copy's SHA-256, and where they are.
+  The pictures a Release's images and its edition's covers show, to pick
+  from: `[%{sha256, own, members, width, height, where}]`: each picture's
+  largest copy, the largest of the Release's own copies (nil when only the
+  edition has it), every copy's SHA-256, and where they are. The Release's
+  own pictures come first, then the edition's (the Cover Art Archive's
+  first).
   """
   def choices(release_id) do
     case Repo.get(Check, release_id) do
       %Check{folders: folders} ->
-        located =
+        own =
           for folder <- folders,
               {image, where} <-
                 Enum.map(folder["images"], &{&1, &1["name"]}) ++
@@ -45,49 +48,66 @@ defmodule SongOrbit.Artwork.Fix do
           end
           |> Enum.reject(&is_nil(elem(&1, 0)))
 
+        edition =
+          for cover <- Sources.covers(release_id),
+              image = Repo.get(Image, cover["sha256"]),
+              image != nil,
+              do: {image, Sources.name(cover["source"])}
+
+        own_shas = MapSet.new(own, &elem(&1, 0).sha256)
+        located = own ++ edition
+
         located
         |> Enum.map(&elem(&1, 0))
         |> Image.pictures()
         |> Enum.map(fn group ->
-          best = Enum.max_by(group, &((&1.width || 0) * (&1.height || 0)))
+          best = Enum.max_by(group, &area/1)
           shas = MapSet.new(group, & &1.sha256)
+          mine = Enum.filter(group, &MapSet.member?(own_shas, &1.sha256))
 
           %{
             sha256: best.sha256,
+            own: if(mine != [], do: Enum.max_by(mine, &area/1).sha256),
             members: Enum.map(group, & &1.sha256),
             width: best.width,
             height: best.height,
             where: for({image, where} <- located, image.sha256 in shas, uniq: true, do: where)
           }
         end)
+        |> Enum.sort_by(&is_nil(&1.own))
 
       nil ->
         []
     end
   end
 
+  defp area(image), do: (image.width || 0) * (image.height || 0)
+
   @doc """
-  Plans fixing a Release's cover, with `pick` (an image's SHA-256) when its
-  images disagree. A Tagging plan plus `folder` steps, `choices`, and
-  `needs_pick` when there's no one answer.
+  Plans fixing a Release's cover. With `pick` (any copy's SHA-256), that
+  picture's largest copy is the cover, an edition's included, so a smaller
+  copy of it is upgraded. Without, the cover is the Release's one picture
+  as it has it, or the edition's when it has none. A Tagging plan plus
+  `folder` steps, `choices`, and `needs_pick` when there's no one answer.
   """
   def plan(%Scope{} = scope, release_id, pick \\ nil) do
     with :ok <- Authorization.authorize(scope, :edit_library),
          %Release{} = release <- Repo.get(Release, release_id) || {:error, :not_found} do
       choices = choices(release_id)
+      own = Enum.filter(choices, & &1.own)
 
       source =
         cond do
-          # The pick may name any copy of a picture; it stands for its largest.
-          pick -> Enum.find(choices, &(pick in &1.members))
-          length(choices) == 1 -> hd(choices)
+          pick -> choices |> Enum.find(&(pick in &1.members)) |> then(&(&1 && &1.sha256))
+          length(own) == 1 -> hd(own).own
+          own == [] and choices != [] -> hd(choices).sha256
           true -> nil
         end
 
       base = %{
         release: release,
         choices: choices,
-        pick: source && source.sha256,
+        pick: source,
         needs_pick: source == nil and choices != [],
         files: [],
         unwritable: [],
@@ -105,7 +125,7 @@ defmodule SongOrbit.Artwork.Fix do
   end
 
   defp planned(base, release, source, picked?) do
-    {:ok, image} = locate(release.id, source.sha256)
+    {:ok, image} = locate(release.id, source)
     sha = Store.put(image)
     cover = Repo.get!(Image, sha)
 
@@ -122,7 +142,7 @@ defmodule SongOrbit.Artwork.Fix do
     entries =
       for {_dir, files} <- folders,
           file <- files,
-          entry = file_entry(file, cover),
+          entry = file_entry(file, cover, picked?),
           entry != nil,
           do: entry
 
@@ -139,8 +159,13 @@ defmodule SongOrbit.Artwork.Fix do
     }
   end
 
-  # The picked image's bytes, from a folder image or an embedded picture.
+  # The picked image's bytes: kept already (an edition's cover), or from a
+  # folder image or an embedded picture.
   defp locate(release_id, sha) do
+    with {:error, _} <- Store.read(sha), do: find(release_id, sha)
+  end
+
+  defp find(release_id, sha) do
     files = files(release_id)
 
     from_folder =
@@ -178,6 +203,8 @@ defmodule SongOrbit.Artwork.Fix do
       end
 
     {_mime, ext} = Store.kind(image)
+    # A smaller copy of the picked picture is upgraded.
+    smaller? = fn {_name, other} -> area(other) < area(cover) end
     covers = Enum.filter(images, fn {name, _} -> stem(name) == "cover" end)
     shown = fn {_name, other} -> Image.same_picture?(other, cover) end
 
@@ -186,8 +213,8 @@ defmodule SongOrbit.Artwork.Fix do
         images == [] ->
           [%{"path" => Path.join(dir, "cover.#{ext}"), "from" => nil, "to" => cover.sha256}]
 
-        picked? and covers != [] and not Enum.all?(covers, shown) ->
-          {name, old} = Enum.reject(covers, shown) |> hd()
+        picked? and covers != [] and not Enum.all?(covers, &(shown.(&1) and not smaller?.(&1))) ->
+          {name, old} = Enum.reject(covers, &(shown.(&1) and not smaller?.(&1))) |> hd()
           new_name = Path.rootname(name) <> "." <> ext
 
           if String.downcase(Path.extname(name)) in [".#{ext}", if(ext == "jpg", do: ".jpeg")] do
@@ -221,9 +248,9 @@ defmodule SongOrbit.Artwork.Fix do
 
   defp stem(name), do: name |> Path.rootname() |> String.downcase()
 
-  defp file_entry(file, cover) do
+  defp file_entry(file, cover, picked?) do
     with {:ok, before} <- Pictures.of(path(file)),
-         after_ when after_ != before <- pictures_after(before, cover, file) do
+         after_ when after_ != before <- pictures_after(before, cover, file, picked?) do
       file
       |> Tagging.build_entry(Tagging.file_values(file), %{})
       |> Map.put(:fields, %{front_cover: {Pictures.describe(before), Pictures.describe(after_)}})
@@ -233,16 +260,19 @@ defmodule SongOrbit.Artwork.Fix do
     end
   end
 
-  defp pictures_after(before, cover, file) do
+  defp pictures_after(before, cover, file, picked?) do
     current = Pictures.cover(before)
-
-    same? =
-      current &&
-        Image.same_picture?(Repo.get(Image, current["sha256"]) || measure(current), cover)
+    current_image = current && (Repo.get(Image, current["sha256"]) || measure(current))
+    same? = current && Image.same_picture?(current_image, cover)
+    target = min(long_side(cover), Artwork.embed_size(file.codec))
 
     cond do
       current == nil ->
         [embedded(cover, file)]
+
+      # A picked, larger copy of the same picture upgrades a smaller one.
+      same? and picked? and long_side(current_image) < target ->
+        [embedded(cover, file) | Enum.reject(before, &(&1 == current))]
 
       same? and current["type"] != Pictures.front() ->
         Enum.map(before, &if(&1 == current, do: Map.put(&1, "type", Pictures.front()), else: &1))
@@ -257,6 +287,8 @@ defmodule SongOrbit.Artwork.Fix do
         ]
     end
   end
+
+  defp long_side(image), do: max(image.width || 0, image.height || 0)
 
   defp measure(picture) do
     {:ok, image} = Store.read(picture["sha256"])

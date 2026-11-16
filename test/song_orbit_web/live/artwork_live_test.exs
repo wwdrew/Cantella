@@ -58,6 +58,14 @@ defmodule SongOrbitWeb.ArtworkLiveTest do
       assert has_element?(page, "#{cowboys} [data-warning=small]", "600px")
       assert has_element?(page, "#{cowboys} figure img[src^='/artwork/']")
       assert has_element?(page, "#artwork-#{release("Spawn").id} [data-problem=no_artwork]")
+
+      assert has_element?(
+               page,
+               "#artwork-#{release("Spawn").id} [data-no-source]",
+               "Link an edition first"
+             )
+
+      refute has_element?(page, "#artwork-#{release("Spawn").id}-fix")
       # Only Admins change the Small threshold.
       refute has_element?(page, "#artwork-min-size")
 

@@ -68,3 +68,6 @@ config :song_orbit, :acoustid,
   interval_ms: 0,
   req_options: [plug: {Req.Test, SongOrbit.AcoustID.Client}, retry: false],
   fingerprinter: SongOrbit.FakeFingerprinter
+
+config :song_orbit, :artwork,
+  req_options: [plug: {Req.Test, SongOrbit.Artwork.Client}, retry: false]

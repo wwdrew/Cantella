@@ -1100,6 +1100,8 @@ defmodule SongOrbit.Discogs do
   @doc false
   def broadcast do
     Phoenix.PubSub.broadcast(@pubsub, @topic, {:discogs, :changed})
+    # Links may have changed, so may the edition covers to fetch.
+    SongOrbit.Artwork.queue_sources_due()
     :ok
   end
 end
