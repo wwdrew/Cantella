@@ -40,6 +40,8 @@ defmodule SongOrbitWeb.ArtworkComponents do
     edition? = row.check.edition != nil
 
     cond do
+      # An Uncatalogued Release's album cover is only offered on its fix page.
+      "no_artwork" in row.problems and uncatalogued?(row) -> false
       "no_artwork" in row.problems -> edition? or row.check.album_cover != nil
       Enum.any?(row.problems, &(&1 in @fixable)) -> true
       true -> edition? and row.warnings != []
@@ -51,6 +53,8 @@ defmodule SongOrbitWeb.ArtworkComponents do
     do:
       fixable?(row) and row.problems != [] and "disagrees" not in row.problems and
         ("no_artwork" not in row.problems or row.check.edition != nil)
+
+  defp uncatalogued?(row), do: row.release.uncatalogued_kind != nil
 
   defp fix_label(row) do
     cond do
@@ -194,7 +198,7 @@ defmodule SongOrbitWeb.ArtworkComponents do
         />
       </div>
       <div
-        :if={!@row.check.edition and @row.check.album_cover}
+        :if={!@row.check.edition && @row.check.album_cover && !uncatalogued?(@row)}
         class="flex flex-wrap items-start gap-4 text-xs"
         data-album-cover
       >
@@ -203,6 +207,17 @@ defmodule SongOrbitWeb.ArtworkComponents do
           caption={SongOrbit.Artwork.Sources.name(@row.check.album_cover["source"])}
         />
       </div>
+      <p
+        :if={@can_edit && uncatalogued?(@row) && @row.check.album_cover}
+        data-album-offer
+        class="text-xs"
+      >
+        You can also
+        <.link navigate={~p"/releases/#{@row.release.id}/artwork"} class="link">
+          look at the album's usual cover
+        </.link>
+        for it, though yours is what it is.
+      </p>
       <p :if={@can_edit and @row.check.extras != []} data-extras class="text-xs">
         Your edition has {length(@row.check.extras)} more {ngettext(
           "image",
@@ -220,7 +235,10 @@ defmodule SongOrbitWeb.ArtworkComponents do
         </.link>
       </p>
       <p
-        :if={"no_artwork" in @row.problems and !@row.check.edition and !@row.check.album_cover}
+        :if={
+          "no_artwork" in @row.problems and !@row.check.edition and !@row.check.album_cover and
+            !uncatalogued?(@row)
+        }
         data-no-source
         class="text-xs text-base-content/60"
       >

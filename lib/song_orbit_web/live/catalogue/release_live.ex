@@ -8,9 +8,10 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.EditionComponents
   import SongOrbitWeb.MusicBrainzComponents
   import SongOrbitWeb.ArtworkComponents
+  import SongOrbitWeb.UncataloguedComponents
 
   alias SongOrbit.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
-  alias SongOrbit.Catalogue.Grouping
+  alias SongOrbit.Catalogue.{Grouping, Uncatalogued}
   alias SongOrbit.Repo
   alias SongOrbit.Tagging.Move
   alias SongOrbit.Library.FileType
@@ -68,6 +69,35 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   def handle_event("musicbrainz-" <> _ = event, params, socket) do
     {kind, message} = handle_musicbrainz_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+  end
+
+  def handle_event("uncatalogued-edit", params, socket) do
+    hint = if params["kind"], do: {params["kind"], ""}, else: socket.assigns.uncatalogued_hint
+    {:noreply, assign(socket, uncatalogued_editing: true, uncatalogued_hint: hint)}
+  end
+
+  def handle_event("uncatalogued-cancel", _params, socket),
+    do: {:noreply, assign(socket, :uncatalogued_editing, false)}
+
+  def handle_event("uncatalogued-mark", %{"kind" => kind} = params, socket) do
+    scope = socket.assigns.current_scope
+
+    case Uncatalogued.mark(scope, socket.assigns.release.id, kind, params["note"]) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Marked as uncatalogued.") |> reload()}
+      _ -> {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
+
+  def handle_event("uncatalogued-unmark", _params, socket) do
+    case Uncatalogued.unmark(socket.assigns.current_scope, socket.assigns.release.id) do
+      :ok -> {:noreply, socket |> put_flash(:info, "It's an ordinary Release again.") |> reload()}
+      _ -> {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
+
+  def handle_event("uncatalogued-dismiss", _params, socket) do
+    :ok = Uncatalogued.dismiss_hint(socket.assigns.current_scope, socket.assigns.release.id)
+    {:noreply, reload(socket)}
   end
 
   def handle_event("artwork-" <> _ = event, params, socket) do
@@ -164,6 +194,15 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> load_grouping()
     |> load_discogs()
     |> load_artwork()
+    |> assign(:uncatalogued_hint, Uncatalogued.hint(release))
+    |> assign(:uncatalogued_editing, false)
+  end
+
+  defp reload(socket) do
+    {:ok, release} =
+      Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id)
+
+    load(socket, release)
   end
 
   defp load_artwork(socket),
@@ -299,6 +338,24 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           </.link>
         </div>
       </div>
+
+      <.uncatalogued
+        release={@release}
+        hint={@uncatalogued_hint}
+        editing={@uncatalogued_editing}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
+      <button
+        :if={
+          Authorization.can?(@current_scope, :edit_library) and !@release.uncatalogued_kind and
+            !@uncatalogued_editing and !@uncatalogued_hint
+        }
+        id="uncatalogued-mark"
+        phx-click="uncatalogued-edit"
+        class="btn btn-xs btn-ghost self-start"
+      >
+        Mark as uncatalogued…
+      </button>
 
       <.discogs_conflict
         :if={@discogs_conflict}

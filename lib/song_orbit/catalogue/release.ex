@@ -31,6 +31,13 @@ defmodule SongOrbit.Catalogue.Release do
     field :artwork_hash, :string
     field :artwork_checked_at, :utc_datetime
 
+    # An Uncatalogued Release (SongOrbit.Catalogue.Uncatalogued).
+    field :uncatalogued_kind, :string
+    field :uncatalogued_note, :string
+    belongs_to :uncatalogued_by, SongOrbit.Accounts.User
+    field :uncatalogued_at, :utc_datetime
+    field :uncatalogued_hint_dismissed, :boolean, default: false
+
     has_many :tracks, SongOrbit.Catalogue.Track
 
     # The types of Audio File present for this Release, best first

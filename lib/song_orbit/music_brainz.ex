@@ -155,7 +155,9 @@ defmodule SongOrbit.MusicBrainz do
   defp sweep do
     tagged =
       Repo.all(
-        from r in Release, where: not is_nil(r.musicbrainz_id), select: {r.id, r.musicbrainz_id}
+        from r in Release,
+          where: not is_nil(r.musicbrainz_id) and is_nil(r.uncatalogued_kind),
+          select: {r.id, r.musicbrainz_id}
       )
 
     seen =

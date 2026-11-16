@@ -46,6 +46,8 @@ defmodule SongOrbit.Editions do
         from r in Release,
           as: :r,
           where: r.id not in ^skip,
+          # Uncatalogued Releases are never matched to an edition (#48).
+          where: is_nil(r.uncatalogued_kind),
           where:
             not exists(
               from s in Search,
@@ -397,7 +399,7 @@ defmodule SongOrbit.Editions do
       as: :s,
       join: r in assoc(s, :release),
       as: :r,
-      where: s.source == ^source,
+      where: s.source == ^source and is_nil(r.uncatalogued_kind),
       where: ^filter,
       where:
         not exists(
