@@ -7,6 +7,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.SuggestionComponents
   import SongOrbitWeb.EditionComponents
   import SongOrbitWeb.MusicBrainzComponents
+  import SongOrbitWeb.ArtworkComponents
 
   alias SongOrbit.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
   alias SongOrbit.Catalogue.Grouping
@@ -28,6 +29,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           Discogs.subscribe()
           MusicBrainz.subscribe()
           SongOrbit.AcoustID.subscribe()
+          SongOrbit.Artwork.subscribe()
         end
 
         {:ok, socket |> assign(:page_title, release.title) |> load(release)}
@@ -66,6 +68,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   def handle_event("musicbrainz-" <> _ = event, params, socket) do
     {kind, message} = handle_musicbrainz_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+  end
+
+  def handle_event("artwork-" <> _ = event, params, socket) do
+    {kind, message} = handle_artwork_event(event, params, socket.assigns.current_scope)
+    {:noreply, socket |> put_flash(kind, message) |> load_artwork()}
   end
 
   def handle_event("edition-" <> _ = event, params, socket) do
@@ -111,6 +118,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load_discogs(socket)}
+  def handle_info({:artwork, :changed}, socket), do: {:noreply, load_artwork(socket)}
 
   def handle_info({:release_groups, :changed}, socket),
     do: {:noreply, socket |> load_grouping() |> load_discogs()}
@@ -155,7 +163,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:mismatched, Renaming.mismatched(release))
     |> load_grouping()
     |> load_discogs()
+    |> load_artwork()
   end
+
+  defp load_artwork(socket),
+    do: assign(socket, :artwork, SongOrbit.Artwork.for_release(socket.assigns.release.id))
 
   # The Release may be gone, merged into another a moment ago.
   defp load_grouping(socket) do
@@ -316,6 +328,13 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       <.musicbrainz_link
         :if={@musicbrainz_link}
         link={@musicbrainz_link}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
+      <.artwork_status
+        :if={@artwork && (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept)}
+        id="release-artwork"
+        row={@artwork}
+        title={false}
         can_edit={Authorization.can?(@current_scope, :edit_library)}
       />
       <%= if Authorization.can?(@current_scope, :edit_library) do %>
