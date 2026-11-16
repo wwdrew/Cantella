@@ -207,6 +207,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           nil -> []
           release -> SongOrbit.Suggestions.for_release(release)
         end,
+      track_suggestions:
+        case Repo.get(SongOrbit.Catalogue.Release, id) do
+          nil -> []
+          release -> SongOrbit.Suggestions.tracks_for_release(release)
+        end,
       grouping_suggestions:
         Enum.filter(SongOrbit.Suggestions.grouping(), fn %{releases: {a, b}} ->
           id in [a.id, b.id]
@@ -320,10 +325,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           pair={pair}
         />
         <.suggested_values
-          :if={@suggestions != []}
+          :if={@suggestions != [] or @track_suggestions != []}
           id="suggested"
           release={@release}
           suggestions={@suggestions}
+          tracks={@track_suggestions}
         />
       <% end %>
       <.edition_picker

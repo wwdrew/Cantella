@@ -25,7 +25,7 @@ defmodule SongOrbit.MusicBrainz do
   @topic "musicbrainz"
   @source "musicbrainz"
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
-  @release_inc "labels+release-groups+media+artist-credits+url-rels"
+  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings"
 
   ## Connection
 
@@ -166,7 +166,7 @@ defmodule SongOrbit.MusicBrainz do
           Repo.all(
             from l in ExternalLink,
               where: l.subject_type == "release" and l.source == @source and l.status == :linked,
-              where: not fragment("? \\? 'facts'", l.details)
+              where: not fragment("coalesce(?->'facts', '{}') \\? 'album'", l.details)
           ),
         do:
           queue(
@@ -253,9 +253,35 @@ defmodule SongOrbit.MusicBrainz do
       "date" => release["date"],
       "release_mbid" => release["id"],
       "release_group_mbid" => get_in(release, ["release-group", "id"]),
-      "album_artist_mbid" => credited
+      "album_artist_mbid" => credited,
+      "album" => release["title"],
+      "album_artist" => credit(release["artist-credit"]),
+      "tracks" => tracks(release)
     }
-    |> Map.reject(fn {_field, value} -> value in [nil, ""] end)
+    |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
+  end
+
+  # An artist credit as a tag gives it: each credited name and its join.
+  defp credit(nil), do: nil
+  defp credit([]), do: nil
+
+  defp credit(credits),
+    do:
+      Enum.map_join(
+        credits,
+        &((&1["name"] || get_in(&1, ["artist", "name"])) <> (&1["joinphrase"] || ""))
+      )
+
+  # Every track, by disc and number on that disc.
+  defp tracks(release) do
+    for medium <- release["media"] || [], track <- medium["tracks"] || [] do
+      %{
+        "disc" => medium["position"] || 1,
+        "number" => track["position"],
+        "title" => track["title"],
+        "artist" => credit(track["artist-credit"]) || credit(release["artist-credit"])
+      }
+    end
   end
 
   defp discogs_release_id(release) do
