@@ -19,7 +19,7 @@ defmodule SongOrbit.MusicBrainz do
   alias SongOrbit.{Authorization, ExternalLink, Repo, Settings}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.{Artist, Release}
-  alias SongOrbit.MusicBrainz.{Client, Editions, Worker}
+  alias SongOrbit.MusicBrainz.{Client, Discographies, Editions, Worker}
 
   @pubsub SongOrbit.PubSub
   @topic "musicbrainz"
@@ -132,6 +132,16 @@ defmodule SongOrbit.MusicBrainz do
   def perform(%{"task" => "match_edition", "release_id" => id} = args),
     do: Editions.perform(id, args["asked"] == true)
 
+  def perform(%{"task" => "discography", "artist_id" => id}), do: Discographies.refresh(id)
+
+  def perform(%{"task" => "cross_link", "artist_id" => id, "from" => from}),
+    do: Discographies.cross_link(id, from)
+
+  def perform(%{"task" => "refresh_due"}) do
+    if configured?() and migrated?(), do: Discographies.queue_due()
+    :ok
+  end
+
   # Releases whose tags carry a MusicBrainz release ID not yet looked at,
   # Artists whose tags carry one, links not yet read, then the editions of
   # the other Releases.
@@ -175,6 +185,7 @@ defmodule SongOrbit.MusicBrainz do
           )
 
     Editions.queue_unsearched(Enum.map(tagged, &elem(&1, 0)))
+    Discographies.queue_due()
     broadcast()
   end
 
@@ -324,7 +335,27 @@ defmodule SongOrbit.MusicBrainz do
   defp from_tags(type, subject_id, id, name, details \\ %{}) do
     status = if linked(type, subject_id), do: :conflict, else: :linked
     link = insert_link!(type, subject_id, id, name, status, :tags)
+
+    if type == "artist" and status == :linked do
+      Discographies.queue(subject_id)
+      Discographies.queue_cross_link(subject_id, @source)
+    end
+
     link |> Ecto.Changeset.change(details: details) |> Repo.update!()
+  end
+
+  @doc false
+  # Links an Artist through Discogs's side, unless it's linked or this
+  # artist was turned down.
+  def cross_link_artist(artist_id, mbid, name) do
+    unless linked("artist", artist_id) ||
+             Repo.get_by(ExternalLink, subject("artist", artist_id) ++ [external_id: mbid]) do
+      insert_link!("artist", artist_id, mbid, name, :linked, :crossed)
+      Discographies.queue(artist_id)
+      broadcast()
+    end
+
+    :ok
   end
 
   defp insert_link!(type, subject_id, id, name, status, origin, user_id \\ nil) do

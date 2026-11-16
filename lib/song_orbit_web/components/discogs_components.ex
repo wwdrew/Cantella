@@ -226,7 +226,9 @@ defmodule SongOrbitWeb.DiscogsComponents do
         <span id="discography-score" class="font-semibold text-base-content">
           {@checklist.score.owned} of {@checklist.score.total}
         </span>
-        <span>on Discogs</span>
+        <span id="discography-sources">
+          on {Enum.map_join(@checklist.sources, " and ", &SongOrbit.Editions.source_name/1)}
+        </span>
         <span :if={@checklist.score[:editions]} id="discography-editions">
           ·
           <span class="font-semibold text-base-content">
@@ -245,7 +247,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
           · refreshed {Format.datetime(@checklist.discography.refreshed_at)}
         </span>
         <span :if={@checklist.refreshing} id="discography-refreshing">
-          · <span class="loading loading-spinner loading-xs" /> fetching from Discogs…
+          · <span class="loading loading-spinner loading-xs" /> fetching…
         </span>
         <button
           :if={@can_edit and !@checklist.refreshing}
@@ -281,7 +283,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
                 target="_blank"
                 rel="noopener"
                 class="group block"
-                title="Not in your library. Open on Discogs."
+                title="Not in your library."
               >
                 <div class="aspect-square overflow-hidden rounded-box bg-base-200">
                   <img
@@ -304,6 +306,13 @@ defmodule SongOrbitWeb.DiscogsComponents do
               </a>
               <p class="flex items-center gap-1 text-xs text-base-content/50">
                 <span :if={entry.item.year}>{entry.item.year}</span>
+                <span
+                  :if={entry.only}
+                  id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}-only"}
+                  class="badge badge-ghost badge-xs"
+                >
+                  {SongOrbit.Editions.source_name(entry.only)} only
+                </span>
                 <span :if={entry.not_interested}>· Not interested</span>
                 <button
                   phx-click="discogs-not-interested"
@@ -325,7 +334,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
       <section :if={@checklist.unmatched != []} id="discography-unmatched" class="space-y-2">
         <h2 class="font-semibold">Your Releases not matched</h2>
         <p class="text-xs text-base-content/60">
-          These don't match exactly one item on Discogs by title.
+          These don't match exactly one item in the Discography by title.
         </p>
         <ul class="divide-y divide-base-300 rounded-box border border-base-300">
           <li
@@ -500,12 +509,16 @@ defmodule SongOrbitWeb.DiscogsComponents do
   defp item_url(%{item_type: "master", discogs_id: id}),
     do: "https://www.discogs.com/master/#{id}"
 
+  defp item_url(%{item_type: "release-group", discogs_id: id}),
+    do: "https://musicbrainz.org/release-group/#{id}"
+
   defp item_url(%{discogs_id: id}), do: "https://www.discogs.com/release/#{id}"
 
   defp origin(%{origin: :tags}), do: "From tags"
   defp origin(%{origin: :confirmed} = link), do: "Confirmed by #{username(link)}"
   defp origin(%{origin: :added} = link), do: "Added by #{username(link)}"
   defp origin(%{origin: :matched}), do: "Matched from your Edition details"
+  defp origin(%{origin: :crossed}), do: "Linked through MusicBrainz"
 
   defp username(%{user: %{username: username}}), do: username
   defp username(_link), do: "a former User"
@@ -550,11 +563,11 @@ defmodule SongOrbitWeb.DiscogsComponents do
   end
 
   def handle_discogs_event("discogs-refresh", %{"artist" => id}, scope),
-    do: result(Checklist.refresh_now(scope, id), "Refreshing from Discogs.")
+    do: result(Checklist.refresh_now(scope, id), "Refreshing.")
 
   def handle_discogs_event("discogs-match", %{"release" => id, "item" => item}, scope) do
     case String.split(item, ":", parts: 2) do
-      [type, discogs_id] when type in ["master", "release"] ->
+      [type, discogs_id] when type in ["master", "release", "release-group"] ->
         result(Checklist.match(scope, id, {type, discogs_id}), "Matched.")
 
       _ ->
@@ -570,7 +583,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
         %{"type" => type, "id" => id, "skip" => skip},
         scope
       )
-      when type in ["master", "release"],
+      when type in ["master", "release", "release-group"],
       do:
         result(
           Checklist.not_interested(scope, {type, id}, skip == "true"),

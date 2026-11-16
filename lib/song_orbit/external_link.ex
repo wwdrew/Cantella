@@ -23,8 +23,9 @@ defmodule SongOrbit.ExternalLink do
     field :status, Ecto.Enum, values: [:linked, :rejected, :conflict, :not_found]
     # From tags, confirmed from Candidates, or added by hand; `:candidate`
     # for a Candidate rejected with "None of these"; `:matched` from a
-    # Release's Edition details.
-    field :origin, Ecto.Enum, values: [:tags, :confirmed, :added, :candidate, :matched]
+    # Release's Edition details; `:crossed` through the other source's link
+    # (MusicBrainz's Discogs links).
+    field :origin, Ecto.Enum, values: [:tags, :confirmed, :added, :candidate, :matched, :crossed]
     belongs_to :user, SongOrbit.Accounts.User
     # What the link learned, e.g. a Discogs release's "master_id".
     field :details, :map, default: %{}

@@ -1,7 +1,8 @@
 defmodule SongOrbit.Discogs.Checklist do
   @moduledoc """
   The Discography checklist: a linked Artist's official Discogs items as
-  main artist, which of them the library owns, and the score.
+  main artist and MusicBrainz release groups, merged, which of them the
+  library owns, and the score.
 
   An item is owned by, in order: an Editor's Match; a linked Release's
   Master (or the release itself when it has no Master); a Release whose
@@ -13,7 +14,7 @@ defmodule SongOrbit.Discogs.Checklist do
 
   import Ecto.Query
 
-  alias SongOrbit.{Authorization, Discogs, ExternalLink, Repo}
+  alias SongOrbit.{Authorization, Discogs, ExternalLink, MusicBrainz, Repo}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.{Artist, Release}
   alias SongOrbit.Discogs.{Completionist, Discography, Item, Match, NotInterested}
@@ -262,95 +263,193 @@ defmodule SongOrbit.Discogs.Checklist do
   ## Reading
 
   @doc """
-  An Artist's checklist for this User, or nil when the Artist isn't linked
-  or nothing's been fetched:
+  An Artist's checklist for this User, merging its Discogs and MusicBrainz
+  lists (#66, decision 6), or nil when neither is linked and fetched:
 
     * `sections` - `[{kind, entries}]` in `Item.kinds/0` order, then
       `nil` for items not sorted yet; each entry is `%{item, owned,
-      not_interested}`, `owned` being the Releases that own it
+      not_interested, sources, only}`, `owned` being the Releases that
+      own it, `sources` the lists holding it, and `only` the one source
+      holding it when both lists are there
     * `unmatched` - the Artist's Releases matching no item
     * `score` - `%{owned, total}`
+
+  A MusicBrainz release group linked to a Discogs Master is one entry; a
+  release group on MusicBrainz alone is an item of type "release-group".
   """
   def checklist(%Scope{} = scope, artist_id, releases \\ nil) do
+    discogs = discogs_list(artist_id)
+    musicbrainz = musicbrainz_list(artist_id)
+
+    if discogs || musicbrainz do
+      releases = releases || Repo.all(from r in Release, where: r.artist_id == ^artist_id)
+      build(scope, artist_id, releases, discogs, musicbrainz)
+    end
+  end
+
+  defp discogs_list(artist_id) do
     with %ExternalLink{external_id: discogs_id} <- Discogs.linked("artist", artist_id),
          %Discography{discogs_artist_id: ^discogs_id} = discography <-
            Repo.get_by(Discography, artist_id: artist_id) do
-      releases = releases || Repo.all(from r in Release, where: r.artist_id == ^artist_id)
-
-      items =
-        Repo.all(
-          from i in Item,
-            where: i.discography_id == ^discography.id,
-            where: is_nil(i.official) or i.official,
-            order_by: [asc_nulls_last: i.year, asc: i.title]
-        )
-
-      owners = owners(items, releases)
-      skipped = not_interested(scope)
-      settings = Completionist.settings(scope)
-
-      tracked =
-        for item <- items,
-            item.item_type == "master",
-            Completionist.on?(settings, artist_id, item.discogs_id),
-            into: MapSet.new(),
-            do: item.discogs_id
-
-      versions = Completionist.versions(MapSet.to_list(tracked))
-      by_edition = by_edition(releases)
-
-      entries =
-        for item <- items do
-          key = key(item)
-          owned = Map.get(owners, key, [])
-
-          %{
-            item: item,
-            owned: owned,
-            not_interested: MapSet.member?(skipped, key),
-            completionist:
-              item.item_type == "master" &&
-                Completionist.setting(settings, :master, item.discogs_id),
-            tracked: MapSet.member?(tracked, item.discogs_id)
-          }
-          |> Map.merge(editions(item, tracked, versions, by_edition, owned, skipped))
-        end
-
-      counted = Enum.reject(entries, &(&1.not_interested and &1.owned == []))
-
-      sections =
-        for kind <- Item.kinds() ++ [nil],
-            section = Enum.filter(entries, &(&1.item.kind == kind)),
-            section != [],
-            do: {kind, section}
-
-      editions =
-        case Enum.filter(entries, & &1.edition_score) do
-          [] ->
-            nil
-
-          scored ->
-            %{
-              owned: Enum.sum_by(scored, & &1.edition_score.owned),
-              total: Enum.sum_by(scored, & &1.edition_score.total)
-            }
-        end
-
-      %{
-        discography: discography,
-        refreshing: refreshing?(artist_id),
-        sections: sections,
-        unmatched: unmatched(releases, owners),
-        completionist: Completionist.setting(settings, :artist, artist_id),
-        score: %{
-          owned: Enum.count(counted, &(&1.owned != [])),
-          total: length(counted),
-          editions: editions
-        }
-      }
+      {discography,
+       Repo.all(
+         from i in Item,
+           where: i.discography_id == ^discography.id,
+           where: is_nil(i.official) or i.official,
+           order_by: [asc_nulls_last: i.year, asc: i.title]
+       )}
     else
       _ -> nil
     end
+  end
+
+  defp musicbrainz_list(artist_id) do
+    with %ExternalLink{external_id: mbid} <- MusicBrainz.linked("artist", artist_id),
+         %MusicBrainz.Discography{musicbrainz_artist_id: ^mbid, refreshed_at: %DateTime{}} =
+           discography <- Repo.get_by(MusicBrainz.Discography, artist_id: artist_id) do
+      {discography,
+       Repo.all(from i in MusicBrainz.Item, where: i.discography_id == ^discography.id)}
+    else
+      _ -> nil
+    end
+  end
+
+  # One entry per album: Discogs items, each with the MusicBrainz release
+  # groups linked to it, then release groups on MusicBrainz alone. A
+  # release group MusicBrainz links to no Master joins the one Master of
+  # the same title and year, when each side has exactly one.
+  defp merge(discogs, musicbrainz) do
+    items = if discogs, do: elem(discogs, 1), else: []
+    groups = if musicbrainz, do: elem(musicbrainz, 1), else: []
+    masters = for i <- items, i.item_type == "master", into: MapSet.new(), do: i.discogs_id
+    linked = for g <- groups, g.discogs_master_id, into: MapSet.new(), do: g.discogs_master_id
+    same = &{Discogs.name_key(&1.title), &1.year}
+
+    unlinked_masters =
+      items
+      |> Enum.filter(&(&1.item_type == "master" and not MapSet.member?(linked, &1.discogs_id)))
+      |> Enum.group_by(same)
+
+    groups =
+      groups
+      |> Enum.group_by(&(&1.discogs_master_id || same.(&1)))
+      |> Enum.flat_map(fn
+        {{_title, _year} = key, [group]} ->
+          case unlinked_masters[key] do
+            [master] -> [%{group | discogs_master_id: master.discogs_id}]
+            _ -> [group]
+          end
+
+        {_key, groups} ->
+          groups
+      end)
+
+    joined = Enum.group_by(groups, & &1.discogs_master_id)
+
+    from_discogs =
+      for item <- items do
+        linked = if item.item_type == "master", do: Map.get(joined, item.discogs_id, []), else: []
+
+        %{
+          item: %{item | kind: item.kind || Enum.find_value(linked, & &1.kind)},
+          keys: [key(item) | Enum.map(linked, &{"release-group", &1.mbid})],
+          titles: [item.title | Enum.map(linked, & &1.title)],
+          sources: if(linked == [], do: ["discogs"], else: ["discogs", "musicbrainz"])
+        }
+      end
+
+    alone =
+      for group <- groups, not MapSet.member?(masters, group.discogs_master_id) do
+        %{
+          item: %Item{
+            item_type: "release-group",
+            discogs_id: group.mbid,
+            title: group.title,
+            year: group.year,
+            kind: group.kind,
+            official: true
+          },
+          keys: [{"release-group", group.mbid}],
+          titles: [group.title],
+          sources: ["musicbrainz"]
+        }
+      end
+
+    (from_discogs ++ alone)
+    |> Enum.with_index()
+    |> Enum.sort_by(fn {e, i} -> {is_nil(e.item.year), e.item.year, e.item.title, i} end)
+    |> Enum.map(&elem(&1, 0))
+  end
+
+  defp build(scope, artist_id, releases, discogs, musicbrainz) do
+    merged = merge(discogs, musicbrainz)
+    both = discogs != nil and musicbrainz != nil
+    items = Enum.map(merged, & &1.item)
+    owners = owners(merged, releases)
+    skipped = not_interested(scope)
+    settings = Completionist.settings(scope)
+
+    tracked =
+      for item <- items,
+          item.item_type == "master",
+          Completionist.on?(settings, artist_id, item.discogs_id),
+          into: MapSet.new(),
+          do: item.discogs_id
+
+    versions = Completionist.versions(MapSet.to_list(tracked))
+    by_edition = by_edition(releases)
+
+    entries =
+      for %{item: item} = m <- merged do
+        owned = Map.get(owners, key(item), [])
+
+        %{
+          item: item,
+          owned: owned,
+          sources: m.sources,
+          only: if(both and length(m.sources) == 1, do: hd(m.sources)),
+          not_interested: Enum.any?(m.keys, &MapSet.member?(skipped, &1)),
+          completionist:
+            item.item_type == "master" &&
+              Completionist.setting(settings, :master, item.discogs_id),
+          tracked: MapSet.member?(tracked, item.discogs_id)
+        }
+        |> Map.merge(editions(item, tracked, versions, by_edition, owned, skipped))
+      end
+
+    counted = Enum.reject(entries, &(&1.not_interested and &1.owned == []))
+
+    sections =
+      for kind <- Item.kinds() ++ [nil],
+          section = Enum.filter(entries, &(&1.item.kind == kind)),
+          section != [],
+          do: {kind, section}
+
+    editions =
+      case Enum.filter(entries, & &1.edition_score) do
+        [] ->
+          nil
+
+        scored ->
+          %{
+            owned: Enum.sum_by(scored, & &1.edition_score.owned),
+            total: Enum.sum_by(scored, & &1.edition_score.total)
+          }
+      end
+
+    %{
+      discography: elem(discogs || musicbrainz, 0),
+      sources: Enum.filter([discogs && "discogs", musicbrainz && "musicbrainz"], & &1),
+      refreshing: refreshing?(artist_id),
+      sections: sections,
+      unmatched: unmatched(releases, owners),
+      completionist: Completionist.setting(settings, :artist, artist_id),
+      score: %{
+        owned: Enum.count(counted, &(&1.owned != [])),
+        total: length(counted),
+        editions: editions
+      }
+    }
   end
 
   @doc "The score alone, for each of `artist_ids` that has a checklist."
@@ -404,10 +503,15 @@ defmodule SongOrbit.Discogs.Checklist do
     end
   end
 
-  # Item key => the Releases owning it.
-  defp owners(items, releases) do
-    by_key = Map.new(items, &{key(&1), &1})
-    by_title = Enum.group_by(items, &Discogs.name_key(&1.title))
+  # An entry's first key => the Releases owning it.
+  defp owners(merged, releases) do
+    by_key = for m <- merged, k <- m.keys, into: %{}, do: {k, key(m.item)}
+
+    by_title =
+      for m <- merged, title <- Enum.uniq_by(m.titles, &Discogs.name_key/1), reduce: %{} do
+        acc -> Map.update(acc, Discogs.name_key(title), [key(m.item)], &[key(m.item) | &1])
+      end
+
     ids = Enum.map(releases, & &1.id)
 
     matches =
@@ -416,22 +520,22 @@ defmodule SongOrbit.Discogs.Checklist do
     links =
       Repo.all(
         from l in ExternalLink,
-          where: l.subject_type == "release" and l.source == "discogs" and l.status == :linked,
-          where: l.subject_id in ^ids
+          where: l.subject_type == "release" and l.status == :linked,
+          where: l.source in ["discogs", "musicbrainz"] and l.subject_id in ^ids
       )
-      |> Map.new(&{&1.subject_id, &1})
+      |> Enum.group_by(& &1.subject_id)
 
     owned =
       Enum.map(releases, fn release ->
         owner =
           case matches[release.id] do
             %Match{discogs_id: nil} -> :not_on_discogs
-            %Match{item_type: type, discogs_id: id} -> found(by_key, {type, id})
+            %Match{item_type: type, discogs_id: id} -> by_key[{type, id}]
             nil -> nil
           end ||
-            linked_item(by_key, links[release.id]) ||
+            Enum.find_value(links[release.id] || [], &linked_item(by_key, &1)) ||
             case by_title[Discogs.name_key(release.title)] do
-              [item] -> key(item)
+              [only] -> only
               _ -> nil
             end
 
@@ -454,15 +558,14 @@ defmodule SongOrbit.Discogs.Checklist do
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
-  defp found(by_key, key), do: if(Map.has_key?(by_key, key), do: key)
-
-  defp linked_item(_by_key, nil), do: nil
+  defp linked_item(by_key, %ExternalLink{source: "musicbrainz"} = link),
+    do: by_key[{"release-group", get_in(link.details, ["facts", "release_group_mbid"])}]
 
   defp linked_item(by_key, link) do
     case link.details["master_id"] do
-      master when master not in [nil, 0] -> found(by_key, {"master", "#{master}"})
+      master when master not in [nil, 0] -> by_key[{"master", "#{master}"}]
       _ -> nil
-    end || found(by_key, {"release", link.external_id})
+    end || by_key[{"release", link.external_id}]
   end
 
   defp unmatched(releases, owners) do
@@ -481,7 +584,8 @@ defmodule SongOrbit.Discogs.Checklist do
     Repo.exists?(
       from j in Oban.Job,
         where:
-          j.queue == "discogs" and j.state in ["available", "scheduled", "executing", "retryable"],
+          j.queue in ["discogs", "musicbrainz"] and
+            j.state in ["available", "scheduled", "executing", "retryable"],
         where:
           fragment(
             "?->>'task' = 'discography' AND ?->>'artist_id' = ?",
@@ -496,13 +600,15 @@ defmodule SongOrbit.Discogs.Checklist do
 
   @doc "Refresh now."
   def refresh_now(%Scope{} = scope, artist_id) do
-    with :ok <- Authorization.authorize(scope, :edit_library),
-         %ExternalLink{} <- Discogs.linked("artist", artist_id) do
-      queue(artist_id)
-      Discogs.broadcast()
-    else
-      nil -> {:error, "This Artist isn't linked to Discogs."}
-      error -> error
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      discogs = Discogs.linked("artist", artist_id)
+      musicbrainz = MusicBrainz.linked("artist", artist_id)
+      if discogs, do: queue(artist_id)
+      if musicbrainz, do: MusicBrainz.Discographies.queue(artist_id)
+
+      if discogs || musicbrainz,
+        do: Discogs.broadcast(),
+        else: {:error, "This Artist isn't linked to Discogs or MusicBrainz."}
     end
   end
 

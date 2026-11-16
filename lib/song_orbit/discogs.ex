@@ -469,7 +469,7 @@ defmodule SongOrbit.Discogs do
     status = if linked(type, subject_id), do: :conflict, else: :linked
     link = insert_link!(type, subject_id, id, name, status, :tags)
     link = link |> Ecto.Changeset.change(details: details) |> Repo.update!()
-    if type == "artist" and status == :linked, do: Checklist.queue(subject_id)
+    if type == "artist" and status == :linked, do: linked_artist(subject_id)
     link
   end
 
@@ -484,6 +484,27 @@ defmodule SongOrbit.Discogs do
       origin: origin,
       user_id: user_id
     })
+  end
+
+  # A newly linked Artist's Discography, and its MusicBrainz side.
+  defp linked_artist(artist_id) do
+    Checklist.queue(artist_id)
+    SongOrbit.MusicBrainz.Discographies.queue_cross_link(artist_id, "discogs")
+  end
+
+  @doc false
+  # Links an Artist through MusicBrainz's side, unless it's linked or this
+  # artist was turned down. Its name comes later.
+  def cross_link_artist(artist_id, id) do
+    unless linked("artist", artist_id) ||
+             Repo.get_by(ExternalLink, subject("artist", artist_id) ++ [external_id: id]) do
+      link = insert_link!("artist", artist_id, id, nil, :linked, :crossed)
+      queue(%{"task" => "name", "link_id" => link.id}, "Discogs · name a link")
+      Checklist.queue(artist_id)
+      broadcast()
+    end
+
+    :ok
   end
 
   @doc """
@@ -908,7 +929,7 @@ defmodule SongOrbit.Discogs do
             |> Repo.update!()
         end
 
-      Checklist.queue(artist_id)
+      linked_artist(artist_id)
       broadcast()
       {:ok, link}
     end
