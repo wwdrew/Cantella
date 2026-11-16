@@ -17,6 +17,7 @@ defmodule SongOrbitWeb.Catalogue.SuggestedValuesLive do
     if connected?(socket) do
       Discogs.subscribe()
       MusicBrainz.subscribe()
+      SongOrbit.AcoustID.subscribe()
       Grouping.subscribe()
     end
 
@@ -39,6 +40,7 @@ defmodule SongOrbitWeb.Catalogue.SuggestedValuesLive do
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
 
   @impl true

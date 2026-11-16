@@ -38,13 +38,15 @@ defmodule SongOrbitWeb.Catalogue.ReleaseEditLive do
   def handle_params(%{"use" => use}, _uri, socket) do
     %{current_scope: scope, editor: editor} = socket.assigns
 
-    case SongOrbit.Suggestions.edits(editor.release, SongOrbit.Suggestions.parse_wanted(use)) do
-      edits when edits == %{} ->
-        {:noreply, put_flash(socket, :error, "Those suggestions no longer apply.")}
+    wanted = SongOrbit.Suggestions.parse_wanted(use)
+    edits = SongOrbit.Suggestions.edits(editor.release, wanted)
+    tracks = SongOrbit.Suggestions.track_edits(editor.release, wanted)
 
-      edits ->
-        {:ok, plan} = Tagging.plan(scope, editor.release, %{release: edits, tracks: %{}})
-        {:noreply, assign(socket, :plan, plan)}
+    if edits == %{} and tracks == %{} do
+      {:noreply, put_flash(socket, :error, "Those suggestions no longer apply.")}
+    else
+      {:ok, plan} = Tagging.plan(scope, editor.release, %{release: edits, tracks: tracks})
+      {:noreply, assign(socket, :plan, plan)}
     end
   end
 

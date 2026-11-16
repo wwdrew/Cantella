@@ -16,6 +16,9 @@ if config_env() != :test do
   # An email address or URL MusicBrainz can reach the person running
   # SongOrbit at; without one, MusicBrainz stays off.
   config :song_orbit, :musicbrainz_contact, System.get_env("MUSICBRAINZ_CONTACT")
+
+  # An AcoustID application key; without one, AcoustID stays off.
+  config :song_orbit, :acoustid_key, System.get_env("ACOUSTID_KEY")
 end
 
 # config/runtime.exs is executed for all environments, including

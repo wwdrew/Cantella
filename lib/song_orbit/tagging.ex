@@ -35,12 +35,14 @@ defmodule SongOrbit.Tagging do
     :discogs_release_id,
     :discogs_master_id
   ]
+  # A Track's own IDs: never edited by hand, only accepted as Suggested values.
+  @track_id_fields [:recording_mbid, :acoustid_id]
   def release_fields, do: @release_fields
   def track_fields, do: @track_fields
   def id_fields, do: @id_fields
 
   @doc "Every field, in the order they're shown."
-  def fields, do: @release_fields ++ @track_fields ++ @id_fields
+  def fields, do: @release_fields ++ @track_fields ++ @id_fields ++ @track_id_fields
 
   @labels %{
     album: "title",
@@ -58,6 +60,8 @@ defmodule SongOrbit.Tagging do
     album_artist_mbid: "MusicBrainz album artist ID",
     discogs_release_id: "Discogs release ID",
     discogs_master_id: "Discogs Master ID",
+    recording_mbid: "MusicBrainz recording ID",
+    acoustid_id: "AcoustID ID",
     label: "label",
     catalog_number: "catalogue number",
     barcode: "barcode",
@@ -98,7 +102,9 @@ defmodule SongOrbit.Tagging do
       release_group_mbid: f.release_group_mbid,
       album_artist_mbid: f.album_artist_mbid,
       discogs_release_id: f.discogs_release_id,
-      discogs_master_id: f.discogs_master_id
+      discogs_master_id: f.discogs_master_id,
+      recording_mbid: f.recording_mbid,
+      acoustid_id: f.acoustid_id
     }
     |> Map.merge(Map.take(f, TagFields.edition_fields()))
   end
@@ -221,7 +227,7 @@ defmodule SongOrbit.Tagging do
       |> Map.merge(Map.drop(track_edits, [:track, :disc]))
 
     changed =
-      for field <- @release_fields ++ [:title, :artist] ++ @id_fields,
+      for field <- @release_fields ++ [:title, :artist] ++ @id_fields ++ @track_id_fields,
           normal(wanted[field]) != normal(current[field]),
           into: %{},
           do: {field, wanted[field]}
