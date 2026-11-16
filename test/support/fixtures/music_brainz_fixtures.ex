@@ -1,0 +1,151 @@
+defmodule SongOrbit.MusicBrainzFixtures do
+  @moduledoc """
+  MusicBrainz answers shaped like the real API's (`/ws/2`, JSON), trimmed
+  to what SongOrbit reads. The Blackjazz CD is as MusicBrainz has it.
+  """
+
+  import ExUnit.Callbacks, only: [on_exit: 1]
+
+  @blackjazz_cd "09607242-9d17-3800-99f9-dd1933b49121"
+  @hwp "5d4c2a8e-0000-4000-8000-000000000001"
+  @shining "b16e3960-4e08-4dac-9606-32090f3ad5d4"
+
+  def blackjazz_cd, do: @blackjazz_cd
+  def hwp, do: @hwp
+  def shining, do: @shining
+
+  @doc "Switches MusicBrainz on for the test."
+  def connect_musicbrainz do
+    Application.put_env(:song_orbit, :musicbrainz_contact, "drew@example.com")
+    on_exit(fn -> Application.delete_env(:song_orbit, :musicbrainz_contact) end)
+  end
+
+  @doc "Answers MusicBrainz requests with `fun`, or the default answers below."
+  def stub_musicbrainz(fun \\ &answer/1), do: Req.Test.stub(SongOrbit.MusicBrainz.Client, fun)
+
+  defp credit, do: [%{"name" => "Shining", "artist" => %{"id" => @shining, "name" => "Shining"}}]
+
+  defp release(id, attrs) do
+    Map.merge(
+      %{
+        "id" => id,
+        "status" => "Official",
+        "artist-credit" => credit(),
+        "release-group" => %{
+          "id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",
+          "title" => "Blackjazz"
+        },
+        "label-info" => [],
+        "media" => []
+      },
+      attrs
+    )
+  end
+
+  defp blackjazz_cd_release do
+    release(@blackjazz_cd, %{
+      "title" => "Blackjazz",
+      "date" => "2010-01-18",
+      "country" => "NO",
+      "barcode" => "7090014381281",
+      "label-info" => [
+        %{"catalog-number" => "INDIE045CD", "label" => %{"name" => "Indie Recordings"}}
+      ],
+      "media" => [%{"format" => "CD", "track-count" => 9}],
+      "track-count" => 9,
+      "relations" => [
+        %{
+          "type" => "discogs",
+          "url" => %{"resource" => "https://www.discogs.com/release/2131338"}
+        }
+      ]
+    })
+  end
+
+  defp hwp_release do
+    release(@hwp, %{
+      "title" => "Blackjazz Live at the Heavy Water Plant",
+      "date" => "2024-03-01",
+      "country" => "NO",
+      "barcode" => "3617387955389",
+      "release-group" => %{"id" => "8f0c1e7a-0000-4000-8000-000000000002"},
+      "label-info" => [
+        %{"catalog-number" => "[none]", "label" => %{"name" => "Indie Recordings"}}
+      ],
+      "media" => [%{"format" => "Digital Media", "track-count" => 2}],
+      "track-count" => 2,
+      "relations" => [
+        %{"type" => "discogs", "url" => %{"resource" => "https://www.discogs.com/release/30001"}}
+      ]
+    })
+  end
+
+  @searches %{
+    ~s(barcode:"3617387955389") => [:hwp],
+    # Two pressings that share a catalogue number.
+    ~s(catno:"RCD2066" AND artist:"Shining") => [:grindstone_cd, :grindstone_reissue],
+    ~s(release:"Animal" AND artist:"Shining") => [:animal]
+  }
+
+  defp found(:hwp), do: Map.delete(hwp_release(), "relations")
+
+  defp found(:grindstone_cd),
+    do:
+      release("aaaaaaaa-0000-4000-8000-000000002007", %{
+        "title" => "Grindstone",
+        "date" => "2007",
+        "country" => "NO",
+        "label-info" => [
+          %{"catalog-number" => "RCD2066", "label" => %{"name" => "Rune Grammofon"}}
+        ],
+        "media" => [%{"format" => "CD"}],
+        "track-count" => 2
+      })
+
+  defp found(:grindstone_reissue),
+    do:
+      release("aaaaaaaa-0000-4000-8000-000000002020", %{
+        "title" => "Grindstone",
+        "disambiguation" => "2020 reissue",
+        "date" => "2020",
+        "label-info" => [
+          %{"catalog-number" => "RCD2066", "label" => %{"name" => "Rune Grammofon"}}
+        ],
+        "media" => [%{"format" => "12\" Vinyl"}],
+        "track-count" => 2
+      })
+
+  defp found(:animal),
+    do:
+      release("bbbbbbbb-0000-4000-8000-000000002018", %{
+        "title" => "Animal",
+        "date" => "2018",
+        "country" => "NO",
+        "media" => [%{"format" => "CD"}],
+        "track-count" => 2
+      })
+
+  def answer(%Plug.Conn{request_path: "/ws/2/release/" <> id} = conn) do
+    case id do
+      @blackjazz_cd ->
+        Req.Test.json(conn, blackjazz_cd_release())
+
+      @hwp ->
+        Req.Test.json(conn, hwp_release())
+
+      _ ->
+        case Enum.find([:grindstone_cd, :grindstone_reissue, :animal], &(found(&1)["id"] == id)) do
+          nil -> conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{"error" => "Not Found"})
+          key -> Req.Test.json(conn, found(key))
+        end
+    end
+  end
+
+  def answer(%Plug.Conn{request_path: "/ws/2/release"} = conn) do
+    conn = Plug.Conn.fetch_query_params(conn)
+    releases = Enum.map(Map.get(@searches, conn.query_params["query"], []), &found/1)
+    Req.Test.json(conn, %{"count" => length(releases), "releases" => releases})
+  end
+
+  def answer(conn), do: conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{})
+end

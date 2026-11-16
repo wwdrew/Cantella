@@ -5,8 +5,10 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.TaggingComponents
   import SongOrbitWeb.DiscogsComponents
   import SongOrbitWeb.SuggestionComponents
+  import SongOrbitWeb.EditionComponents
+  import SongOrbitWeb.MusicBrainzComponents
 
-  alias SongOrbit.{Authorization, Catalogue, Discogs, Renaming, Tagging}
+  alias SongOrbit.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
   alias SongOrbit.Catalogue.Grouping
   alias SongOrbit.Repo
   alias SongOrbit.Tagging.Move
@@ -24,6 +26,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           Renaming.subscribe(release.id)
           Grouping.subscribe()
           Discogs.subscribe()
+          MusicBrainz.subscribe()
         end
 
         {:ok, socket |> assign(:page_title, release.title) |> load(release)}
@@ -56,6 +59,16 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
 
   def handle_event("discogs-" <> _ = event, params, socket) do
     {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
+    {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+  end
+
+  def handle_event("musicbrainz-" <> _ = event, params, socket) do
+    {kind, message} = handle_musicbrainz_event(event, params, socket.assigns.current_scope)
+    {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+  end
+
+  def handle_event("edition-" <> _ = event, params, socket) do
+    {kind, message} = handle_edition_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
   end
 
@@ -95,6 +108,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
 
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
+  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
 
   def handle_info({:release_groups, :changed}, socket),
     do: {:noreply, socket |> load_grouping() |> load_discogs()}
@@ -181,7 +195,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       discogs_link: Discogs.linked("release", id),
       discogs_conflict: Discogs.conflict("release", id),
       discogs_unlinked: Discogs.unlinked_tag_id(id),
-      edition_search: Discogs.Editions.search_for(id),
+      edition_search: Editions.search_for(id, "discogs"),
+      musicbrainz_configured: MusicBrainz.configured?(),
+      musicbrainz_link: MusicBrainz.linked("release", id),
+      musicbrainz_conflict: MusicBrainz.conflict("release", id),
+      musicbrainz_search: Editions.search_for(id, "musicbrainz"),
       suggestions:
         case Repo.get(SongOrbit.Catalogue.Release, id) do
           nil -> []
@@ -282,6 +300,17 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         <.icon name="hero-link-slash" class="size-4" />
         Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
       </p>
+      <.musicbrainz_conflict
+        :if={@musicbrainz_conflict}
+        conflict={@musicbrainz_conflict}
+        current={@musicbrainz_link}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
+      <.musicbrainz_link
+        :if={@musicbrainz_link}
+        link={@musicbrainz_link}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
       <%= if Authorization.can?(@current_scope, :edit_library) do %>
         <.grouping_suggestion
           :for={pair <- @grouping_suggestions}
@@ -301,8 +330,19 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
             Authorization.can?(@current_scope, :edit_library)
         }
         id="discogs-edition"
+        source="discogs"
         release={@release}
         search={@edition_search}
+      />
+      <.edition_picker
+        :if={
+          !@musicbrainz_link and @musicbrainz_configured and
+            Authorization.can?(@current_scope, :edit_library)
+        }
+        id="musicbrainz-edition"
+        source="musicbrainz"
+        release={@release}
+        search={@musicbrainz_search}
       />
 
       <.grouping

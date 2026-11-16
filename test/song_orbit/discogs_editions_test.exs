@@ -8,7 +8,7 @@ defmodule SongOrbit.Discogs.EditionsTest do
 
   alias SongOrbit.{Discogs, Library}
   alias SongOrbit.Catalogue.Release
-  alias SongOrbit.Discogs.Editions
+  alias SongOrbit.Editions
 
   @moduletag :tmp_dir
 
@@ -98,43 +98,48 @@ defmodule SongOrbit.Discogs.EditionsTest do
 
   test "doubt waits for an Editor, with the evidence; nothing found stays quiet" do
     # The catalogue number agrees, the track count doesn't.
-    grindstone = Editions.search_for(release("Grindstone").id)
+    grindstone = Editions.search_for(release("Grindstone").id, "discogs")
     assert Editions.waiting?(grindstone)
 
-    assert [%{discogs_id: "30003", agrees: agrees, disagrees: ["tracks"], tracks: 10}] =
+    assert [%{external_id: "30003", agrees: agrees, disagrees: ["tracks"], tracks: 10}] =
              grindstone.candidates
 
     assert "catalog_number" in agrees
 
     # Only the title.
-    animal = Editions.search_for(release("Animal").id)
+    animal = Editions.search_for(release("Animal").id, "discogs")
     assert Editions.waiting?(animal)
-    assert Enum.map(animal.candidates, & &1.discogs_id) == ["5011", "5021"]
+    assert Enum.map(animal.candidates, & &1.external_id) == ["5011", "5021"]
 
-    london = Editions.search_for(release("2011-11-10 London").id)
+    london = Editions.search_for(release("2011-11-10 London").id, "discogs")
     assert %{outcome: :none, candidates: []} = london
 
     # The versions of the Master the tags give, the vinyl agreeing.
-    assert [vinyl, cd] = Editions.search_for(release("One One One").id).candidates
-    assert %{discogs_id: "6002", disagrees: []} = vinyl
+    assert [vinyl, cd] = Editions.search_for(release("One One One").id, "discogs").candidates
+    assert %{external_id: "6002", disagrees: []} = vinyl
     assert "media" in vinyl.agrees
-    assert %{discogs_id: "6001", disagrees: ["media"]} = cd
+    assert %{external_id: "6001", disagrees: ["media"]} = cd
 
-    assert Enum.map(Editions.attention(), & &1.title) == ["Animal", "Grindstone", "One One One"]
+    assert Enum.map(Editions.attention("discogs"), & &1.title) == [
+             "Animal",
+             "Grindstone",
+             "One One One"
+           ]
+
     assert %{editions: %{count: 3}} = Discogs.attention(scope_fixture(:editor))
   end
 
   test "an Editor chooses, turns down, or pastes a link", %{editor: editor} do
-    [first | _] = Editions.search_for(release("Animal").id).candidates
+    [first | _] = Editions.search_for(release("Animal").id, "discogs").candidates
     {:ok, _link} = Editions.choose(editor, first.id)
     Oban.drain_queue(queue: :discogs, with_safety: false)
 
     assert %{external_id: "5011", origin: :confirmed} =
              Discogs.linked("release", release("Animal").id)
 
-    :ok = Editions.dismiss(editor, release("Grindstone").id)
-    :ok = Editions.dismiss(editor, release("One One One").id)
-    assert Editions.attention() == []
+    :ok = Editions.dismiss(editor, release("Grindstone").id, "discogs")
+    :ok = Editions.dismiss(editor, release("One One One").id, "discogs")
+    assert Editions.attention("discogs") == []
 
     london = release("2011-11-10 London")
     assert {:error, _} = Discogs.add_release_link(editor, london.id, "not a link")
@@ -151,20 +156,21 @@ defmodule SongOrbit.Discogs.EditionsTest do
     assert %{origin: :added, name: "Blackjazz", details: %{"master_id" => 227_594}} =
              Discogs.linked("release", london.id)
 
-    assert {:error, :unauthorized} = Editions.dismiss(scope_fixture(:viewer), london.id)
+    assert {:error, :unauthorized} =
+             Editions.dismiss(scope_fixture(:viewer), london.id, "discogs")
   end
 
   test "an unlinked match is never linked again by itself", %{editor: editor} do
     hwp = release("Blackjazz Live at the Heavy Water Plant")
     :ok = Discogs.unlink(editor, Discogs.linked("release", hwp.id).id)
 
-    :ok = Editions.search_again(editor, hwp.id)
+    :ok = Editions.search_again(editor, hwp.id, "discogs")
     Oban.drain_queue(queue: :discogs, with_safety: false)
 
     refute Discogs.linked("release", hwp.id)
-    search = Editions.search_for(hwp.id)
+    search = Editions.search_for(hwp.id, "discogs")
     assert Editions.waiting?(search)
-    assert [%{discogs_id: "30001", rejection: :unlinked}] = search.candidates
+    assert [%{external_id: "30001", rejection: :unlinked}] = search.candidates
   end
 
   test "searches by catalogue number with the label, or else the Artist", %{editor: editor} do
@@ -173,7 +179,7 @@ defmodule SongOrbit.Discogs.EditionsTest do
     flush()
 
     for release <- [dirty_bomb, release("Grindstone")] do
-      :ok = Editions.search_again(editor, release.id)
+      :ok = Editions.search_again(editor, release.id, "discogs")
     end
 
     Oban.drain_queue(queue: :discogs, with_safety: false)

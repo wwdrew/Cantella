@@ -12,6 +12,10 @@ end
 # Tests set their own.
 if config_env() != :test do
   config :song_orbit, :discogs_token, System.get_env("DISCOGS_TOKEN")
+
+  # An email address or URL MusicBrainz can reach the person running
+  # SongOrbit at; without one, MusicBrainz stays off.
+  config :song_orbit, :musicbrainz_contact, System.get_env("MUSICBRAINZ_CONTACT")
 end
 
 # config/runtime.exs is executed for all environments, including

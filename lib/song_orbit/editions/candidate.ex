@@ -1,4 +1,4 @@
-defmodule SongOrbit.Discogs.EditionCandidate do
+defmodule SongOrbit.Editions.Candidate do
   use Ecto.Schema
 
   @primary_key {:id, :binary_id, autogenerate: true}
@@ -6,12 +6,12 @@ defmodule SongOrbit.Discogs.EditionCandidate do
 
   @type t :: %__MODULE__{}
 
-  # A Discogs release that may be a Release's edition, with which of the
+  # A source's release that may be a Release's edition, with which of the
   # Release's Edition details it agrees and disagrees with ("barcode",
   # "catalog_number", "label", "country", "year", "media", "tracks").
-  schema "discogs_edition_candidates" do
-    belongs_to :search, SongOrbit.Discogs.EditionSearch
-    field :discogs_id, :string
+  schema "edition_candidates" do
+    belongs_to :search, SongOrbit.Editions.Search
+    field :external_id, :string
     field :title, :string
     field :year, :integer
     field :country, :string
