@@ -66,6 +66,10 @@ defmodule SongOrbit.DiscogsFixtures do
         %{"type" => "Barcode", "value" => "7 090014 381281"},
         %{"type" => "Matrix / Runout", "value" => "INDIE045CD 01"}
       ],
+      "images" => [
+        %{"type" => "secondary", "uri" => "https://i.discogs.com/blackjazz-back.jpeg"},
+        %{"type" => "primary", "uri" => "https://i.discogs.com/blackjazz-front.jpeg"}
+      ],
       # Discogs spells titles in Title Case.
       "tracklist" => [
         %{"position" => "1", "type_" => "track", "title" => "The Madness And The Damage Done"},
