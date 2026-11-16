@@ -5,7 +5,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
   import SongOrbitWeb.CatalogueComponents, only: [cover_grid: 1, release_card: 1]
 
   alias SongOrbit.Discogs
-  alias SongOrbit.Discogs.{Checklist, Completionist}
+  alias SongOrbit.Discogs.{Checklist, Collection, Completionist}
   alias SongOrbitWeb.Format
 
   attr :link, :any, required: true, doc: "the linked ExternalLink"
@@ -270,6 +270,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
               data-owned
             >
               <.release_card release={hd(entry.owned)} show_artist={false} />
+              <.your_discogs entry={entry} />
               <.album_completionist
                 :if={entry.item.item_type in ["master", "release-group"]}
                 entry={entry}
@@ -336,6 +337,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
                   {if entry.not_interested, do: "Undo", else: "Not interested"}
                 </button>
               </p>
+              <.your_discogs entry={entry} />
               <.album_completionist
                 :if={entry.item.item_type in ["master", "release-group"]}
                 entry={entry}
@@ -408,6 +410,42 @@ defmodule SongOrbitWeb.DiscogsComponents do
         <option value="off" selected={@value == :off}>Off</option>
       </select>
     </form>
+    """
+  end
+
+  attr :entry, :map, required: true
+
+  # The User's own Discogs collection and wantlist items of the album (#26).
+  defp your_discogs(assigns) do
+    lists = Map.get(assigns.entry, :discogs_lists, %{collection: [], wantlist: []})
+
+    assigns =
+      assign(assigns,
+        id: "item-#{assigns.entry.item.item_type}-#{assigns.entry.item.discogs_id}",
+        media: lists.collection |> Enum.flat_map(&Collection.media/1) |> Enum.uniq(),
+        in_collection: lists.collection != [],
+        wanted: lists.wantlist != []
+      )
+
+    ~H"""
+    <p :if={@in_collection or @wanted} class="mt-1 flex flex-wrap gap-1">
+      <.link
+        :if={@in_collection}
+        id={"#{@id}-collection"}
+        navigate={~p"/your-discogs"}
+        class="badge badge-success badge-soft badge-xs"
+      >
+        In your collection{if @media != [], do: ": #{Enum.join(@media, ", ")}"}
+      </.link>
+      <.link
+        :if={@wanted}
+        id={"#{@id}-wantlist"}
+        navigate={~p"/your-discogs?list=wantlist"}
+        class="badge badge-warning badge-soft badge-xs"
+      >
+        On your wantlist
+      </.link>
+    </p>
     """
   end
 
