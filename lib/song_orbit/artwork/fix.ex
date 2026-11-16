@@ -48,14 +48,11 @@ defmodule SongOrbit.Artwork.Fix do
           end
           |> Enum.reject(&is_nil(elem(&1, 0)))
 
-        edition =
-          for cover <- Sources.covers(release_id),
-              image = Repo.get(Image, cover["sha256"]),
-              image != nil,
-              do: {image, Sources.name(cover["source"])}
-
+        edition = located(Sources.covers(release_id))
+        album = located(Sources.covers(release_id, album: true))
         own_shas = MapSet.new(own, &elem(&1, 0).sha256)
-        located = own ++ edition
+        album_shas = MapSet.new(album, &elem(&1, 0).sha256)
+        located = own ++ edition ++ album
 
         located
         |> Enum.map(&elem(&1, 0))
@@ -68,17 +65,26 @@ defmodule SongOrbit.Artwork.Fix do
           %{
             sha256: best.sha256,
             own: if(mine != [], do: Enum.max_by(mine, &area/1).sha256),
+            # Only the album's usual cover shows it: never chosen for you.
+            album: Enum.all?(group, &MapSet.member?(album_shas, &1.sha256)),
             members: Enum.map(group, & &1.sha256),
             width: best.width,
             height: best.height,
             where: for({image, where} <- located, image.sha256 in shas, uniq: true, do: where)
           }
         end)
-        |> Enum.sort_by(&is_nil(&1.own))
+        |> Enum.sort_by(&{is_nil(&1.own), &1.album})
 
       nil ->
         []
     end
+  end
+
+  defp located(covers) do
+    for cover <- covers,
+        image = Repo.get(Image, cover["sha256"]),
+        image != nil,
+        do: {image, Sources.name(cover["source"])}
   end
 
   defp area(image), do: (image.width || 0) * (image.height || 0)
@@ -100,7 +106,7 @@ defmodule SongOrbit.Artwork.Fix do
         cond do
           pick -> choices |> Enum.find(&(pick in &1.members)) |> then(&(&1 && &1.sha256))
           length(own) == 1 -> hd(own).own
-          own == [] and choices != [] -> hd(choices).sha256
+          own == [] and choices != [] and not hd(choices).album -> hd(choices).sha256
           true -> nil
         end
 
@@ -314,6 +320,56 @@ defmodule SongOrbit.Artwork.Fix do
   end
 
   defp path(file), do: Path.join(file.storage_root.path, file.relative_path)
+
+  @doc """
+  Plans adding the edition's other images of the types asked for (decision
+  9): each written to the Release's folder under the name Picard gives it,
+  downloaded only when written. Never embedded.
+  """
+  def plan_extras(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Release{} = release <- Repo.get(Release, release_id) || {:error, :not_found},
+         %Check{folders: [first | _], extras: extras} <-
+           Repo.get(Check, release_id) || {:error, :not_found} do
+      {:ok,
+       %{
+         release: release,
+         files: [],
+         unwritable: [],
+         unchanged: 0,
+         notices: [],
+         extras: extras,
+         folder:
+           for extra <- extras do
+             %{
+               "path" => Path.join(first["path"], extra["name"]),
+               "from" => nil,
+               "to" => nil,
+               "download" => extra["url"]
+             }
+           end
+       }}
+    end
+  end
+
+  @doc "Records adding the edition's other images as an Artwork Change."
+  def apply_extras(%Scope{} = scope, release_id) do
+    with {:ok, plan} <- plan_extras(scope, release_id) do
+      if plan.folder == [] do
+        {:error, :nothing_to_do}
+      else
+        names = plan.extras |> Enum.map(&Path.rootname(&1["name"])) |> Enum.join(", ")
+
+        Tagging.record_change(scope, plan,
+          kind: :artwork,
+          summary: "#{plan.release.title}: #{names}",
+          release_id: release_id,
+          label: plan.release.title,
+          details: %{"folder" => plan.folder}
+        )
+      end
+    end
+  end
 
   @doc "Records an approved fix as an Artwork Change and queues writing it."
   def apply(%Scope{} = scope, release_id, pick \\ nil) do

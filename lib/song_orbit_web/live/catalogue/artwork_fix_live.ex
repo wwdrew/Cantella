@@ -13,6 +13,16 @@ defmodule SongOrbitWeb.Catalogue.ArtworkFixLive do
   on_mount {SongOrbitWeb.UserAuth, {:require, :edit_library}}
 
   @impl true
+  def handle_params(%{"id" => id, "extras" => _}, _uri, socket) do
+    case Fix.plan_extras(socket.assigns.current_scope, id) do
+      {:ok, plan} ->
+        {:noreply, assign(socket, page_title: "Add images", plan: plan, plans: nil)}
+
+      {:error, _} ->
+        {:noreply, push_navigate(socket, to: ~p"/releases/artwork")}
+    end
+  end
+
   def handle_params(%{"id" => id} = params, _uri, socket) do
     case Fix.plan(socket.assigns.current_scope, id, params["pick"]) do
       {:ok, plan} ->
@@ -42,6 +52,19 @@ defmodule SongOrbitWeb.Catalogue.ArtworkFixLive do
   @impl true
   def handle_event("back", _params, socket),
     do: {:noreply, push_navigate(socket, to: ~p"/releases/artwork")}
+
+  def handle_event("write", _params, %{assigns: %{plan: %{extras: _} = plan}} = socket) do
+    case Fix.apply_extras(socket.assigns.current_scope, plan.release.id) do
+      {:ok, _change} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Adding the images. You can undo it from Tag history.")
+         |> push_navigate(to: ~p"/releases/#{plan.release.id}")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
 
   def handle_event("write", _params, %{assigns: %{plan: %{} = plan}} = socket) do
     case Fix.apply(socket.assigns.current_scope, plan.release.id, plan.pick) do
@@ -76,7 +99,18 @@ defmodule SongOrbitWeb.Catalogue.ArtworkFixLive do
         ← Artwork
       </.link>
 
-      <%= if @plan do %>
+      <%= if @plan && Map.has_key?(@plan, :extras) do %>
+        <.header>
+          Add images · {@plan.release.title}
+          <:subtitle>
+            Your edition's other images from the Cover Art Archive, written to its folder and never embedded.
+            Each is downloaded when it's written.
+          </:subtitle>
+        </.header>
+        <.tag_preview plan={@plan} />
+      <% end %>
+
+      <%= if @plan && !Map.has_key?(@plan, :extras) do %>
         <.header>
           Fix the cover · {@plan.release.title}
           <:subtitle>
@@ -112,7 +146,9 @@ defmodule SongOrbitWeb.Catalogue.ArtworkFixLive do
         </section>
 
         <.tag_preview :if={!@plan.needs_pick} plan={@plan} />
-      <% else %>
+      <% end %>
+
+      <%= if !@plan do %>
         <.header>
           Fix covers
           <:subtitle>
