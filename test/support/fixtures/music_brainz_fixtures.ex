@@ -244,9 +244,58 @@ defmodule SongOrbit.MusicBrainzFixtures do
 
   def answer(%Plug.Conn{request_path: "/ws/2/release"} = conn) do
     conn = Plug.Conn.fetch_query_params(conn)
+    browse(conn, conn.query_params["release-group"])
+  end
+
+  def answer(conn), do: conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{})
+
+  defp browse(conn, "cd5183e5-d9b2-44f2-8a66-63a20c08614c"),
+    do: Req.Test.json(conn, %{"release-count" => 4, "releases" => blackjazz_releases()})
+
+  defp browse(conn, release_group) when is_binary(release_group),
+    do: Req.Test.json(conn, %{"release-count" => 0, "releases" => []})
+
+  defp browse(conn, nil) do
     releases = Enum.map(Map.get(@searches, conn.query_params["query"], []), &found/1)
     Req.Test.json(conn, %{"count" => length(releases), "releases" => releases})
   end
 
-  def answer(conn), do: conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{})
+  # Blackjazz's official releases, as browsing its release group gives them.
+  defp blackjazz_releases do
+    edition = fn id, date, country, catno, format, discogs ->
+      %{
+        "id" => id,
+        "title" => "Blackjazz",
+        "date" => date,
+        "country" => country,
+        "label-info" => [%{"catalog-number" => catno, "label" => %{"name" => "Indie Recordings"}}],
+        "media" => [%{"format" => format}],
+        "relations" =>
+          if(discogs,
+            do: [
+              %{
+                "type" => "discogs",
+                "url" => %{"resource" => "https://www.discogs.com/release/#{discogs}"}
+              }
+            ],
+            else: []
+          )
+      }
+    end
+
+    [
+      edition.(@blackjazz_cd, "2010-01-18", "NO", "INDIE045CD", "CD", "2131338"),
+      edition.(
+        "1cfdc58a-6ca9-4d41-953e-6aef88ff314a",
+        "2010-01-25",
+        "NO",
+        "INDIE045LP",
+        "12\" Vinyl",
+        nil
+      ),
+      # Links to no Discogs release, but its catalogue number and country say which.
+      edition.("dddddddd-0000-4000-8000-000000002010", "2010", "RU", "INDIE 045 CD", "CD", nil),
+      edition.(@blackjazz_web, "2024", "XW", "[none]", "Digital Media", nil)
+    ]
+  end
 end

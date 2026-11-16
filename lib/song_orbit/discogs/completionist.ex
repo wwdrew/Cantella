@@ -5,10 +5,11 @@ defmodule SongOrbit.Discogs.Completionist do
   a Discogs Master; the most specific setting wins, and each User's are
   their own. Off unless set.
 
-  A Master tracked this way opens into its official versions on the
-  Discography checklist. A version is owned only through a Release linked
-  to exactly that Discogs release. Versions are fetched only for Masters
-  some User tracks, and again weekly.
+  An album tracked this way opens into its official editions on the
+  Discography checklist, from Discogs's versions and MusicBrainz's
+  releases together (#66, decision 7). An edition is owned only through a
+  Release linked to exactly it on either side. Editions are fetched only
+  for albums some User tracks, and again weekly.
   """
 
   import Ecto.Query
@@ -110,7 +111,16 @@ defmodule SongOrbit.Discogs.Completionist do
       )
       |> MapSet.new()
 
-    needed() |> Enum.reject(&MapSet.member?(fresh, &1)) |> Enum.each(&queue/1)
+    if Discogs.configured?(),
+      do: needed() |> Enum.reject(&MapSet.member?(fresh, &1)) |> Enum.each(&queue/1)
+
+    if SongOrbit.MusicBrainz.configured?(),
+      do:
+        SongOrbit.MusicBrainz.Versions.queue_needed(
+          SongOrbit.Discogs.Checklist.tracked_release_groups()
+        )
+
+    :ok
   end
 
   # Every Master some User has On, directly or by inheriting.
