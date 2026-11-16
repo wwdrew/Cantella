@@ -23,10 +23,10 @@ An album, EP or single across all of its editions, such as Blackjazz whatever th
 _Avoid_: Master, album (when meaning a specific edition)
 
 **Discography**:
-Every Release Group an artist has published, as listed by an external source, whether or not the library holds it.
+Every Release Group an artist has published, as listed by the outside sources (Discogs, MusicBrainz), whether or not the library holds it. An album both sources list is one entry.
 
 **External Link**:
-An Artist, Release Group or Release's entry in an outside source, such as Shining's page on Discogs. It records where it came from: the tags, a confirmed Candidate, or added by hand. An unlinked one is remembered, so it's never linked again without someone choosing it.
+An Artist, Release Group or Release's entry in an outside source, such as Shining's page on Discogs. It records where it came from: the tags, a confirmed Candidate, added by hand, matched from its Edition details, or linked through the other source. An unlinked one is remembered, so it's never linked again without someone choosing it.
 _Avoid_: Match, mapping
 
 **Candidate**:
@@ -35,6 +35,10 @@ _Avoid_: Suggestion, match
 
 **Completionist**:
 A User's choice to track every edition of a Release Group rather than just the Release Group. Set for the whole library, an artist or a Release Group; the most specific setting wins.
+
+**Fingerprint**:
+A compact description of a Recording's sound, made from an Audio File on this machine. Copies of the same audio share one. Looked up in AcoustID, a sure match names the MusicBrainz Recording; anything less identifies nothing.
+_Avoid_: Hash (that's the Audio Payload's identity, not its sound)
 
 **Track**:
 A Recording's position on a Release: disc number, track number and the title as printed there.
