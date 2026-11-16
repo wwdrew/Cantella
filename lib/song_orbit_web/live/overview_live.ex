@@ -16,6 +16,7 @@ defmodule SongOrbitWeb.OverviewLive do
       Library.subscribe_scans()
       Activity.subscribe()
       SongOrbit.Discogs.subscribe()
+      SongOrbit.MusicBrainz.subscribe()
       SongOrbit.Catalogue.Grouping.subscribe()
     end
 
@@ -27,6 +28,7 @@ defmodule SongOrbitWeb.OverviewLive do
   def handle_info({:scan, _scan}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(_progress, socket), do: {:noreply, socket}
 
@@ -46,6 +48,7 @@ defmodule SongOrbitWeb.OverviewLive do
         tagging: SongOrbit.Tagging.attention(),
         renames: SongOrbit.Renaming.attention(),
         discogs: SongOrbit.Discogs.attention(scope),
+        musicbrainz: SongOrbit.MusicBrainz.attention(scope),
         suggestions: SongOrbit.Suggestions.attention(scope),
         grouping:
           if(Authorization.can?(scope, :edit_library),
@@ -214,6 +217,15 @@ defmodule SongOrbitWeb.OverviewLive do
               navigate={~p"/releases/discogs"}
             />
             <.attention
+              :if={@musicbrainz.editions.count > 0}
+              id="attention-musicbrainz-editions"
+              icon="hero-queue-list"
+              count={@musicbrainz.editions.count}
+              title="Editions to find on MusicBrainz"
+              detail={"SongOrbit wasn't sure which MusicBrainz release these are: #{Enum.map_join(@musicbrainz.editions.examples, ", ", & &1.title)}."}
+              navigate={~p"/releases/musicbrainz"}
+            />
+            <.attention
               :if={@suggestions.values != [] or @suggestions.grouping != []}
               id="attention-suggested-values"
               icon="hero-light-bulb"
@@ -232,6 +244,15 @@ defmodule SongOrbitWeb.OverviewLive do
               navigate={subject_path(hd(@discogs.conflicts.examples))}
             />
             <.attention
+              :if={@musicbrainz.conflicts.count > 0}
+              id="attention-musicbrainz-conflicts"
+              icon="hero-link"
+              count={@musicbrainz.conflicts.count}
+              title="MusicBrainz link conflicts"
+              detail="Tags name a different MusicBrainz release from the one linked."
+              navigate={subject_path(hd(@musicbrainz.conflicts.examples))}
+            />
+            <.attention
               :if={@grouping != []}
               id="attention-grouping"
               icon="hero-square-2-stack"
@@ -247,6 +268,15 @@ defmodule SongOrbitWeb.OverviewLive do
               count={1}
               title="Discogs connection failing"
               detail="Discogs refused the token or hasn't answered for over an hour."
+              navigate={~p"/settings/integrations"}
+            />
+            <.attention
+              :if={@musicbrainz.failing}
+              id="attention-musicbrainz-failing"
+              icon="hero-signal-slash"
+              count={1}
+              title="MusicBrainz connection failing"
+              detail="MusicBrainz hasn't answered for over an hour."
               navigate={~p"/settings/integrations"}
             />
             <.attention
@@ -489,12 +519,14 @@ defmodule SongOrbitWeb.OverviewLive do
 
     t = assigns.tagging
     d = assigns.discogs
+    mb = assigns.musicbrainz
 
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
       assigns.scan_problems + d.candidates.count + d.editions.count + d.conflicts.count +
       length(assigns.grouping) + length(assigns.suggestions.values) +
-      length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0)
+      length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
+      mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0)
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do
