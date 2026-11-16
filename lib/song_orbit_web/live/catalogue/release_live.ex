@@ -72,7 +72,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   end
 
   def handle_event("uncatalogued-edit", params, socket) do
-    hint = if params["kind"], do: {params["kind"], ""}, else: socket.assigns.uncatalogued_hint
+    hint =
+      if params["kind"] not in [nil, ""],
+        do: {params["kind"], ""},
+        else: socket.assigns.uncatalogued_hint
+
     {:noreply, assign(socket, uncatalogued_editing: true, uncatalogued_hint: hint)}
   end
 

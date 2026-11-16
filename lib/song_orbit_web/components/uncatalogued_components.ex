@@ -51,7 +51,11 @@ defmodule SongOrbitWeb.UncataloguedComponents do
         class="flex flex-wrap items-center gap-2 text-base-content/70"
       >
         <.icon name="hero-light-bulb" class="size-4" />
-        This looks like {Uncatalogued.label(elem(@hint, 0)) |> String.downcase()} ({elem(@hint, 1)}).
+        <%= if elem(@hint, 0) do %>
+          This looks like {Uncatalogued.label(elem(@hint, 0)) |> String.downcase()} ({elem(@hint, 1)}).
+        <% else %>
+          Neither Discogs nor MusicBrainz has this. If it's your own recording, a remaster or a bootleg:
+        <% end %>
         <button phx-click="uncatalogued-edit" phx-value-kind={elem(@hint, 0)} class="link">
           Mark it as uncatalogued…
         </button>
