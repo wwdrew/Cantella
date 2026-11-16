@@ -7,10 +7,12 @@ defmodule SongOrbit.MusicBrainzFixtures do
   import ExUnit.Callbacks, only: [on_exit: 1]
 
   @blackjazz_cd "09607242-9d17-3800-99f9-dd1933b49121"
+  @blackjazz_web "cccccccc-0000-4000-8000-000000002024"
   @hwp "5d4c2a8e-0000-4000-8000-000000000001"
   @shining "b16e3960-4e08-4dac-9606-32090f3ad5d4"
 
   def blackjazz_cd, do: @blackjazz_cd
+  def blackjazz_web, do: @blackjazz_web
   def hwp, do: @hwp
   def shining, do: @shining
 
@@ -59,6 +61,20 @@ defmodule SongOrbit.MusicBrainzFixtures do
           "url" => %{"resource" => "https://www.discogs.com/release/2131338"}
         }
       ]
+    })
+  end
+
+  # The 2024 web download: the same release group as the CD.
+  defp blackjazz_web_release do
+    release(@blackjazz_web, %{
+      "title" => "Blackjazz",
+      "date" => "2024",
+      "country" => "XW",
+      "label-info" => [
+        %{"catalog-number" => "[none]", "label" => %{"name" => "Indie Recordings"}}
+      ],
+      "media" => [%{"format" => "Digital Media", "track-count" => 9}],
+      "track-count" => 9
     })
   end
 
@@ -132,6 +148,9 @@ defmodule SongOrbit.MusicBrainzFixtures do
 
       @hwp ->
         Req.Test.json(conn, hwp_release())
+
+      @blackjazz_web ->
+        Req.Test.json(conn, blackjazz_web_release())
 
       _ ->
         case Enum.find([:grindstone_cd, :grindstone_reissue, :animal], &(found(&1)["id"] == id)) do

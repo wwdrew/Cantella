@@ -48,7 +48,7 @@ Where a catalogue value came from: imported from embedded tags, supplied by a me
 _Avoid_: Source (alone)
 
 **Suggested value**:
-A value an outside source holds for a field that a Release leaves empty or holds differently, such as Discogs giving Indie Recordings as the Blackjazz CD's label. Never written until a User accepts it. Keeping the file's own value instead is remembered.
+A value outside sources hold for a field that a Release leaves empty or holds differently, such as Discogs and MusicBrainz both giving Indie Recordings as the Blackjazz CD's label. One per field, naming every source that holds it; when sources disagree with each other, a User picks one. Never written until a User accepts it. Keeping the file's own value instead is remembered for every source.
 _Avoid_: Candidate (that's a possible External Link), correction
 
 **Duplicate**:

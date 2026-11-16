@@ -7,7 +7,7 @@ defmodule SongOrbitWeb.Catalogue.SuggestedValuesLive do
 
   import SongOrbitWeb.SuggestionComponents
 
-  alias SongOrbit.{Discogs, Suggestions}
+  alias SongOrbit.{Discogs, MusicBrainz, Suggestions}
   alias SongOrbit.Catalogue.Grouping
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :edit_library}}
@@ -16,6 +16,7 @@ defmodule SongOrbitWeb.Catalogue.SuggestedValuesLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Discogs.subscribe()
+      MusicBrainz.subscribe()
       Grouping.subscribe()
     end
 
@@ -37,6 +38,7 @@ defmodule SongOrbitWeb.Catalogue.SuggestedValuesLive do
 
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
 
   @impl true
@@ -46,7 +48,7 @@ defmodule SongOrbitWeb.Catalogue.SuggestedValuesLive do
       <.header>
         Suggested values
         <:subtitle>
-          What Discogs knows that your files don't, or says differently. Nothing is written until
+          What Discogs and MusicBrainz know that your files don't, or say differently. Nothing is written until
           you've checked a preview, and your values stand until then.
         </:subtitle>
       </.header>
