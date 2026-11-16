@@ -22,6 +22,20 @@ defmodule SongOrbit.Artwork.Folder do
 
   defp perform(%{"status" => "done"} = step), do: step
 
+  # An edition's other image, downloaded only now it's wanted.
+  defp perform(%{"download" => url, "to" => nil} = step) when is_binary(url) do
+    case SongOrbit.Artwork.Client.download(url) do
+      {:ok, image} ->
+        perform(%{step | "to" => Store.put(image)})
+
+      {:error, _} ->
+        Map.merge(step, %{
+          "status" => "failed",
+          "error" => "Couldn't download it. Try again later."
+        })
+    end
+  end
+
   defp perform(%{"path" => path, "from" => from, "to" => to} = step) do
     case current(path) do
       ^to ->

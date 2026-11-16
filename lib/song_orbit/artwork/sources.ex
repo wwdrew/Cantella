@@ -5,18 +5,27 @@ defmodule SongOrbit.Artwork.Sources do
   its linked Discogs release. Only ever from a hard link (ADR-0008).
   Fetched when a Release is checked, kept in the `Store`, and fetched
   again when the link changes or a month has passed.
+
+  With no edition link, the album's usual cover instead (decision 7): the
+  Cover Art Archive's for the release group (`musicbrainz_group`), or the
+  Discogs Master's main image (`discogs_master`), when the album is known
+  from tags or from another edition of it. Offered, never chosen for you.
+  The Cover Art Archive also says what an edition's other images are
+  (back, booklet…), for the Image types setting (decision 9).
   """
 
   import Ecto.Query
 
   alias SongOrbit.{Discogs, MusicBrainz, Repo}
   alias SongOrbit.Artwork.{Client, Image, Source, Store}
+  alias SongOrbit.Catalogue.Release
 
   @stale_after_days 30
 
   # The Cover Art Archive first: its fronts are clean digital covers, where
   # a Discogs first image is often a photo of a sleeve (decision 6).
-  @order ["musicbrainz", "discogs"]
+  @order ["musicbrainz", "discogs", "musicbrainz_group", "discogs_master"]
+  @album ["musicbrainz_group", "discogs_master"]
 
   @doc "The Release's edition links SongOrbit can fetch covers through: `[{source, external_id}]`."
   def links(release_id) do
@@ -29,9 +38,58 @@ defmodule SongOrbit.Artwork.Sources do
     |> Enum.filter(&is_tuple/1)
   end
 
+  @doc """
+  What to fetch covers through: the edition links, else the album's IDs
+  from the Release's tags or another Release of the same album.
+  """
+  def targets(release_id) do
+    case links(release_id) do
+      [] -> album_ids(release_id)
+      links -> links
+    end
+  end
+
+  defp album_ids(release_id) do
+    release = Repo.get!(Release, release_id)
+
+    siblings =
+      if release.release_group_id,
+        do:
+          Repo.all(
+            from r in Release,
+              where: r.release_group_id == ^release.release_group_id and r.id != ^release.id
+          ),
+        else: []
+
+    group =
+      Enum.find_value([release | siblings], fn r ->
+        r.release_group_mbid || fact(MusicBrainz, r.id, "release_group_mbid")
+      end)
+
+    master =
+      Enum.find_value([release | siblings], fn r ->
+        r.discogs_master_id || fact(Discogs, r.id, "master_id")
+      end)
+
+    [
+      MusicBrainz.configured?() && group && {"musicbrainz_group", group},
+      Discogs.configured?() && master && {"discogs_master", master}
+    ]
+    |> Enum.filter(&is_tuple/1)
+  end
+
+  defp fact(source, release_id, key) do
+    with true <- source.configured?(),
+         %{details: %{"facts" => %{^key => value}}} <- source.linked("release", release_id) do
+      value
+    else
+      _ -> nil
+    end
+  end
+
   @doc "Whether the Release's covers need fetching: a link without a fresh, matching answer."
   def due?(release_id) do
-    links = links(release_id)
+    links = targets(release_id)
     fetched = Map.new(rows(release_id), &{&1.source, &1})
     stale = DateTime.add(DateTime.utc_now(), -@stale_after_days, :day)
 
@@ -48,7 +106,7 @@ defmodule SongOrbit.Artwork.Sources do
 
   @doc "Fetches the Release's edition covers, dropping those of sources no longer linked."
   def refresh(release_id) do
-    links = links(release_id)
+    links = targets(release_id)
 
     Repo.delete_all(
       from s in Source,
@@ -57,7 +115,7 @@ defmodule SongOrbit.Artwork.Sources do
 
     Enum.reduce_while(links, :ok, fn {source, id}, :ok ->
       case fetch(source, id) do
-        {:ok, images} ->
+        {:ok, images, extras} ->
           now = DateTime.utc_now(:second)
 
           Repo.insert!(
@@ -66,10 +124,17 @@ defmodule SongOrbit.Artwork.Sources do
               source: source,
               external_id: id,
               images: images,
+              extras: extras,
               fetched_at: now
             },
             on_conflict: [
-              set: [external_id: id, images: images, fetched_at: now, updated_at: now]
+              set: [
+                external_id: id,
+                images: images,
+                extras: extras,
+                fetched_at: now,
+                updated_at: now
+              ]
             ],
             conflict_target: [:release_id, :source]
           )
@@ -82,34 +147,52 @@ defmodule SongOrbit.Artwork.Sources do
     end)
   end
 
-  defp fetch("musicbrainz", mbid) do
-    case Client.cover_art(mbid) do
+  defp fetch(source, mbid) when source in ["musicbrainz", "musicbrainz_group"] do
+    kind = if source == "musicbrainz", do: :release, else: :release_group
+
+    case Client.cover_art(mbid, kind) do
       {:ok, %{"images" => images}} ->
-        images
-        |> Enum.find(&(&1["front"] == true))
-        |> download(& &1["image"])
+        front = Enum.find(images, &(&1["front"] == true))
+
+        # Only an edition's other images are offered; an album's are another edition's.
+        extras =
+          if kind == :release,
+            do:
+              for(
+                image <- images,
+                image != front,
+                is_binary(image["image"]),
+                do: %{"types" => image["types"] || [], "url" => image["image"]}
+              ),
+            else: []
+
+        with {:ok, found} <- download(front, & &1["image"]), do: {:ok, found, extras}
 
       {:ok, _} ->
-        {:ok, []}
+        {:ok, [], []}
 
       {:error, :not_found} ->
-        {:ok, []}
+        {:ok, [], []}
 
       error ->
         error
     end
   end
 
-  defp fetch("discogs", id) do
-    case Discogs.get("/releases/#{id}") do
-      {:ok, release} ->
-        images = release["images"] || []
+  defp fetch(source, id) when source in ["discogs", "discogs_master"] do
+    path = if source == "discogs", do: "/releases/#{id}", else: "/masters/#{id}"
 
-        (Enum.find(images, &(&1["type"] == "primary")) || List.first(images))
-        |> download(& &1["uri"])
+    case Discogs.get(path) do
+      {:ok, found} ->
+        images = found["images"] || []
+
+        with {:ok, front} <-
+               (Enum.find(images, &(&1["type"] == "primary")) || List.first(images))
+               |> download(& &1["uri"]),
+             do: {:ok, front, []}
 
       {:error, :not_found} ->
-        {:ok, []}
+        {:ok, [], []}
 
       error ->
         error
@@ -146,11 +229,25 @@ defmodule SongOrbit.Artwork.Sources do
     end
   end
 
-  @doc "The Release's fetched edition covers, best source first: `[%{\"source\" => ...} | image]`."
-  def covers(release_id) do
+  @doc """
+  The Release's fetched covers, best source first, each an image with its
+  `"source"`: the edition's, or with `album: true`, the album's.
+  """
+  def covers(release_id, opts \\ []) do
+    album? = Keyword.get(opts, :album, false)
+
     rows(release_id)
+    |> Enum.filter(&(&1.source in @album == album?))
     |> Enum.sort_by(&Enum.find_index(@order, fn s -> s == &1.source end))
     |> Enum.flat_map(fn row -> Enum.map(row.images, &Map.put(&1, "source", row.source)) end)
+  end
+
+  @doc "The edition's other images, as the Cover Art Archive lists them: `[%{types, url}]`."
+  def extras(release_id) do
+    case Repo.get_by(Source, release_id: release_id, source: "musicbrainz") do
+      %Source{extras: extras} -> extras
+      nil -> []
+    end
   end
 
   defp rows(release_id), do: Repo.all(from s in Source, where: s.release_id == ^release_id)
@@ -158,4 +255,5 @@ defmodule SongOrbit.Artwork.Sources do
   @doc "A source's name, for people."
   def name("musicbrainz"), do: "MusicBrainz edition"
   def name("discogs"), do: "Discogs edition"
+  def name(source) when source in @album, do: "From the album, not your edition"
 end

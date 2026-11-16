@@ -1,5 +1,9 @@
 defmodule SongOrbit.Artwork.Source do
-  @moduledoc "The front cover a Release's linked edition has on one source."
+  @moduledoc """
+  The front cover a Release's linked edition has on one source, with its
+  other images; or, for `musicbrainz_group` and `discogs_master`, the
+  album's usual cover.
+  """
 
   use Ecto.Schema
 
@@ -11,6 +15,7 @@ defmodule SongOrbit.Artwork.Source do
     field :source, :string
     field :external_id, :string
     field :images, {:array, :map}, default: []
+    field :extras, {:array, :map}, default: []
     field :fetched_at, :utc_datetime
 
     timestamps(type: :utc_datetime)

@@ -8,11 +8,15 @@ defmodule SongOrbit.Artwork.Client do
 
   @version Mix.Project.config()[:version]
 
-  @doc "The Cover Art Archive's images for a MusicBrainz release."
-  def cover_art(mbid) do
+  @doc """
+  The Cover Art Archive's images for a MusicBrainz release, or for a
+  release group (`:release_group`: those of the release it shows for the album).
+  """
+  def cover_art(mbid, kind \\ :release) do
     SongOrbit.MusicBrainz.Pacer.wait()
+    path = if kind == :release_group, do: "release-group", else: "release"
 
-    case request("https://coverartarchive.org/release/#{mbid}") do
+    case request("https://coverartarchive.org/#{path}/#{mbid}") do
       {:ok, body} when is_map(body) -> {:ok, body}
       {:ok, body} when is_binary(body) -> {:ok, JSON.decode!(body)}
       error -> error

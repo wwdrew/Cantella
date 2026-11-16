@@ -40,7 +40,7 @@ defmodule SongOrbitWeb.ArtworkComponents do
     edition? = row.check.edition != nil
 
     cond do
-      "no_artwork" in row.problems -> edition?
+      "no_artwork" in row.problems -> edition? or row.check.album_cover != nil
       Enum.any?(row.problems, &(&1 in @fixable)) -> true
       true -> edition? and row.warnings != []
     end
@@ -48,12 +48,15 @@ defmodule SongOrbitWeb.ArtworkComponents do
 
   @doc "Whether that fix has one answer, so it can be approved with others."
   def one_answer?(row),
-    do: fixable?(row) and row.problems != [] and "disagrees" not in row.problems
+    do:
+      fixable?(row) and row.problems != [] and "disagrees" not in row.problems and
+        ("no_artwork" not in row.problems or row.check.edition != nil)
 
   defp fix_label(row) do
     cond do
       "disagrees" in row.problems -> "Pick the cover…"
       row.problems == [] -> "Compare with the edition…"
+      "no_artwork" in row.problems and row.check.edition == nil -> "Consider the album's cover…"
       "no_artwork" in row.problems -> "Use the edition's cover…"
       true -> "Fix…"
     end
@@ -190,8 +193,34 @@ defmodule SongOrbitWeb.ArtworkComponents do
           caption={SongOrbit.Artwork.Sources.name(@row.check.edition["source"])}
         />
       </div>
+      <div
+        :if={!@row.check.edition and @row.check.album_cover}
+        class="flex flex-wrap items-start gap-4 text-xs"
+        data-album-cover
+      >
+        <.picture
+          image={@row.check.album_cover}
+          caption={SongOrbit.Artwork.Sources.name(@row.check.album_cover["source"])}
+        />
+      </div>
+      <p :if={@can_edit and @row.check.extras != []} data-extras class="text-xs">
+        Your edition has {length(@row.check.extras)} more {ngettext(
+          "image",
+          "images",
+          length(@row.check.extras)
+        )} on the Cover Art Archive: {@row.check.extras
+        |> Enum.map(&Path.rootname(&1["name"]))
+        |> Enum.join(", ")}.
+        <.link
+          id={"#{@id}-extras"}
+          navigate={~p"/releases/#{@row.release.id}/artwork?extras=1"}
+          class="link"
+        >
+          Add them…
+        </.link>
+      </p>
       <p
-        :if={"no_artwork" in @row.problems and !@row.check.edition}
+        :if={"no_artwork" in @row.problems and !@row.check.edition and !@row.check.album_cover}
         data-no-source
         class="text-xs text-base-content/60"
       >
