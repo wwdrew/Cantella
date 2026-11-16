@@ -36,40 +36,67 @@ defmodule SongOrbitWeb.SuggestionComponents do
           data-kind={s.kind}
           class="flex flex-wrap items-center gap-2 text-sm"
         >
-          <label class="flex items-center gap-2">
-            <input
-              type="checkbox"
-              name="use[]"
-              value={s.field}
-              checked={s.kind == :gap}
-              class="checkbox checkbox-sm"
-            />
-            <span class="w-36 shrink-0 capitalize text-base-content/70">
+          <%= if s.kind == :conflict do %>
+            <span class="w-[calc(9rem+1.5rem)] shrink-0 capitalize text-base-content/70">
               {Tagging.label(s.field)}
             </span>
-          </label>
-          <%= if s.kind == :gap do %>
-            <span>
-              <span class="text-base-content/50">add</span>
-              <span class="font-medium">{s.theirs}</span>
+            <span :if={s.ours} class="font-medium">{s.ours}</span>
+            <span class="text-base-content/50">
+              {if s.ours, do: "· the sources disagree:", else: "the sources disagree:"}
             </span>
-          <% else %>
-            <span>
-              <span class="font-medium">{s.ours}</span>
-              <span class="text-base-content/50">· {source_name(s.source)} says</span>
-              <span class="font-medium">{s.theirs}</span>
-            </span>
-            <button
-              type="button"
-              phx-click="suggestions-keep"
-              phx-value-release={@release.id}
-              phx-value-field={s.field}
-              class="btn btn-xs btn-ghost"
+            <label
+              :for={option <- s.options}
+              class="flex items-center gap-1"
+              data-option={Enum.join(option.sources, ",")}
             >
-              Keep mine
-            </button>
+              <input
+                type="radio"
+                name={"choose[#{s.field}]"}
+                value={hd(option.sources)}
+                class="radio radio-xs"
+              />
+              <span class="font-medium">{option.value}</span>
+              <span class="text-xs text-base-content/50">({sources(option.sources)})</span>
+            </label>
+          <% else %>
+            <label class="flex items-center gap-2">
+              <input
+                type="checkbox"
+                name="use[]"
+                value={s.field}
+                checked={s.kind == :gap}
+                class="checkbox checkbox-sm"
+              />
+              <span class="w-36 shrink-0 capitalize text-base-content/70">
+                {Tagging.label(s.field)}
+              </span>
+            </label>
+            <%= if s.kind == :gap do %>
+              <span>
+                <span class="text-base-content/50">add</span>
+                <span class="font-medium">{s.theirs}</span>
+              </span>
+            <% else %>
+              <span>
+                <span class="font-medium">{s.ours}</span>
+                <span class="text-base-content/50">· {sources(s.sources)} says</span>
+                <span class="font-medium">{s.theirs}</span>
+              </span>
+            <% end %>
           <% end %>
-          <span class="text-xs text-base-content/50">from {source_name(s.source)}</span>
+          <button
+            :if={s.kind != :gap}
+            type="button"
+            phx-click="suggestions-keep"
+            phx-value-release={@release.id}
+            phx-value-field={s.field}
+            class="btn btn-xs btn-ghost"
+          >
+            Keep mine
+          </button>
+          <span :if={s.kind != :conflict} class="text-xs text-base-content/50">
+            from {sources(s.sources)}
+          </span>
         </div>
         <button id={"#{@id}-preview"} class="btn btn-sm mt-2">Preview writing these</button>
       </.form>
@@ -80,7 +107,7 @@ defmodule SongOrbitWeb.SuggestionComponents do
   attr :id, :string, required: true
   attr :pair, :map, required: true
 
-  @doc "Two Releases Discogs lists under one Master: group them, or keep them apart."
+  @doc "Two Releases linked sources list as one album: group them, or keep them apart."
   def grouping_suggestion(assigns) do
     {a, b} = assigns.pair.releases
     assigns = assign(assigns, a: a, b: b)
@@ -89,7 +116,8 @@ defmodule SongOrbitWeb.SuggestionComponents do
     <div id={@id} class="alert text-sm">
       <.icon name="hero-square-2-stack" class="size-5" />
       <span>
-        Discogs lists <.link navigate={~p"/releases/#{@a.id}"} class="link">{@a.title}</.link>
+        {sources(@pair.sources)} {if length(@pair.sources) == 1, do: "lists", else: "list"}
+        <.link navigate={~p"/releases/#{@a.id}"} class="link">{@a.title}</.link>
         ({edition_line(@a)}) and
         <.link navigate={~p"/releases/#{@b.id}"} class="link">{@b.title}</.link>
         ({edition_line(@b)}) as the same album. Group them?
@@ -120,16 +148,19 @@ defmodule SongOrbitWeb.SuggestionComponents do
     """
   end
 
-  defp source_name("discogs"), do: "Discogs"
+  defp sources(sources), do: Enum.map_join(sources, " and ", &Suggestions.source_name/1)
 
   @doc """
   Handles the events these components send, for any page: `{:navigate,
   path}` to the preview, or `{kind, message}` to flash.
   """
   def handle_suggestion_event("suggestions-preview", %{"release" => id} = params, _scope) do
-    case params["use"] || [] do
+    chosen =
+      for {field, source} <- params["choose"] || %{}, source != "", do: "#{field}:#{source}"
+
+    case (params["use"] || []) ++ chosen do
       [] -> {:error, "Tick the values to write first."}
-      fields -> {:navigate, ~p"/releases/#{id}/edit?#{[use: Enum.join(fields, ",")]}"}
+      wanted -> {:navigate, ~p"/releases/#{id}/edit?#{[use: Enum.join(wanted, ",")]}"}
     end
   end
 

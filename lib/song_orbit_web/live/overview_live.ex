@@ -532,7 +532,7 @@ defmodule SongOrbitWeb.OverviewLive do
   defp suggestions_detail(%{values: values, grouping: grouping}) do
     [
       values != [] &&
-        "Discogs has details for #{Enum.map_join(Enum.take(values, 3), ", ", & &1.release.title)}",
+        "Details to add or check for #{Enum.map_join(Enum.take(values, 3), ", ", & &1.release.title)}",
       grouping != [] && ngettext("1 pair to group", "%{count} pairs to group", length(grouping))
     ]
     |> Enum.filter(& &1)

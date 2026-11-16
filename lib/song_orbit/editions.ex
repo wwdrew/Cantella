@@ -188,6 +188,9 @@ defmodule SongOrbit.Editions do
   @doc "Whether two values of a field are the same, as compared here."
   def same?(field, a, b), do: a != nil and normal(field, a) == normal(field, b)
 
+  @doc "A field's value as compared here: equal for values `same?/3` calls the same."
+  def comparable(field, value), do: normal(field, value)
+
   defp normal(:label, value), do: SongOrbit.Discogs.name_key(value)
   defp normal(:catalog_number, value), do: plain(value)
   defp normal(:barcode, value), do: digits(value)
