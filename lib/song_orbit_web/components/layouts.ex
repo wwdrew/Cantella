@@ -246,6 +246,15 @@ defmodule SongOrbitWeb.Layouts do
             Integrations
           </.nav_item>
           <.nav_item
+            :if={can?(@current_scope, :manage_settings)}
+            id="nav-conversion"
+            icon="hero-arrow-path-rounded-square"
+            navigate={~p"/settings/conversion"}
+            active={@view == SongOrbitWeb.Settings.ConversionLive}
+          >
+            Conversion
+          </.nav_item>
+          <.nav_item
             :if={can?(@current_scope, :manage_storage_roots)}
             id="nav-storage-roots"
             icon="hero-server-stack"
