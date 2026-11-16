@@ -381,12 +381,13 @@ defmodule SongOrbit.Discogs do
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
   end
 
+  @doc false
   # Discogs credits as a tag gives them: "Shining (2)" is "Shining", an
   # artist name variation stands, and joins ("&", ",") sit between.
-  defp credit(nil), do: nil
-  defp credit([]), do: nil
+  def credit(nil), do: nil
+  def credit([]), do: nil
 
-  defp credit(artists) do
+  def credit(artists) do
     artists
     |> Enum.map_join(fn artist ->
       name =

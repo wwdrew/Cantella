@@ -227,7 +227,7 @@ defmodule SongOrbit.Discogs.Collection do
       discogs_release_id: "#{info["id"] || entry["id"]}",
       master_id: if(info["master_id"] in [nil, 0], do: nil, else: "#{info["master_id"]}"),
       title: info["title"] || "Untitled",
-      artist: artist(info["artists"] || []),
+      artist: Discogs.credit(info["artists"]),
       year: if(info["year"] in [nil, 0], do: nil, else: info["year"]),
       thumb: Discogs.image(info["cover_image"]) || Discogs.image(info["thumb"]),
       formats: formats_label(formats),
@@ -236,25 +236,6 @@ defmodule SongOrbit.Discogs.Collection do
       copies: 1,
       notes: nil
     }
-  end
-
-  # "Shining (2)" is Discogs' way to tell artists apart, not the name.
-  defp artist([]), do: nil
-
-  defp artist(artists) do
-    artists
-    |> Enum.with_index()
-    |> Enum.map_join(fn {a, i} ->
-      name = if a["anv"] in [nil, ""], do: a["name"] || "", else: a["anv"]
-      name = String.replace(name, ~r/\s*\(\d+\)$/, "")
-      join = a["join"] |> to_string() |> String.trim()
-
-      cond do
-        i == length(artists) - 1 -> name
-        join in ["", ","] -> name <> ", "
-        true -> name <> " " <> join <> " "
-      end
-    end)
   end
 
   # As Discogs shows them: "2×Vinyl, LP, Album + CD".
