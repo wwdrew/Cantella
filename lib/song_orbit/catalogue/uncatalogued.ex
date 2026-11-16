@@ -10,8 +10,9 @@ defmodule SongOrbit.Catalogue.Uncatalogued do
   version of a real album, through the usual "same album" choice; the
   Discography checklist then shows it with that album, without counting it.
 
-  SongOrbit only suggests the mark, from a folder name such as "(Custom
-  Remaster)" or a `RELEASESTATUS=bootleg` tag already in the files.
+  SongOrbit only suggests the mark: from a folder name such as "(Custom
+  Remaster)", a `RELEASESTATUS=bootleg` tag already in the files, or every
+  connected source having looked and found nothing.
   """
 
   import Ecto.Query
@@ -124,9 +125,10 @@ defmodule SongOrbit.Catalogue.Uncatalogued do
   ]
 
   @doc """
-  What a Release looks like it might be, from its folder names or a
-  `RELEASESTATUS=bootleg` tag: `{kind, why}`, or nil. Never for one already
-  marked, or whose hint was dismissed.
+  What a Release looks like it might be, from its folder names, a
+  `RELEASESTATUS=bootleg` tag, or no source having it: `{kind, why}` (kind
+  nil when nothing says which), or nil. Never for one already marked, or
+  whose hint was dismissed.
   """
   def hint(%Release{uncatalogued_kind: nil, uncatalogued_hint_dismissed: false} = release) do
     files =
@@ -147,12 +149,45 @@ defmodule SongOrbit.Catalogue.Uncatalogued do
         end)
       end)
 
-    from_folder ||
-      if Enum.any?(files, fn {_path, tags} -> bootleg_tag?(tags) end),
-        do: {"bootleg", "its files' release status says bootleg"}
+    cond do
+      from_folder ->
+        from_folder
+
+      Enum.any?(files, fn {_path, tags} -> bootleg_tag?(tags) end) ->
+        {"bootleg", "its files' release status says bootleg"}
+
+      found_nowhere?(release) ->
+        {nil, "neither Discogs nor MusicBrainz has it"}
+
+      true ->
+        nil
+    end
   end
 
   def hint(_release), do: nil
+
+  # Every connected source has finished looking and has nothing: no
+  # candidates, every candidate rejected, or the search dismissed.
+  defp found_nowhere?(release) do
+    sources =
+      [
+        SongOrbit.Discogs.configured?() && "discogs",
+        SongOrbit.MusicBrainz.configured?() && "musicbrainz"
+      ]
+      |> Enum.filter(& &1)
+
+    sources != [] and Enum.all?(sources, &nothing_in?(release.id, &1))
+  end
+
+  defp nothing_in?(release_id, source) do
+    case SongOrbit.Editions.search_for(release_id, source) do
+      %{searched_at: nil} -> false
+      %{dismissed_at: %DateTime{}} -> true
+      %{outcome: :none} -> true
+      %{outcome: :waiting, candidates: candidates} -> Enum.all?(candidates, & &1.rejection)
+      _ -> false
+    end
+  end
 
   defp bootleg_tag?(tags) do
     Enum.any?(tags || %{}, fn {key, values} ->

@@ -2,6 +2,8 @@ defmodule SongOrbit.UncataloguedTest do
   # Tokens and contacts are app-wide config, so these run apart from async tests.
   use SongOrbit.DataCase, async: false
 
+  import Ecto.Query
+
   import SongOrbit.AccountsFixtures
   import SongOrbit.AudioFixtures
   import SongOrbit.DiscogsFixtures
@@ -38,7 +40,8 @@ defmodule SongOrbit.UncataloguedTest do
          "MUSICBRAINZ_ALBUMARTISTID" => shining()
        }},
       {"Grindstone (Custom Remaster)", %{"album" => "Grindstone", "date" => "2007"}},
-      {"Live", %{"album" => "Live in Oslo", "date" => "2012", "RELEASESTATUS" => "bootleg"}}
+      {"Live", %{"album" => "Live in Oslo", "date" => "2012", "RELEASESTATUS" => "bootleg"}},
+      {"Plain", %{"album" => "Plain", "date" => "2001"}}
     ]
 
     for {{folder, tags}, i} <- Enum.with_index(albums), n <- [1, 2] do
@@ -84,6 +87,56 @@ defmodule SongOrbit.UncataloguedTest do
 
     :ok = Uncatalogued.dismiss_hint(editor, release("Live in Oslo").id)
     refute Uncatalogued.hint(release("Live in Oslo"))
+  end
+
+  test "a hint when every connected source looked and found nothing", %{editor: editor} do
+    plain = release("Plain")
+    now = DateTime.utc_now(:second)
+
+    for source <- ["discogs", "musicbrainz"] do
+      Repo.insert!(
+        %SongOrbit.Editions.Search{
+          release_id: plain.id,
+          source: source,
+          searched_at: now,
+          outcome: :none
+        },
+        on_conflict: [set: [searched_at: now, outcome: :none]],
+        conflict_target: [:release_id, :source]
+      )
+    end
+
+    assert {nil, "neither Discogs nor MusicBrainz has it"} = Uncatalogued.hint(release("Plain"))
+
+    # One source still has candidates waiting: not yet.
+    Repo.update_all(
+      from(s in SongOrbit.Editions.Search,
+        where: s.release_id == ^plain.id and s.source == "discogs"
+      ),
+      set: [outcome: :waiting]
+    )
+
+    search = Repo.get_by!(SongOrbit.Editions.Search, release_id: plain.id, source: "discogs")
+
+    Repo.insert!(%SongOrbit.Editions.Candidate{
+      search_id: search.id,
+      external_id: "1",
+      title: "Plain",
+      position: 0
+    })
+
+    refute Uncatalogued.hint(release("Plain"))
+
+    # Dismissed: nothing waits any more.
+    Repo.update_all(
+      from(s in SongOrbit.Editions.Search, where: s.id == ^search.id),
+      set: [dismissed_at: now]
+    )
+
+    assert {nil, _} = Uncatalogued.hint(release("Plain"))
+
+    :ok = Uncatalogued.dismiss_hint(editor, plain.id)
+    refute Uncatalogued.hint(release("Plain"))
   end
 
   test "marked, its edition links and searches go and stay gone until unmarked", %{editor: editor} do
