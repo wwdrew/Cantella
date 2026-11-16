@@ -270,7 +270,10 @@ defmodule SongOrbitWeb.DiscogsComponents do
               data-owned
             >
               <.release_card release={hd(entry.owned)} show_artist={false} />
-              <.album_completionist :if={entry.item.item_type == "master"} entry={entry} />
+              <.album_completionist
+                :if={entry.item.item_type in ["master", "release-group"]}
+                entry={entry}
+              />
             </div>
             <div
               :if={entry.owned == []}
@@ -324,7 +327,10 @@ defmodule SongOrbitWeb.DiscogsComponents do
                   {if entry.not_interested, do: "Undo", else: "Not interested"}
                 </button>
               </p>
-              <.album_completionist :if={entry.item.item_type == "master"} entry={entry} />
+              <.album_completionist
+                :if={entry.item.item_type in ["master", "release-group"]}
+                entry={entry}
+              />
             </div>
             <.editions :if={entry.tracked} entry={entry} />
           <% end %>
@@ -422,7 +428,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
       data-tracked={@entry.tracked}
     >
       <p :if={@entry.tracked and is_nil(@entry.versions)} class="text-base-content/60">
-        <span class="loading loading-spinner loading-xs" /> Fetching its versions from Discogs…
+        <span class="loading loading-spinner loading-xs" /> Fetching its editions…
       </p>
       <details :if={@entry.versions} open class="rounded-box border border-base-300 px-3 py-2">
         <summary class="cursor-pointer">
@@ -442,7 +448,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
         <ul class="mt-1 divide-y divide-base-300">
           <li
             :for={row <- @entry.versions}
-            id={"version-#{row.version.discogs_id}"}
+            id={"version-#{row.dom}"}
             data-owned={row.owned != []}
             class={[
               "flex flex-wrap items-center gap-2 py-1",
@@ -455,13 +461,16 @@ defmodule SongOrbitWeb.DiscogsComponents do
               class={["size-4", row.owned != [] && "text-success"]}
             />
             <a
-              href={"https://www.discogs.com/release/#{row.version.discogs_id}"}
+              href={row.url}
               target="_blank"
               rel="noopener"
               class="hover:underline"
             >
               {version_line(row.version)}
             </a>
+            <span :if={row.only} id={"version-#{row.dom}-only"} class="badge badge-ghost badge-xs">
+              {SongOrbit.Editions.source_name(row.only)} only
+            </span>
             <.link
               :for={release <- row.owned}
               navigate={~p"/releases/#{release.id}"}
@@ -473,8 +482,8 @@ defmodule SongOrbitWeb.DiscogsComponents do
             <button
               :if={row.owned == []}
               phx-click="discogs-not-interested"
-              phx-value-type="release"
-              phx-value-id={row.version.discogs_id}
+              phx-value-type={elem(row.skip, 0)}
+              phx-value-id={elem(row.skip, 1)}
               phx-value-skip={to_string(!row.not_interested)}
               class="link ml-auto"
             >
@@ -583,7 +592,7 @@ defmodule SongOrbitWeb.DiscogsComponents do
         %{"type" => type, "id" => id, "skip" => skip},
         scope
       )
-      when type in ["master", "release", "release-group"],
+      when type in ["master", "release", "release-group", "mb-release"],
       do:
         result(
           Checklist.not_interested(scope, {type, id}, skip == "true"),

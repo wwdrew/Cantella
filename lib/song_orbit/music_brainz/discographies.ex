@@ -111,6 +111,7 @@ defmodule SongOrbit.MusicBrainz.Discographies do
       with {:ok, groups} <- fetch_all(mbid) do
         store(discography, groups)
         discography |> Ecto.Changeset.change(refreshed_at: DateTime.utc_now()) |> Repo.update!()
+        SongOrbit.Discogs.Completionist.queue_needed()
         MusicBrainz.broadcast()
         Discogs.broadcast()
       end
