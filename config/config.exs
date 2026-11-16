@@ -35,7 +35,8 @@ config :song_orbit, Oban,
      crontab: [
        {"*/5 * * * *", SongOrbit.Library.RescanScheduler},
        # Discographies over a week old.
-       {"17 * * * *", SongOrbit.Discogs.Worker, args: %{"task" => "refresh_due"}}
+       {"17 * * * *", SongOrbit.Discogs.Worker, args: %{"task" => "refresh_due"}},
+       {"47 * * * *", SongOrbit.MusicBrainz.Worker, args: %{"task" => "refresh_due"}}
      ]}
   ]
 

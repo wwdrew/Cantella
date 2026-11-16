@@ -16,6 +16,7 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
           SongOrbit.Tagging.subscribe_artist(result.artist.id)
           SongOrbit.Catalogue.Grouping.subscribe()
           Discogs.subscribe()
+          SongOrbit.MusicBrainz.subscribe()
         end
 
         {:ok,
@@ -58,6 +59,7 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
 
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
+  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
 
   def handle_info({:release_groups, :changed}, socket) do
     case Catalogue.get_artist(socket.assigns.current_scope, socket.assigns.artist.id) do
