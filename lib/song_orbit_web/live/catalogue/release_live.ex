@@ -198,6 +198,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> load_grouping()
     |> load_discogs()
     |> load_artwork()
+    |> load_collection()
     |> assign(:uncatalogued_hint, Uncatalogued.hint(release))
     |> assign(:uncatalogued_editing, false)
   end
@@ -207,6 +208,32 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id)
 
     load(socket, release)
+  end
+
+  # The User's own Discogs collection items of this album (#26): this
+  # edition, and the others they own.
+  defp load_collection(socket) do
+    rows =
+      SongOrbit.Discogs.Collection.for_release(
+        socket.assigns.current_scope,
+        socket.assigns.release.id
+      )
+
+    media = fn status ->
+      for(
+        row <- rows,
+        row.status == status,
+        media <- SongOrbit.Discogs.Collection.media(row.item),
+        uniq: true,
+        do: media
+      )
+    end
+
+    assign(socket,
+      collection_edition: Enum.any?(rows, &(&1.status == :edition)),
+      collection_media: media.(:edition),
+      collection_others: media.(:album)
+    )
   end
 
   defp load_artwork(socket),
@@ -308,6 +335,22 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
             · {Format.duration(total_length(@release.tracks))}
           </p>
           <.edition_details release={@release} />
+          <p
+            :if={@collection_edition or @collection_others != []}
+            id="your-discogs-note"
+            class="text-sm text-base-content/70"
+          >
+            <.icon name="hero-circle-stack" class="size-4 align-text-bottom" />
+            <.link navigate={~p"/your-discogs"} class="hover:underline">
+              <span :if={@collection_edition} id="your-discogs-this-edition">
+                In your Discogs collection{if @collection_media != [],
+                  do: ": #{Enum.join(@collection_media, ", ")}"}.
+              </span>
+              <span :if={@collection_others != []} id="your-discogs-other-editions">
+                You also own this on {Enum.join(@collection_others, ", ")}.
+              </span>
+            </.link>
+          </p>
           <.link
             :if={Authorization.can?(@current_scope, :edit_library)}
             navigate={~p"/releases/#{@release.id}/edit"}

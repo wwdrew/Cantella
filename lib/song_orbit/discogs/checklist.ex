@@ -405,6 +405,7 @@ defmodule SongOrbit.Discogs.Checklist do
       |> Enum.flat_map(&release_groups/1)
       |> MusicBrainz.Versions.versions()
 
+    shelf = SongOrbit.Discogs.Collection.by_key(scope)
     by_edition = by_edition(releases, "discogs")
     mb_by_edition = by_edition(releases, "musicbrainz")
     lists = %{discogs: versions, musicbrainz: mb_versions, both: both}
@@ -425,7 +426,8 @@ defmodule SongOrbit.Discogs.Checklist do
           completionist:
             item.item_type in ["master", "release-group"] &&
               Completionist.setting(settings, :master, item.discogs_id),
-          tracked: MapSet.member?(tracked, item.discogs_id)
+          tracked: MapSet.member?(tracked, item.discogs_id),
+          discogs_lists: discogs_lists(shelf, m.keys)
         }
         |> Map.merge(
           editions(
@@ -701,6 +703,16 @@ defmodule SongOrbit.Discogs.Checklist do
       master when master not in [nil, 0] -> by_key[{"master", "#{master}"}]
       _ -> nil
     end || by_key[{"release", link.external_id}]
+  end
+
+  # The User's own Discogs collection and wantlist items of an album (#26).
+  defp discogs_lists(shelf, keys) do
+    items = keys |> Enum.flat_map(&Map.get(shelf, &1, [])) |> Enum.uniq_by(& &1.id)
+
+    %{
+      collection: Enum.filter(items, &(&1.list == "collection")),
+      wantlist: Enum.filter(items, &(&1.list == "wantlist"))
+    }
   end
 
   # Uncatalogued Releases with no album aren't on a checklist at all.
