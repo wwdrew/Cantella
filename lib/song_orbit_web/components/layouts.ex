@@ -189,6 +189,15 @@ defmodule SongOrbitWeb.Layouts do
           >
             Releases
           </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-your-discogs"
+            icon="hero-circle-stack"
+            navigate={~p"/your-discogs"}
+            active={@view == SongOrbitWeb.Catalogue.YourDiscogsLive}
+          >
+            Your Discogs
+          </.nav_item>
           <.nav_item icon="hero-sparkles">Discover</.nav_item>
         </.nav_section>
 
