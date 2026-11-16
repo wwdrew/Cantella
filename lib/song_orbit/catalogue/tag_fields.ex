@@ -21,6 +21,7 @@ defmodule SongOrbit.Catalogue.TagFields do
     compilation: ["compilation", "tcmp", "cpil"],
     artist_sort: ["artistsort", "tsop", "soar"],
     album_artist_sort: ["albumartistsort", "tso2", "soaa"],
+    acoustid_id: ["acoustid_id", "txxx:acoustid id", "----:com.apple.itunes:acoustid id"],
     recording_mbid: [
       "musicbrainz_trackid",
       "ufid:http://musicbrainz.org",
@@ -122,7 +123,8 @@ defmodule SongOrbit.Catalogue.TagFields do
           media: String.t() | nil,
           country: String.t() | nil,
           discogs_master_id: String.t() | nil,
-          discogs_release_id: String.t() | nil
+          discogs_release_id: String.t() | nil,
+          acoustid_id: String.t() | nil
         }
 
   @doc "The catalogue fields in `tags`. Missing or unparseable values are nil."
@@ -160,6 +162,7 @@ defmodule SongOrbit.Catalogue.TagFields do
     |> Map.merge(Map.new(@edition_fields, &{&1, given(get.(&1))}))
     |> Map.put(:discogs_master_id, plain_number([get.(:discogs_master_id)]))
     |> Map.put(:discogs_release_id, discogs_release_id(tags))
+    |> Map.put(:acoustid_id, mbid(get.(:acoustid_id)))
   end
 
   @doc "The fields that tell one edition of a Release from another."

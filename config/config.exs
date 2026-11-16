@@ -19,7 +19,16 @@ config :song_orbit, SongOrbit.Repo,
 config :song_orbit, Oban,
   engine: Oban.Engines.Basic,
   repo: SongOrbit.Repo,
-  queues: [default: 10, scans: 2, inspect: 1, catalogue: 1, tags: 1, discogs: 1, musicbrainz: 1],
+  queues: [
+    default: 10,
+    scans: 2,
+    inspect: 1,
+    catalogue: 1,
+    tags: 1,
+    discogs: 1,
+    musicbrainz: 1,
+    acoustid: 1
+  ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
     {Oban.Plugins.Cron,
@@ -35,6 +44,12 @@ config :song_orbit, :discogs, interval_ms: 1_100, req_options: []
 
 # MusicBrainz requests go one at a time, spaced to stay under its one a second.
 config :song_orbit, :musicbrainz, interval_ms: 1_100, req_options: []
+
+# AcoustID lookups are spaced to stay under its three a second.
+config :song_orbit, :acoustid,
+  interval_ms: 340,
+  req_options: [],
+  fingerprinter: SongOrbit.AcoustID.Fpcalc
 
 # The Python that runs the mutagen tag reader. `mix setup` creates .venv;
 # the release image sets SONGORBIT_PYTHON.

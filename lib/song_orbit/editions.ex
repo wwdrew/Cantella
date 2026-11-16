@@ -32,6 +32,7 @@ defmodule SongOrbit.Editions do
   @doc "A source's name, as shown."
   def source_name("discogs"), do: "Discogs"
   def source_name("musicbrainz"), do: "MusicBrainz"
+  def source_name("acoustid"), do: "AcoustID"
 
   ## Queueing
 
