@@ -10,6 +10,7 @@ defmodule SongOrbitWeb.SuggestionComponents do
   attr :release, :any, required: true
   attr :suggestions, :list, required: true
   attr :title, :boolean, default: true, doc: "name the Release as a heading"
+  attr :tracks, :list, default: [], doc: "what sources say of each Track"
 
   @doc """
   A Release's Suggested values: tick the ones to take and preview writing
@@ -98,6 +99,22 @@ defmodule SongOrbitWeb.SuggestionComponents do
             from {sources(s.sources)}
           </span>
         </div>
+        <div
+          :for={%{track: track, changes: changes} <- @tracks}
+          id={"#{@id}-track-#{track.id}"}
+          class="pt-2"
+        >
+          <p class="text-xs font-semibold text-base-content/70">
+            {track_place(track)} {track.title}
+          </p>
+          <.suggestion_row
+            :for={s <- changes}
+            id={"#{@id}-track-#{track.id}-#{s.field}"}
+            release={@release}
+            suggestion={s}
+            name={s.key}
+          />
+        </div>
         <button id={"#{@id}-preview"} class="btn btn-sm mt-2">Preview writing these</button>
       </.form>
     </section>
@@ -148,6 +165,78 @@ defmodule SongOrbitWeb.SuggestionComponents do
     """
   end
 
+  attr :id, :string, required: true
+  attr :release, :any, required: true
+  attr :suggestion, :map, required: true
+  attr :name, :string, required: true, doc: "what the form sends for it"
+
+  # One Track's Suggested value: a gap or difference to tick, or a
+  # conflict to pick a source's value from.
+  defp suggestion_row(assigns) do
+    ~H"""
+    <div id={@id} data-kind={@suggestion.kind} class="flex flex-wrap items-center gap-2 pl-4 text-sm">
+      <%= if @suggestion.kind == :conflict do %>
+        <span class="w-32 shrink-0 capitalize text-base-content/70">{label(@suggestion.field)}</span>
+        <span :if={@suggestion.ours} class="font-medium">{@suggestion.ours}</span>
+        <span class="text-base-content/50">the sources disagree:</span>
+        <label
+          :for={option <- @suggestion.options}
+          class="flex items-center gap-1"
+          data-option={Enum.join(option.sources, ",")}
+        >
+          <input
+            type="radio"
+            name={"choose[#{@name}]"}
+            value={hd(option.sources)}
+            class="radio radio-xs"
+          />
+          <span class="font-medium">{option.value}</span>
+          <span class="text-xs text-base-content/50">({sources(option.sources)})</span>
+        </label>
+      <% else %>
+        <label class="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="use[]"
+            value={@name}
+            checked={@suggestion.kind == :gap}
+            class="checkbox checkbox-sm"
+          />
+          <span class="w-32 shrink-0 capitalize text-base-content/70">
+            {label(@suggestion.field)}
+          </span>
+        </label>
+        <span :if={@suggestion.kind == :gap}>
+          <span class="text-base-content/50">add</span>
+          <span class="font-medium">{@suggestion.theirs}</span>
+        </span>
+        <span :if={@suggestion.kind == :differs}>
+          <span class="font-medium">{@suggestion.ours}</span>
+          <span class="text-base-content/50">· {sources(@suggestion.sources)} says</span>
+          <span class="font-medium">{@suggestion.theirs}</span>
+        </span>
+      <% end %>
+      <button
+        :if={@suggestion.kind != :gap}
+        type="button"
+        phx-click="suggestions-keep"
+        phx-value-release={@release.id}
+        phx-value-field={@name}
+        class="btn btn-xs btn-ghost"
+      >
+        Keep mine
+      </button>
+      <span :if={@suggestion.kind != :conflict} class="text-xs text-base-content/50">
+        from {sources(@suggestion.sources)}
+      </span>
+    </div>
+    """
+  end
+
+  defp track_place(%{track_number: nil}), do: nil
+  defp track_place(%{disc_number: disc, track_number: n}) when disc > 1, do: "#{disc}-#{n}"
+  defp track_place(%{track_number: n}), do: "#{n}."
+
   defp label(:track_ids), do: "track IDs"
   defp label(field), do: Tagging.label(field)
 
@@ -168,7 +257,10 @@ defmodule SongOrbitWeb.SuggestionComponents do
   end
 
   def handle_suggestion_event("suggestions-keep", %{"release" => id, "field" => field}, scope) do
-    field = Enum.find(Suggestions.fields(), &(to_string(&1) == field))
+    field =
+      if String.starts_with?(field, "track:"),
+        do: field,
+        else: Enum.find(Suggestions.fields(), &(to_string(&1) == field))
 
     result(
       field && Suggestions.keep(scope, id, field),

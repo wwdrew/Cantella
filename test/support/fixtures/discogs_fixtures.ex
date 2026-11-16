@@ -61,9 +61,17 @@ defmodule SongOrbit.DiscogsFixtures do
       "artists" => [%{"id" => 272_635, "name" => "Shining (2)", "anv" => ""}],
       "labels" => [%{"name" => "Indie Recordings", "catno" => "INDIE045CD"}],
       "country" => "Norway",
+      "released" => "2010-01-18",
       "identifiers" => [
         %{"type" => "Barcode", "value" => "7 090014 381281"},
         %{"type" => "Matrix / Runout", "value" => "INDIE045CD 01"}
+      ],
+      # Discogs spells titles in Title Case.
+      "tracklist" => [
+        %{"position" => "1", "type_" => "track", "title" => "The Madness And The Damage Done"},
+        %{"position" => "2", "type_" => "track", "title" => "Fisheye"},
+        %{"position" => "", "type_" => "heading", "title" => "Bonus"},
+        %{"position" => "3", "type_" => "track", "title" => "Exit Sun"}
       ]
     })
   end
