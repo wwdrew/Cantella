@@ -383,6 +383,14 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           >
             <.icon name="hero-folder-arrow-down" class="size-4" /> Rename files…
           </.link>
+          <.link
+            :if={Authorization.can?(@current_scope, :edit_library)}
+            navigate={~p"/releases/#{@release.id}/convert"}
+            id="convert-release"
+            class="btn btn-sm btn-ghost mt-2"
+          >
+            <.icon name="hero-arrow-path-rounded-square" class="size-4" /> Convert…
+          </.link>
         </div>
       </div>
 

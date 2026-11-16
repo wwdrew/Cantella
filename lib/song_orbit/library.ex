@@ -300,6 +300,10 @@ defmodule SongOrbit.Library do
     end
   end
 
+  @doc false
+  # A Scan SongOrbit starts itself, such as after a Conversion made Copies.
+  def queue_scan(%StorageRoot{} = root), do: enqueue_scan(root)
+
   defp enqueue_scan(root) do
     result =
       Repo.transact(fn ->

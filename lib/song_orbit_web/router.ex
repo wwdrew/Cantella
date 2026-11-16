@@ -59,6 +59,7 @@ defmodule SongOrbitWeb.Router do
       live "/releases/:id/edit", Catalogue.ReleaseEditLive
       live "/releases/:id/move", Catalogue.ReleaseMoveLive
       live "/releases/:id/rename", Catalogue.ReleaseRenameLive
+      live "/releases/:id/convert", Catalogue.ReleaseConvertLive
       live "/releases/:id/revert", Catalogue.RevertLive, :release
       live "/artists/:id/revert", Catalogue.RevertLive, :artist
       live "/artists/:id/edit", Catalogue.ArtistEditLive
@@ -66,6 +67,7 @@ defmodule SongOrbitWeb.Router do
       live "/organisation", OrganisationLive
       live "/renames", Renaming.RenamesLive
       live "/renames/:id", Renaming.RenameLive
+      live "/conversions/:id", Catalogue.ConversionLive
       live "/tags/history", Tagging.TagHistoryLive
       live "/tags/changes/:id", Tagging.TagChangeLive
       live "/search", Catalogue.SearchLive
