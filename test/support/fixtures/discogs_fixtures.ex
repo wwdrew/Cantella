@@ -52,6 +52,114 @@ defmodule SongOrbit.DiscogsFixtures do
   def answer(%Plug.Conn{request_path: "/oauth/identity"} = conn),
     do: Req.Test.json(conn, %{"username" => "drew", "id" => 1})
 
+  # drew's collection, in two pages: two copies of the Blackjazz CD in two
+  # folders, the Blackjazz LP, and a download; the wantlist, with a note.
+  @basic %{
+    "2131338" => %{
+      "id" => 2_131_338,
+      "master_id" => 227_594,
+      "title" => "Blackjazz",
+      "year" => 2010,
+      "cover_image" => "https://i.discogs.com/2131338.jpg",
+      "formats" => [%{"name" => "CD", "qty" => "1", "descriptions" => ["Album"]}],
+      "artists" => [%{"name" => "Shining (2)", "anv" => "", "join" => ""}]
+    },
+    "2222222" => %{
+      "id" => 2_222_222,
+      "master_id" => 227_594,
+      "title" => "Blackjazz",
+      "year" => 2010,
+      "formats" => [%{"name" => "Vinyl", "qty" => "2", "descriptions" => ["LP", "Album"]}],
+      "artists" => [%{"name" => "Shining (2)", "anv" => "", "join" => ""}]
+    },
+    "3333333" => %{
+      "id" => 3_333_333,
+      "master_id" => 0,
+      "title" => "One One One",
+      "year" => 2013,
+      "formats" => [%{"name" => "File", "qty" => "1", "descriptions" => ["FLAC", "Album"]}],
+      "artists" => [
+        %{"name" => "Shining (2)", "anv" => "", "join" => "&"},
+        %{"name" => "Guest", "anv" => "", "join" => ""}
+      ]
+    },
+    "4444444" => %{
+      "id" => 4_444_444,
+      "master_id" => 0,
+      "title" => "Animal",
+      "year" => 2018,
+      "formats" => [%{"name" => "Vinyl", "qty" => "1", "descriptions" => ["LP"]}],
+      "artists" => [%{"name" => "Shining (2)", "anv" => "", "join" => ""}]
+    }
+  }
+
+  @collection_pages [
+    [
+      %{
+        "basic_information" => @basic["2131338"],
+        "folder_id" => 1,
+        "date_added" => "2019-03-01T10:00:00-08:00"
+      },
+      %{
+        "basic_information" => @basic["2131338"],
+        "folder_id" => 7,
+        "date_added" => "2021-05-01T10:00:00-07:00"
+      }
+    ],
+    [
+      %{
+        "basic_information" => @basic["2222222"],
+        "folder_id" => 7,
+        "date_added" => "2020-01-01T10:00:00-08:00"
+      },
+      %{
+        "basic_information" => @basic["3333333"],
+        "folder_id" => 1,
+        "date_added" => "2022-01-01T10:00:00-08:00"
+      }
+    ]
+  ]
+
+  def answer(%Plug.Conn{request_path: "/users/drew/collection/folders"} = conn),
+    do:
+      Req.Test.json(conn, %{
+        "folders" => [
+          %{"id" => 0, "name" => "All"},
+          %{"id" => 1, "name" => "Uncategorized"},
+          %{"id" => 7, "name" => "Shelf"}
+        ]
+      })
+
+  def answer(%Plug.Conn{request_path: "/users/drew/collection/folders/0/releases"} = conn) do
+    conn = Plug.Conn.fetch_query_params(conn)
+    page = String.to_integer(conn.query_params["page"] || "1")
+
+    Req.Test.json(conn, %{
+      "pagination" => %{"page" => page, "pages" => length(@collection_pages)},
+      "releases" => Enum.at(@collection_pages, page - 1, [])
+    })
+  end
+
+  def answer(%Plug.Conn{request_path: "/users/drew/wants"} = conn),
+    do:
+      Req.Test.json(conn, %{
+        "pagination" => %{"page" => 1, "pages" => 1},
+        "wants" => [
+          %{
+            "id" => 4_444_444,
+            "notes" => "Only the clear vinyl",
+            "date_added" => "2023-01-01T10:00:00-08:00",
+            "basic_information" => @basic["4444444"]
+          }
+        ]
+      })
+
+  def answer(%Plug.Conn{request_path: "/users/hidden/" <> _} = conn),
+    do:
+      conn
+      |> Plug.Conn.put_status(403)
+      |> Req.Test.json(%{"message" => "You don't have permission to access this resource."})
+
   def answer(%Plug.Conn{request_path: "/releases/2131338"} = conn) do
     Req.Test.json(conn, %{
       "id" => 2_131_338,
