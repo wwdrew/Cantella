@@ -104,6 +104,10 @@ _Avoid_: Template, format string
 One approved renaming of a Release's Audio Files to the paths their Naming Pattern gives. A folder's other files (artwork, cue sheets) go too when all of its audio goes to one new folder. Never overwrites anything, and can be undone.
 _Avoid_: Organise, reorganise
 
+**Conversion**:
+One approved making of Copies of a Release's Audio Files in another format, such as AAC Copies of *Blackjazz* in a "Phone" Storage Root, named by that root's Naming Pattern. Lossy files are copied as they are, never converted to another lossy format. Never overwrites anything; the originals aren't touched.
+_Avoid_: Transcode, export
+
 **Artwork Change**:
 One approved fix to a Release's front cover, such as embedding Cowboys from Hell's folder image into its files or replacing Blackjazz's cover with its edition's. Its embedded part is a Tag Change; its folder part keeps whatever image it replaced. Can be undone as a whole.
 _Avoid_: Art fix, cover update

@@ -28,7 +28,8 @@ config :song_orbit, Oban,
     discogs: 1,
     musicbrainz: 1,
     acoustid: 1,
-    artwork: 1
+    artwork: 1,
+    conversion: 2
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},

@@ -11,9 +11,14 @@ defmodule SongOrbit.Conversion do
   setting too.
   """
 
-  alias SongOrbit.{Authorization, Settings}
+  import Ecto.Query
+
+  alias SongOrbit.{Authorization, Catalogue, Library, Repo, Settings}
   alias SongOrbit.Accounts.Scope
-  alias SongOrbit.Conversion.Ffmpeg
+  alias SongOrbit.Conversion.{Converter, CopyFile, Ffmpeg, Planner, Run, Worker}
+  alias SongOrbit.Library.{AudioFile, StorageRoot}
+
+  @pubsub SongOrbit.PubSub
 
   @formats ["aac", "opus", "mp3", "alac", "flac"]
   @aac_encoders ["aac_at", "libfdk_aac", "aac"]
@@ -257,4 +262,175 @@ defmodule SongOrbit.Conversion do
 
     base ++ reduce
   end
+
+  ## Converting
+
+  @doc """
+  What converting a Release into a Storage Root in `format` would do: see
+  `Planner.plan/3`.
+  """
+  def plan(%Scope{} = scope, release_id, root_id, format) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         true <- format in @formats || {:error, :invalid},
+         {:ok, release} <- Catalogue.get_release(scope, release_id),
+         %StorageRoot{detached_at: nil} = root <-
+           Repo.get(StorageRoot, root_id) || {:error, :not_found} do
+      Planner.plan(release, root, format)
+    else
+      %StorageRoot{} -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  @doc "Records an approved plan as a Conversion and queues making its Copies."
+  def create(%Scope{} = scope, release_id, %{files: [_ | _]} = plan) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      {:ok, run} =
+        Repo.transaction(fn ->
+          run =
+            Repo.insert!(%Run{
+              user_id: scope.user.id,
+              release_id: release_id,
+              storage_root_id: plan.root.id,
+              format: plan.format,
+              encoder: plan.encoder,
+              settings: plan.settings,
+              status: :running
+            })
+
+          for entry <- plan.files do
+            copy =
+              Repo.insert!(%CopyFile{
+                conversion_id: run.id,
+                original_file_id: entry.file.id,
+                storage_root_id: plan.root.id,
+                relative_path: entry.to,
+                action: entry.action,
+                status: :pending
+              })
+
+            {:ok, _} =
+              %{"task" => "copy", "copy_file_id" => copy.id}
+              |> Worker.new(meta: %{label: "Convert #{Path.basename(entry.to)}"})
+              |> Oban.insert()
+          end
+
+          run
+        end)
+
+      broadcast(run.id)
+      {:ok, run}
+    end
+  end
+
+  def create(%Scope{}, _release_id, _plan), do: {:error, :nothing_to_do}
+
+  @doc false
+  def perform_copy(id) do
+    case Repo.get(CopyFile, id) do
+      %CopyFile{status: :pending} = copy ->
+        {status, error} =
+          case Converter.make(copy) do
+            :ok -> {:done, nil}
+            {:error, message} -> {:failed, message}
+          end
+
+        copy
+        |> Ecto.Changeset.change(status: status, error: error, done_at: DateTime.utc_now())
+        |> Repo.update!()
+
+        finish_if_done(copy.conversion_id)
+        broadcast(copy.conversion_id)
+        :ok
+
+      _ ->
+        :ok
+    end
+  end
+
+  # Once every Copy is made or failed, the root is scanned for them.
+  defp finish_if_done(run_id) do
+    pending =
+      Repo.exists?(from c in CopyFile, where: c.conversion_id == ^run_id and c.status == :pending)
+
+    with false <- pending,
+         {1, [run]} <-
+           Repo.update_all(
+             from(r in Run, where: r.id == ^run_id and r.status == :running, select: r),
+             set: [
+               status:
+                 if(
+                   Repo.exists?(
+                     from c in CopyFile, where: c.conversion_id == ^run_id and c.status == :done
+                   ),
+                   do: :done,
+                   else: :failed
+                 ),
+               finished_at: DateTime.utc_now()
+             ]
+           ) do
+      {:ok, _} =
+        %{"task" => "scan", "storage_root_id" => run.storage_root_id}
+        |> Worker.new(meta: %{label: "Scan for new Copies"})
+        |> Oban.insert()
+    end
+
+    :ok
+  end
+
+  @doc false
+  def scan_root(root_id) do
+    case Repo.get(StorageRoot, root_id) do
+      %StorageRoot{detached_at: nil} = root -> Library.queue_scan(root)
+      _ -> :ok
+    end
+  end
+
+  @doc """
+  Links each made Copy to the Audio File a Scan found at its path, so it
+  stays linked when it's renamed later.
+  """
+  def link_scanned do
+    Repo.all(
+      from c in CopyFile,
+        join: f in AudioFile,
+        on: f.storage_root_id == c.storage_root_id and f.relative_path == c.relative_path,
+        where: is_nil(c.audio_file_id) and c.status == :done,
+        select: {c.id, f.id}
+    )
+    |> Enum.each(fn {copy_id, file_id} ->
+      Repo.update_all(from(c in CopyFile, where: c.id == ^copy_id), set: [audio_file_id: file_id])
+    end)
+
+    :ok
+  end
+
+  @doc "A Conversion with its Copies, root and Release."
+  def get_run!(id) do
+    Run
+    |> Repo.get!(id)
+    |> Repo.preload([
+      :storage_root,
+      :release,
+      :user,
+      files: from(c in CopyFile, order_by: c.relative_path)
+    ])
+  end
+
+  @doc "The Release's most recent Conversions, newest first."
+  def runs_for_release(release_id, limit \\ 3) do
+    Repo.all(
+      from r in Run,
+        where: r.release_id == ^release_id,
+        order_by: [desc: r.inserted_at],
+        limit: ^limit,
+        preload: :storage_root
+    )
+  end
+
+  @doc "Subscribes to `{:conversion, id}` as a Conversion's Copies are made."
+  def subscribe(run_id), do: Phoenix.PubSub.subscribe(@pubsub, "conversion:#{run_id}")
+
+  defp broadcast(run_id),
+    do: Phoenix.PubSub.broadcast(@pubsub, "conversion:#{run_id}", {:conversion, run_id})
 end
