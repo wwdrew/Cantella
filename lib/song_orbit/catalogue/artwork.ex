@@ -22,8 +22,9 @@ defmodule SongOrbit.Catalogue.Artwork do
 
   @doc "Finds art for every Release that hasn't been checked since its files changed."
   def refresh_pending do
-    Repo.all(from r in Release, where: is_nil(r.artwork_checked_at))
-    |> Enum.each(fn release ->
+    releases = Repo.all(from r in Release, where: is_nil(r.artwork_checked_at))
+
+    Enum.each(releases, fn release ->
       release
       |> Ecto.Changeset.change(
         artwork_hash: find(release),
@@ -31,6 +32,9 @@ defmodule SongOrbit.Catalogue.Artwork do
       )
       |> Repo.update!()
     end)
+
+    # Their files changed, so the Artwork finder looks again too.
+    SongOrbit.Artwork.queue_check(Enum.map(releases, & &1.id))
   end
 
   @doc "Where the stored image for `hash` lives."
