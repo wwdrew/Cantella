@@ -126,6 +126,61 @@ defmodule SongOrbitWeb.YourDiscogsLiveTest do
       assert has_element?(page, "#your-discogs-3333333[data-status=edition]", "In your library")
     end
 
+    test "meets the checklist and the Release page", %{conn: conn, scope: scope} do
+      # A Blackjazz picture disc on the wantlist.
+      stub_discogs(fn
+        %Plug.Conn{request_path: "/users/drew/wants"} = conn ->
+          Req.Test.json(conn, %{
+            "pagination" => %{"pages" => 1},
+            "wants" => [
+              %{
+                "id" => 9,
+                "basic_information" => %{
+                  "id" => 9,
+                  "master_id" => 227_594,
+                  "title" => "Blackjazz",
+                  "formats" => [
+                    %{"name" => "Vinyl", "qty" => "2", "descriptions" => ["Picture Disc"]}
+                  ]
+                }
+              }
+            ]
+          })
+
+        conn ->
+          answer(conn)
+      end)
+
+      :ok = Collection.set_username(scope, "drew")
+      drain()
+
+      shining = Repo.get_by!(SongOrbit.Catalogue.Artist, name: "Shining")
+      {:ok, artist, _html} = live(conn, ~p"/artists/#{shining.id}")
+
+      assert has_element?(
+               artist,
+               "#item-master-227594-collection",
+               "In your collection: CD, Vinyl"
+             )
+
+      assert has_element?(artist, "#item-master-227594-wantlist", "On your wantlist")
+
+      blackjazz = Repo.get_by!(Release, title: "Blackjazz")
+      {:ok, release, _html} = live(conn, ~p"/releases/#{blackjazz.id}")
+
+      assert has_element?(
+               release,
+               "#your-discogs-this-edition",
+               "In your Discogs collection: CD."
+             )
+
+      assert has_element?(release, "#your-discogs-other-editions", "You also own this on Vinyl.")
+
+      one = Repo.get_by!(Release, title: "One One One")
+      {:ok, release, _html} = live(conn, ~p"/releases/#{one.id}")
+      refute has_element?(release, "#your-discogs-note")
+    end
+
     test "an Uncatalogued Release never counts", %{conn: conn, scope: scope} do
       editor = SongOrbit.AccountsFixtures.scope_fixture(:editor)
 

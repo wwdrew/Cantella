@@ -182,6 +182,55 @@ defmodule SongOrbit.Discogs.Collection do
     end
   end
 
+  @doc """
+  The User's collection and wantlist items by the Discogs keys a
+  Discography checklist entry carries: `{"master", id}` for an item with
+  a Master, `{"release", id}` for every item.
+  """
+  def by_key(%Scope{user: user}) do
+    Repo.all(
+      from i in CollectionItem,
+        join: a in Account,
+        on: a.id == i.account_id,
+        where: a.user_id == ^user.id
+    )
+    |> Enum.flat_map(fn item ->
+      [
+        {"release", item.discogs_release_id}
+        | if(item.master_id, do: [{"master", item.master_id}], else: [])
+      ]
+      |> Enum.map(&{&1, item})
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  @doc """
+  The User's collection items of a Release's album: the same edition, or
+  another edition of it.
+  """
+  def for_release(%Scope{} = scope, release_id) do
+    scope
+    |> items("collection")
+    |> Enum.filter(fn row -> Enum.any?(row.releases, &(&1.id == release_id)) end)
+  end
+
+  @doc ~S"""
+  The media an item comes on, as Discogs names them ("Vinyl", "CD"), with
+  "Download" for a file.
+  """
+  def media(%CollectionItem{formats: nil}), do: []
+
+  def media(%CollectionItem{formats: formats}) do
+    formats
+    |> String.split(" + ")
+    |> Enum.map(fn format ->
+      format |> String.split(",") |> hd() |> String.replace(~r/^\d+×/u, "") |> String.trim()
+    end)
+    |> Enum.map(&if(&1 == "File", do: "Download", else: &1))
+    |> Enum.reject(&(&1 == ""))
+    |> Enum.uniq()
+  end
+
   defp compare(items) do
     {editions, masters, groups} = evidence()
 
