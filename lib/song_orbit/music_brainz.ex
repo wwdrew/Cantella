@@ -137,8 +137,15 @@ defmodule SongOrbit.MusicBrainz do
   def perform(%{"task" => "cross_link", "artist_id" => id, "from" => from}),
     do: Discographies.cross_link(id, from)
 
+  def perform(%{"task" => "versions", "release_group" => mbid}),
+    do: SongOrbit.MusicBrainz.Versions.fetch(mbid)
+
   def perform(%{"task" => "refresh_due"}) do
-    if configured?() and migrated?(), do: Discographies.queue_due()
+    if configured?() and migrated?() do
+      Discographies.queue_due()
+      SongOrbit.Discogs.Completionist.queue_needed()
+    end
+
     :ok
   end
 

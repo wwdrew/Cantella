@@ -391,13 +391,22 @@ defmodule SongOrbit.Discogs.Checklist do
 
     tracked =
       for item <- items,
-          item.item_type == "master",
+          item.item_type in ["master", "release-group"],
           Completionist.on?(settings, artist_id, item.discogs_id),
           into: MapSet.new(),
           do: item.discogs_id
 
     versions = Completionist.versions(MapSet.to_list(tracked))
-    by_edition = by_edition(releases)
+
+    mb_versions =
+      merged
+      |> Enum.filter(&MapSet.member?(tracked, &1.item.discogs_id))
+      |> Enum.flat_map(&release_groups/1)
+      |> MusicBrainz.Versions.versions()
+
+    by_edition = by_edition(releases, "discogs")
+    mb_by_edition = by_edition(releases, "musicbrainz")
+    lists = %{discogs: versions, musicbrainz: mb_versions, both: both}
 
     entries =
       for %{item: item} = m <- merged do
@@ -410,11 +419,21 @@ defmodule SongOrbit.Discogs.Checklist do
           only: if(both and length(m.sources) == 1, do: hd(m.sources)),
           not_interested: Enum.any?(m.keys, &MapSet.member?(skipped, &1)),
           completionist:
-            item.item_type == "master" &&
+            item.item_type in ["master", "release-group"] &&
               Completionist.setting(settings, :master, item.discogs_id),
           tracked: MapSet.member?(tracked, item.discogs_id)
         }
-        |> Map.merge(editions(item, tracked, versions, by_edition, owned, skipped))
+        |> Map.merge(
+          editions(
+            m,
+            MapSet.member?(tracked, item.discogs_id),
+            lists,
+            by_edition,
+            mb_by_edition,
+            owned,
+            skipped
+          )
+        )
       end
 
     counted = Enum.reject(entries, &(&1.not_interested and &1.owned == []))
@@ -461,45 +480,157 @@ defmodule SongOrbit.Discogs.Checklist do
 
   defp key(%Item{item_type: type, discogs_id: id}), do: {type, id}
 
-  # Discogs release id => the Releases linked to exactly it.
-  defp by_edition(releases) do
+  # A source's release id => the Releases linked to exactly it.
+  defp by_edition(releases, source) do
     ids = Enum.map(releases, & &1.id)
     by_id = Map.new(releases, &{&1.id, &1})
 
     Repo.all(
       from l in ExternalLink,
-        where: l.subject_type == "release" and l.source == "discogs" and l.status == :linked,
+        where: l.subject_type == "release" and l.source == ^source and l.status == :linked,
         where: l.subject_id in ^ids,
         select: {l.external_id, l.subject_id}
     )
     |> Enum.group_by(&elem(&1, 0), &by_id[elem(&1, 1)])
   end
 
-  # A tracked Master's versions, each owned only through an exact link;
-  # the album's own Releases linked to none of them are "which version?".
-  defp editions(item, tracked, versions, by_edition, owned, skipped) do
-    case {MapSet.member?(tracked, item.discogs_id), versions[item.discogs_id]} do
-      {true, list} when is_list(list) ->
-        rows =
-          for version <- list do
-            %{
-              version: version,
-              owned: Map.get(by_edition, version.discogs_id, []),
-              not_interested: MapSet.member?(skipped, {"release", version.discogs_id})
-            }
-          end
+  defp release_groups(%{keys: keys}), do: for({"release-group", id} <- keys, do: id)
 
-        exact = rows |> Enum.flat_map(& &1.owned) |> MapSet.new(& &1.id)
-        counted = Enum.reject(rows, &(&1.not_interested and &1.owned == []))
+  @doc """
+  The MusicBrainz release groups some User tracks in Completionist mode,
+  through a Discogs Master or on MusicBrainz alone, for fetching their
+  releases.
+  """
+  def tracked_release_groups do
+    users =
+      Repo.all(
+        from s in SongOrbit.Discogs.CompletionistSetting,
+          where: s.on,
+          distinct: true,
+          select: s.user_id
+      )
 
+    artists = Repo.all(from d in MusicBrainz.Discography, select: d.artist_id)
+
+    for artist_id <- artists,
+        musicbrainz = musicbrainz_list(artist_id),
+        musicbrainz != nil,
+        merged = merge(discogs_list(artist_id), musicbrainz),
+        user_id <- users,
+        settings = Completionist.settings(%Scope{user: %SongOrbit.Accounts.User{id: user_id}}),
+        entry <- merged,
+        entry.item.item_type in ["master", "release-group"],
+        Completionist.on?(settings, artist_id, entry.item.discogs_id),
+        mbid <- release_groups(entry),
+        uniq: true,
+        do: mbid
+  end
+
+  # A tracked album's editions from both lists, each owned only through an
+  # exact link on either side (#66, decision 7). A MusicBrainz release is
+  # the Discogs version it links to, or else the one with its catalogue
+  # number and country; the rest stand alone. The album's own Releases
+  # linked to none of them are "which version?".
+  defp editions(entry, true, lists, by_edition, mb_by_edition, owned, skipped) do
+    discogs = if entry.item.item_type == "master", do: lists.discogs[entry.item.discogs_id]
+    groups = release_groups(entry)
+    fetched = Enum.filter(groups, &Map.has_key?(lists.musicbrainz, &1))
+
+    if is_nil(discogs) and fetched == [] do
+      %{versions: nil, unsure: [], edition_score: nil}
+    else
+      rows =
+        for version <- discogs || [] do
+          %{
+            dom: version.discogs_id,
+            version: version,
+            url: "https://www.discogs.com/release/#{version.discogs_id}",
+            sources: ["discogs"],
+            mbid: nil,
+            owned: Map.get(by_edition, version.discogs_id, []),
+            skip: {"release", version.discogs_id}
+          }
+        end
+
+      rows =
+        fetched
+        |> Enum.flat_map(&lists.musicbrainz[&1])
+        |> Enum.reduce(rows, &join_release(&2, &1, mb_by_edition))
+
+      both = discogs != nil and fetched != []
+
+      rows =
+        for row <- rows do
+          Map.merge(row, %{
+            only: if(both and length(row.sources) == 1, do: hd(row.sources)),
+            not_interested:
+              MapSet.member?(skipped, row.skip) or
+                (row.mbid != nil and MapSet.member?(skipped, {"mb-release", row.mbid}))
+          })
+        end
+
+      exact = rows |> Enum.flat_map(& &1.owned) |> MapSet.new(& &1.id)
+      counted = Enum.reject(rows, &(&1.not_interested and &1.owned == []))
+
+      %{
+        versions: rows,
+        unsure: Enum.reject(owned, &MapSet.member?(exact, &1.id)),
+        edition_score: %{owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
+      }
+    end
+  end
+
+  defp editions(_entry, false, _lists, _by_edition, _mb_by_edition, _owned, _skipped),
+    do: %{versions: nil, unsure: [], edition_score: nil}
+
+  defp join_release(rows, release, mb_by_edition) do
+    owned = Map.get(mb_by_edition, release.mbid, [])
+    open = fn row -> row.mbid == nil and "discogs" in row.sources end
+
+    same_place = fn row ->
+      plain(row.version.catno) != nil and plain(row.version.catno) == plain(release.catno) and
+        SongOrbit.Countries.comparable(row.version.country) ==
+          SongOrbit.Countries.comparable(release.country)
+    end
+
+    index =
+      Enum.find_index(rows, &(open.(&1) and &1.version.discogs_id == release.discogs_release_id)) ||
+        case Enum.filter(Enum.with_index(rows), fn {row, _} -> open.(row) and same_place.(row) end) do
+          [{_row, i}] -> i
+          _ -> nil
+        end
+
+    if index do
+      List.update_at(rows, index, fn row ->
         %{
-          versions: rows,
-          unsure: Enum.reject(owned, &MapSet.member?(exact, &1.id)),
-          edition_score: %{owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
+          row
+          | sources: row.sources ++ ["musicbrainz"],
+            mbid: release.mbid,
+            owned: Enum.uniq_by(row.owned ++ owned, & &1.id)
         }
+      end)
+    else
+      rows ++
+        [
+          %{
+            dom: "mb-#{release.mbid}",
+            version: release,
+            url: "https://musicbrainz.org/release/#{release.mbid}",
+            sources: ["musicbrainz"],
+            mbid: release.mbid,
+            owned: owned,
+            skip: {"mb-release", release.mbid}
+          }
+        ]
+    end
+  end
 
-      _ ->
-        %{versions: nil, unsure: [], edition_score: nil}
+  defp plain(nil), do: nil
+
+  defp plain(text) do
+    case text |> String.downcase() |> String.replace(~r/[^\p{L}\p{N}]/u, "") do
+      "" -> nil
+      plain -> plain
     end
   end
 
