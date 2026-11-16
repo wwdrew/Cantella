@@ -1,14 +1,22 @@
 defmodule SongOrbit.MusicBrainz.Editions do
   @moduledoc """
   Finding a Release's edition on MusicBrainz (`SongOrbit.Editions`
-  compares and decides). For a Release whose tags carry no MusicBrainz
-  release ID, SongOrbit searches MusicBrainz by barcode, then catalogue
+  compares and decides), for a Release whose tags carry no MusicBrainz
+  release ID (#66, decision 1).
+
+  When AcoustID identified its audio, the releases holding all of its
+  identified recordings, with the same track count, are the candidates:
+  that picks the album, and the Edition details pick the edition.
+  Otherwise SongOrbit searches MusicBrainz by barcode, then catalogue
   number (with the label, or else the Artist), then title and Artist.
-  MusicBrainz's search answers hold each release's labels, media and
-  track count, so nothing more is asked.
   """
 
+  import Ecto.Query
+
   alias SongOrbit.{Editions, ExternalLink, MusicBrainz, Repo}
+  alias SongOrbit.AcoustID.Fingerprint
+  alias SongOrbit.Catalogue.Track
+  alias SongOrbit.Library.AudioFile
 
   @source "musicbrainz"
 
@@ -62,8 +70,78 @@ defmodule SongOrbit.MusicBrainz.Editions do
     )
   end
 
-  # Every release the searches turn up, once, in the order found.
+  @doc false
+  # Looks again for Releases holding audio AcoustID just identified, unless
+  # linked, or an Editor said None of these.
+  def reconsider(audio_hash) do
+    Repo.all(
+      from s in SongOrbit.Editions.Search,
+        join: t in Track,
+        on: t.release_id == s.release_id,
+        join: f in AudioFile,
+        on: f.track_id == t.id,
+        join: r in assoc(s, :release),
+        where: s.source == @source and f.audio_hash == ^audio_hash and is_nil(s.dismissed_at),
+        where: s.outcome != :linked or is_nil(s.outcome),
+        distinct: true,
+        select: {s, r.title}
+    )
+    |> Enum.each(fn {search, title} ->
+      search |> Ecto.Changeset.change(searched_at: nil, outcome: :waiting) |> Repo.update!()
+      queue(search.release_id, title)
+    end)
+  end
+
   defp find(release, ours) do
+    case fingerprinted(release, ours) do
+      {:ok, []} -> search(release, ours)
+      result -> result
+    end
+  end
+
+  # The releases holding every recording AcoustID identified on the
+  # Release, with its track count, looked at in full (at most ten).
+  defp fingerprinted(release, ours) do
+    listed =
+      Repo.all(
+        from p in Fingerprint,
+          join: f in AudioFile,
+          on: f.audio_hash == p.audio_hash,
+          join: t in Track,
+          on: t.id == f.track_id,
+          where: t.release_id == ^release.id and is_nil(f.missing_since),
+          where: p.outcome == :identified,
+          distinct: true,
+          select: {t.id, p.releases}
+      )
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+      |> Enum.map(fn {_track, lists} ->
+        for list <- lists,
+            r <- list,
+            r["track_count"] in [nil, ours.tracks],
+            into: MapSet.new(),
+            do: r["id"]
+      end)
+
+    ids =
+      case listed do
+        [] -> []
+        [first | rest] -> rest |> Enum.reduce(first, &MapSet.intersection/2) |> Enum.sort()
+      end
+
+    ids
+    |> Enum.take(10)
+    |> Enum.reduce_while({:ok, []}, fn id, {:ok, acc} ->
+      case MusicBrainz.get("/release/#{id}", inc: "labels+release-groups+media+artist-credits") do
+        {:ok, r} -> {:cont, {:ok, acc ++ [Map.put(candidate(r), :recordings, true)]}}
+        {:error, :not_found} -> {:cont, {:ok, acc}}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  # Every release the searches turn up, once, in the order found.
+  defp search(release, ours) do
     searches =
       [
         ours.barcode && {"barcode:#{phrase(ours.barcode)}", :any},
@@ -138,7 +216,12 @@ defmodule SongOrbit.MusicBrainz.Editions do
         |> Enum.map(& &1["catalog-number"])
         |> Enum.reject(&(&1 in [nil, "[none]"])),
       barcodes: if(r["barcode"] in [nil, ""], do: [], else: [r["barcode"]]),
-      tracks: r["track-count"],
+      tracks:
+        r["track-count"] ||
+          case r["media"] do
+            [_ | _] = media -> media |> Enum.map(&(&1["track-count"] || 0)) |> Enum.sum()
+            _ -> nil
+          end,
       thumb: nil,
       facts: MusicBrainz.facts(r),
       credits: r["artist-credit"] || []

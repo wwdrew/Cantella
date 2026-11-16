@@ -105,9 +105,9 @@ defmodule SongOrbit.Editions do
       with {:ok, compared} <- describe.(compared, ours) do
         ranked = rank(compared, rejected)
 
-        case Enum.filter(ranked, &hard?/1) do
-          [only] ->
-            if only.disagrees == [] and only.external_id not in rejected do
+        case sure(ranked) do
+          %{} = only ->
+            if only.external_id not in rejected do
               Repo.transaction(fn ->
                 unless module(search.source).linked("release", release.id),
                   do: link.(release, only)
@@ -120,10 +120,27 @@ defmodule SongOrbit.Editions do
               wait(search, ranked)
             end
 
-          _ ->
+          nil ->
             wait(search, ranked)
         end
       end
+    end
+  end
+
+  # The one release to link by itself, if there is one: the only hard
+  # match, with nothing disagreeing; or, among releases holding all the
+  # Release's fingerprinted recordings, the only one nothing disagrees
+  # with (#66, decision 1).
+  defp sure(ranked) do
+    case Enum.filter(ranked, &hard?/1) do
+      [%{disagrees: []} = only] ->
+        only
+
+      _ ->
+        case Enum.filter(ranked, &("recordings" in &1.agrees and &1.disagrees == [])) do
+          [only] -> only
+          _ -> nil
+        end
     end
   end
 
@@ -172,7 +189,9 @@ defmodule SongOrbit.Editions do
     ]
 
     Map.merge(candidate, %{
-      agrees: for({field, :agree} <- checks, do: field),
+      agrees:
+        if(candidate[:recordings], do: ["recordings"], else: []) ++
+          for({field, :agree} <- checks, do: field),
       disagrees: for({field, :disagree} <- checks, do: field)
     })
   end
@@ -199,9 +218,12 @@ defmodule SongOrbit.Editions do
   defp normal(:media, value), do: media(value) || plain(value)
   defp normal(_field, value), do: value |> to_string() |> String.trim()
 
-  @doc "Whether a found release matches on a barcode or catalogue number."
+  @doc """
+  Whether a found release matches on a barcode or catalogue number, or
+  holds the Release's fingerprinted recordings.
+  """
   def hard?(candidate),
-    do: Enum.any?(candidate.agrees, &(&1 in ["barcode", "catalog_number"]))
+    do: Enum.any?(candidate.agrees, &(&1 in ["barcode", "catalog_number", "recordings"]))
 
   defp digits(nil), do: nil
   defp digits(text), do: text |> String.replace(~r/\D/, "") |> blank()
