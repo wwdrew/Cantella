@@ -131,6 +131,33 @@ defmodule SongOrbitWeb.Tagging.TagChangeLive do
           can_edit={Authorization.can?(@current_scope, :edit_library)}
         />
 
+        <ul
+          :if={(@change.details || %{})["folder"] not in [nil, []]}
+          id="change-folder"
+          class="divide-y divide-base-300 rounded-box border border-base-300"
+        >
+          <li
+            :for={step <- @change.details["folder"]}
+            data-status={step["status"] || "pending"}
+            class="px-4 py-2 text-sm"
+          >
+            <p class="flex flex-wrap items-center gap-2">
+              <span class="font-mono text-xs">{step["path"]}</span>
+              <span class={["badge badge-xs", step_class(step["status"])]}>
+                {step["status"] || "pending"}
+              </span>
+              <span :if={step["error"]} class="text-xs text-warning">{step["error"]}</span>
+            </p>
+            <p class="mt-1 text-base-content/70">
+              {cond do
+                step["from"] == nil -> "Folder image written"
+                step["to"] == nil -> "Folder image removed (SongOrbit kept a copy)"
+                true -> "Folder image replaced (SongOrbit kept the old one)"
+              end}
+            </p>
+          </li>
+        </ul>
+
         <ul id="change-files" class="divide-y divide-base-300 rounded-box border border-base-300">
           <li
             :for={cf <- @change.files}
@@ -171,6 +198,10 @@ defmodule SongOrbitWeb.Tagging.TagChangeLive do
     </Layouts.app>
     """
   end
+
+  defp step_class("done"), do: "badge-success"
+  defp step_class("failed"), do: "badge-warning"
+  defp step_class(_status), do: "badge-ghost"
 
   defp status_class(:written), do: "badge-success"
   defp status_class(status) when status in [:unwritten, :conflict], do: "badge-warning"

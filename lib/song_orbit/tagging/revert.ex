@@ -155,7 +155,8 @@ defmodule SongOrbit.Tagging.Revert do
       kind: plan.kind,
       summary: plan.summary,
       release_id: subject.release_id,
-      label: subject.name
+      label: subject.name,
+      details: if(Map.get(plan, :folder, []) != [], do: %{"folder" => plan.folder}, else: %{})
     )
   end
 
@@ -183,19 +184,31 @@ defmodule SongOrbit.Tagging.Revert do
       |> Enum.group_by(& &1.audio_file_id)
       |> Enum.reduce({[], []}, fn {file_id, cfs}, {entries, kept} ->
         file = files_by_id[file_id]
+        pictures = reverse_pictures(file, cfs)
+        kept = if pictures == :kept, do: [{file_id, :front_cover} | kept], else: kept
 
         case reverse_file(file, cfs) do
           {:restore, snapshot} ->
             {[restore_entry(file, snapshot) | entries], kept}
 
-          {changes, kept_fields} when changes == %{} ->
+          {changes, kept_fields} when changes == %{} and not is_map(pictures) ->
             {entries, kept ++ kept_fields}
 
           {changes, kept_fields} ->
-            {[Tagging.build_entry(file, Tagging.file_values(file), changes) | entries],
-             kept ++ kept_fields}
+            entry =
+              file
+              |> Tagging.build_entry(Tagging.file_values(file), changes)
+              |> with_pictures(pictures)
+
+            {[entry | entries], kept ++ kept_fields}
         end
       end)
+
+    # An Artwork Change's folder images go back too.
+    folder =
+      changes
+      |> Enum.reverse()
+      |> Enum.flat_map(&SongOrbit.Artwork.Folder.undo(Map.get(&1.details || %{}, "folder", [])))
 
     plan = entries |> Enum.sort_by(& &1.file.relative_path) |> Tagging.split_writable()
     kept_notice = if kept != [], do: [ngettext_kept(length(kept))], else: []
@@ -209,9 +222,49 @@ defmodule SongOrbit.Tagging.Revert do
       summary: summary,
       discard: Enum.map(waiting, & &1.id),
       notices: plan.notices ++ kept_notice,
-      unchanged: 0
+      unchanged: 0,
+      folder: folder
     })
   end
+
+  # The pictures to put back when the changes being undone set a file's
+  # pictures: those it had before them, if it still has exactly what they
+  # wrote; :kept if its pictures changed again since; nil if none were set.
+  defp reverse_pictures(file, cfs) do
+    case Enum.filter(cfs, &Map.has_key?(&1.instructions, "pictures")) do
+      [] ->
+        nil
+
+      set ->
+        wrote = List.last(set).instructions["pictures"]
+        before = hd(set).instructions["pictures_before"]
+        path = Path.join(file.storage_root.path, file.relative_path)
+
+        case SongOrbit.Artwork.Pictures.of(path) do
+          {:ok, now} ->
+            if same_pictures?(now, wrote), do: %{now: now, before: before}, else: :kept
+
+          _ ->
+            :kept
+        end
+    end
+  end
+
+  defp same_pictures?(a, b),
+    do: Enum.map(a, &{&1["type"], &1["sha256"]}) == Enum.map(b, &{&1["type"], &1["sha256"]})
+
+  defp with_pictures(entry, %{now: now, before: before}) do
+    alias SongOrbit.Artwork.Pictures
+
+    entry
+    |> Map.update!(
+      :fields,
+      &Map.put(&1, :front_cover, {Pictures.describe(now), Pictures.describe(before)})
+    )
+    |> Map.update!(:instructions, &Map.merge(&1, %{pictures: before, pictures_before: now}))
+  end
+
+  defp with_pictures(entry, _pictures), do: entry
 
   # For one file, the values to put back, or a whole Tag Snapshot to restore
   # when the change being undone was itself a restore.

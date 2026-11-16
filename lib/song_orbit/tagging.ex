@@ -66,7 +66,8 @@ defmodule SongOrbit.Tagging do
     catalog_number: "catalogue number",
     barcode: "barcode",
     media: "media",
-    country: "country"
+    country: "country",
+    front_cover: "front cover"
   }
   def label(field), do: Map.fetch!(@labels, field)
 
@@ -413,10 +414,21 @@ defmodule SongOrbit.Tagging do
         Map.new(entry.fields, fn {field, {old, new}} ->
           {field, %{"old" => shown(field, old), "new" => shown(field, new)}}
         end),
-      instructions: %{"set" => entry.instructions.set, "delete" => entry.instructions.delete},
+      instructions:
+        Map.merge(
+          %{"set" => entry.instructions.set, "delete" => entry.instructions.delete},
+          Map.take(entry.instructions, [:pictures, :pictures_before])
+          |> Map.new(fn {key, value} -> {to_string(key), value} end)
+        ),
       changes: Pending.encode(entry.changes),
+      # The front cover is shown, but put back by its pictures, not as a field.
       previous:
-        Pending.encode(Map.new(entry.fields, fn {field, {old, _new}} -> {field, old} end)),
+        Pending.encode(
+          for {field, {old, _new}} <- entry.fields,
+              field != :front_cover,
+              into: %{},
+              do: {field, old}
+        ),
       restore_snapshot_id: entry[:restore] && entry.restore.id,
       status: status,
       error: error
@@ -432,6 +444,9 @@ defmodule SongOrbit.Tagging do
       change ->
         change = change |> Ecto.Changeset.change(status: :running) |> Repo.update!()
         broadcast(change)
+
+        # An Artwork Change's folder images go first: they're kept either way.
+        change = SongOrbit.Artwork.Folder.perform_change(change)
 
         Repo.all(
           from f in TagChangeFile,
@@ -478,6 +493,7 @@ defmodule SongOrbit.Tagging do
       )
 
     %{"set" => set, "delete" => delete} = change_file.instructions
+    pictures = change_file.instructions["pictures"]
 
     try do
       with :ok <- if(file.missing_since, do: {:error, "Missing"}, else: :ok),
@@ -487,9 +503,11 @@ defmodule SongOrbit.Tagging do
            {:ok, %{mode: mode}} <- stat(path),
            :ok <- file_op(File.cp(path, tmp), "Couldn't copy it to write"),
            :ok <- file_op(File.chmod(tmp, mode), "Couldn't copy it to write"),
-           :ok <- Mutagen.write(tmp, change_file.tag_format, set, delete),
+           :ok <-
+             Mutagen.write(Mutagen, tmp, change_file.tag_format, set, delete, files_for(pictures)),
            {:ok, read} <- Mutagen.read(tmp),
            :ok <- verify(read.tags, set, delete),
+           :ok <- verify_pictures(read.pictures, pictures),
            {:ok, written} <- TagSnapshots.capture(tmp, file.format),
            :ok <- same_audio(written, before),
            :ok <- file_op(File.rename(tmp, path), "Couldn't replace the file") do
@@ -581,6 +599,38 @@ defmodule SongOrbit.Tagging do
       leftover -> {:error, "Didn't read back as written (#{leftover} still there)"}
       true -> :ok
     end
+  end
+
+  # Pictures to write, each read from the image SongOrbit kept.
+  defp files_for(nil), do: nil
+
+  defp files_for(pictures) do
+    for p <- pictures do
+      %{
+        "type" => p["type"],
+        "mime" => p["mime"],
+        "description" => p["description"],
+        "file" => SongOrbit.Artwork.Store.path(p["sha256"])
+      }
+    end
+  end
+
+  # The pictures read back are the ones written, in order, by type and size.
+  defp verify_pictures(_read, nil), do: :ok
+
+  defp verify_pictures(read, wanted) do
+    got = Enum.map(read, &{&1["type"], &1["size"]})
+
+    expected =
+      for p <- wanted do
+        {:ok, %{size: size}} = File.stat(SongOrbit.Artwork.Store.path(p["sha256"]))
+        {SongOrbit.Artwork.Pictures.type_name(p["type"]), size}
+      end
+
+    # MP4 covers have no types: each reads back as a front cover.
+    if got == expected or Enum.map(got, &elem(&1, 1)) == Enum.map(expected, &elem(&1, 1)),
+      do: :ok,
+      else: {:error, "Didn't read back as written (pictures)"}
   end
 
   # How the tag reader reports what was written (MP4 track and disc pairs

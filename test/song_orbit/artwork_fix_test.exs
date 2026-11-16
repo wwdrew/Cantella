@@ -1,0 +1,177 @@
+defmodule SongOrbit.ArtworkFixTest do
+  use SongOrbit.DataCase, async: true
+
+  import SongOrbit.AccountsFixtures
+  import SongOrbit.AudioFixtures
+
+  alias SongOrbit.{Artwork, Library}
+  alias SongOrbit.Artwork.{Fix, Image, Pictures}
+  alias SongOrbit.Catalogue.Release
+  alias SongOrbit.Tagging.Revert
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    admin = scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    art = Path.join(dir, ".art")
+
+    albums = [
+      # A large folder image only: embedded shrunk, per format.
+      {"Cowboys", ".flac",
+       fn folder -> image!(Path.join(folder, "Cover.jpg"), "testsrc", 1200) end},
+      # Embedded only, marked "Other": re-marked, and written out exactly.
+      {"Shut Up", ".mp3",
+       fn _ -> {:embed, image!(Path.join(art, "shut.png"), "smptebars", 800), 0} end},
+      # The folder's cover and the files' disagree.
+      {"Mixed", ".flac",
+       fn folder ->
+         image!(Path.join(folder, "Cover.jpg"), "mandelbrot", 800)
+         {:embed, image!(Path.join(art, "mixed.png"), "smptebars", 900), 3}
+       end}
+    ]
+
+    for {album, ext, make} <- albums do
+      folder = Path.join(dir, album)
+
+      paths =
+        for n <- [1, 2] do
+          audio_file!(Path.join(folder, "#{n}#{ext}"),
+            tags: %{
+              "album" => album,
+              "album_artist" => "A",
+              "title" => "T#{n}",
+              "track" => "#{n}"
+            },
+            seconds: n / 10
+          )
+        end
+
+      with {:embed, image, type} <- make.(folder),
+           do: Enum.each(paths, &embed_picture!(&1, image, type))
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    drain()
+    %{editor: scope_fixture(:editor), dir: dir}
+  end
+
+  defp drain do
+    for queue <- [:scans, :inspect, :catalogue, :artwork, :tags, :catalogue, :artwork],
+        do: Oban.drain_queue(queue: queue)
+  end
+
+  defp release(title), do: Repo.get_by!(Release, title: title)
+  defp row(title), do: Enum.find(Artwork.list(), &(&1.release.title == title))
+  defp problems(title), do: (row(title) || %{problems: []}).problems
+
+  defp pictures(path) do
+    {:ok, pictures} = Pictures.of(path)
+    pictures
+  end
+
+  test "a folder image is embedded in every file, shrunk for its format", %{
+    editor: editor,
+    dir: dir
+  } do
+    cowboys = release("Cowboys")
+    {:ok, plan} = Fix.plan(editor, cowboys.id)
+    assert plan.folder == []
+    assert [%{fields: %{front_cover: {nil, "Front cover 1000×1000"}}}, _] = plan.files
+
+    {:ok, _change} = Fix.apply(editor, cowboys.id)
+    drain()
+
+    for n <- [1, 2] do
+      assert [%{"type" => 3, "mime" => "image/jpeg"}] =
+               pictures(Path.join([dir, "Cowboys", "#{n}.flac"]))
+    end
+
+    assert problems("Cowboys") == []
+    # The folder image is untouched.
+    assert %Image{width: 1200} =
+             Image.measure(File.read!(Path.join([dir, "Cowboys", "Cover.jpg"])))
+  end
+
+  test "a lone picture is re-marked as front and written out as it is, and undo puts it all back",
+       %{editor: editor, dir: dir} do
+    shut = release("Shut Up")
+    file = Path.join([dir, "Shut Up", "1.mp3"])
+    [before] = pictures(file)
+
+    {:ok, plan} = Fix.plan(editor, shut.id)
+    assert [%{"path" => cover, "from" => nil}] = plan.folder
+    assert Path.basename(cover) == "cover.png"
+
+    {:ok, change} = Fix.apply(editor, shut.id)
+    drain()
+
+    assert [%{"type" => 3, "sha256" => sha}] = pictures(file)
+    assert sha == before["sha256"]
+    assert Image.sha256(File.read!(cover)) == sha
+    assert problems("Shut Up") == []
+
+    {:ok, undo} = Revert.plan(editor, {:release, shut.id}, {:undo, change.id})
+    assert [%{"path" => ^cover, "to" => nil}] = undo.folder
+    {:ok, _} = Revert.create(editor, {:release, shut.id}, undo)
+    drain()
+
+    assert [%{"type" => 0}] = pictures(file)
+    refute File.exists?(cover)
+    assert %{problems: ["embedded_only", "not_front"]} = row("Shut Up")
+  end
+
+  test "when the art disagrees, the Editor picks; the old cover is kept for undo",
+       %{editor: editor, dir: dir} do
+    mixed = release("Mixed")
+    {:ok, plan} = Fix.plan(editor, mixed.id)
+    assert plan.needs_pick
+    assert {:error, :needs_pick} = Fix.apply(editor, mixed.id)
+
+    embedded = Enum.find(plan.choices, &(&1.where == ["embedded in 2"]))
+    {:ok, plan} = Fix.plan(editor, mixed.id, embedded.sha256)
+    old = Path.join([dir, "Mixed", "Cover.jpg"])
+    new = Path.join([dir, "Mixed", "Cover.png"])
+    assert [%{"path" => ^old, "to" => nil}, %{"path" => ^new, "from" => nil}] = plan.folder
+    assert plan.files == []
+
+    {:ok, change} = Fix.apply(editor, mixed.id, embedded.sha256)
+    drain()
+    refute File.exists?(old)
+    assert problems("Mixed") == []
+
+    {:ok, undo} = Revert.plan(editor, {:release, mixed.id}, {:undo, change.id})
+    {:ok, _} = Revert.create(editor, {:release, mixed.id}, undo)
+    drain()
+    assert File.exists?(old)
+    refute File.exists?(new)
+  end
+
+  test "a folder image changed after the preview is left alone", %{editor: editor} do
+    shut = release("Shut Up")
+    {:ok, plan} = Fix.plan(editor, shut.id)
+    [%{"path" => cover}] = plan.folder
+    {:ok, change} = Fix.apply(editor, shut.id)
+
+    # Another tool writes a cover in the meantime.
+    image!(cover, "mandelbrot", 500)
+    drain()
+
+    change = Repo.reload!(change)
+
+    assert [%{"status" => "failed", "error" => "It changed since the preview" <> _}] =
+             change.details["folder"]
+
+    assert %Image{width: 500} = Image.measure(File.read!(cover))
+  end
+
+  test "Viewers can't fix", %{} do
+    assert {:error, :unauthorized} = Fix.plan(scope_fixture(:viewer), release("Cowboys").id)
+  end
+end

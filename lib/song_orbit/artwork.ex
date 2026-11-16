@@ -64,6 +64,47 @@ defmodule SongOrbit.Artwork do
     end
   end
 
+  # How big an embedded cover may be, by audio format: a cover is a bigger
+  # share of a lossy file (decision 4).
+  @embed_sizes %{
+    "flac" => 1000,
+    "alac" => 1000,
+    "mp3" => 600,
+    "aac" => 600,
+    "vorbis" => 600,
+    "opus" => 600
+  }
+
+  @doc "The embedded cover size for each audio format: `%{codec => px}`."
+  def embed_sizes, do: Map.merge(@embed_sizes, Settings.get("artwork_embed_sizes", %{}))
+
+  @doc "The embedded cover size for files of `codec`."
+  def embed_size(codec), do: Map.get(embed_sizes(), codec, 600)
+
+  @doc "Sets the embedded cover sizes (`%{codec => px}`). Admins only."
+  def set_embed_sizes(%Scope{} = scope, sizes) do
+    with true <- Authorization.can?(scope, :manage_settings) || {:error, :unauthorized},
+         parsed when is_map(parsed) <- parse_sizes(sizes) do
+      Settings.put("artwork_embed_sizes", parsed)
+      broadcast()
+    else
+      {:error, _} = error -> error
+      _ -> {:error, :invalid}
+    end
+  end
+
+  defp parse_sizes(sizes) do
+    Enum.reduce_while(sizes, %{}, fn {codec, size}, acc ->
+      case Integer.parse(to_string(size)) do
+        {px, ""} when px in 100..10_000 and is_map_key(@embed_sizes, codec) ->
+          {:cont, Map.put(acc, codec, px)}
+
+        _ ->
+          {:halt, :invalid}
+      end
+    end)
+  end
+
   ## Checking
 
   @doc "At startup: checks every Release not yet checked."
@@ -247,8 +288,8 @@ defmodule SongOrbit.Artwork do
 
   defp images(folders), do: Enum.flat_map(folders, & &1.measured)
 
-  # Candidate folder images in priority order, in any letter case.
-  defp candidates(dir) do
+  @doc "The folder images in `dir` SongOrbit reads, in priority order, in any letter case."
+  def candidates(dir) do
     case File.ls(dir) do
       {:ok, names} ->
         names
