@@ -47,6 +47,10 @@ _Avoid_: Song, file
 **Compilation**:
 A Release whose Tracks are by different artists, such as a soundtrack or a various-artists collection. Without an album artist it is credited to Various Artists.
 
+**Uncatalogued Release**:
+A Release no catalogue will ever list: your own recording, a custom remaster, fan edit, needle drop or bootleg, such as *Cowboys from Hell (Custom Remaster)*. An Editor marks it, with its kind and where it came from; it may be a version of a real album, or of none. An official release that only looks like a bootleg, such as a band's own soundboard recording, is an ordinary Release.
+_Avoid_: Unofficial release (an own recording isn't unofficial), bootleg (one kind of it), unmatched release
+
 **Provenance**:
 Where a catalogue value came from: imported from embedded tags, supplied by a metadata provider, or edited by a User.
 _Avoid_: Source (alone)

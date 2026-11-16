@@ -216,7 +216,11 @@ defmodule SongOrbit.Discogs do
         from f in AudioFile,
           join: t in Track,
           on: f.track_id == t.id,
+          join: r in Release,
+          on: r.id == t.release_id,
           where: is_nil(f.missing_since) and fragment("?::text ILIKE '%discogs%'", f.tags),
+          # Uncatalogued Releases are never linked to an edition (#48).
+          where: is_nil(r.uncatalogued_kind),
           select: {t.release_id, f.tags}
       )
       |> Enum.group_by(&elem(&1, 0), &TagFields.discogs_release_id(elem(&1, 1)))

@@ -268,7 +268,8 @@ defmodule SongOrbit.Discogs.Checklist do
 
     * `sections` - `[{kind, entries}]` in `Item.kinds/0` order, then
       `nil` for items not sorted yet; each entry is `%{item, owned,
-      not_interested, sources, only}`, `owned` being the Releases that
+      uncatalogued, not_interested, sources, only}`, `uncatalogued` being
+      the Uncatalogued Releases of it (shown, not counted), `owned` the Releases that
       own it, `sources` the lists holding it, and `only` the one source
       holding it when both lists are there
     * `unmatched` - the Artist's Releases matching no item
@@ -410,11 +411,14 @@ defmodule SongOrbit.Discogs.Checklist do
 
     entries =
       for %{item: item} = m <- merged do
-        owned = Map.get(owners, key(item), [])
+        # An Uncatalogued Release of the album is shown, never counted (#48).
+        {uncatalogued, owned} =
+          owners |> Map.get(key(item), []) |> Enum.split_with(&(&1.uncatalogued_kind != nil))
 
         %{
           item: item,
           owned: owned,
+          uncatalogued: uncatalogued,
           sources: m.sources,
           only: if(both and length(m.sources) == 1, do: hd(m.sources)),
           not_interested: Enum.any?(m.keys, &MapSet.member?(skipped, &1)),
@@ -699,9 +703,10 @@ defmodule SongOrbit.Discogs.Checklist do
     end || by_key[{"release", link.external_id}]
   end
 
+  # Uncatalogued Releases with no album aren't on a checklist at all.
   defp unmatched(releases, owners) do
     unmatched = MapSet.new(Map.get(owners, nil, []), & &1.id)
-    Enum.filter(releases, &MapSet.member?(unmatched, &1.id))
+    Enum.filter(releases, &(MapSet.member?(unmatched, &1.id) and &1.uncatalogued_kind == nil))
   end
 
   defp not_interested(%Scope{user: user}) do
