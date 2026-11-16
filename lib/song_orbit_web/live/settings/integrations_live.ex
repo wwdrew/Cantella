@@ -1,8 +1,8 @@
 defmodule SongOrbitWeb.Settings.IntegrationsLive do
-  @moduledoc "How SongOrbit is connected to Discogs, live as requests go."
+  @moduledoc "How SongOrbit is connected to Discogs and MusicBrainz, live as requests go."
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.{Activity, Discogs, ExternalLink, Repo}
+  alias SongOrbit.{Activity, Discogs, ExternalLink, MusicBrainz, Repo}
   alias SongOrbitWeb.Format
 
   import Ecto.Query
@@ -13,6 +13,7 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
   def mount(_params, _session, socket) do
     if connected?(socket) do
       Discogs.subscribe()
+      MusicBrainz.subscribe()
       Activity.subscribe()
     end
 
@@ -21,6 +22,7 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
 
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -28,17 +30,21 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
     links =
       Repo.all(
         from l in ExternalLink,
-          where: l.source == "discogs" and l.status == :linked,
-          group_by: l.subject_type,
-          select: {l.subject_type, count()}
+          where: l.status == :linked,
+          group_by: [l.source, l.subject_type],
+          select: {{l.source, l.subject_type}, count()}
       )
       |> Map.new()
 
     assign(socket,
       status: Discogs.status(),
       queued: Discogs.queued(),
-      linked_artists: Map.get(links, "artist", 0),
-      linked_releases: Map.get(links, "release", 0)
+      linked_artists: Map.get(links, {"discogs", "artist"}, 0),
+      linked_releases: Map.get(links, {"discogs", "release"}, 0),
+      musicbrainz: MusicBrainz.status(),
+      musicbrainz_queued: MusicBrainz.queued(),
+      musicbrainz_artists: Map.get(links, {"musicbrainz", "artist"}, 0),
+      musicbrainz_releases: Map.get(links, {"musicbrainz", "release"}, 0)
     )
   end
 
@@ -48,7 +54,7 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.header>
         Integrations
-        <:subtitle>Where SongOrbit looks things up.</:subtitle>
+        <:subtitle>Where SongOrbit looks things up. Each works on its own.</:subtitle>
       </.header>
 
       <section id="discogs" class="space-y-2 rounded-box border border-base-300 p-4">
@@ -92,6 +98,42 @@ defmodule SongOrbitWeb.Settings.IntegrationsLive do
               "1 Release",
               "%{count} Releases",
               @linked_releases
+            )}
+          </dd>
+        </dl>
+      </section>
+
+      <section id="musicbrainz" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">MusicBrainz</h2>
+
+        <%= if @musicbrainz.configured do %>
+          <p id="musicbrainz-status" data-status="connected" class="text-sm">
+            <.icon name="hero-check-circle" class="size-4 text-success" /> On, contactable at
+            <span class="font-medium">{@musicbrainz.contact}</span>
+          </p>
+        <% else %>
+          <p id="musicbrainz-status" data-status="not-configured" class="text-sm">
+            Off: set <code class="font-mono">MUSICBRAINZ_CONTACT</code>
+            to an email address or URL MusicBrainz can reach you at, and restart SongOrbit.
+            No account or key is needed.
+          </p>
+        <% end %>
+
+        <dl :if={@musicbrainz.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="musicbrainz-last-answer">{Format.datetime(@musicbrainz.last_ok_at) || "Never"}</dd>
+          <dt :if={@musicbrainz.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@musicbrainz.failing_since} id="musicbrainz-failing" class="text-warning">
+            {Format.datetime(@musicbrainz.failing_since)} · trying again every minute
+          </dd>
+          <dt class="text-base-content/60">Queued requests</dt>
+          <dd id="musicbrainz-queued">{@musicbrainz_queued}</dd>
+          <dt class="text-base-content/60">Linked</dt>
+          <dd id="musicbrainz-linked">
+            {ngettext("1 Artist", "%{count} Artists", @musicbrainz_artists)}, {ngettext(
+              "1 Release",
+              "%{count} Releases",
+              @musicbrainz_releases
             )}
           </dd>
         </dl>

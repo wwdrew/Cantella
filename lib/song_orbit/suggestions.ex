@@ -19,7 +19,7 @@ defmodule SongOrbit.Suggestions do
   alias SongOrbit.{Authorization, Discogs, ExternalLink, Repo}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.{Release, ReleaseGroupChoice}
-  alias SongOrbit.Discogs.Editions
+  alias SongOrbit.Editions
   alias SongOrbit.Suggestions.KeptValue
 
   @fields [

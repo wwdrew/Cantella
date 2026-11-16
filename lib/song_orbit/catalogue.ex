@@ -101,6 +101,7 @@ defmodule SongOrbit.Catalogue do
     Grouping.regroup!()
     Artwork.refresh_pending()
     SongOrbit.Discogs.after_cataloguing()
+    SongOrbit.MusicBrainz.after_cataloguing()
     :ok
   end
 
@@ -792,6 +793,7 @@ defmodule SongOrbit.Catalogue do
     end
 
     SongOrbit.Discogs.remove_orphans!()
+    SongOrbit.MusicBrainz.remove_orphans!()
   end
 
   ## Reading

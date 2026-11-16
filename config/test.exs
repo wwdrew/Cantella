@@ -57,3 +57,8 @@ config :bcrypt_elixir, :log_rounds, 1
 config :song_orbit, :discogs,
   interval_ms: 0,
   req_options: [plug: {Req.Test, SongOrbit.Discogs.Client}, retry: false]
+
+# So do MusicBrainz answers.
+config :song_orbit, :musicbrainz,
+  interval_ms: 0,
+  req_options: [plug: {Req.Test, SongOrbit.MusicBrainz.Client}, retry: false]

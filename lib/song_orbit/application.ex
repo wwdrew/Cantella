@@ -18,6 +18,7 @@ defmodule SongOrbit.Application do
         {Phoenix.PubSub, name: SongOrbit.PubSub},
         SongOrbit.Media.Mutagen,
         SongOrbit.Discogs.Pacer,
+        SongOrbit.MusicBrainz.Pacer,
         {Oban, Application.fetch_env!(:song_orbit, Oban)}
       ] ++
         recovery(started_at) ++
@@ -48,6 +49,7 @@ defmodule SongOrbit.Application do
              SongOrbit.Library.report_storage_access()
              SongOrbit.Catalogue.resume()
              SongOrbit.Discogs.connect()
+             SongOrbit.MusicBrainz.connect()
            end},
           id: :recover_interrupted
         )

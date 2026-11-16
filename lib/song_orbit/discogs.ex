@@ -151,6 +151,9 @@ defmodule SongOrbit.Discogs do
     :ok
   end
 
+  @doc false
+  def queue_edition(release_id, title, asked), do: Editions.queue(release_id, title, asked)
+
   defp queue_sweep, do: queue(%{"task" => "sweep"}, "Discogs · look for new links")
 
   # Linking from tags goes before searches, so an Artist the tags link is
@@ -645,7 +648,7 @@ defmodule SongOrbit.Discogs do
 
   def url(%Candidate{discogs_id: id}), do: "https://www.discogs.com/artist/#{id}"
 
-  def url(%SongOrbit.Discogs.EditionCandidate{discogs_id: id}),
+  def url(%SongOrbit.Editions.Candidate{external_id: id}),
     do: "https://www.discogs.com/release/#{id}"
 
   @doc """
@@ -713,10 +716,14 @@ defmodule SongOrbit.Discogs do
     conflicts =
       if can_edit,
         do:
-          Repo.all(from l in ExternalLink, where: l.status == :conflict, order_by: l.inserted_at),
+          Repo.all(
+            from l in ExternalLink,
+              where: l.source == @source and l.status == :conflict,
+              order_by: l.inserted_at
+          ),
         else: []
 
-    editions = if can_edit, do: Editions.attention(), else: []
+    editions = if can_edit, do: SongOrbit.Editions.attention(@source), else: []
 
     %{
       candidates: %{count: length(waiting), examples: Enum.take(waiting, 3)},
