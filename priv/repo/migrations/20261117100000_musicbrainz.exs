@@ -16,12 +16,5 @@ defmodule SongOrbit.Repo.Migrations.Musicbrainz do
          )
 
     create unique_index(:edition_searches, [:release_id, :source])
-
-    # "Keep mine" covers a field for every source: `theirs` holds each
-    # source's value ("discogs=NO").
-    execute(
-      "UPDATE kept_values SET theirs = source || '=' || coalesce(theirs, ''), source = '*'",
-      "UPDATE kept_values SET source = split_part(theirs, '=', 1), theirs = substr(theirs, strpos(theirs, '=') + 1)"
-    )
   end
 end
