@@ -8,12 +8,19 @@ defmodule SongOrbit.Discogs.Collection do
 
   A collection or wantlist Discogs keeps private, or a username it doesn't
   know, reads as nothing, with the reason kept on the `Account`.
+
+  Each item is compared with the library on hard evidence only: the same
+  edition (a Release linked to exactly that Discogs release, directly or
+  through MusicBrainz), else the same album (a Release linked to, or
+  tagged with, its Master, or another edition in such a Release's Release
+  Group), else nothing. Titles never count, nor do Uncatalogued Releases.
   """
 
   import Ecto.Query
 
-  alias SongOrbit.{Authorization, Discogs, Repo}
+  alias SongOrbit.{Authorization, Discogs, ExternalLink, Repo}
   alias SongOrbit.Accounts.Scope
+  alias SongOrbit.Catalogue.Release
   alias SongOrbit.Discogs.{Account, CollectionItem}
 
   @lists ["collection", "wantlist"]
@@ -99,6 +106,165 @@ defmodule SongOrbit.Discogs.Collection do
       error -> error
     end
   end
+
+  ## Compared with the library
+
+  @statuses [:edition, :album, :none]
+
+  @doc """
+  A list's items, each with its status (`:edition`, `:album` or `:none`)
+  and the Releases behind it. The collection puts what isn't here first;
+  the wantlist puts what already is. Narrowed by `:status` and, in the
+  collection, `:folder`.
+  """
+  def items(%Scope{user: user}, list, filters \\ %{}) when list in @lists do
+    rows =
+      Repo.all(
+        from i in CollectionItem,
+          join: a in Account,
+          on: a.id == i.account_id,
+          where: a.user_id == ^user.id and i.list == ^list,
+          order_by: [i.artist, i.title, i.year, i.discogs_release_id]
+      )
+      |> compare()
+
+    order = if list == "collection", do: Enum.reverse(@statuses), else: @statuses
+
+    rows
+    |> Enum.filter(&(filters[:status] in [nil, &1.status]))
+    |> Enum.filter(&(filters[:folder] in [nil, ""] or filters[:folder] in &1.item.folders))
+    |> Enum.sort_by(&Enum.find_index(order, fn s -> s == &1.status end))
+  end
+
+  @doc "How many of a list's items have each status."
+  def counts(%Scope{} = scope, list) when list in @lists do
+    counts = scope |> items(list) |> Enum.frequencies_by(& &1.status)
+    Map.new(@statuses, &{&1, Map.get(counts, &1, 0)})
+  end
+
+  @doc "The folders the User's collection is in."
+  def folders(%Scope{user: user}) do
+    Repo.all(
+      from i in CollectionItem,
+        join: a in Account,
+        on: a.id == i.account_id,
+        where: a.user_id == ^user.id and i.list == "collection",
+        select: fragment("DISTINCT unnest(?)", i.folders)
+    )
+    |> Enum.sort()
+  end
+
+  @doc """
+  How an item's status reads. A download can't be ripped, so it reads as
+  the wantlist does.
+  """
+  def status_label(%CollectionItem{list: "collection", digital: false}, status) do
+    case status do
+      :edition -> "Ripped"
+      :album -> "You have another edition, not a rip of this one"
+      :none -> "Not ripped"
+    end
+  end
+
+  def status_label(%CollectionItem{list: "collection"}, status) do
+    case status do
+      :edition -> "In your library"
+      :album -> "You have another edition"
+      :none -> "Not in your library"
+    end
+  end
+
+  def status_label(%CollectionItem{list: "wantlist"}, status) do
+    case status do
+      :edition -> "You already have this edition"
+      :album -> "You have another edition"
+      :none -> "Not in your library"
+    end
+  end
+
+  defp compare(items) do
+    {editions, masters, groups} = evidence()
+
+    Enum.map(items, fn item ->
+      edition = Map.get(editions, item.discogs_release_id, [])
+
+      album =
+        if item.master_id do
+          by_master = Map.get(masters, item.master_id, [])
+
+          siblings =
+            for r <- by_master ++ edition,
+                r.release_group_id,
+                sibling <- Map.get(groups, r.release_group_id, []),
+                do: sibling
+
+          Enum.uniq_by(by_master ++ siblings, & &1.id)
+        else
+          []
+        end
+
+      cond do
+        edition != [] -> %{item: item, status: :edition, releases: edition}
+        album != [] -> %{item: item, status: :album, releases: album}
+        true -> %{item: item, status: :none, releases: []}
+      end
+    end)
+  end
+
+  # Releases by the Discogs release they're linked to (directly, or as the
+  # MusicBrainz release they're linked to says), by the Master their link
+  # or tags name, and by Release Group. Uncatalogued Releases never count.
+  defp evidence do
+    releases =
+      Repo.all(from r in Release, where: is_nil(r.uncatalogued_kind), order_by: r.title)
+      |> Map.new(&{&1.id, &1})
+
+    links =
+      Repo.all(
+        from l in ExternalLink,
+          where: l.subject_type == "release" and l.status == :linked,
+          where: l.source in ["discogs", "musicbrainz"]
+      )
+      |> Enum.filter(&Map.has_key?(releases, &1.subject_id))
+
+    by = fn pairs ->
+      pairs
+      |> Enum.reject(fn {key, _} -> key in [nil, "", "0"] end)
+      |> Enum.uniq()
+      |> Enum.group_by(&elem(&1, 0), &releases[elem(&1, 1)])
+    end
+
+    editions =
+      by.(
+        for l <- links do
+          case l.source do
+            "discogs" -> {l.external_id, l.subject_id}
+            "musicbrainz" -> {stringify(l.details["discogs_release_id"]), l.subject_id}
+          end
+        end
+      )
+
+    masters =
+      by.(
+        for(
+          l <- links,
+          l.source == "discogs",
+          master <- [l.details["master_id"], get_in(l.details, ["facts", "master_id"])],
+          do: {stringify(master), l.subject_id}
+        ) ++ for(r <- Map.values(releases), do: {r.discogs_master_id, r.id})
+      )
+
+    groups =
+      releases
+      |> Map.values()
+      |> Enum.filter(& &1.release_group_id)
+      |> Enum.group_by(& &1.release_group_id)
+
+    {editions, masters, groups}
+  end
+
+  defp stringify(nil), do: nil
+  defp stringify(value), do: to_string(value)
 
   ## Fetching
 
