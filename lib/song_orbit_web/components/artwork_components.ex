@@ -1,0 +1,178 @@
+defmodule SongOrbitWeb.ArtworkComponents do
+  @moduledoc "A Release's art as the Artwork finder sees it, for the Artwork page and Release pages."
+  use SongOrbitWeb, :html
+
+  alias SongOrbit.Artwork
+
+  @labels %{
+    "no_artwork" => "No artwork",
+    "folder_only" => "Folder only",
+    "embedded_only" => "Embedded only",
+    "missing_from_some" => "Missing from some tracks",
+    "disagrees" => "Art disagrees",
+    "not_front" => "Cover not marked as front",
+    "small" => "Small",
+    "kept" => "Kept"
+  }
+
+  @explanations %{
+    "no_artwork" => "No folder image, and no file embeds a cover.",
+    "folder_only" => "There's a folder image, but no file embeds a cover.",
+    "embedded_only" => "Files embed a cover, but there's no folder image.",
+    "missing_from_some" => "Some tracks or disc folders have no cover while others do.",
+    "disagrees" => "The folder image and the embedded covers show different pictures.",
+    "not_front" =>
+      "An embedded picture isn't marked as the front cover, so some players won't show it.",
+    "small" => "The largest copy of the cover is smaller than you'd like."
+  }
+
+  def label(rule), do: Map.fetch!(@labels, rule)
+  def explanation(rule), do: Map.get(@explanations, rule)
+
+  attr :id, :string, required: true
+  attr :row, :map, required: true, doc: "a row from Artwork.list/1"
+  attr :can_edit, :boolean, default: false
+  attr :title, :boolean, default: true, doc: "whether to name the Release"
+
+  def artwork_status(assigns) do
+    ~H"""
+    <div
+      id={@id}
+      class={[
+        "space-y-3 rounded-box border p-4",
+        if(@row.problems != [], do: "border-warning/50", else: "border-base-300")
+      ]}
+    >
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="space-y-1">
+          <.link
+            :if={@title}
+            navigate={~p"/releases/#{@row.release.id}"}
+            class="font-medium hover:underline"
+          >
+            {@row.release.title}
+            <span :if={@row.release.artist} class="font-normal text-base-content/60">
+              · {@row.release.artist.name}
+            </span>
+          </.link>
+          <p :if={!@title} class="font-medium">Artwork</p>
+          <ul class="flex flex-wrap gap-1">
+            <li
+              :for={rule <- @row.problems}
+              data-problem={rule}
+              title={explanation(rule)}
+              class="badge badge-warning badge-sm"
+            >
+              {label(rule)}
+            </li>
+            <li
+              :for={rule <- @row.warnings}
+              data-warning={rule}
+              title={explanation(rule)}
+              class="badge badge-ghost badge-sm"
+            >
+              {label(rule)} · {@row.check.largest}px
+            </li>
+            <li :if={@row.kept} class="badge badge-ghost badge-sm" data-kept>
+              Kept as it is
+            </li>
+          </ul>
+        </div>
+        <div :if={@can_edit} class="flex gap-2">
+          <button
+            :if={!@row.kept}
+            id={"#{@id}-keep"}
+            phx-click="artwork-keep"
+            phx-value-id={@row.release.id}
+            title="Your art is right as it is. Ask again only if it changes."
+            class="btn btn-xs btn-ghost"
+          >
+            Keep mine
+          </button>
+          <button
+            :if={@row.kept}
+            id={"#{@id}-unkeep"}
+            phx-click="artwork-unkeep"
+            phx-value-id={@row.release.id}
+            class="btn btn-xs btn-ghost"
+          >
+            Check it again
+          </button>
+        </div>
+      </div>
+
+      <div
+        :for={folder <- @row.check.folders}
+        class="flex flex-wrap items-start gap-4 text-xs"
+        data-folder={folder["dir"]}
+      >
+        <p :if={length(@row.check.folders) > 1} class="w-full font-mono text-base-content/60">
+          {folder["dir"]}
+        </p>
+        <.picture
+          :for={image <- folder["images"]}
+          image={image}
+          caption={image["name"]}
+        />
+        <.picture
+          :for={image <- folder["embedded"]}
+          image={image}
+          caption={embedded_caption(image, folder["tracks"])}
+        />
+        <p
+          :if={folder["images"] == [] and folder["embedded"] == []}
+          class="text-base-content/60"
+        >
+          No cover in this folder.
+        </p>
+        <p
+          :if={folder["bare"] > 0 and folder["embedded"] != []}
+          class="self-center text-base-content/60"
+        >
+          {ngettext("1 track has no cover", "%{count} tracks have no cover", folder["bare"])}
+        </p>
+      </div>
+    </div>
+    """
+  end
+
+  attr :image, :map, required: true
+  attr :caption, :string, required: true
+
+  defp picture(assigns) do
+    ~H"""
+    <figure class="w-24 space-y-1" data-sha={@image["sha256"]}>
+      <div class="aspect-square overflow-hidden rounded bg-base-300">
+        <img
+          src={~p"/artwork/#{@image["sha256"]}"}
+          alt={@caption}
+          loading="lazy"
+          class="size-full object-contain"
+        />
+      </div>
+      <figcaption class="leading-tight">
+        <span class="block truncate font-medium" title={@caption}>{@caption}</span>
+        <span :if={@image["width"]} class="text-base-content/60">
+          {@image["width"]}×{@image["height"]}
+        </span>
+      </figcaption>
+    </figure>
+    """
+  end
+
+  defp embedded_caption(image, tracks) do
+    marked = if image["unmarked"] > 0, do: ", not front", else: ""
+    "Embedded, #{image["count"]} of #{tracks}#{marked}"
+  end
+
+  @doc "Handles the Artwork events these components send, for any page."
+  def handle_artwork_event("artwork-keep", %{"id" => id}, scope),
+    do: result(Artwork.keep(scope, id), "Kept as it is.")
+
+  def handle_artwork_event("artwork-unkeep", %{"id" => id}, scope),
+    do: result(Artwork.unkeep(scope, id), "It'll be checked again.")
+
+  defp result(:ok, message), do: {:info, message}
+  defp result({:error, :unauthorized}, _), do: {:error, "You can't change artwork."}
+  defp result(_, _), do: {:error, "That didn't work. Try again."}
+end

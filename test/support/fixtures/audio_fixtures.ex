@@ -63,6 +63,53 @@ defmodule SongOrbit.AudioFixtures do
     path
   end
 
+  @doc """
+  Writes a test image: `pattern` is an ffmpeg lavfi source with a picture,
+  such as `"testsrc"`, `"smptebars"` or `"mandelbrot"`, so different
+  patterns look different. Its extension picks the format.
+  """
+  def image!(path, pattern, width, height \\ nil) do
+    File.mkdir_p!(Path.dirname(path))
+    source = "#{pattern}=s=#{width}x#{height || width}"
+    args = ~w(-nostdin -v error -y -f lavfi -i) ++ [source, "-frames:v", "1", path]
+    {_, 0} = System.cmd("ffmpeg", args, stderr_to_stdout: true)
+    path
+  end
+
+  @doc """
+  Embeds `image` in a FLAC or MP3 file as a picture of `type` (ID3 and
+  FLAC picture types: 3 is the front cover, 0 "Other"), as a tagger would.
+  """
+  def embed_picture!(path, image, type \\ 3) do
+    script = """
+    import sys, mutagen
+    from mutagen.flac import FLAC, Picture
+    from mutagen.id3 import APIC
+    path, image, kind = sys.argv[1], sys.argv[2], int(sys.argv[3])
+    data = open(image, "rb").read()
+    mime = "image/png" if image.endswith(".png") else "image/jpeg"
+    f = mutagen.File(path)
+    if isinstance(f, FLAC):
+        p = Picture()
+        p.type, p.mime, p.data = kind, mime, data
+        f.add_picture(p)
+    else:
+        if f.tags is None:
+            f.add_tags()
+        f.tags.add(APIC(encoding=3, mime=mime, type=kind, desc=str(len(f.tags.getall("APIC"))), data=data))
+    f.save()
+    """
+
+    python = Application.fetch_env!(:song_orbit, :python)
+
+    {_, 0} =
+      System.cmd(python, ["-I", "-c", script, path, image, to_string(type)],
+        stderr_to_stdout: true
+      )
+
+    path
+  end
+
   defp cover!(path) do
     cover = path <> ".cover.png"
 

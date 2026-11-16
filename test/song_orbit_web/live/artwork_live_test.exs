@@ -1,0 +1,105 @@
+defmodule SongOrbitWeb.ArtworkLiveTest do
+  use SongOrbitWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+  import SongOrbit.AccountsFixtures
+  import SongOrbit.AudioFixtures
+
+  alias SongOrbit.{Library, Repo}
+  alias SongOrbit.Catalogue.Release
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    admin = scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    for {album, image} <- [{"Cowboys", "testsrc"}, {"Spawn", nil}], n <- [1, 2] do
+      folder = Path.join(dir, album)
+
+      audio_file!(Path.join(folder, "#{n}.flac"),
+        tags: %{"album" => album, "album_artist" => "A", "title" => "T#{n}", "track" => "#{n}"},
+        seconds: n / 10
+      )
+
+      if image, do: image!(Path.join(folder, "Cover.jpg"), image, 600)
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+    Oban.drain_queue(queue: :artwork)
+    :ok
+  end
+
+  defp release(title), do: Repo.get_by!(Release, title: title)
+
+  describe "as an Editor" do
+    setup :log_in_editor
+
+    test "works through art problems from Needs attention", %{conn: conn} do
+      {:ok, overview, _html} = live(conn, ~p"/")
+      assert has_element?(overview, "#attention-artwork", "Cowboys, Spawn")
+
+      {:ok, page, _html} =
+        overview
+        |> element("#attention-artwork a")
+        |> render_click()
+        |> follow_redirect(conn, ~p"/releases/artwork")
+
+      cowboys = "#artwork-#{release("Cowboys").id}"
+      assert has_element?(page, "#{cowboys} [data-problem=folder_only]", "Folder only")
+      assert has_element?(page, "#{cowboys} [data-warning=small]", "600px")
+      assert has_element?(page, "#{cowboys} figure img[src^='/artwork/']")
+      assert has_element?(page, "#artwork-#{release("Spawn").id} [data-problem=no_artwork]")
+      # Only Admins change the Small threshold.
+      refute has_element?(page, "#artwork-min-size")
+
+      page |> element("#artwork-rule-no_artwork") |> render_click()
+      refute has_element?(page, cowboys)
+
+      page |> element("#artwork-#{release("Spawn").id}-keep") |> render_click()
+      assert has_element?(page, "#artwork-empty")
+
+      page |> element("#artwork-rule-kept") |> render_click()
+      page |> element("#artwork-#{release("Spawn").id}-unkeep") |> render_click()
+      assert has_element?(page, "#artwork-empty")
+    end
+
+    test "a Release page shows its art status", %{conn: conn} do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release("Cowboys").id}")
+      assert has_element?(page, "#release-artwork [data-problem=folder_only]")
+      assert has_element?(page, "#release-artwork figcaption", "Cover.jpg")
+
+      page |> element("#release-artwork-keep") |> render_click()
+      assert has_element?(page, "#release-artwork [data-kept]")
+    end
+  end
+
+  describe "as an Admin" do
+    setup :log_in_admin
+
+    test "sets what Small means", %{conn: conn} do
+      {:ok, page, _html} = live(conn, ~p"/releases/artwork")
+      page |> form("#artwork-min-size", min_size: "500") |> render_submit()
+      refute has_element?(page, "[data-warning=small]")
+    end
+  end
+
+  describe "as a Viewer" do
+    setup :log_in_viewer
+
+    test "can't open the page or Keep mine", %{conn: conn} do
+      assert {:error, {:redirect, _}} = live(conn, ~p"/releases/artwork")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release("Cowboys").id}")
+      assert has_element?(page, "#release-artwork [data-problem=folder_only]")
+      refute has_element?(page, "#release-artwork-keep")
+    end
+  end
+end

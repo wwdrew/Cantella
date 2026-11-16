@@ -18,6 +18,7 @@ defmodule SongOrbitWeb.OverviewLive do
       SongOrbit.Discogs.subscribe()
       SongOrbit.MusicBrainz.subscribe()
       SongOrbit.AcoustID.subscribe()
+      SongOrbit.Artwork.subscribe()
       SongOrbit.Catalogue.Grouping.subscribe()
     end
 
@@ -31,6 +32,7 @@ defmodule SongOrbitWeb.OverviewLive do
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:artwork, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(_progress, socket), do: {:noreply, socket}
 
@@ -53,6 +55,7 @@ defmodule SongOrbitWeb.OverviewLive do
         musicbrainz: SongOrbit.MusicBrainz.attention(scope),
         acoustid: SongOrbit.AcoustID.attention(scope),
         suggestions: SongOrbit.Suggestions.attention(scope),
+        artwork: SongOrbit.Artwork.attention(scope),
         grouping:
           if(Authorization.can?(scope, :edit_library),
             do: SongOrbit.Catalogue.Grouping.disagreements(),
@@ -70,7 +73,8 @@ defmodule SongOrbitWeb.OverviewLive do
         latest_scans: [],
         scan_problems: 0,
         grouping: [],
-        suggestions: %{values: [], grouping: []}
+        suggestions: %{values: [], grouping: []},
+        artwork: %{count: 0, examples: []}
       )
     end
   end
@@ -236,6 +240,15 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Suggested values"
               detail={suggestions_detail(@suggestions)}
               navigate={~p"/releases/suggestions"}
+            />
+            <.attention
+              :if={@artwork.count > 0}
+              id="attention-artwork"
+              icon="hero-photo"
+              count={@artwork.count}
+              title="Artwork problems"
+              detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
+              navigate={~p"/releases/artwork"}
             />
             <.attention
               :if={@discogs.conflicts.count > 0}
@@ -539,7 +552,7 @@ defmodule SongOrbitWeb.OverviewLive do
       length(assigns.grouping) + length(assigns.suggestions.values) +
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
-      if(assigns.acoustid.failing, do: 1, else: 0)
+      if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do
