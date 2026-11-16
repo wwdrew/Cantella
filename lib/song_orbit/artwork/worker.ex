@@ -7,5 +7,12 @@ defmodule SongOrbit.Artwork.Worker do
     unique: [states: [:available, :scheduled, :retryable]]
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: args}), do: SongOrbit.Artwork.perform(args)
+  def perform(%Oban.Job{args: args}) do
+    case SongOrbit.Artwork.perform(args) do
+      # A source not answering: try again later.
+      {:error, :unavailable} -> {:snooze, 300}
+      {:error, :refused} -> {:snooze, 300}
+      _done -> :ok
+    end
+  end
 end

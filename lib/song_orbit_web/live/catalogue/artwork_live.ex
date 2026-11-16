@@ -11,7 +11,7 @@ defmodule SongOrbitWeb.Catalogue.ArtworkLive do
 
   on_mount {SongOrbitWeb.UserAuth, {:require, :edit_library}}
 
-  @rules Artwork.problems() ++ ["small", "kept"]
+  @rules Artwork.problems() ++ ["small", "different_from_edition", "kept"]
 
   @impl true
   def mount(_params, _session, socket) do
