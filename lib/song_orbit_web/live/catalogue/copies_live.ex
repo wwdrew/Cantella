@@ -30,7 +30,12 @@ defmodule SongOrbitWeb.Catalogue.CopiesLive do
 
   defp load(socket) do
     by_state = Upkeep.copies() |> Enum.group_by(& &1.state)
-    assign(socket, by_state: by_state, current: length(Map.get(by_state, :current, [])))
+
+    assign(socket,
+      by_state: by_state,
+      current: length(Map.get(by_state, :current, [])),
+      replaygain: SongOrbit.ReplayGain.copies_needing()
+    )
   end
 
   @impl true
@@ -41,6 +46,21 @@ defmodule SongOrbitWeb.Catalogue.CopiesLive do
     {:noreply,
      socket
      |> put_flash(:info, "Bringing #{plural(ids)} up to date; see Tag History.")
+     |> load()}
+  end
+
+  def handle_event("replaygain", params, socket) do
+    ids =
+      case params do
+        %{"release" => id} -> [id]
+        _ -> socket.assigns.replaygain |> Enum.map(& &1.release_id) |> Enum.uniq()
+      end
+
+    :ok = SongOrbit.ReplayGain.write(socket.assigns.current_scope, ids, only: :copies)
+
+    {:noreply,
+     socket
+     |> put_flash(:info, "Writing ReplayGain to the Copies; see Tag History.")
      |> load()}
   end
 
@@ -83,12 +103,57 @@ defmodule SongOrbitWeb.Catalogue.CopiesLive do
       </.header>
 
       <p
-        :if={Enum.all?(@sections, fn {s, _, _} -> Map.get(@by_state, s, []) == [] end)}
+        :if={
+          @replaygain == [] and
+            Enum.all?(@sections, fn {s, _, _} -> Map.get(@by_state, s, []) == [] end)
+        }
         id="copies-fine"
         class="text-sm text-base-content/60"
       >
         Every Copy is up to date.
       </p>
+
+      <section :if={@replaygain != []} id="copies-replaygain" class="mt-6 space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-semibold">ReplayGain missing or out of date</h2>
+          <span class="tabular-nums text-sm text-base-content/60">{length(@replaygain)}</span>
+          <button
+            :if={@can_edit}
+            id="copies-replaygain-all"
+            phx-click="replaygain"
+            class="btn btn-xs btn-primary ml-auto"
+          >
+            Write ReplayGain
+          </button>
+        </div>
+        <p class="text-sm text-base-content/60">
+          Copies made before ReplayGain was measured, or whose own ReplayGain differs from what was
+          measured on them. Writing is a Tag Change you can undo.
+        </p>
+        <ul class="divide-y divide-base-300 text-sm">
+          <li
+            :for={set <- @replaygain}
+            id={"copies-replaygain-#{set.id}"}
+            class="flex flex-wrap items-baseline gap-2 py-2"
+          >
+            <.link navigate={~p"/releases/#{set.release_id}"} class="hover:underline">
+              {set.release.title}
+            </.link>
+            <span class="text-xs text-base-content/60">in {set.storage_root.name}</span>
+            <span class="text-xs">
+              {SongOrbitWeb.ReplayGainComponents.status_text(set.status)}
+            </span>
+            <button
+              :if={@can_edit}
+              phx-click="replaygain"
+              phx-value-release={set.release_id}
+              class="link ml-auto text-xs"
+            >
+              Write
+            </button>
+          </li>
+        </ul>
+      </section>
 
       <section
         :for={{state, title, explanation} <- @sections}

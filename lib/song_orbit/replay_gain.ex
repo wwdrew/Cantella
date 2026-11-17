@@ -154,11 +154,17 @@ defmodule SongOrbit.ReplayGain do
   """
   def refresh_status(release_id) do
     now = DateTime.utc_now(:second)
-    compared = Map.new(compared(release_id), &{&1.set.id, &1.status})
+
+    compared_list = compared(release_id)
+    copies = Map.new(compared_list, &{&1.set.id, &1.copies})
+    compared = Map.new(compared_list, &{&1.set.id, &1.status})
 
     for set <- Repo.all(from s in Set, where: s.release_id == ^release_id) do
       status = if compared[set.id] in [:missing, :outdated, :current], do: compared[set.id]
-      set |> Ecto.Changeset.change(status: status, status_at: now) |> Repo.update!()
+
+      set
+      |> Ecto.Changeset.change(status: status, status_at: now, copies: copies[set.id] || false)
+      |> Repo.update!()
     end
 
     broadcast()
@@ -260,6 +266,7 @@ defmodule SongOrbit.ReplayGain do
     end
 
     refresh_status(release_id)
+    write_new_copies(release_id)
   end
 
   defp ffmpeg do
@@ -331,7 +338,10 @@ defmodule SongOrbit.ReplayGain do
       abs(tags.album_gain - gain(set.album_lufs)) > @tolerance
   end
 
-  @doc "A Release's sets beside their files' tags (originals only; Copies come with #37's upkeep)."
+  @doc """
+  A Release's sets beside their files' tags, each with `copies`: whether
+  it's made of Copies SongOrbit converted, which Update Copies looks after.
+  """
   def compared(release_id) do
     copies = copy_ids()
 
@@ -343,12 +353,13 @@ defmodule SongOrbit.ReplayGain do
           where: t.release_id == ^release_id and is_nil(f.missing_since),
           preload: :storage_root
       )
-      |> Enum.reject(&MapSet.member?(copies, &1.id))
 
     for set <- for_release(release_id),
         here = Enum.filter(files, &Map.has_key?(set.files, &1.id)),
         here != [] do
-      compare(set, here)
+      set
+      |> compare(here)
+      |> Map.put(:copies, Enum.all?(here, &MapSet.member?(copies, &1.id)))
     end
   end
 
@@ -365,7 +376,7 @@ defmodule SongOrbit.ReplayGain do
   def needing do
     Repo.all(
       from s in Set,
-        where: s.status in [:missing, :outdated],
+        where: s.status in [:missing, :outdated] and not s.copies,
         preload: [release: :artist]
     )
     |> Enum.group_by(& &1.release, & &1.status)
@@ -386,32 +397,104 @@ defmodule SongOrbit.ReplayGain do
   @doc """
   Writes the measured ReplayGain to these Releases' files whose tags are
   missing or out of date, as one Tag Change per Release, which can be
-  undone like any other.
+  undone like any other. `only: :copies` writes only Copies' sets (Update
+  Copies); `only: :originals` everything else.
   """
-  def write(%Scope{} = scope, release_ids) do
+  def write(%Scope{} = scope, release_ids, opts \\ []) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       for id <- release_ids,
           release = Repo.get(SongOrbit.Catalogue.Release, id),
           entries =
             for(
-              %{status: status, set: set, files: rows} <- compared(id),
+              %{status: status, set: set, files: rows, copies: copies} <- compared(id),
               status in [:missing, :outdated],
+              opts[:only] != :copies or copies,
+              opts[:only] != :originals or not copies,
               row <- rows,
               entry = entry(row, set),
               do: entry
             ),
           entries != [] do
-        {:ok, _} =
-          Tagging.record_change(scope, Tagging.split_writable(entries),
-            kind: :replaygain,
-            summary: "#{release.title}: ReplayGain",
-            release_id: release.id,
-            label: release.title
-          )
+        record(scope, release, entries, "#{release.title}: ReplayGain")
       end
 
       :ok
     end
+  end
+
+  defp record(scope, release, entries, summary) do
+    {:ok, _} =
+      Tagging.record_change(scope, Tagging.split_writable(entries),
+        kind: :replaygain,
+        summary: summary,
+        release_id: release.id,
+        label: release.title
+      )
+  end
+
+  @doc "Releases whose Copies' ReplayGain is missing or out of date (for Update Copies)."
+  def copies_needing do
+    Repo.all(
+      from s in Set,
+        where: s.status in [:missing, :outdated] and s.copies,
+        preload: [:storage_root, release: :artist]
+    )
+    |> Enum.sort_by(&{&1.release.title, &1.storage_root.name})
+  end
+
+  # Copies made since #97, once all their Conversion's Copies are
+  # scanned and measured, get their own ReplayGain as part of it: one Tag
+  # Change by whoever approved the Conversion.
+  defp write_new_copies(release_id) do
+    alias SongOrbit.Conversion.{CopyFile, Run}
+
+    pending =
+      Repo.all(
+        from c in CopyFile,
+          join: r in Run,
+          on: r.id == c.conversion_id,
+          where: r.release_id == ^release_id and c.replaygain_pending and c.status == :done,
+          preload: [conversion: :user]
+      )
+
+    compared = compared(release_id)
+
+    for {run, copies} <- Enum.group_by(pending, & &1.conversion),
+        ready?(run, compared) do
+      ids = MapSet.new(copies, & &1.audio_file_id)
+
+      entries =
+        for %{set: set, files: rows} <- compared,
+            row <- rows,
+            MapSet.member?(ids, row.file.id),
+            entry = entry(row, set),
+            do: entry
+
+      release = Repo.get(SongOrbit.Catalogue.Release, release_id)
+
+      if (entries != [] and run.user) && release do
+        scope = SongOrbit.Accounts.Scope.for_user(run.user)
+        record(scope, release, entries, "#{release.title}: ReplayGain for new Copies")
+      end
+
+      Repo.update_all(
+        from(c in CopyFile, where: c.id in ^Enum.map(copies, & &1.id)),
+        set: [replaygain_pending: false]
+      )
+    end
+
+    :ok
+  end
+
+  # Every Copy of the Conversion made, scanned and in a measured set.
+  defp ready?(run, compared) do
+    alias SongOrbit.Conversion.CopyFile
+
+    copies = Repo.all(from c in CopyFile, where: c.conversion_id == ^run.id)
+    measured = for %{set: set} <- compared, id <- Map.keys(set.files), into: MapSet.new(), do: id
+
+    Enum.all?(copies, &(&1.status in [:done, :failed, :cancelled])) and
+      Enum.all?(copies, &(&1.status != :done or MapSet.member?(measured, &1.audio_file_id)))
   end
 
   # What to write to one file; nil when its tags already say it.
