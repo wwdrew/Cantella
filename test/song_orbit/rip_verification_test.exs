@@ -98,8 +98,90 @@ defmodule SongOrbit.RipVerificationTest do
       admin: admin,
       root: root,
       folder: folder,
+      pcms: pcms,
       release: Repo.get_by!(Release, title: "Blackjazz")
     }
+  end
+
+  test "AccurateRip and CTDB: accurate where other rips agree, and where none does",
+       %{release: release, pcms: pcms} do
+    disc = pcms |> Enum.map(&div(byte_size(&1), 4)) |> Enum.sum()
+
+    sums =
+      for {pcm, n} <- Enum.with_index(pcms, 1) do
+        Checksums.new(div(byte_size(pcm), 4), n == 1, n == 3, disc)
+        |> Checksums.update(pcm)
+        |> Checksums.finish()
+      end
+
+    # Everyone else's track 3 differs from this one.
+    ar =
+      for {s, n} <- Enum.with_index(sums, 1),
+          do: if(n == 3, do: 0xBAD, else: String.to_integer(s["ar_v2"], 16))
+
+    ctdb =
+      for {s, n} <- Enum.with_index(sums, 1), do: if(n == 3, do: "0BADBAD0", else: s["ctdb_crc"])
+
+    Req.Test.stub(SongOrbit.RipLogs.Databases, fn conn ->
+      case conn.host do
+        "www.accuraterip.com" ->
+          body =
+            <<3, 0::32, 0::32, 0::32>> <>
+              for(crc <- ar, into: <<>>, do: <<87, crc::little-32, 0::32>>)
+
+          Plug.Conn.send_resp(conn, 200, body)
+
+        "db.cuetools.net" ->
+          Plug.Conn.send_resp(
+            conn,
+            200,
+            ~s(<ctdb><entry confidence="112" stride="5880" trackcrcs="#{Enum.join(ctdb, " ")}" /></ctdb>)
+          )
+      end
+    end)
+
+    :ok = RipLogs.check(release.id)
+    Oban.drain_queue(queue: :rip_verify)
+    assert %{failure: 0} = Oban.drain_queue(queue: :rip_logs)
+
+    [log] = RipLogs.for_release(release.id)
+    verdicts = RipLogs.verifications(release.id)
+    lookups = RipLogs.lookups(release.id)
+
+    results =
+      for track <- log.tracks do
+        RipLogs.accuracy(log, track, verdicts[hd(track["audio_file_ids"])], lookups)
+      end
+
+    assert [
+             %{verdict: :accurate, accuraterip: 87, ctdb: 112},
+             %{verdict: :accurate, accuraterip: 87, ctdb: 112},
+             %{verdict: :disagrees, accuraterip: :disagrees, ctdb: :disagrees}
+           ] = results
+
+    assert %{disagreements: 1} = RipLogs.attention()
+    assert [{%Release{title: "Blackjazz"}, [v]}] = RipLogs.disagreements()
+    assert v.audio_file_id == file(3).id
+
+    # Answered recently: not asked again.
+    Req.Test.stub(SongOrbit.RipLogs.Databases, fn _ -> flunk("asked again") end)
+    :ok = RipLogs.perform(%{"task" => "lookup", "release_id" => release.id})
+  end
+
+  test "a database switched off isn't asked", %{admin: admin, release: release} do
+    :ok = RipLogs.set_database(admin, "accuraterip", false)
+
+    Req.Test.stub(SongOrbit.RipLogs.Databases, fn conn ->
+      assert conn.host == "db.cuetools.net"
+      Plug.Conn.send_resp(conn, 200, "<ctdb></ctdb>")
+    end)
+
+    :ok = RipLogs.check(release.id)
+    Oban.drain_queue(queue: :rip_verify)
+    Oban.drain_queue(queue: :rip_logs)
+
+    assert [%{accuraterip: %{"status" => "off"}, ctdb: %{"status" => "not_found"}}] =
+             Map.values(RipLogs.lookups(release.id))
   end
 
   defp file(n),

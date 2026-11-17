@@ -58,8 +58,11 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     |> assign(:versions, versions)
     |> assign(:track, Catalogue.track_for(file))
     |> assign(:copy_of, SongOrbit.Conversion.Upkeep.copy_of(file.id))
-    |> assign(:rip, SongOrbit.RipLogs.verification(file.id))
+    |> assign_rip(SongOrbit.RipLogs.verification(file.id))
   end
+
+  defp assign_rip(socket, rip),
+    do: assign(socket, rip: rip, rip_accuracy: rip && SongOrbit.RipLogs.file_accuracy(rip))
 
   defp copy_state(:tags), do: "Out of date: its original's tags or cover changed since."
   defp copy_state(:audio), do: "Out of date: its original's audio changed since."
@@ -134,6 +137,9 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
         Checked {Format.datetime(@rip.checked_at)}.
         <span :if={@rip.verdict == :mismatch}>
           Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
+        </span>
+        <span :if={@rip_accuracy} id="file-rip-accuracy" data-accuracy={@rip_accuracy.verdict}>
+          Other rips: {SongOrbitWeb.RipComponents.accuracy_label(@rip_accuracy)}.
         </span>
       </p>
 

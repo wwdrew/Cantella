@@ -20,8 +20,11 @@ defmodule SongOrbit.RipLogs do
   alias SongOrbit.Media.FFprobe
 
   alias SongOrbit.RipLogs.{
+    Accuracy,
     Check,
+    Databases,
     Log,
+    Lookup,
     Parser,
     Placement,
     Verification,
@@ -83,6 +86,21 @@ defmodule SongOrbit.RipLogs do
     end
   end
 
+  @databases ~w(accuraterip ctdb)
+
+  @doc "Whether AccurateRip or CTDB is asked (both are, unless an Admin switches one off)."
+  def database_on?(database) when database in @databases,
+    do: Settings.get("rip_#{database}", true) != false
+
+  @doc "Switches asking AccurateRip or CTDB on or off."
+  def set_database(%Scope{} = scope, database, on)
+      when database in @databases and is_boolean(on) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      Settings.put("rip_#{database}", on)
+      :ok
+    end
+  end
+
   defp ok({:error, _} = error), do: error
   defp ok(_), do: :ok
 
@@ -134,13 +152,28 @@ defmodule SongOrbit.RipLogs do
   @doc false
   def verify(release_id, opts) do
     :ok = Verifier.verify_release(release_id, opts)
+    queue_lookup(release_id)
     broadcast()
+    :ok
+  end
+
+  @doc "Asks AccurateRip and CTDB about a Release's discs soon, if their answers are due."
+  def queue_lookup(release_id) do
+    if Enum.any?(@databases, &database_on?/1) do
+      Oban.insert(
+        Worker.new(%{"task" => "lookup", "release_id" => release_id},
+          meta: %{label: "Rip databases"}
+        )
+      )
+    end
+
     :ok
   end
 
   @doc false
   def perform(%{"task" => "sweep"}), do: sweep()
   def perform(%{"task" => "audit"}), do: audit()
+  def perform(%{"task" => "lookup", "release_id" => id}), do: lookup(id)
   def perform(%{"task" => "check", "release_id" => id}), do: check(id)
 
   # Releases whose logs or lossless files changed since they were read.
@@ -205,6 +238,136 @@ defmodule SongOrbit.RipLogs do
           :count
         )
     }
+  end
+
+  ## AccurateRip and CTDB (#22, slice 4)
+
+  @doc "A placed log's disc as the databases know it, or nil without a table of contents."
+  def lookup_key(%Log{toc: [_ | _] = toc, audio_tracks: count}),
+    do: toc |> Databases.ctdb_toc(count) |> Enum.join(":")
+
+  def lookup_key(_log), do: nil
+
+  # Each of the Release's discs asked about, unless answered recently:
+  # within the audit's interval, or a day for a database that didn't
+  # answer.
+  defp lookup(release_id) do
+    logs =
+      Repo.all(from l in Log, where: l.release_id == ^release_id and not is_nil(l.disc_number))
+      |> Enum.filter(&lookup_key/1)
+      |> Enum.uniq_by(&lookup_key/1)
+
+    for log <- logs, key = lookup_key(log), due_lookup?(Repo.get(Lookup, key)) do
+      now = DateTime.utc_now(:second)
+
+      Repo.insert_all(
+        Lookup,
+        [
+          %{
+            toc: key,
+            accuraterip:
+              ask("accuraterip", "submissions", fn ->
+                Databases.accuraterip(log.toc, log.audio_tracks)
+              end),
+            ctdb: ask("ctdb", "entries", fn -> Databases.ctdb(log.toc, log.audio_tracks) end),
+            fetched_at: now,
+            inserted_at: now,
+            updated_at: now
+          }
+        ],
+        on_conflict: {:replace, [:accuraterip, :ctdb, :fetched_at, :updated_at]},
+        conflict_target: :toc
+      )
+    end
+
+    broadcast()
+    :ok
+  end
+
+  defp due_lookup?(nil), do: true
+
+  defp due_lookup?(%Lookup{} = lookup) do
+    age = DateTime.diff(DateTime.utc_now(), lookup.fetched_at, :day)
+    days = if audit_days() == 0, do: @default_audit_days, else: audit_days()
+    answers = %{"accuraterip" => lookup.accuraterip, "ctdb" => lookup.ctdb}
+
+    age >= days or
+      Enum.any?(answers, fn {_, a} -> a["status"] == "unavailable" and age >= 1 end) or
+      Enum.any?(answers, fn {db, a} -> a["status"] == "off" and database_on?(db) end)
+  end
+
+  defp ask(database, key, fun) do
+    if database_on?(database) do
+      case fun.() do
+        {:ok, found} -> %{"status" => "found", key => found}
+        {:error, :not_found} -> %{"status" => "not_found"}
+        {:error, _} -> %{"status" => "unavailable"}
+      end
+    else
+      %{"status" => "off"}
+    end
+  end
+
+  @doc "What AccurateRip and CTDB said of a Release's discs, by lookup key."
+  def lookups(release_id) do
+    keys = release_id |> for_release() |> Enum.map(&lookup_key/1) |> Enum.reject(&is_nil/1)
+    Repo.all(from l in Lookup, where: l.toc in ^keys) |> Map.new(&{&1.toc, &1})
+  end
+
+  @doc """
+  Whether other rips agree with one file a log describes: `Accuracy`'s
+  answer for its track, or nil when there's nothing to go on.
+  """
+  def accuracy(%Log{} = log, track, %Verification{} = verification, lookups) do
+    case lookups[lookup_key(log)] do
+      nil -> nil
+      lookup -> Accuracy.track(verification.computed, track["position"], log.audio_tracks, lookup)
+    end
+  end
+
+  def accuracy(_log, _track, _verification, _lookups), do: nil
+
+  @doc "What other rips say of one file, from its verdict's log, or nil."
+  def file_accuracy(%Verification{rip_log: %Log{} = log} = verification) do
+    track = Enum.find(log.tracks, &(verification.audio_file_id in (&1["audio_file_ids"] || [])))
+
+    with key when is_binary(key) <- lookup_key(log),
+         %Lookup{} = lookup <- Repo.get(Lookup, key),
+         %{} = track do
+      accuracy(log, track, verification, %{key => lookup})
+    else
+      _ -> nil
+    end
+  end
+
+  def file_accuracy(_verification), do: nil
+
+  @doc "Files whose disc the databases know, but whose audio no one else's rip agrees with."
+  def disagreements do
+    logs = Repo.all(from l in Log, where: not is_nil(l.disc_number), preload: [release: :artist])
+    keys = logs |> Enum.map(&lookup_key/1) |> Enum.reject(&is_nil/1) |> Enum.uniq()
+    lookups = Repo.all(from l in Lookup, where: l.toc in ^keys) |> Map.new(&{&1.toc, &1})
+    ids = for log <- logs, t <- log.tracks, id <- t["audio_file_ids"] || [], do: id
+
+    verifications =
+      Repo.all(
+        from v in Verification,
+          join: f in assoc(v, :audio_file),
+          where: v.audio_file_id in ^ids and is_nil(f.missing_since),
+          preload: [audio_file: :storage_root]
+      )
+      |> Map.new(&{&1.audio_file_id, &1})
+
+    for log <- logs,
+        track <- log.tracks,
+        id <- track["audio_file_ids"] || [],
+        v = verifications[id],
+        %{verdict: :disagrees} <- [accuracy(log, track, v, lookups)],
+        uniq: true do
+      {log.release, v}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.sort_by(fn {release, _} -> {release.artist && release.artist.name, release.title} end)
   end
 
   # Present lossless files with their Track's place, by Release.
@@ -437,12 +600,15 @@ defmodule SongOrbit.RipLogs do
   def attention do
     rows = with_problems()
     mismatches = mismatches()
+    disagreements = disagreements()
 
     %{
       count: length(rows),
       examples: rows |> Enum.take(3) |> Enum.map(&elem(&1, 0)),
       mismatches: mismatches |> Enum.map(&length(elem(&1, 1))) |> Enum.sum(),
-      mismatch_examples: mismatches |> Enum.take(3) |> Enum.map(&elem(&1, 0))
+      mismatch_examples: mismatches |> Enum.take(3) |> Enum.map(&elem(&1, 0)),
+      disagreements: disagreements |> Enum.map(&length(elem(&1, 1))) |> Enum.sum(),
+      disagreement_examples: disagreements |> Enum.take(3) |> Enum.map(&elem(&1, 0))
     }
   end
 end

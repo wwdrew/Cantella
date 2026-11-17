@@ -231,7 +231,8 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
 
     assign(socket,
       rip_logs: SongOrbit.RipLogs.for_release(id),
-      rip_verifications: SongOrbit.RipLogs.verifications(id)
+      rip_verifications: SongOrbit.RipLogs.verifications(id),
+      rip_lookups: SongOrbit.RipLogs.lookups(id)
     )
   end
 
@@ -626,6 +627,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
         :if={@rip_logs != []}
         logs={@rip_logs}
         verifications={@rip_verifications}
+        lookups={@rip_lookups}
         can_edit={Authorization.can?(@current_scope, :edit_library)}
       />
     </Layouts.app>

@@ -83,6 +83,18 @@ defmodule SongOrbitWeb.Settings.RipsLiveTest do
       assert RipLogs.concurrency() == 1
     end
 
+    test "switches AccurateRip and CTDB off and on", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/rips")
+      assert RipLogs.database_on?("ctdb")
+
+      view |> element("#rips-database-ctdb") |> render_click()
+      refute RipLogs.database_on?("ctdb")
+      assert RipLogs.database_on?("accuraterip")
+
+      view |> element("#rips-database-ctdb") |> render_click()
+      assert RipLogs.database_on?("ctdb")
+    end
+
     test "checks everything now", %{conn: conn, releases: [blackjazz, cowboys]} do
       {:ok, view, _html} = live(conn, ~p"/settings/rips")
       view |> element("#rips-audit-now") |> render_click()

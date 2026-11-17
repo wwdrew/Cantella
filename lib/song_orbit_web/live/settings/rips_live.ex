@@ -21,7 +21,9 @@ defmodule SongOrbitWeb.Settings.RipsLive do
       audit_days: RipLogs.audit_days(),
       concurrency: RipLogs.concurrency(),
       cores: System.schedulers_online(),
-      status: RipLogs.audit_status()
+      status: RipLogs.audit_status(),
+      accuraterip: RipLogs.database_on?("accuraterip"),
+      ctdb: RipLogs.database_on?("ctdb")
     )
   end
 
@@ -32,6 +34,12 @@ defmodule SongOrbitWeb.Settings.RipsLive do
 
   def handle_event("concurrency", %{"n" => n}, socket) do
     save(socket, RipLogs.set_concurrency(socket.assigns.current_scope, number(n)), "1 to 32")
+  end
+
+  def handle_event("database", %{"database" => database} = params, socket) do
+    on = params["on"] == "true"
+    :ok = RipLogs.set_database(socket.assigns.current_scope, database, on)
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
   def handle_event("audit-now", _params, socket) do
@@ -105,6 +113,30 @@ defmodule SongOrbitWeb.Settings.RipsLive do
         >
           Check everything now
         </button>
+      </section>
+
+      <section id="rips-databases" class="mt-8 space-y-2">
+        <h2 class="text-lg font-semibold">Other people's rips</h2>
+        <p class="text-sm text-base-content/60">
+          Each disc is looked up by its table of contents, never its audio or file names, so a
+          rip can be checked against other people's rips of the same pressing.
+        </p>
+        <label
+          :for={
+            {key, name, on} <- [{"accuraterip", "AccurateRip", @accuraterip}, {"ctdb", "CTDB", @ctdb}]
+          }
+          class="flex items-center gap-2 text-sm"
+        >
+          <input
+            type="checkbox"
+            id={"rips-database-#{key}"}
+            class="toggle toggle-sm"
+            checked={on}
+            phx-click="database"
+            phx-value-database={key}
+            phx-value-on={to_string(!on)}
+          /> Ask {name}
+        </label>
       </section>
 
       <section id="rips-concurrency" class="mt-8 space-y-2">
