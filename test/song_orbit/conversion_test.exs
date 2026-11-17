@@ -112,6 +112,16 @@ defmodule SongOrbit.ConversionTest do
     assert Conversion.settings() == Conversion.defaults()
   end
 
+  test "encodes at once: one fewer than the cores, or the Admin's choice", %{admin: admin} do
+    assert Conversion.concurrency() == max(System.schedulers_online() - 1, 1)
+    :ok = Conversion.set_concurrency(admin, 3)
+    assert Conversion.concurrency() == 3
+    assert {:error, :invalid} = Conversion.set_concurrency(admin, 0)
+    assert {:error, :unauthorized} = Conversion.set_concurrency(scope_fixture(:editor), 2)
+    :ok = Conversion.set_concurrency(admin, nil)
+    assert Conversion.concurrency() == max(System.schedulers_online() - 1, 1)
+  end
+
   test "the ffmpeg options for each format" do
     s = Conversion.defaults()
 

@@ -69,7 +69,10 @@ defmodule SongOrbitWeb.ActivityLive do
       data-state={@job.state}
       class="flex flex-wrap items-center gap-x-3 py-2 text-sm"
     >
-      <span class="font-medium">{@job.label}</span>
+      <.link :if={@job.link} navigate={@job.link} class="font-medium hover:underline">
+        {@job.label}
+      </.link>
+      <span :if={!@job.link} class="font-medium">{@job.label}</span>
       <span class={["rounded px-1.5 py-0.5 text-xs", state_class(@job.state)]}>
         {state_label(@job.state)}
       </span>
