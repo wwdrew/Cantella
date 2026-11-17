@@ -110,6 +110,14 @@ defmodule SongOrbitWeb.Catalogue.ArtistLive do
           >
             <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
           </.link>
+          <.link
+            :if={@releases != []}
+            navigate={~p"/releases/convert?#{[ids: Enum.map_join(@releases, ",", & &1.id)]}"}
+            id="convert-artist"
+            class="btn btn-sm btn-ghost"
+          >
+            <.icon name="hero-arrow-path-rounded-square" class="size-4" /> Convert…
+          </.link>
         </:actions>
       </.header>
 

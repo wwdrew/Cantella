@@ -53,6 +53,7 @@ defmodule SongOrbit.Application do
              SongOrbit.MusicBrainz.connect()
              SongOrbit.AcoustID.connect()
              SongOrbit.Artwork.start()
+             SongOrbit.Conversion.start()
            end},
           id: :recover_interrupted
         )

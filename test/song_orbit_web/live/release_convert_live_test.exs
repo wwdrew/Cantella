@@ -29,6 +29,17 @@ defmodule SongOrbitWeb.ReleaseConvertLiveTest do
       )
     end
 
+    audio_file!(Path.join([music, "Grindstone", "1.flac"]),
+      tags: %{
+        artist: "Shining",
+        album_artist: "Shining",
+        album: "Grindstone",
+        title: "Fight Your Way",
+        track: 1
+      },
+      seconds: 1.5
+    )
+
     {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: music})
     {:ok, _} = Library.create_storage_root(admin, %{name: "Phone", path: Path.join(dir, "phone")})
     {:ok, _} = Library.start_scan(admin, root)
@@ -47,7 +58,7 @@ defmodule SongOrbitWeb.ReleaseConvertLiveTest do
 
       {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}/convert")
       assert has_element?(convert, "#convert-root option[selected]", "Phone")
-      assert has_element?(convert, "#convert-files tr[data-action=convert]")
+      assert has_element?(convert, ".convert-files tr[data-action=convert]")
       assert has_element?(convert, "#convert-size", "free on Phone")
 
       convert |> form("#convert-form", %{"format" => "opus"}) |> render_change()
@@ -59,7 +70,57 @@ defmodule SongOrbitWeb.ReleaseConvertLiveTest do
       assert has_element?(progress, "#conversion-status[data-status=running]")
       Oban.drain_queue(queue: :conversion)
       assert has_element?(progress, "#conversion-status[data-status=done]")
-      assert has_element?(progress, "#conversion-files li[data-status=done]")
+      assert has_element?(progress, ".conversion-files li[data-status=done]")
+    end
+  end
+
+  describe "as an Editor, many at once" do
+    setup :log_in_editor
+
+    test "selects Releases, converts them together, and cancels what's left", %{conn: conn} do
+      {:ok, list, _html} = live(conn, ~p"/releases")
+      list |> element("#releases-select") |> render_click()
+
+      for title <- ["Blackjazz", "Grindstone"] do
+        id = Repo.get_by!(Release, title: title).id
+        list |> element("#select-#{id}") |> render_click()
+      end
+
+      {:ok, convert, _html} =
+        list
+        |> element("#releases-convert", "Convert 2 Releases")
+        |> render_click()
+        |> follow_redirect(conn)
+
+      assert has_element?(convert, "h3", "Grindstone")
+      assert has_element?(convert, "#convert-go", "Convert 3 files")
+
+      {:ok, progress, _html} =
+        convert |> element("#convert-go") |> render_click() |> follow_redirect(conn)
+
+      # Each Copy's job is in Activity, linked to this page.
+      {:ok, %{active: active}} =
+        SongOrbit.Activity.list_jobs(SongOrbit.AccountsFixtures.scope_fixture(:viewer))
+
+      converting = Enum.filter(active, &(&1.label =~ "Convert"))
+      assert length(converting) == 3
+      assert Enum.all?(converting, &(&1.link =~ "/conversions/"))
+
+      progress |> element("#conversion-cancel") |> render_click()
+      assert has_element?(progress, "#conversion-status[data-status=cancelled]")
+      assert has_element?(progress, ".conversion-files li[data-status=cancelled]")
+      assert %{success: 0} = Oban.drain_queue(queue: :conversion)
+    end
+
+    test "an Artist's Releases, from its page", %{conn: conn} do
+      shining = Repo.get_by!(SongOrbit.Catalogue.Artist, name: "Shining")
+      {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
+
+      {:ok, convert, _html} =
+        page |> element("#convert-artist") |> render_click() |> follow_redirect(conn)
+
+      assert has_element?(convert, "h3", "Blackjazz")
+      assert has_element?(convert, "h3", "Grindstone")
     end
   end
 

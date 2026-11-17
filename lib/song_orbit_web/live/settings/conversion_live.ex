@@ -24,7 +24,9 @@ defmodule SongOrbitWeb.Settings.ConversionLive do
       ffmpeg: ffmpeg,
       aac_encoder: with({:ok, f} <- ffmpeg, do: Conversion.aac_encoder(f), else: (_ -> nil)),
       missing: with({:ok, f} <- ffmpeg, do: Conversion.missing_formats(f), else: (_ -> [])),
-      settings: Conversion.settings()
+      settings: Conversion.settings(),
+      concurrency: Conversion.concurrency(),
+      cores: System.schedulers_online()
     )
   end
 
@@ -58,6 +60,17 @@ defmodule SongOrbitWeb.Settings.ConversionLive do
       _ ->
         {:noreply, put_flash(socket, :error, "That's out of range; nothing was saved.")}
     end
+  end
+
+  def handle_event("concurrency", %{"n" => n}, socket) do
+    n = if n in [nil, ""], do: nil, else: String.to_integer(n)
+
+    case Conversion.set_concurrency(socket.assigns.current_scope, n) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+      _ -> {:noreply, put_flash(socket, :error, "Give a number from 1 to 32.")}
+    end
+  rescue
+    ArgumentError -> {:noreply, put_flash(socket, :error, "Give a number from 1 to 32.")}
   end
 
   def handle_event("reset", _params, socket) do
@@ -124,6 +137,27 @@ defmodule SongOrbitWeb.Settings.ConversionLive do
               {@ffmpeg_path} doesn't answer as ffmpeg, so nothing can be converted.
             </p>
         <% end %>
+      </section>
+
+      <section id="conversion-concurrency" class="mt-10 space-y-2">
+        <h2 class="text-lg font-semibold">Encodes at once</h2>
+        <.form
+          for={%{}}
+          id="conversion-concurrency-form"
+          phx-submit="concurrency"
+          class="flex items-center gap-2 text-sm"
+        >
+          <input
+            type="number"
+            name="n"
+            id="conversion-concurrency-n"
+            value={@concurrency}
+            min="1"
+            max="32"
+            class="input input-sm w-20"
+          /> at once <span class="text-base-content/60">(this machine has {@cores} cores)</span>
+          <button class="btn btn-sm">Save</button>
+        </.form>
       </section>
 
       <section id="conversion-formats" class="mt-10 space-y-6">

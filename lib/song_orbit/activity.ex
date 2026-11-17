@@ -130,6 +130,8 @@ defmodule SongOrbit.Activity do
     %{
       id: job.id,
       label: job.meta["label"] || job.worker |> String.split(".") |> List.last(),
+      # A page to follow the work on, such as a Conversion's.
+      link: job.meta["link"],
       state: String.to_existing_atom(job.state),
       progress: to_progress(job.meta["progress"]),
       error: job.meta["error"] || last_error(job),
