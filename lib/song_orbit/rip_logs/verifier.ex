@@ -17,6 +17,10 @@ defmodule SongOrbit.RipLogs.Verifier do
   alias SongOrbit.Media.FFprobe
   alias SongOrbit.RipLogs.{Checksums, Log, Verification}
 
+  # What's computed; results from before a change are computed again.
+  # 2: CTDB's track CRC.
+  @version 2
+
   @doc "Checks the files of a Release that are due, or all of them with `force: true`."
   def verify_release(release_id, opts \\ []) do
     logs =
@@ -89,7 +93,9 @@ defmodule SongOrbit.RipLogs.Verifier do
   defp due?(nil, _file, _entries), do: true
 
   defp due?(%Verification{} = seen, file, entries),
-    do: seen.audio_hash != file.audio_hash or seen.computed["expected"] != expected_key(entries)
+    do:
+      seen.audio_hash != file.audio_hash or seen.computed["expected"] != expected_key(entries) or
+        seen.computed["version"] != @version
 
   defp expected_key(entries) do
     entries
@@ -146,7 +152,7 @@ defmodule SongOrbit.RipLogs.Verifier do
         verdict: verdict,
         rip_log_id: judged_by(verdict, comparisons),
         reason: reason,
-        computed: Map.put(computed, "expected", key),
+        computed: Map.merge(computed, %{"expected" => key, "version" => @version}),
         comparisons: comparisons
       }
     else
@@ -155,7 +161,7 @@ defmodule SongOrbit.RipLogs.Verifier do
           verdict: :unverifiable,
           rip_log_id: nil,
           reason: reason,
-          computed: %{"expected" => key},
+          computed: %{"expected" => key, "version" => @version},
           comparisons: []
         }
     end
@@ -172,18 +178,18 @@ defmodule SongOrbit.RipLogs.Verifier do
   defp compute(file, entries) do
     path = Path.join(file.storage_root.path, file.relative_path)
 
-    {first, last} =
+    {first, last, disc} =
       case Enum.find(entries, &(&1.kind == :track)) do
         %{log: log, entry: %{"position" => position}} when is_integer(position) ->
-          {position == 1, position == log.audio_tracks}
+          {position == 1, position == log.audio_tracks, disc_samples(log)}
 
         _ ->
-          {false, false}
+          {false, false, nil}
       end
 
     with samples when is_integer(samples) <-
            FFprobe.samples(path) || {:error, "Its exact length couldn't be read"},
-         {:ok, state} <- decode(path, Checksums.new(samples, first, last)) do
+         {:ok, state} <- decode(path, Checksums.new(samples, first, last, disc)) do
       computed = Checksums.finish(state)
 
       if computed["samples"] == samples,
@@ -191,6 +197,14 @@ defmodule SongOrbit.RipLogs.Verifier do
         else: {:error, "It couldn't be decoded whole"}
     end
   end
+
+  # The disc's audio, from its first audio track to the end of its last.
+  defp disc_samples(%Log{toc: [first | _] = toc, audio_tracks: count}) do
+    last = Enum.at(toc, (count || length(toc)) - 1)
+    (last["end"] + 1 - first["start"]) * 588
+  end
+
+  defp disc_samples(_log), do: nil
 
   defp decode(path, state) do
     args = ~w(-nostdin -v error -i) ++ [path] ++ ~w(-map 0:a:0 -c:a pcm_s16le -f s16le -)

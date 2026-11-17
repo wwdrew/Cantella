@@ -6,6 +6,7 @@ defmodule SongOrbitWeb.RipComponents do
 
   attr :logs, :list, required: true
   attr :verifications, :map, default: %{}, doc: "verdicts by Audio File ID"
+  attr :lookups, :map, default: %{}, doc: "AccurateRip and CTDB answers by lookup key"
   attr :can_edit, :boolean, default: false
 
   def rip_summary(assigns) do
@@ -65,6 +66,13 @@ defmodule SongOrbitWeb.RipComponents do
         >
           {verdict_summary(log_verdicts(log, @verifications))}
         </p>
+        <p
+          :if={log.disc_number}
+          id={"rip-databases-#{log.id}"}
+          class="rip-databases mt-1 text-xs text-base-content/70"
+        >
+          {databases_summary(log, @verifications, @lookups)}
+        </p>
         <p :for={id <- (log.image || %{})["audio_file_ids"] || []} class="rip-image mt-1 text-xs">
           Whole-disc file: <.verdict verification={@verifications[id]} file_id={id} />
         </p>
@@ -86,6 +94,7 @@ defmodule SongOrbitWeb.RipComponents do
                 <th>Test and Copy</th>
                 <th>AccurateRip, when ripped</th>
                 <th>Now</th>
+                <th>Other rips</th>
               </tr>
             </thead>
             <tbody>
@@ -102,6 +111,12 @@ defmodule SongOrbitWeb.RipComponents do
                   <span :if={(track["audio_file_ids"] || []) == []} class="text-base-content/60">
                     No file
                   </span>
+                </td>
+                <td>
+                  <.accuracy
+                    :for={id <- track["audio_file_ids"] || []}
+                    accuracy={SongOrbit.RipLogs.accuracy(log, track, @verifications[id], @lookups)}
+                  />
                 </td>
               </tr>
             </tbody>
@@ -128,6 +143,75 @@ defmodule SongOrbitWeb.RipComponents do
     </.link>
     """
   end
+
+  attr :accuracy, :any, required: true
+
+  @doc "What other people's rips say of one file."
+  def accuracy(assigns) do
+    ~H"""
+    <span
+      class={[
+        "rip-accuracy block",
+        match?(%{verdict: :accurate}, @accuracy) && "text-success",
+        match?(%{verdict: :disagrees}, @accuracy) && "font-medium text-error",
+        @accuracy in [nil] && "text-base-content/60"
+      ]}
+      data-accuracy={@accuracy && @accuracy.verdict}
+    >
+      {accuracy_label(@accuracy)}
+    </span>
+    """
+  end
+
+  @doc "What other people's rips say, in words."
+  def accuracy_label(%{verdict: :accurate, accuraterip: ar, ctdb: ctdb}) do
+    counts =
+      [is_integer(ar) && "AccurateRip #{ar}", is_integer(ctdb) && "CTDB #{ctdb}"]
+      |> Enum.filter(& &1)
+      |> Enum.join(", ")
+
+    "Accurate: #{counts}"
+  end
+
+  def accuracy_label(%{verdict: :disagrees}), do: "No one else's rip agrees"
+  def accuracy_label(%{verdict: :not_found}), do: "Not in the databases"
+  def accuracy_label(_), do: "Not looked up yet"
+
+  defp databases_summary(log, verifications, lookups) do
+    results =
+      for track <- log.tracks, id <- track["audio_file_ids"] || [] do
+        SongOrbit.RipLogs.accuracy(log, track, verifications[id], lookups)
+      end
+
+    lookup = lookups[SongOrbit.RipLogs.lookup_key(log)]
+
+    if lookup do
+      [
+        database_line("AccurateRip", lookup.accuraterip, results, :accuraterip),
+        database_line("CTDB", lookup.ctdb, results, :ctdb)
+      ]
+      |> Enum.join(" · ")
+      |> Kernel.<>(". Looked up #{Format.datetime(lookup.fetched_at)}.")
+    else
+      "AccurateRip and CTDB: not looked up yet."
+    end
+  end
+
+  defp database_line(name, %{"status" => "found"}, results, key) do
+    found = Enum.map(results, &(&1 && Map.get(&1, key)))
+    accurate = Enum.filter(found, &is_integer/1)
+
+    if accurate == [],
+      do: "#{name}: knows this pressing, but no track agrees",
+      else:
+        "#{name}: #{length(accurate)} of #{length(found)} tracks accurate, confidence up to #{Enum.max(accurate)}"
+  end
+
+  defp database_line(name, %{"status" => "not_found"}, _results, _key),
+    do: "#{name}: doesn't know this pressing"
+
+  defp database_line(name, %{"status" => "off"}, _results, _key), do: "#{name}: switched off"
+  defp database_line(name, _answer, _results, _key), do: "#{name}: didn't answer"
 
   @doc "A verdict in words."
   def verdict_label(nil), do: "Not checked yet"

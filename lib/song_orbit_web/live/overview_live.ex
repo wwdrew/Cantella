@@ -79,7 +79,14 @@ defmodule SongOrbitWeb.OverviewLive do
         grouping: [],
         suggestions: %{values: [], grouping: []},
         artwork: %{count: 0, examples: []},
-        rips: %{count: 0, examples: [], mismatches: 0, mismatch_examples: []}
+        rips: %{
+          count: 0,
+          examples: [],
+          mismatches: 0,
+          mismatch_examples: [],
+          disagreements: 0,
+          disagreement_examples: []
+        }
       )
     end
   end
@@ -262,6 +269,15 @@ defmodule SongOrbitWeb.OverviewLive do
               count={@rips.mismatches}
               title="Audio differs from its rip log"
               detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
+              navigate={~p"/releases/rips"}
+            />
+            <.attention
+              :if={@rips.disagreements > 0}
+              id="attention-rip-disagreements"
+              icon="hero-exclamation-circle"
+              count={@rips.disagreements}
+              title="No one else's rip agrees"
+              detail={"AccurateRip or CTDB knows the disc, but no submission matches: #{Enum.map_join(@rips.disagreement_examples, ", ", & &1.title)}."}
               navigate={~p"/releases/rips"}
             />
             <.attention
@@ -585,7 +601,8 @@ defmodule SongOrbitWeb.OverviewLive do
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
       if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies +
-      assigns.rips.count + assigns.rips.mismatches
+      assigns.rips.count + assigns.rips.mismatches +
+      assigns.rips.disagreements
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do

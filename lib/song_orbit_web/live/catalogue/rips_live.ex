@@ -21,7 +21,12 @@ defmodule SongOrbitWeb.Catalogue.RipsLive do
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
 
   defp load(socket),
-    do: assign(socket, rows: RipLogs.with_problems(), mismatches: RipLogs.mismatches())
+    do:
+      assign(socket,
+        rows: RipLogs.with_problems(),
+        mismatches: RipLogs.mismatches(),
+        disagreements: RipLogs.disagreements()
+      )
 
   @impl true
   def render(assigns) do
@@ -35,7 +40,11 @@ defmodule SongOrbitWeb.Catalogue.RipsLive do
         </:subtitle>
       </.header>
 
-      <p :if={@rows == [] and @mismatches == []} id="rips-fine" class="text-sm text-base-content/60">
+      <p
+        :if={@rows == [] and @mismatches == [] and @disagreements == []}
+        id="rips-fine"
+        class="text-sm text-base-content/60"
+      >
         No rip log shows a problem, and every file checked matches its log.
       </p>
 
@@ -69,7 +78,39 @@ defmodule SongOrbitWeb.Catalogue.RipsLive do
         </ul>
       </section>
 
-      <h2 :if={@rows != [] and @mismatches != []} class="font-semibold">Rip problems</h2>
+      <section :if={@disagreements != []} id="rips-disagreements" class="mb-6 space-y-2">
+        <h2 class="font-semibold">No one else's rip agrees</h2>
+        <p class="text-sm text-base-content/60">
+          AccurateRip or CTDB knows these discs, but no one else's rip of them matches these files,
+          so even the original rip may have been off. Rip the disc again, ideally in another drive.
+        </p>
+        <ul class="divide-y divide-base-300 text-sm">
+          <li
+            :for={{release, verifications} <- @disagreements}
+            id={"disagreement-#{release.id}"}
+            class="py-2"
+          >
+            <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
+              {release.title}
+            </.link>
+            <span :if={release.artist} class="text-base-content/60">by {release.artist.name}</span>
+            <ul class="mt-1 space-y-0.5">
+              <li :for={v <- verifications}>
+                <.link
+                  navigate={~p"/library/files/#{v.audio_file_id}"}
+                  class="font-mono text-xs hover:underline"
+                >
+                  {v.audio_file.relative_path}
+                </.link>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+
+      <h2 :if={@rows != [] and (@mismatches != [] or @disagreements != [])} class="font-semibold">
+        Rip problems
+      </h2>
 
       <ul class="divide-y divide-base-300">
         <li :for={{release, logs} <- @rows} id={"rips-#{release.id}"} class="py-3 text-sm">

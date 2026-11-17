@@ -7,7 +7,7 @@ defmodule SongOrbitWeb.RipsLiveTest do
   alias SongOrbit.Repo
   alias SongOrbit.Catalogue.Release
   alias SongOrbit.Library.{AudioFile, StorageRoot}
-  alias SongOrbit.RipLogs.{Log, Verification}
+  alias SongOrbit.RipLogs.{Log, Lookup, Verification}
 
   setup :log_in_editor
 
@@ -155,6 +155,72 @@ defmodule SongOrbitWeb.RipsLiveTest do
       worker: SongOrbit.RipLogs.VerifyWorker,
       args: %{"release_id" => release.id, "force" => true}
     )
+  end
+
+  test "what AccurateRip and CTDB say, track by track", %{
+    conn: conn,
+    release: release,
+    good: good,
+    one: one,
+    two: two
+  } do
+    toc = [
+      %{"track" => 1, "start" => 0, "end" => 99},
+      %{"track" => 2, "start" => 100, "end" => 199}
+    ]
+
+    good =
+      good
+      |> Ecto.Changeset.change(
+        toc: toc,
+        audio_tracks: 2,
+        tracks: Enum.map(good.tracks, &Map.put(&1, "position", &1["number"]))
+      )
+      |> Repo.update!()
+
+    for {file, crc} <- [{one, "11111111"}, {two, "22222222"}] do
+      Repo.get!(Verification, file.id)
+      |> Ecto.Changeset.change(computed: %{"ar_v1" => "0", "ar_v2" => crc, "ctdb_crc" => crc})
+      |> Repo.update!()
+    end
+
+    Repo.insert!(%Lookup{
+      toc: SongOrbit.RipLogs.lookup_key(good),
+      accuraterip: %{
+        "status" => "found",
+        "submissions" => [
+          [%{"crc" => "11111111", "confidence" => 87}, %{"crc" => "99999999", "confidence" => 87}]
+        ]
+      },
+      ctdb: %{"status" => "not_found"},
+      fetched_at: ~U[2026-11-17 09:30:00Z]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}")
+
+    assert has_element?(
+             view,
+             "#rip-databases-#{good.id}",
+             "AccurateRip: 1 of 2 tracks accurate, confidence up to 87 · CTDB: doesn't know this pressing"
+           )
+
+    assert has_element?(
+             view,
+             "#rip-log-#{good.id} tr[data-track='1'] .rip-accuracy[data-accuracy=accurate]",
+             "Accurate: AccurateRip 87"
+           )
+
+    assert has_element?(
+             view,
+             "#rip-log-#{good.id} tr[data-track='2'] .rip-accuracy[data-accuracy=disagrees]",
+             "No one else's rip agrees"
+           )
+
+    {:ok, view, _html} = live(conn, ~p"/library/files/#{one.id}")
+    assert has_element?(view, "#file-rip-accuracy[data-accuracy=accurate]", "AccurateRip 87")
+
+    {:ok, view, _html} = live(conn, ~p"/releases/rips")
+    assert has_element?(view, "#disagreement-#{release.id}", "02.flac")
   end
 
   test "a file's page says how it compares with its rip log", %{conn: conn, one: one, two: two} do
