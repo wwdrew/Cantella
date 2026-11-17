@@ -69,5 +69,9 @@ config :song_orbit, :acoustid,
   req_options: [plug: {Req.Test, SongOrbit.AcoustID.Client}, retry: false],
   fingerprinter: SongOrbit.FakeFingerprinter
 
+# AccurateRip and CTDB too.
+config :song_orbit, :rip_databases,
+  req_options: [plug: {Req.Test, SongOrbit.RipLogs.Databases}, retry: false]
+
 config :song_orbit, :artwork,
   req_options: [plug: {Req.Test, SongOrbit.Artwork.Client}, retry: false]
