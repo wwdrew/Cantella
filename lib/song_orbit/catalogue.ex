@@ -103,6 +103,7 @@ defmodule SongOrbit.Catalogue do
     SongOrbit.Discogs.after_cataloguing()
     SongOrbit.MusicBrainz.after_cataloguing()
     SongOrbit.AcoustID.after_cataloguing()
+    SongOrbit.ReplayGain.queue_sweep()
     :ok
   end
 

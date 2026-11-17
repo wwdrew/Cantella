@@ -203,7 +203,8 @@ defmodule SongOrbit.Conversion.Tags do
     end)
   end
 
-  defp replaygain?(key), do: String.downcase(key) =~ ~r/(^|:)replaygain_/
+  # Opus's R128 gains are ReplayGain too.
+  defp replaygain?(key), do: String.downcase(key) =~ ~r/(^|:)(replaygain_|r128_)/
 
   # A key the Profile or the table above reads, in any format.
   defp covered?(key) do

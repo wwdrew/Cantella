@@ -24,6 +24,9 @@ defmodule SongOrbit.Conversion.CopyFile do
     field :source_audio_hash, :binary
     # Made again over an earlier Copy, which it replaces in place.
     field :replaces, :boolean, default: false
+    # Set when made: its ReplayGain is measured and written once its
+    # Conversion's Copies are all scanned (#97).
+    field :replaygain_pending, :boolean, default: true
 
     timestamps(type: :utc_datetime_usec)
   end
