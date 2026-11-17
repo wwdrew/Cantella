@@ -71,6 +71,44 @@ defmodule SongOrbit.DiscogsCollectionTest do
              items(viewer, "wantlist")
   end
 
+  test "a box set's long title, credit and formats fit", %{viewer: viewer} do
+    title = String.duplicate("The Complete Recordings, ", 12)
+    artists = for n <- 1..30, do: %{"name" => "Artist #{n}", "anv" => "", "join" => ","}
+    formats = for n <- 1..40, do: %{"name" => "CD", "qty" => "1", "descriptions" => ["Disc #{n}"]}
+
+    stub_discogs(fn
+      %Plug.Conn{request_path: "/users/drew/collection/folders/0/releases"} = conn ->
+        Req.Test.json(conn, %{
+          "pagination" => %{"page" => 1, "pages" => 1},
+          "releases" => [
+            %{
+              "folder_id" => 1,
+              "date_added" => "2019-03-01T10:00:00-08:00",
+              "basic_information" => %{
+                "id" => 9_999_999,
+                "master_id" => 0,
+                "title" => title,
+                "year" => 2020,
+                "formats" => formats,
+                "artists" => artists
+              }
+            }
+          ]
+        })
+
+      conn ->
+        answer(conn)
+    end)
+
+    :ok = Collection.set_username(viewer, "drew")
+    drain()
+
+    assert [item] = items(viewer, "collection")
+    assert item.title == title
+    assert String.length(item.artist) > 255
+    assert String.length(item.formats) > 255
+  end
+
   test "what leaves Discogs leaves here on the next fetch", %{viewer: viewer} do
     :ok = Collection.set_username(viewer, "drew")
     drain()
