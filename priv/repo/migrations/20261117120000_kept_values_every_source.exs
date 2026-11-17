@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.KeptValuesEverySource do
+defmodule Cantella.Repo.Migrations.KeptValuesEverySource do
   use Ecto.Migration
 
   # "Keep mine" covers a field for every source (#66, decision 4):

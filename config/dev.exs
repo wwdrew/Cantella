@@ -1,11 +1,11 @@
 import Config
 
 # Configure your database
-config :song_orbit, SongOrbit.Repo,
+config :cantella, Cantella.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  database: "song_orbit_dev",
+  database: "cantella_dev",
   stacktrace: true,
   show_sensitive_data_on_connection_error: true,
   pool_size: 10
@@ -16,7 +16,7 @@ config :song_orbit, SongOrbit.Repo,
 # The watchers configuration can be used to run external
 # watchers to your application. For example, we can use it
 # to bundle .js and .css sources.
-config :song_orbit, SongOrbitWeb.Endpoint,
+config :cantella, CantellaWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
   http: [ip: {127, 0, 0, 1}],
@@ -25,8 +25,8 @@ config :song_orbit, SongOrbitWeb.Endpoint,
   debug_errors: true,
   secret_key_base: "Cr+K7cMYJB4DypR4vEEgBcHmSiwcPJxf59bNPJPPhqiga5nl0Fxe/4iMlnnKYFxs",
   watchers: [
-    esbuild: {Esbuild, :install_and_run, [:song_orbit, ~w(--sourcemap=inline --watch)]},
-    tailwind: {Tailwind, :install_and_run, [:song_orbit, ~w(--watch)]}
+    esbuild: {Esbuild, :install_and_run, [:cantella, ~w(--sourcemap=inline --watch)]},
+    tailwind: {Tailwind, :install_and_run, [:cantella, ~w(--watch)]}
   ]
 
 # ## SSL Support
@@ -53,7 +53,7 @@ config :song_orbit, SongOrbitWeb.Endpoint,
 # different ports.
 
 # Reload browser tabs when matching files change.
-config :song_orbit, SongOrbitWeb.Endpoint,
+config :cantella, CantellaWeb.Endpoint,
   live_reload: [
     web_console_logger: true,
     patterns: [
@@ -62,13 +62,13 @@ config :song_orbit, SongOrbitWeb.Endpoint,
       # Gettext translations
       ~r"priv/gettext/.*\.po$"E,
       # Router, Controllers, LiveViews and LiveComponents
-      ~r"lib/song_orbit_web/router\.ex$"E,
-      ~r"lib/song_orbit_web/(controllers|live|components)/.*\.(ex|heex)$"E
+      ~r"lib/cantella_web/router\.ex$"E,
+      ~r"lib/cantella_web/(controllers|live|components)/.*\.(ex|heex)$"E
     ]
   ]
 
 # Enable dev routes for dashboard and mailbox
-config :song_orbit, dev_routes: true
+config :cantella, dev_routes: true
 
 # Do not include metadata nor timestamps in development logs
 config :logger, :default_formatter, format: "[$level] $message\n"

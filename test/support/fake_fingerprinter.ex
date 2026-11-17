@@ -1,4 +1,4 @@
-defmodule SongOrbit.FakeFingerprinter do
+defmodule Cantella.FakeFingerprinter do
   @moduledoc """
   Stands in for fpcalc in tests: a file's fingerprint is its audio hash,
   so copies of the same audio share one. Tells the test process which
@@ -7,8 +7,8 @@ defmodule SongOrbit.FakeFingerprinter do
 
   import Ecto.Query
 
-  alias SongOrbit.Library.{AudioFile, StorageRoot}
-  alias SongOrbit.Repo
+  alias Cantella.Library.{AudioFile, StorageRoot}
+  alias Cantella.Repo
 
   def fingerprint(path) do
     hash =

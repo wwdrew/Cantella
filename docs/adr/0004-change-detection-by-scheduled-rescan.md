@@ -1,6 +1,6 @@
 # External changes are detected by scheduled rescans, not filesystem events
 
-The expected deployment mounts a host NFS share into the container as a Storage Root, and NFS does not deliver inotify events to clients. Changes made outside SongOrbit are therefore found by scheduled rescans. Each rescan stats every file (size and mtime), which is cheap over the network, and only reads and hashes files whose stat changed. Filesystem events may be added later as an optional speed-up for local Storage Roots, but correctness never depends on them.
+The expected deployment mounts a host NFS share into the container as a Storage Root, and NFS does not deliver inotify events to clients. Changes made outside Cantella are therefore found by scheduled rescans. Each rescan stats every file (size and mtime), which is cheap over the network, and only reads and hashes files whose stat changed. Filesystem events may be added later as an optional speed-up for local Storage Roots, but correctness never depends on them.
 
 ## Consequences
 

@@ -1,24 +1,24 @@
 import Config
 
-if python = System.get_env("SONGORBIT_PYTHON") do
-  config :song_orbit, :python, python
+if python = System.get_env("CANTELLA_PYTHON") do
+  config :cantella, :python, python
 end
 
-if data_dir = System.get_env("SONGORBIT_DATA_DIR") do
-  config :song_orbit, :data_dir, data_dir
+if data_dir = System.get_env("CANTELLA_DATA_DIR") do
+  config :cantella, :data_dir, data_dir
 end
 
 # The Discogs personal access token; without one, Discogs stays off.
 # Tests set their own.
 if config_env() != :test do
-  config :song_orbit, :discogs_token, System.get_env("DISCOGS_TOKEN")
+  config :cantella, :discogs_token, System.get_env("DISCOGS_TOKEN")
 
   # An email address or URL MusicBrainz can reach the person running
-  # SongOrbit at; without one, MusicBrainz stays off.
-  config :song_orbit, :musicbrainz_contact, System.get_env("MUSICBRAINZ_CONTACT")
+  # Cantella at; without one, MusicBrainz stays off.
+  config :cantella, :musicbrainz_contact, System.get_env("MUSICBRAINZ_CONTACT")
 
   # An AcoustID application key; without one, AcoustID stays off.
-  config :song_orbit, :acoustid_key, System.get_env("ACOUSTID_KEY")
+  config :cantella, :acoustid_key, System.get_env("ACOUSTID_KEY")
 end
 
 # config/runtime.exs is executed for all environments, including
@@ -33,15 +33,15 @@ end
 # If you use `mix release`, you need to explicitly enable the server
 # by passing the PHX_SERVER=true when you start it:
 #
-#     PHX_SERVER=true bin/song_orbit start
+#     PHX_SERVER=true bin/cantella start
 #
 # Alternatively, you can use `mix phx.gen.release` to generate a `bin/server`
 # script that automatically sets the env var above.
 if System.get_env("PHX_SERVER") do
-  config :song_orbit, SongOrbitWeb.Endpoint, server: true
+  config :cantella, CantellaWeb.Endpoint, server: true
 end
 
-config :song_orbit, SongOrbitWeb.Endpoint,
+config :cantella, CantellaWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
 if config_env() == :prod do
@@ -54,7 +54,7 @@ if config_env() == :prod do
 
   maybe_ipv6 = if System.get_env("ECTO_IPV6") in ~w(true 1), do: [:inet6], else: []
 
-  config :song_orbit, SongOrbit.Repo,
+  config :cantella, Cantella.Repo,
     # ssl: true,
     url: database_url,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
@@ -76,9 +76,9 @@ if config_env() == :prod do
 
   host = System.get_env("PHX_HOST") || "example.com"
 
-  config :song_orbit, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
+  config :cantella, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
-  config :song_orbit, SongOrbitWeb.Endpoint,
+  config :cantella, CantellaWeb.Endpoint,
     url: [host: host, port: 443, scheme: "https"],
     http: [
       # Enable IPv6 and bind on all interfaces.
@@ -94,7 +94,7 @@ if config_env() == :prod do
   # To get SSL working, you will need to add the `https` key
   # to your endpoint configuration:
   #
-  #     config :song_orbit, SongOrbitWeb.Endpoint,
+  #     config :cantella, CantellaWeb.Endpoint,
   #       https: [
   #         ...,
   #         port: 443,
@@ -116,7 +116,7 @@ if config_env() == :prod do
   # We also recommend setting `force_ssl` in your config/prod.exs,
   # ensuring no data is ever sent via http, always redirecting to https:
   #
-  #     config :song_orbit, SongOrbitWeb.Endpoint,
+  #     config :cantella, CantellaWeb.Endpoint,
   #       force_ssl: [hsts: true]
   #
   # Check `Plug.SSL` for all available options in `force_ssl`.
@@ -126,7 +126,7 @@ if config_env() == :prod do
   # In production you need to configure the mailer to use a different adapter.
   # Here is an example configuration for Mailgun:
   #
-  #     config :song_orbit, SongOrbit.Mailer,
+  #     config :cantella, Cantella.Mailer,
   #       adapter: Swoosh.Adapters.Mailgun,
   #       api_key: System.get_env("MAILGUN_API_KEY"),
   #       domain: System.get_env("MAILGUN_DOMAIN")

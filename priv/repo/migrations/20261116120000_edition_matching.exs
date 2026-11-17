@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.EditionMatching do
+defmodule Cantella.Repo.Migrations.EditionMatching do
   use Ecto.Migration
 
   def change do

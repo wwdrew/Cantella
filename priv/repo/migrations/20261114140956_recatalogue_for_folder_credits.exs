@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.RecatalogueForFolderCredits do
+defmodule Cantella.Repo.Migrations.RecatalogueForFolderCredits do
   use Ecto.Migration
 
   # Albums without an album artist are now credited by their folder, so

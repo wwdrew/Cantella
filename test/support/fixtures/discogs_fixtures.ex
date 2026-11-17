@@ -1,6 +1,6 @@
-defmodule SongOrbit.DiscogsFixtures do
+defmodule Cantella.DiscogsFixtures do
   @moduledoc """
-  Discogs answers shaped like the real API's, trimmed to what SongOrbit
+  Discogs answers shaped like the real API's, trimmed to what Cantella
   reads. Two Shinings, as on Discogs: "Shining (2)" is the Norwegian band.
   """
 
@@ -8,12 +8,12 @@ defmodule SongOrbit.DiscogsFixtures do
 
   @doc "Sets a Discogs token for the test."
   def connect_discogs do
-    Application.put_env(:song_orbit, :discogs_token, "test-token")
-    on_exit(fn -> Application.delete_env(:song_orbit, :discogs_token) end)
+    Application.put_env(:cantella, :discogs_token, "test-token")
+    on_exit(fn -> Application.delete_env(:cantella, :discogs_token) end)
   end
 
   @doc "Answers Discogs requests with `fun`, or the default answers below."
-  def stub_discogs(fun \\ &answer/1), do: Req.Test.stub(SongOrbit.Discogs.Client, fun)
+  def stub_discogs(fun \\ &answer/1), do: Req.Test.stub(Cantella.Discogs.Client, fun)
 
   @artists %{
     "272635" => %{

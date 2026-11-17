@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.DiscogsCollections do
+defmodule Cantella.Repo.Migrations.DiscogsCollections do
   use Ecto.Migration
 
   def change do

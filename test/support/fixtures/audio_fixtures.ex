@@ -1,4 +1,4 @@
-defmodule SongOrbit.AudioFixtures do
+defmodule Cantella.AudioFixtures do
   @moduledoc "Tiny generated audio files, so no real music goes in the repo."
 
   @doc """
@@ -57,7 +57,7 @@ defmodule SongOrbit.AudioFixtures do
 
     tags_file = path <> ".tags.json"
     File.write!(tags_file, JSON.encode!(tags))
-    python = Application.fetch_env!(:song_orbit, :python)
+    python = Application.fetch_env!(:cantella, :python)
     {_, 0} = System.cmd(python, ["-I", "-c", script, path, tags_file], stderr_to_stdout: true)
     File.rm!(tags_file)
     path
@@ -100,7 +100,7 @@ defmodule SongOrbit.AudioFixtures do
     f.save()
     """
 
-    python = Application.fetch_env!(:song_orbit, :python)
+    python = Application.fetch_env!(:cantella, :python)
 
     {_, 0} =
       System.cmd(python, ["-I", "-c", script, path, image, to_string(type)],

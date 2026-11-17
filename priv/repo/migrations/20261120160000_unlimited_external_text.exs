@@ -1,10 +1,10 @@
-defmodule SongOrbit.Repo.Migrations.UnlimitedExternalText do
+defmodule Cantella.Repo.Migrations.UnlimitedExternalText do
   use Ecto.Migration
 
   # Anything from tags, paths, rip logs, Discogs or MusicBrainz can run
   # past 255 characters (box sets, long joined artist credits, deep
   # folders, thumbnail URLs), so it's stored as text, as the catalogue's
-  # own titles and names already are. Enums and SongOrbit's own short
+  # own titles and names already are. Enums and Cantella's own short
   # keys stay as they are.
   @columns [
     conversion_files: [:relative_path, :source_signature],

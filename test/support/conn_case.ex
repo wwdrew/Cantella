@@ -1,4 +1,4 @@
-defmodule SongOrbitWeb.ConnCase do
+defmodule CantellaWeb.ConnCase do
   @moduledoc """
   This module defines the test case to be used by
   tests that require setting up a connection.
@@ -11,7 +11,7 @@ defmodule SongOrbitWeb.ConnCase do
   we enable the SQL sandbox, so changes done to the database
   are reverted at the end of every test. If you are using
   PostgreSQL, you can even run database tests asynchronously
-  by setting `use SongOrbitWeb.ConnCase, async: true`, although
+  by setting `use CantellaWeb.ConnCase, async: true`, although
   this option is not recommended for other databases.
   """
 
@@ -20,19 +20,19 @@ defmodule SongOrbitWeb.ConnCase do
   using do
     quote do
       # The default endpoint for testing
-      @endpoint SongOrbitWeb.Endpoint
+      @endpoint CantellaWeb.Endpoint
 
-      use SongOrbitWeb, :verified_routes
+      use CantellaWeb, :verified_routes
 
       # Import conveniences for testing with connections
       import Plug.Conn
       import Phoenix.ConnTest
-      import SongOrbitWeb.ConnCase
+      import CantellaWeb.ConnCase
     end
   end
 
   setup tags do
-    SongOrbit.DataCase.setup_sandbox(tags)
+    Cantella.DataCase.setup_sandbox(tags)
     {:ok, conn: Phoenix.ConnTest.build_conn()}
   end
 
@@ -47,12 +47,12 @@ defmodule SongOrbitWeb.ConnCase do
   def log_in_viewer(context), do: log_in_as(context, :viewer)
 
   defp log_in_as(%{conn: conn}, role) do
-    user = SongOrbit.AccountsFixtures.user_fixture(role)
-    %{conn: log_in_user(conn, user), user: user, scope: SongOrbit.Accounts.Scope.for_user(user)}
+    user = Cantella.AccountsFixtures.user_fixture(role)
+    %{conn: log_in_user(conn, user), user: user, scope: Cantella.Accounts.Scope.for_user(user)}
   end
 
   def log_in_user(conn, user) do
-    token = SongOrbit.Accounts.generate_user_session_token(user)
+    token = Cantella.Accounts.generate_user_session_token(user)
 
     conn
     |> Phoenix.ConnTest.init_test_session(%{})

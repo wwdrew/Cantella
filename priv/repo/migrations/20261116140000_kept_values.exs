@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.KeptValues do
+defmodule Cantella.Repo.Migrations.KeptValues do
   use Ecto.Migration
 
   def change do

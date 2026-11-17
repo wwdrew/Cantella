@@ -1,6 +1,6 @@
-defmodule SongOrbit.GatedStorageCheck do
+defmodule Cantella.GatedStorageCheck do
   @moduledoc """
-  Test stand-in for `SongOrbit.Library.StorageCheck`, so a test can decide
+  Test stand-in for `Cantella.Library.StorageCheck`, so a test can decide
   when a folder check finishes. Checks run straight through unless a test
   holds the gate for that path:
 
@@ -44,6 +44,6 @@ defmodule SongOrbit.GatedStorageCheck do
         :ok
     end
 
-    SongOrbit.Library.StorageCheck.check(path)
+    Cantella.Library.StorageCheck.check(path)
   end
 end

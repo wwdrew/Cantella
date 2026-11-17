@@ -1,7 +1,7 @@
-defmodule SongOrbit.MusicBrainzFixtures do
+defmodule Cantella.MusicBrainzFixtures do
   @moduledoc """
   MusicBrainz answers shaped like the real API's (`/ws/2`, JSON), trimmed
-  to what SongOrbit reads. The Blackjazz CD is as MusicBrainz has it.
+  to what Cantella reads. The Blackjazz CD is as MusicBrainz has it.
   """
 
   import ExUnit.Callbacks, only: [on_exit: 1]
@@ -18,12 +18,12 @@ defmodule SongOrbit.MusicBrainzFixtures do
 
   @doc "Switches MusicBrainz on for the test."
   def connect_musicbrainz do
-    Application.put_env(:song_orbit, :musicbrainz_contact, "drew@example.com")
-    on_exit(fn -> Application.delete_env(:song_orbit, :musicbrainz_contact) end)
+    Application.put_env(:cantella, :musicbrainz_contact, "drew@example.com")
+    on_exit(fn -> Application.delete_env(:cantella, :musicbrainz_contact) end)
   end
 
   @doc "Answers MusicBrainz requests with `fun`, or the default answers below."
-  def stub_musicbrainz(fun \\ &answer/1), do: Req.Test.stub(SongOrbit.MusicBrainz.Client, fun)
+  def stub_musicbrainz(fun \\ &answer/1), do: Req.Test.stub(Cantella.MusicBrainz.Client, fun)
 
   defp credit, do: [%{"name" => "Shining", "artist" => %{"id" => @shining, "name" => "Shining"}}]
 

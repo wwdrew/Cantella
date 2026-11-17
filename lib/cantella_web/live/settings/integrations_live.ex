@@ -1,0 +1,190 @@
+defmodule CantellaWeb.Settings.IntegrationsLive do
+  @moduledoc "How Cantella is connected to Discogs, MusicBrainz and AcoustID, live as requests go."
+  use CantellaWeb, :live_view
+
+  alias Cantella.{AcoustID, Activity, Discogs, ExternalLink, MusicBrainz, Repo}
+  alias CantellaWeb.Format
+
+  import Ecto.Query
+
+  on_mount {CantellaWeb.UserAuth, {:require, :manage_settings}}
+
+  @impl true
+  def mount(_params, _session, socket) do
+    if connected?(socket) do
+      Discogs.subscribe()
+      MusicBrainz.subscribe()
+      AcoustID.subscribe()
+      Activity.subscribe()
+    end
+
+    {:ok, socket |> assign(:page_title, "Integrations") |> load()}
+  end
+
+  @impl true
+  def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
+  def handle_info(_other, socket), do: {:noreply, socket}
+
+  defp load(socket) do
+    links =
+      Repo.all(
+        from l in ExternalLink,
+          where: l.status == :linked,
+          group_by: [l.source, l.subject_type],
+          select: {{l.source, l.subject_type}, count()}
+      )
+      |> Map.new()
+
+    assign(socket,
+      status: Discogs.status(),
+      queued: Discogs.queued(),
+      linked_artists: Map.get(links, {"discogs", "artist"}, 0),
+      linked_releases: Map.get(links, {"discogs", "release"}, 0),
+      musicbrainz: MusicBrainz.status(),
+      musicbrainz_queued: MusicBrainz.queued(),
+      musicbrainz_artists: Map.get(links, {"musicbrainz", "artist"}, 0),
+      musicbrainz_releases: Map.get(links, {"musicbrainz", "release"}, 0),
+      acoustid: AcoustID.status(),
+      acoustid_queued: AcoustID.queued()
+    )
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+      <.header>
+        Integrations
+        <:subtitle>Where Cantella looks things up. Each works on its own.</:subtitle>
+      </.header>
+
+      <section id="discogs" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">Discogs</h2>
+
+        <%= cond do %>
+          <% !@status.configured -> %>
+            <p id="discogs-status" data-status="not-configured" class="text-sm">
+              Not connected: set <code class="font-mono">DISCOGS_TOKEN</code>
+              to a Discogs personal access token and restart Cantella.
+            </p>
+          <% @status.refused -> %>
+            <p id="discogs-status" data-status="refused" class="text-sm text-error">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              Discogs refused the token. Check <code class="font-mono">DISCOGS_TOKEN</code>
+              and restart Cantella. Discogs work is paused until then.
+            </p>
+          <% @status.username -> %>
+            <p id="discogs-status" data-status="connected" class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" /> Connected as
+              <span class="font-medium">{@status.username}</span>
+            </p>
+          <% true -> %>
+            <p id="discogs-status" data-status="checking" class="text-sm text-base-content/70">
+              <span class="loading loading-spinner loading-xs" /> Checking the connection…
+            </p>
+        <% end %>
+
+        <dl :if={@status.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last refresh</dt>
+          <dd id="discogs-last-refresh">{Format.datetime(@status.last_ok_at) || "Never"}</dd>
+          <dt :if={@status.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@status.failing_since} id="discogs-failing" class="text-warning">
+            {Format.datetime(@status.failing_since)} · trying again every minute
+          </dd>
+          <dt class="text-base-content/60">Queued requests</dt>
+          <dd id="discogs-queued">{@queued}</dd>
+          <dt class="text-base-content/60">Linked</dt>
+          <dd id="discogs-linked">
+            {ngettext("1 Artist", "%{count} Artists", @linked_artists)}, {ngettext(
+              "1 Release",
+              "%{count} Releases",
+              @linked_releases
+            )}
+          </dd>
+        </dl>
+      </section>
+
+      <section id="musicbrainz" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">MusicBrainz</h2>
+
+        <%= if @musicbrainz.configured do %>
+          <p id="musicbrainz-status" data-status="connected" class="text-sm">
+            <.icon name="hero-check-circle" class="size-4 text-success" /> On, contactable at
+            <span class="font-medium">{@musicbrainz.contact}</span>
+          </p>
+        <% else %>
+          <p id="musicbrainz-status" data-status="not-configured" class="text-sm">
+            Off: set <code class="font-mono">MUSICBRAINZ_CONTACT</code>
+            to an email address or URL MusicBrainz can reach you at, and restart Cantella.
+            No account or key is needed.
+          </p>
+        <% end %>
+
+        <dl :if={@musicbrainz.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="musicbrainz-last-answer">{Format.datetime(@musicbrainz.last_ok_at) || "Never"}</dd>
+          <dt :if={@musicbrainz.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@musicbrainz.failing_since} id="musicbrainz-failing" class="text-warning">
+            {Format.datetime(@musicbrainz.failing_since)} · trying again every minute
+          </dd>
+          <dt class="text-base-content/60">Queued requests</dt>
+          <dd id="musicbrainz-queued">{@musicbrainz_queued}</dd>
+          <dt class="text-base-content/60">Linked</dt>
+          <dd id="musicbrainz-linked">
+            {ngettext("1 Artist", "%{count} Artists", @musicbrainz_artists)}, {ngettext(
+              "1 Release",
+              "%{count} Releases",
+              @musicbrainz_releases
+            )}
+          </dd>
+        </dl>
+      </section>
+
+      <section id="acoustid" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">AcoustID</h2>
+
+        <%= cond do %>
+          <% !@acoustid.configured -> %>
+            <p id="acoustid-status" data-status="not-configured" class="text-sm">
+              Off: set <code class="font-mono">ACOUSTID_KEY</code>
+              to an AcoustID application key (free from acoustid.org) and restart Cantella.
+              Fingerprints are made on this machine; only the lookup goes to AcoustID.
+            </p>
+          <% @acoustid.refused -> %>
+            <p id="acoustid-status" data-status="refused" class="text-sm text-error">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              AcoustID refused the key. Check <code class="font-mono">ACOUSTID_KEY</code>
+              and restart Cantella. AcoustID work is paused until then.
+            </p>
+          <% true -> %>
+            <p id="acoustid-status" data-status="connected" class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" /> On
+            </p>
+        <% end %>
+
+        <dl :if={@acoustid.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="acoustid-last-answer">{Format.datetime(@acoustid.last_ok_at) || "Never"}</dd>
+          <dt :if={@acoustid.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@acoustid.failing_since} id="acoustid-failing" class="text-warning">
+            {Format.datetime(@acoustid.failing_since)} · trying again every minute
+          </dd>
+          <dt class="text-base-content/60">Queued</dt>
+          <dd id="acoustid-queued">{@acoustid_queued}</dd>
+          <dt class="text-base-content/60">Identified</dt>
+          <dd id="acoustid-identified">
+            {@acoustid.identified} of {ngettext(
+              "1 track looked up",
+              "%{count} tracks looked up",
+              @acoustid.looked_up
+            )}
+          </dd>
+        </dl>
+      </section>
+    </Layouts.app>
+    """
+  end
+end

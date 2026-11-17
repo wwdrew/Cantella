@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.Completionist do
+defmodule Cantella.Repo.Migrations.Completionist do
   use Ecto.Migration
 
   def change do
