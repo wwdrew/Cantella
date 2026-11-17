@@ -14,8 +14,9 @@ defmodule SongOrbit.Tagging.TagChange do
     # :artist_edit renames an Artist wherever it's credited; :move moves
     # tracks to another Release. :artwork is an Artwork Change: embedded
     # pictures, with folder images in details["folder"]. :copy_update brings
-    # Copies' tags into line with their originals (#37); undone by putting
-    # each file back to its Tag Snapshot from before.
+    # Copies' tags into line with their originals (#37), and :replaygain
+    # writes measured ReplayGain (#97); both undone by putting each file
+    # back to its Tag Snapshot from before.
     field :kind, Ecto.Enum,
       values: [
         :release_edit,
@@ -26,7 +27,8 @@ defmodule SongOrbit.Tagging.TagChange do
         :restore,
         :outside_edit,
         :artwork,
-        :copy_update
+        :copy_update,
+        :replaygain
       ]
 
     # e.g. "Blackjazz: album artist, genre"

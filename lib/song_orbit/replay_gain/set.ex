@@ -21,6 +21,8 @@ defmodule SongOrbit.ReplayGain.Set do
     field :tracks, :integer, default: 0
     field :release_tracks, :integer, default: 0
     field :error, :string
+    field :status, Ecto.Enum, values: [:missing, :outdated, :current]
+    field :status_at, :utc_datetime
     field :measured_at, :utc_datetime
 
     timestamps(type: :utc_datetime)
