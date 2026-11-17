@@ -58,6 +58,7 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     |> assign(:versions, versions)
     |> assign(:track, Catalogue.track_for(file))
     |> assign(:copy_of, SongOrbit.Conversion.Upkeep.copy_of(file.id))
+    |> assign(:rip, SongOrbit.RipLogs.verification(file.id))
   end
 
   defp copy_state(:tags), do: "Out of date: its original's tags or cover changed since."
@@ -120,6 +121,21 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
           See Copies
         </.link>
       </div>
+
+      <p
+        :if={@rip}
+        id="file-rip"
+        data-verdict={@rip.verdict}
+        class={["mb-4 text-sm", @rip.verdict == :mismatch && "text-error"]}
+      >
+        <.icon name="hero-check-badge" class="size-4 align-text-bottom" />
+        {SongOrbitWeb.RipComponents.verdict_label(@rip)}<span :if={@rip.rip_log}>
+          ({@rip.rip_log.ripper}, {Path.basename(@rip.rip_log.path)})</span>.
+        Checked {Format.datetime(@rip.checked_at)}.
+        <span :if={@rip.verdict == :mismatch}>
+          Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
+        </span>
+      </p>
 
       <div :if={@file.missing_since} id="file-missing" class="alert alert-warning text-sm">
         A Scan couldn't find this file on {Format.datetime(@file.missing_since)}.

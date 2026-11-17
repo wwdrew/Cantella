@@ -28,6 +28,8 @@ defmodule SongOrbit.RipLogs.Log do
     field :tracks, {:array, :map}, default: []
     field :image, :map
     field :disc_number, :integer
+    field :audio_tracks, :integer
+    field :crc_counts_silence, :boolean, default: true
     field :unplaced, :string
     field :problems, {:array, :string}, default: []
 

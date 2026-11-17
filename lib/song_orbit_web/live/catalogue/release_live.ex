@@ -56,6 +56,15 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     {:noreply, socket |> put_flash(:info, message) |> load(release)}
   end
 
+  def handle_event("rip-verify-now", _params, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library) do
+      {:ok, _} = SongOrbit.RipLogs.queue_verify(socket.assigns.release.id, force: true)
+      {:noreply, put_flash(socket, :info, "Checking this Release's files against its rip logs.")}
+    else
+      {:noreply, socket}
+    end
+  end
+
   def handle_event("rip-read-again", _params, socket) do
     if Authorization.can?(socket.assigns.current_scope, :edit_library) do
       {:ok, _} = SongOrbit.RipLogs.queue_check(socket.assigns.release.id)
@@ -165,10 +174,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:artwork, :changed}, socket), do: {:noreply, load_artwork(socket)}
 
-  def handle_info({:rip_logs, :changed}, socket),
-    do:
-      {:noreply,
-       assign(socket, :rip_logs, SongOrbit.RipLogs.for_release(socket.assigns.release.id))}
+  def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load_rips(socket)}
 
   def handle_info({:release_groups, :changed}, socket),
     do: {:noreply, socket |> load_grouping() |> load_discogs()}
@@ -211,13 +217,22 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
-    |> assign(:rip_logs, SongOrbit.RipLogs.for_release(release.id))
+    |> load_rips()
     |> load_grouping()
     |> load_discogs()
     |> load_artwork()
     |> load_collection()
     |> assign(:uncatalogued_hint, Uncatalogued.hint(release))
     |> assign(:uncatalogued_editing, false)
+  end
+
+  defp load_rips(socket) do
+    id = socket.assigns.release.id
+
+    assign(socket,
+      rip_logs: SongOrbit.RipLogs.for_release(id),
+      rip_verifications: SongOrbit.RipLogs.verifications(id)
+    )
   end
 
   defp reload(socket) do
@@ -610,6 +625,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       <.rip_summary
         :if={@rip_logs != []}
         logs={@rip_logs}
+        verifications={@rip_verifications}
         can_edit={Authorization.can?(@current_scope, :edit_library)}
       />
     </Layouts.app>

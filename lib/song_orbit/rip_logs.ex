@@ -17,7 +17,17 @@ defmodule SongOrbit.RipLogs do
   alias SongOrbit.Catalogue.Track
   alias SongOrbit.Library.{AudioFile, FileType}
   alias SongOrbit.Media.FFprobe
-  alias SongOrbit.RipLogs.{Check, Log, Parser, Placement, Worker}
+
+  alias SongOrbit.RipLogs.{
+    Check,
+    Log,
+    Parser,
+    Placement,
+    Verification,
+    Verifier,
+    VerifyWorker,
+    Worker
+  }
 
   @topic "rip_logs"
 
@@ -43,6 +53,22 @@ defmodule SongOrbit.RipLogs do
     Oban.insert(
       Worker.new(%{"task" => "check", "release_id" => release_id}, meta: %{label: "Rip logs"})
     )
+  end
+
+  @doc """
+  Checks a Release's files against its logs soon: those due, or all of
+  them with `force: true` ("Verify now").
+  """
+  def queue_verify(release_id, opts \\ []) do
+    args = %{"release_id" => release_id, "force" => opts[:force] == true}
+    Oban.insert(VerifyWorker.new(args, meta: %{label: "Verifying rips"}))
+  end
+
+  @doc false
+  def verify(release_id, opts) do
+    :ok = Verifier.verify_release(release_id, opts)
+    broadcast()
+    :ok
   end
 
   @doc false
@@ -168,6 +194,7 @@ defmodule SongOrbit.RipLogs do
       )
     end)
 
+    if Enum.any?(logs, & &1.disc_number), do: queue_verify(release_id)
     broadcast()
     :ok
   end
@@ -221,6 +248,8 @@ defmodule SongOrbit.RipLogs do
       tracks: session["tracks"],
       image: session["image"],
       disc_number: placed.disc,
+      audio_tracks: placed.session["audio_tracks"],
+      crc_counts_silence: session["crc_counts_silence"] != false,
       unplaced: placed.unplaced,
       problems: problems(session),
       inserted_at: now,
@@ -257,6 +286,29 @@ defmodule SongOrbit.RipLogs do
     )
   end
 
+  @doc "A Release's files' verdicts, by Audio File ID."
+  def verifications(release_id) do
+    Repo.all(from v in Verification, where: v.release_id == ^release_id)
+    |> Map.new(&{&1.audio_file_id, &1})
+  end
+
+  @doc "One Audio File's verdict, with the log it rests on, or nil."
+  def verification(audio_file_id) do
+    Repo.one(from v in Verification, where: v.audio_file_id == ^audio_file_id, preload: :rip_log)
+  end
+
+  @doc "Files whose audio differs from their rip log, with their Release, by Release."
+  def mismatches do
+    Repo.all(
+      from v in Verification,
+        join: f in assoc(v, :audio_file),
+        where: v.verdict == :mismatch and is_nil(f.missing_since),
+        preload: [:rip_log, audio_file: :storage_root, release: :artist]
+    )
+    |> Enum.group_by(& &1.release)
+    |> Enum.sort_by(fn {release, _} -> {release.artist && release.artist.name, release.title} end)
+  end
+
   @doc "Releases whose logs say something went wrong, with those logs."
   def with_problems do
     Repo.all(
@@ -269,9 +321,19 @@ defmodule SongOrbit.RipLogs do
     |> Enum.sort_by(fn {release, _} -> {release.artist && release.artist.name, release.title} end)
   end
 
-  @doc "For Needs attention: how many Releases' logs show problems, and a few of them."
+  @doc """
+  For Needs attention: Releases whose logs show problems, and files whose
+  audio differs from their log, with a few Releases of each.
+  """
   def attention do
     rows = with_problems()
-    %{count: length(rows), examples: rows |> Enum.take(3) |> Enum.map(&elem(&1, 0))}
+    mismatches = mismatches()
+
+    %{
+      count: length(rows),
+      examples: rows |> Enum.take(3) |> Enum.map(&elem(&1, 0)),
+      mismatches: mismatches |> Enum.map(&length(elem(&1, 1))) |> Enum.sum(),
+      mismatch_examples: mismatches |> Enum.take(3) |> Enum.map(&elem(&1, 0))
+    }
   end
 end

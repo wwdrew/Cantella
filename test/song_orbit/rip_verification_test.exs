@@ -1,0 +1,187 @@
+defmodule SongOrbit.RipVerificationTest do
+  # Scans and decodes real FLACs made with ffmpeg.
+  use SongOrbit.DataCase, async: false
+
+  import SongOrbit.AccountsFixtures
+
+  alias SongOrbit.{Library, Repo, RipLogs}
+  alias SongOrbit.Catalogue.Release
+  alias SongOrbit.Library.AudioFile
+  alias SongOrbit.RipLogs.Checksums
+
+  @moduletag :tmp_dir
+
+  @lengths [10, 12, 9]
+
+  defp pcm(sectors), do: :crypto.strong_rand_bytes(sectors * 588 * 4)
+
+  defp flac!(path, pcm, tags) do
+    File.mkdir_p!(Path.dirname(path))
+    raw = path <> ".raw"
+    File.write!(raw, pcm)
+    metadata = Enum.flat_map(tags, fn {k, v} -> ["-metadata", "#{k}=#{v}"] end)
+    args = ~w(-nostdin -v error -y -f s16le -ar 44100 -ac 2 -i) ++ [raw] ++ metadata ++ [path]
+    {_, 0} = System.cmd("ffmpeg", args, stderr_to_stdout: true)
+    File.rm!(raw)
+  end
+
+  # An XLD log giving each track's checksums, as XLD would compute them.
+  defp xld_log(pcms) do
+    total = length(pcms)
+
+    {rows, _} =
+      Enum.map_reduce(Enum.with_index(pcms, 1), 0, fn {pcm, n}, start ->
+        len = div(byte_size(pcm), 2352)
+        {"       #{n}  | 00:00:00 | 00:00:10 |  #{start}  |  #{start + len - 1}", start + len}
+      end)
+
+    tracks =
+      for {pcm, n} <- Enum.with_index(pcms, 1) do
+        sums =
+          Checksums.new(div(byte_size(pcm), 4), n == 1, n == total)
+          |> Checksums.update(pcm)
+          |> Checksums.finish()
+
+        """
+        Track #{String.pad_leading("#{n}", 2, "0")}
+            Filename : /rips/#{n}.flac
+
+            CRC32 hash               : #{sums["crc"]}
+            AccurateRip v1 signature : #{sums["ar_v1"]}
+            AccurateRip v2 signature : #{sums["ar_v2"]}
+        """
+      end
+
+    """
+    X Lossless Decoder version 20161007 (149.3)
+
+    XLD extraction logfile from 2017-04-06 13:22:38 -0400
+
+    Used drive : TEST DRIVE
+
+    Ripper mode             : XLD Secure Ripper
+    Read offset correction  : 6
+
+    TOC of the extracted CD
+         Track |   Start  |  Length  | Start sector | End sector
+        ---------------------------------------------------------
+    #{Enum.join(rows, "\n")}
+
+    #{Enum.join(tracks, "\n")}
+    """
+  end
+
+  setup %{tmp_dir: dir} do
+    admin = scope_fixture(:admin)
+    music = Path.join(dir, "music")
+    folder = Path.join(music, "Shining - Blackjazz [IOGMAR 016]")
+    pcms = Enum.map(@lengths, &pcm/1)
+
+    for {pcm, n} <- Enum.with_index(pcms, 1) do
+      flac!(Path.join(folder, "0#{n}.flac"), pcm, %{
+        "artist" => "Shining",
+        "album" => "Blackjazz",
+        "title" => "Track #{n}",
+        "track" => "#{n}"
+      })
+    end
+
+    File.write!(Path.join(folder, "Shining - Blackjazz [IOGMAR 016].log"), xld_log(pcms))
+
+    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: music})
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+
+    %{
+      admin: admin,
+      root: root,
+      folder: folder,
+      release: Repo.get_by!(Release, title: "Blackjazz")
+    }
+  end
+
+  defp file(n),
+    do: Repo.one!(from f in AudioFile, where: like(f.relative_path, ^"%/0#{n}.flac"))
+
+  defp rescan(admin, root) do
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+  end
+
+  test "each file matches its log: CRC32 and AccurateRip, first and last tracks too",
+       %{release: release} do
+    :ok = RipLogs.check(release.id)
+    assert %{success: 1} = Oban.drain_queue(queue: :rip_verify)
+
+    verdicts = RipLogs.verifications(release.id)
+    assert map_size(verdicts) == 3
+
+    for n <- 1..3 do
+      v = verdicts[file(n).id]
+      assert v.verdict == :matches
+      assert [%{"matches" => true, "expected" => expected}] = v.comparisons
+      assert Map.keys(expected) |> Enum.sort() == ["ar_v1", "ar_v2", "crc"]
+      assert v.rip_log_id
+    end
+
+    assert %{mismatches: 0} = RipLogs.attention()
+  end
+
+  test "retagging doesn't matter; changed audio is a Mismatch",
+       %{admin: admin, root: root, folder: folder, release: release} do
+    :ok = RipLogs.check(release.id)
+    Oban.drain_queue(queue: :rip_verify)
+
+    # New tags, same audio.
+    SongOrbit.AudioFixtures.edit_tags!(Path.join(folder, "01.flac"), %{"title" => "Retitled"})
+
+    # Same length, different audio: bit rot, as far as the log can tell.
+    flac!(Path.join(folder, "02.flac"), pcm(12), %{
+      "artist" => "Shining",
+      "album" => "Blackjazz",
+      "title" => "Track 2",
+      "track" => "2"
+    })
+
+    rescan(admin, root)
+    {:ok, _} = RipLogs.queue_verify(release.id, force: true)
+    Oban.drain_queue(queue: :rip_verify)
+
+    verdicts = RipLogs.verifications(release.id)
+    assert verdicts[file(1).id].verdict == :matches
+    assert verdicts[file(2).id].verdict == :mismatch
+    assert verdicts[file(3).id].verdict == :matches
+
+    assert %{mismatches: 1, mismatch_examples: [%Release{title: "Blackjazz"}]} =
+             RipLogs.attention()
+
+    assert [{%Release{}, [mismatch]}] = RipLogs.mismatches()
+    assert mismatch.audio_file_id == file(2).id
+  end
+
+  test "a file isn't decoded again until its audio or its log changes", %{release: release} do
+    :ok = RipLogs.check(release.id)
+    Oban.drain_queue(queue: :rip_verify)
+    before = RipLogs.verifications(release.id)
+
+    # Read again, unchanged: the results stay, pointed at the new log row.
+    :ok = RipLogs.check(release.id)
+    Oban.drain_queue(queue: :rip_verify)
+    [log] = RipLogs.for_release(release.id)
+
+    for {id, v} <- RipLogs.verifications(release.id) do
+      assert v.checked_at == before[id].checked_at
+      assert v.rip_log_id == log.id
+    end
+  end
+
+  test "not CD audio can't be checked" do
+    file = %AudioFile{sample_rate: 96_000, channels: 2, bit_depth: 24}
+
+    assert %{verdict: :unverifiable, reason: "It isn't CD audio (16-bit, 44.1 kHz stereo)"} =
+             SongOrbit.RipLogs.Verifier.verify(file, [])
+  end
+end
