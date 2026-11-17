@@ -56,6 +56,7 @@ defmodule SongOrbitWeb.OverviewLive do
         acoustid: SongOrbit.AcoustID.attention(scope),
         suggestions: SongOrbit.Suggestions.attention(scope),
         artwork: SongOrbit.Artwork.attention(scope),
+        copies: SongOrbit.Conversion.Upkeep.out_of_date_count(),
         grouping:
           if(Authorization.can?(scope, :edit_library),
             do: SongOrbit.Catalogue.Grouping.disagreements(),
@@ -249,6 +250,15 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Artwork problems"
               detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
               navigate={~p"/releases/artwork"}
+            />
+            <.attention
+              :if={@copies > 0}
+              id="attention-copies"
+              icon="hero-arrow-path-rounded-square"
+              count={@copies}
+              title="Copies out of date"
+              detail="Their originals' tags, cover or audio changed since they were made."
+              navigate={~p"/conversions/copies"}
             />
             <.attention
               :if={@discogs.conflicts.count > 0}
@@ -552,7 +562,7 @@ defmodule SongOrbitWeb.OverviewLive do
       length(assigns.grouping) + length(assigns.suggestions.values) +
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
-      if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count
+      if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do

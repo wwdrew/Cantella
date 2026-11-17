@@ -57,7 +57,17 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     |> assign(:baseline, TagSnapshots.get_baseline(file))
     |> assign(:versions, versions)
     |> assign(:track, Catalogue.track_for(file))
+    |> assign(:copy_of, SongOrbit.Conversion.Upkeep.copy_of(file.id))
   end
+
+  defp copy_state(:tags), do: "Out of date: its original's tags or cover changed since."
+  defp copy_state(:audio), do: "Out of date: its original's audio changed since."
+  defp copy_state(:settings), do: "Made with quality settings that have changed since."
+
+  defp copy_state(:original_gone),
+    do: "Its original is missing or deleted, so it's left exactly as it is."
+
+  defp copy_state(:current), do: "Up to date."
 
   @impl true
   def render(assigns) do
@@ -89,6 +99,27 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
           </.link>
         </:actions>
       </.header>
+
+      <div :if={@copy_of} id="file-copy-of" class="mb-4 text-sm">
+        <.icon name="hero-arrow-path-rounded-square" class="size-4 align-text-bottom" />
+        A Copy SongOrbit {if @copy_of.record.action == :copy,
+          do: "copied",
+          else: "converted to #{SongOrbit.Conversion.format_name(@copy_of.record.conversion.format)}"}
+        <span :if={@copy_of.record.done_at}>on {Format.datetime(@copy_of.record.done_at)}</span>
+        <span :if={@copy_of.original && is_nil(@copy_of.original.missing_since)}>
+          from <.link navigate={~p"/library/files/#{@copy_of.original.id}"} class="link">
+            {@copy_of.original.relative_path}
+          </.link>.
+        </span>
+        <span id="file-copy-state" data-state={@copy_of.state}>{copy_state(@copy_of.state)}</span>
+        <.link
+          :if={@copy_of.state in [:tags, :audio, :settings]}
+          navigate={~p"/conversions/copies"}
+          class="link"
+        >
+          See Copies
+        </.link>
+      </div>
 
       <div :if={@file.missing_since} id="file-missing" class="alert alert-warning text-sm">
         A Scan couldn't find this file on {Format.datetime(@file.missing_since)}.

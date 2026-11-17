@@ -18,6 +18,12 @@ defmodule SongOrbit.Conversion.CopyFile do
     field :status, Ecto.Enum, values: [:pending, :done, :failed, :cancelled]
     field :error, :string
     field :done_at, :utc_datetime_usec
+    # The original's tags and pictures, and its Audio Payload, when the
+    # Copy was made: when they change, the Copy is out of date.
+    field :source_signature, :string
+    field :source_audio_hash, :binary
+    # Made again over an earlier Copy, which it replaces in place.
+    field :replaces, :boolean, default: false
 
     timestamps(type: :utc_datetime_usec)
   end
