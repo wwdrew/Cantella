@@ -1,0 +1,223 @@
+defmodule CantellaWeb.EditionComponents do
+  @moduledoc "Choosing which of a source's releases a Release is, for any source."
+  use CantellaWeb, :html
+
+  alias Cantella.{Discogs, Editions, MusicBrainz}
+
+  attr :id, :string, required: true
+  attr :release, :any, required: true
+  attr :source, :string, required: true, doc: ~s("discogs" or "musicbrainz")
+  attr :search, :any, required: true, doc: "the Release's Editions.Search there, or nil"
+  attr :title, :boolean, default: true, doc: "ask which edition this is"
+
+  @doc """
+  A Release's edition Candidates, each with the Edition details it agrees
+  and disagrees with, plus None of these, Search again and paste a link.
+  """
+  def edition_picker(assigns) do
+    ~H"""
+    <section id={@id} class="space-y-3 rounded-box border border-base-300 p-4">
+      <h2 :if={@title} class="text-sm font-semibold">
+        Which edition is this on {Editions.source_name(@source)}?
+      </h2>
+      <h2 :if={!@title} class="font-semibold">
+        <.link navigate={~p"/releases/#{@release.id}"} class="hover:underline">
+          {@release.title}
+        </.link>
+        <span class="text-xs font-normal text-base-content/60">
+          · {(@release.artist && @release.artist.name) || "Unknown artist"} · {CantellaWeb.CatalogueComponents.edition_line(
+            @release
+          )}
+        </span>
+      </h2>
+
+      <p
+        :if={@search && is_nil(@search.searched_at)}
+        id={"#{@id}-searching"}
+        class="text-sm text-base-content/60"
+      >
+        <span class="loading loading-spinner loading-xs" />
+        Looking on {Editions.source_name(@source)}…
+      </p>
+
+      <p
+        :if={@search && @search.searched_at && (@search.candidates == [] or @search.dismissed_at)}
+        id={"#{@id}-none"}
+        class="text-sm text-base-content/60"
+      >
+        {if @search.dismissed_at,
+          do: "None of the suggestions were right.",
+          else: "#{Editions.source_name(@source)} found nothing for this edition."} Search again or paste a link.
+      </p>
+
+      <ul
+        :if={@search && @search.searched_at && !@search.dismissed_at && @search.candidates != []}
+        class="space-y-2"
+      >
+        <li
+          :for={candidate <- @search.candidates}
+          id={"edition-candidate-#{candidate.id}"}
+          class="flex items-start gap-3"
+        >
+          <img
+            :if={candidate.thumb}
+            src={candidate.thumb}
+            alt=""
+            class="size-12 shrink-0 rounded object-cover"
+            referrerpolicy="no-referrer"
+          />
+          <div :if={!candidate.thumb} class="size-12 shrink-0 rounded bg-base-200" />
+          <div class="min-w-0 flex-1 text-sm">
+            <p>
+              <a
+                href={release_url(@source, candidate)}
+                target="_blank"
+                rel="noopener"
+                class="link font-medium"
+              >
+                {candidate.title}
+              </a>
+              <span class="text-xs text-base-content/70">· {candidate_line(candidate)}</span>
+            </p>
+            <p class="flex flex-wrap gap-1 pt-0.5">
+              <span
+                :for={field <- candidate.agrees}
+                class="badge badge-xs badge-success badge-outline"
+                data-agrees={field}
+              >
+                {agrees(field)}
+              </span>
+              <span
+                :for={field <- candidate.disagrees}
+                class="badge badge-xs badge-warning badge-outline"
+                data-disagrees={field}
+              >
+                {detail_label(field)} differs
+              </span>
+            </p>
+            <p
+              :if={candidate.rejection}
+              id={"edition-candidate-#{candidate.id}-rejected"}
+              class="text-xs text-warning"
+            >
+              {if candidate.rejection == :unlinked,
+                do: "You unlinked this before.",
+                else: "You chose None of these for this before."}
+            </p>
+          </div>
+          <button phx-click="edition-choose" phx-value-id={candidate.id} class="btn btn-sm">
+            This one
+          </button>
+        </li>
+      </ul>
+
+      <div class="flex flex-wrap gap-3">
+        <button
+          :if={@search && @search.searched_at && !@search.dismissed_at && @search.candidates != []}
+          id={"#{@id}-dismiss"}
+          phx-click="edition-dismiss"
+          phx-value-release={@release.id}
+          phx-value-source={@source}
+          class="btn btn-sm btn-ghost"
+        >
+          None of these
+        </button>
+        <button
+          id={"#{@id}-search"}
+          phx-click="edition-search"
+          phx-value-release={@release.id}
+          phx-value-source={@source}
+          class="btn btn-sm btn-ghost"
+        >
+          Search again
+        </button>
+        <form id={"#{@id}-add-form"} phx-submit="edition-add" class="join">
+          <input type="hidden" name="release" value={@release.id} />
+          <input type="hidden" name="source" value={@source} />
+          <input
+            name="url"
+            placeholder={placeholder(@source)}
+            class="input input-sm join-item"
+            aria-label={"#{Editions.source_name(@source)} release link"}
+          />
+          <button class="btn btn-sm join-item">Link</button>
+        </form>
+      </div>
+    </section>
+    """
+  end
+
+  defp candidate_line(candidate) do
+    label =
+      [Enum.join(candidate.labels, ", "), Enum.join(candidate.catnos, ", ")]
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.join(" ")
+
+    [
+      candidate.year,
+      candidate.formats |> Enum.take(3) |> Enum.join(", "),
+      label,
+      candidate.country,
+      candidate.tracks && ngettext("1 track", "%{count} tracks", candidate.tracks)
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" · ")
+  end
+
+  defp agrees("recordings"), do: "Same recordings (AcoustID)"
+  defp agrees(field), do: "#{detail_label(field)} agrees"
+
+  defp detail_label("barcode"), do: "Barcode"
+  defp detail_label("catalog_number"), do: "Catalogue number"
+  defp detail_label("label"), do: "Label"
+  defp detail_label("country"), do: "Country"
+  defp detail_label("year"), do: "Year"
+  defp detail_label("media"), do: "Media"
+  defp detail_label("tracks"), do: "Track count"
+
+  defp release_url("discogs", candidate), do: Discogs.url(candidate)
+  defp release_url("musicbrainz", candidate), do: MusicBrainz.url(candidate)
+
+  defp placeholder("discogs"), do: "https://www.discogs.com/release/…"
+  defp placeholder("musicbrainz"), do: "https://musicbrainz.org/release/…"
+
+  @doc "Handles the events the edition picker sends, for any page."
+  def handle_edition_event("edition-choose", %{"id" => id}, scope),
+    do: result(Editions.choose(scope, id), "Linked.")
+
+  def handle_edition_event("edition-dismiss", %{"release" => id, "source" => source}, scope)
+      when source in ["discogs", "musicbrainz"],
+      do:
+        result(
+          Editions.dismiss(scope, id, source),
+          "None of these, then. They won't be suggested again."
+        )
+
+  def handle_edition_event("edition-search", %{"release" => id, "source" => source}, scope)
+      when source in ["discogs", "musicbrainz"],
+      do:
+        result(
+          Editions.search_again(scope, id, source),
+          "Searching #{Editions.source_name(source)}."
+        )
+
+  def handle_edition_event(
+        "edition-add",
+        %{"release" => id, "url" => url, "source" => "discogs"},
+        scope
+      ),
+      do: result(Discogs.add_release_link(scope, id, url), "Linked to Discogs.")
+
+  def handle_edition_event(
+        "edition-add",
+        %{"release" => id, "url" => url, "source" => "musicbrainz"},
+        scope
+      ),
+      do: result(MusicBrainz.add_release_link(scope, id, url), "Linked to MusicBrainz.")
+
+  defp result(:ok, message), do: {:info, message}
+  defp result({:ok, _}, message), do: {:info, message}
+  defp result({:error, :unauthorized}, _), do: {:error, "You can't change this."}
+  defp result({:error, message}, _) when is_binary(message), do: {:error, message}
+  defp result(_, _), do: {:error, "That didn't work. Try again."}
+end

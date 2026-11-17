@@ -86,7 +86,7 @@ COPY priv/python/requirements.txt /tmp/requirements.txt
 RUN python3 -m venv /opt/mutagen \
   && /opt/mutagen/bin/pip install --no-cache-dir -r /tmp/requirements.txt \
   && rm /tmp/requirements.txt
-ENV SONGORBIT_PYTHON=/opt/mutagen/bin/python
+ENV CANTELLA_PYTHON=/opt/mutagen/bin/python
 
 # Set the locale
 RUN sed -i '/en_US.UTF-8/s/^# //g' /etc/locale.gen \
@@ -100,7 +100,7 @@ WORKDIR "/app"
 
 # Tag Snapshots and other app data. Mount a volume here; never a Storage Root.
 RUN mkdir /data
-ENV SONGORBIT_DATA_DIR=/data
+ENV CANTELLA_DATA_DIR=/data
 
 # The app runs as PUID:PGID (default nobody), set by the entrypoint, so it
 # can't write inside the release; temporary files go to /tmp.
@@ -110,7 +110,7 @@ ENV RELEASE_TMP=/tmp HOME=/tmp
 ENV MIX_ENV="prod"
 
 # Only copy the final release from the build stage
-COPY --from=builder /app/_build/${MIX_ENV}/rel/song_orbit ./
+COPY --from=builder /app/_build/${MIX_ENV}/rel/cantella ./
 
 # Starts as root to apply PUID/PGID, then drops privileges.
 ENTRYPOINT ["/app/bin/docker-entrypoint"]

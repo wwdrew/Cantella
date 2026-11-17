@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.AddFileHistory do
+defmodule Cantella.Repo.Migrations.AddFileHistory do
   use Ecto.Migration
 
   def change do

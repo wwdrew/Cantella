@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.DetachStorageRoots do
+defmodule Cantella.Repo.Migrations.DetachStorageRoots do
   use Ecto.Migration
 
   def change do

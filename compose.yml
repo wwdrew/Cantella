@@ -4,12 +4,12 @@
 services:
   app:
     build: .
-    image: songorbit:local
+    image: cantella:local
     restart: unless-stopped
     ports:
       - "${PORT:-4000}:4000"
     environment:
-      DATABASE_URL: ${DATABASE_URL:-ecto://songorbit:${POSTGRES_PASSWORD:-}@db/songorbit}
+      DATABASE_URL: ${DATABASE_URL:-ecto://cantella:${POSTGRES_PASSWORD:-}@db/cantella}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}
       PHX_HOST: ${PHX_HOST:-localhost}
       # The app runs as this user and group: match the owner of the NFS share.
@@ -21,7 +21,7 @@ services:
     volumes:
       # Tag Snapshots and artwork. Back this up; it's how files are restored.
       - data:/data
-      # Add /music as a Storage Root in SongOrbit.
+      # Add /music as a Storage Root in Cantella.
       - music:/music
     depends_on:
       db:
@@ -35,13 +35,13 @@ services:
     profiles: [db]
     restart: unless-stopped
     environment:
-      POSTGRES_USER: songorbit
+      POSTGRES_USER: cantella
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
-      POSTGRES_DB: songorbit
+      POSTGRES_DB: cantella
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U songorbit"]
+      test: ["CMD-SHELL", "pg_isready -U cantella"]
       interval: 5s
       timeout: 5s
       retries: 20

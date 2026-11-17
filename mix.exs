@@ -1,9 +1,9 @@
-defmodule SongOrbit.MixProject do
+defmodule Cantella.MixProject do
   use Mix.Project
 
   def project do
     [
-      app: :song_orbit,
+      app: :cantella,
       version: "0.1.0",
       elixir: "~> 1.15",
       elixirc_paths: elixirc_paths(Mix.env()),
@@ -20,7 +20,7 @@ defmodule SongOrbit.MixProject do
   # Type `mix help compile.app` for more information.
   def application do
     [
-      mod: {SongOrbit.Application, []},
+      mod: {Cantella.Application, []},
       extra_applications: [:logger, :runtime_tools]
     ]
   end
@@ -87,10 +87,10 @@ defmodule SongOrbit.MixProject do
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ecto.create --quiet", "ecto.migrate --quiet", "test"],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
-      "assets.build": ["compile", "tailwind song_orbit", "esbuild song_orbit"],
+      "assets.build": ["compile", "tailwind cantella", "esbuild cantella"],
       "assets.deploy": [
-        "tailwind song_orbit --minify",
-        "esbuild song_orbit --minify",
+        "tailwind cantella --minify",
+        "esbuild cantella --minify",
         "phx.digest"
       ],
       precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]

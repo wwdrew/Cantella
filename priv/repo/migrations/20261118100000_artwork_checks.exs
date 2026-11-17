@@ -1,8 +1,8 @@
-defmodule SongOrbit.Repo.Migrations.ArtworkChecks do
+defmodule Cantella.Repo.Migrations.ArtworkChecks do
   use Ecto.Migration
 
   def change do
-    # An image as SongOrbit measured it, once per distinct image: its size
+    # An image as Cantella measured it, once per distinct image: its size
     # and a perceptual hash, so the same picture at another size or quality
     # can be recognised.
     create table(:artwork_images, primary_key: false) do

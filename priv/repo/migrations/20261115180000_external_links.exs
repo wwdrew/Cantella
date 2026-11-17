@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.ExternalLinks do
+defmodule Cantella.Repo.Migrations.ExternalLinks do
   use Ecto.Migration
 
   def change do

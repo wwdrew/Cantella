@@ -1,6 +1,6 @@
-defmodule SongOrbit.AccountsFixtures do
-  alias SongOrbit.Repo
-  alias SongOrbit.Accounts.{Scope, User}
+defmodule Cantella.AccountsFixtures do
+  alias Cantella.Repo
+  alias Cantella.Accounts.{Scope, User}
 
   def valid_password, do: "correct horse battery"
 

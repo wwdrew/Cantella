@@ -1,3 +1,3 @@
-SongOrbit.GatedStorageCheck.setup()
+Cantella.GatedStorageCheck.setup()
 ExUnit.start()
-Ecto.Adapters.SQL.Sandbox.mode(SongOrbit.Repo, :manual)
+Ecto.Adapters.SQL.Sandbox.mode(Cantella.Repo, :manual)

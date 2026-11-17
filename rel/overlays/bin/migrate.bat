@@ -1,1 +1,1 @@
-call "%~dp0\song_orbit" eval SongOrbit.Release.migrate
+call "%~dp0\cantella" eval Cantella.Release.migrate

@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.AddFirstSeenAtToAudioFiles do
+defmodule Cantella.Repo.Migrations.AddFirstSeenAtToAudioFiles do
   use Ecto.Migration
 
   def change do

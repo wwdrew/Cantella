@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.TagChangeReverts do
+defmodule Cantella.Repo.Migrations.TagChangeReverts do
   use Ecto.Migration
 
   def change do

@@ -1,0 +1,204 @@
+defmodule CantellaWeb.Catalogue.BrowseTest do
+  use CantellaWeb.ConnCase, async: true
+
+  import Ecto.Query
+  import Phoenix.LiveViewTest
+
+  alias Cantella.{Catalogue, Repo}
+  alias Cantella.Catalogue.{Artist, Release, Track}
+  alias Cantella.Library.{AudioFile, StorageRoot}
+
+  setup :log_in_viewer
+
+  setup do
+    root =
+      Repo.insert!(%StorageRoot{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: "/music/#{System.unique_integer([:positive])}"
+      })
+
+    file = fn path, format, tags ->
+      Repo.insert!(%AudioFile{
+        storage_root_id: root.id,
+        relative_path: path,
+        format: format,
+        size: 1,
+        mtime: DateTime.utc_now(:second),
+        last_seen_at: DateTime.utc_now(),
+        inspected_at: DateTime.utc_now(:second),
+        duration_ms: 185_000,
+        tags: Map.new(tags, fn {k, v} -> {k, [v]} end)
+      })
+    end
+
+    low = %{"ARTIST" => "David Bowie", "ALBUM" => "Low", "DATE" => "1977"}
+
+    file.(
+      "Low/01.flac",
+      :flac,
+      Map.merge(low, %{"TRACKNUMBER" => "1", "TITLE" => "Speed of Life"})
+    )
+
+    file.(
+      "Low/02.flac",
+      :flac,
+      Map.merge(low, %{"TRACKNUMBER" => "2", "TITLE" => "Breaking Glass"})
+    )
+
+    file.(
+      "mp3/Low/02.mp3",
+      :mp3,
+      Map.merge(low, %{"TRACKNUMBER" => "2", "TITLE" => "Breaking Glass"})
+    )
+
+    spawn = %{"ALBUM" => "Spawn The Album", "COMPILATION" => "1", "DATE" => "1997"}
+
+    file.(
+      "Spawn/01.flac",
+      :flac,
+      Map.merge(spawn, %{
+        "ARTIST" => "Filter & The Crystal Method",
+        "TRACKNUMBER" => "1",
+        "TITLE" => "(Can't You) Trip Like I Do"
+      })
+    )
+
+    file.(
+      "Spawn/02.flac",
+      :flac,
+      Map.merge(spawn, %{
+        "ARTIST" => "David Bowie",
+        "TRACKNUMBER" => "2",
+        "TITLE" => "I'm Afraid of Americans"
+      })
+    )
+
+    :ok = Catalogue.perform_cataloguing(root.id)
+    %{low: Repo.get_by!(Release, title: "Low"), bowie: Repo.get_by!(Artist, name: "David Bowie")}
+  end
+
+  test "Releases are a grid of covers", %{conn: conn, low: low} do
+    {:ok, view, _html} = live(conn, ~p"/releases")
+    assert has_element?(view, ~s(#releases a[href="/releases/#{low.id}"]), "Low")
+    assert has_element?(view, "#releases", "Various Artists")
+    assert has_element?(view, ~s(#nav-releases[aria-current="page"]))
+  end
+
+  test "every Release cover carries a badge per file type", %{conn: conn, low: low, bowie: bowie} do
+    card = ~s(#releases a[href="/releases/#{low.id}"])
+
+    {:ok, view, _html} = live(conn, ~p"/releases")
+    assert has_element?(view, ~s(#{card} .file-types li[data-format="flac"]), "FLAC")
+    assert has_element?(view, ~s(#{card} .file-types li[data-format="mp3"]), "MP3")
+
+    # Best first: the first badge sits furthest right.
+    assert view |> element(card) |> render() =~ ~r/FLAC.*MP3/s
+
+    {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
+    assert has_element?(view, ~s(.file-types li[data-format="mp3"]))
+
+    {:ok, view, _html} = live(conn, ~p"/artists/#{bowie.id}")
+    assert has_element?(view, ~s(#artist-releases .file-types li[data-format="flac"]))
+
+    {:ok, view, _html} = live(conn, ~p"/search?q=low")
+    assert has_element?(view, ~s(#release-results .file-types li[data-format="mp3"]))
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, ~s(#recently-added .file-types li[data-format="flac"]))
+  end
+
+  test "a Release lists its tracks, with a Copy in another format", %{conn: conn, low: low} do
+    {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
+    assert has_element?(view, "h1", "Low")
+    assert has_element?(view, "#release-artist", "David Bowie")
+
+    [_one, two] =
+      Repo.all(from t in Track, where: t.release_id == ^low.id, order_by: t.track_number)
+
+    # FLAC and MP3 of the same track are Copies: shown, not flagged.
+    refute has_element?(view, "#track-#{two.id}", "Duplicate")
+    assert view |> element("#track-#{two.id}") |> render() =~ ~r/FLAC.*MP3/s
+    assert has_element?(view, "#track-#{two.id}", "3:05")
+
+    assert has_element?(view, ~s(#copies [data-format="flac"]), "2 of 2 tracks")
+    assert has_element?(view, ~s(#copies [data-format="mp3"]), "1 of 2 tracks")
+    assert has_element?(view, ~s(#copies [data-format="mp3"]), "mp3/Low")
+  end
+
+  test "the same track twice in the same format is a Duplicate", %{conn: conn, low: low} do
+    [one, _two] =
+      Repo.all(from t in Track, where: t.release_id == ^low.id, order_by: t.track_number)
+
+    [file] = Repo.all(from f in AudioFile, where: f.track_id == ^one.id)
+
+    Repo.insert!(%{
+      file
+      | id: nil,
+        relative_path: "Low (copy)/01.flac",
+        file_hash: nil,
+        audio_hash: nil
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
+    assert has_element?(view, "#track-#{one.id}", "Duplicate")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    assert has_element?(view, "#attention-duplicates", "2")
+    refute has_element?(view, "#attention-duplicates", "mp3")
+  end
+
+  test "an Artist shows their Releases and what else they appear on", %{conn: conn, bowie: bowie} do
+    {:ok, view, _html} = live(conn, ~p"/artists/#{bowie.id}")
+    assert has_element?(view, "#artist-releases", "Low")
+    assert has_element?(view, "#appears-on", "Spawn The Album")
+
+    {:ok, view, _html} = live(conn, ~p"/artists")
+    assert has_element?(view, ~s(#artists a[href="/artists/#{bowie.id}"]), "1 Release")
+  end
+
+  test "search finds artists, releases and tracks, even misspelt", %{conn: conn} do
+    {:ok, view, _html} = live(conn, ~p"/search?q=bowei")
+    assert has_element?(view, "#artist-results", "David Bowie")
+
+    view |> form("#search-form", q: "glass") |> render_change()
+    assert has_element?(view, "#track-results", "Breaking Glass")
+
+    view |> form("#search-form", q: "spawn") |> render_change()
+    assert has_element?(view, "#release-results", "Spawn The Album")
+
+    view |> form("#search-form", q: "zzzzqq") |> render_change()
+    assert has_element?(view, "#no-results")
+  end
+
+  test "unknown ids go back to the list", %{conn: conn} do
+    assert {:error, {:live_redirect, %{to: "/releases"}}} =
+             live(conn, ~p"/releases/#{Ecto.UUID.generate()}")
+
+    assert {:error, {:live_redirect, %{to: "/artists"}}} = live(conn, ~p"/artists/nope")
+  end
+
+  test "artwork is served only for stored hashes", %{conn: conn} do
+    hash = Cantella.Catalogue.Artwork.store(File.read!(cover!()))
+    conn = get(conn, ~p"/artwork/#{hash}")
+    assert response(conn, 200)
+    assert get_resp_header(conn, "content-type") == ["image/jpeg"]
+
+    assert response(get(build_conn(), ~p"/artwork/#{hash}"), 302)
+    assert response(get(conn, "/artwork/..%2F..%2Fetc%2Fpasswd"), 404)
+  end
+
+  defp cover! do
+    path =
+      Path.join(System.tmp_dir!(), "cantella-cover-#{System.unique_integer([:positive])}.png")
+
+    {_, 0} =
+      System.cmd(
+        "ffmpeg",
+        ~w(-nostdin -v error -y -f lavfi -i color=c=red:s=32x32 -frames:v 1) ++ [path],
+        stderr_to_stdout: true
+      )
+
+    on_exit(fn -> File.rm(path) end)
+    path
+  end
+end

@@ -1,0 +1,208 @@
+defmodule Cantella.AcoustIDTest do
+  # The key is app-wide config, so these run apart from async tests.
+  use Cantella.DataCase, async: false
+
+  import Cantella.AccountsFixtures
+  import Cantella.AudioFixtures
+  import Cantella.AcoustIDFixtures
+
+  use Oban.Testing, repo: Cantella.Repo
+
+  alias Cantella.{AcoustID, Catalogue, Library, Suggestions, Tagging}
+  alias Cantella.AcoustID.Fingerprint
+  alias Cantella.Catalogue.{Recording, Release, Track}
+  alias Cantella.Library.AudioFile
+  alias Cantella.Media.Mutagen
+
+  @moduletag :tmp_dir
+
+  @fisheye "4f6d1f6a-0000-4000-8000-000000000001"
+  @madness "4f6d1f6a-0000-4000-8000-000000000002"
+  @madness_live "4f6d1f6a-0000-4000-8000-000000000003"
+
+  # Silence of the same length is the same audio, so the CD's and the web
+  # download's tracks share their audio; the live album's are its own.
+  defp scan!(dir) do
+    admin = scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    shining = %{"artist" => "Shining", "album_artist" => "Shining"}
+
+    for {folder, album, date, tracks} <- [
+          {"cd", "Blackjazz", "2010",
+           [{"The Madness and the Damage Done", 0.1}, {"Fisheye", 0.2}]},
+          {"web", "Blackjazz", "2024",
+           [{"The Madness and the Damage Done", 0.1}, {"Fisheye", 0.2}]},
+          {"hwp", "Blackjazz Live at the Heavy Water Plant", "2024",
+           [{"The Madness and the Damage Done", 0.3}, {"Exit Sun", 0.4}]},
+          {"london", "2011-11-10 London", "2011", [{"Intro", 0.5}]}
+        ],
+        {{title, seconds}, n} <- Enum.with_index(tracks, 1) do
+      audio_file!(Path.join([dir, folder, "#{n}.flac"]),
+        tags:
+          Map.merge(shining, %{
+            "album" => album,
+            "date" => date,
+            "title" => title,
+            "track" => "#{n}"
+          }),
+        seconds: seconds
+      )
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+    root
+  end
+
+  defp hash(root, rel),
+    do:
+      Repo.one!(
+        from f in AudioFile,
+          where: f.storage_root_id == ^root.id and f.relative_path == ^rel,
+          select: f.audio_hash
+      )
+
+  defp track(release_year, title) do
+    Repo.one!(
+      from t in Track,
+        join: r in Release,
+        on: r.id == t.release_id,
+        where: r.year == ^release_year and t.title == ^title,
+        preload: :recording
+    )
+  end
+
+  defp drain do
+    Oban.drain_queue(queue: :acoustid, with_safety: false, with_recursion: true)
+    Oban.drain_queue(queue: :catalogue)
+  end
+
+  describe "switched on" do
+    setup %{tmp_dir: dir} do
+      connect_acoustid()
+      root = scan!(dir)
+
+      stub_acoustid(%{
+        Base.encode16(hash(root, "cd/1.flac")) => {0.97, [@madness]},
+        Base.encode16(hash(root, "cd/2.flac")) => {0.95, [@fisheye]},
+        Base.encode16(hash(root, "hwp/1.flac")) => {0.93, [@madness_live]},
+        # Two recordings: doubtful.
+        Base.encode16(hash(root, "hwp/2.flac")) => {0.96, [@madness, @madness_live]}
+      })
+
+      drain()
+      %{root: root, editor: scope_fixture(:editor)}
+    end
+
+    test "a sure match joins the CD's and the web download's Tracks to one Recording" do
+      cd = track(2010, "Fisheye")
+      web = track(2024, "Fisheye")
+      assert cd.recording_id == web.recording_id
+      assert cd.recording.musicbrainz_id == @fisheye
+
+      # The studio and live versions stay apart (ADR-0003).
+      studio = track(2010, "The Madness and the Damage Done")
+
+      live =
+        Repo.get_by!(Track,
+          title: "The Madness and the Damage Done",
+          release_id: Repo.get_by!(Release, title: "Blackjazz Live at the Heavy Water Plant").id
+        )
+        |> Repo.preload(:recording)
+
+      assert studio.recording.musicbrainz_id == @madness
+      assert live.recording.musicbrainz_id == @madness_live
+
+      # One recording per Track, none left over.
+      assert Repo.aggregate(Recording, :count) == 5
+    end
+
+    test "doubtful and unknown audio identifies nothing", %{root: root} do
+      exit_sun = Repo.get_by!(Track, title: "Exit Sun") |> Repo.preload(:recording)
+      assert exit_sun.recording.musicbrainz_id == nil
+
+      assert %{outcome: :doubtful} =
+               Repo.get_by!(Fingerprint, audio_hash: hash(root, "hwp/2.flac"))
+
+      intro = Repo.get_by!(Track, title: "Intro") |> Repo.preload(:recording)
+      assert intro.recording.musicbrainz_id == nil
+
+      assert %{outcome: :unknown} =
+               Repo.get_by!(Fingerprint, audio_hash: hash(root, "london/1.flac"))
+    end
+
+    test "each audio is fingerprinted once, shared by its copies", %{tmp_dir: dir} do
+      assert Repo.aggregate(Fingerprint, :count) == 5
+      fingerprinted = for {:fingerprinted, path} <- flush(), do: path
+      assert length(fingerprinted) == 5
+
+      # Cataloguing again asks nothing more.
+      Catalogue.resume()
+      drain()
+      assert flush() == []
+      assert %{identified: 3, looked_up: 5} = AcoustID.status()
+      assert File.dir?(dir)
+    end
+
+    test "the recording and AcoustID IDs are suggested per Track and written through the preview",
+         %{editor: editor, root: root} do
+      cd = Repo.get_by!(Release, title: "Blackjazz", year: 2010)
+
+      assert [%{field: :track_ids, kind: :gap, sources: ["acoustid"], tracks: tracks}] =
+               Suggestions.for_release(cd)
+
+      assert map_size(tracks) == 2
+
+      {:ok, full} = Catalogue.get_release(editor, cd.id)
+      edits = Suggestions.track_edits(full, [:track_ids])
+      {:ok, plan} = Tagging.plan(editor, full, %{release: %{}, tracks: edits})
+      {:ok, _} = Tagging.create_change(editor, full, plan)
+      Oban.drain_queue(queue: :tags)
+
+      {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "cd/2.flac"))
+      tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+      assert tags["musicbrainz_trackid"] == [@fisheye]
+      assert [_acoustid] = tags["acoustid_id"]
+
+      Oban.drain_queue(queue: :catalogue)
+      assert Suggestions.for_release(Repo.reload!(cd)) == []
+    end
+  end
+
+  test "a refused key is noted and the work waits", %{tmp_dir: dir} do
+    Application.put_env(:cantella, :acoustid_key, "wrong")
+    on_exit(fn -> Application.delete_env(:cantella, :acoustid_key) end)
+    scan!(dir)
+    stub_acoustid(%{})
+
+    [sweep] = all_enqueued(queue: :acoustid)
+    :ok = perform_job(AcoustID.Worker, sweep.args)
+    [job | _] = all_enqueued(queue: :acoustid, args: %{"task" => "identify"})
+    assert {:snooze, 300} = perform_job(AcoustID.Worker, job.args)
+    assert %{refused: true} = AcoustID.status()
+    assert AcoustID.failing?()
+  end
+
+  test "switched off, no audio is fingerprinted", %{tmp_dir: dir} do
+    scan!(dir)
+    refute AcoustID.configured?()
+    assert all_enqueued(queue: :acoustid) == []
+    assert Repo.aggregate(Fingerprint, :count) == 0
+  end
+
+  defp flush do
+    receive do
+      message -> [message | flush()]
+    after
+      0 -> []
+    end
+  end
+end
