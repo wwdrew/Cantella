@@ -108,6 +108,13 @@ _Avoid_: Organise, reorganise
 One approved making of Copies of a Release's Audio Files in another format, such as AAC Copies of *Blackjazz* in a "Phone" Storage Root, named by that root's Naming Pattern. Lossy files are copied as they are, never converted to another lossy format. Never overwrites anything; the originals aren't touched.
 _Avoid_: Transcode, export
 
+**Rip Log**:
+The log a CD ripper (EAC, XLD or whipper) wrote when it ripped one disc, kept in the Release's folder, such as `Shining - Blackjazz [IOGMAR 016] (1).log`. It belongs to the disc whose files fit its contents, whatever it's named. It says how the rip went and what each track's checksums were.
+_Avoid_: Rip report, EAC log (for all of them)
+
+**Rip Problem**:
+Something a Rip Log says went wrong: read errors, Test and Copy disagreeing, or the log edited since its ripper signed it.
+
 **Artwork Change**:
 One approved fix to a Release's front cover, such as embedding Cowboys from Hell's folder image into its files or replacing Blackjazz's cover with its edition's. Its embedded part is a Tag Change; its folder part keeps whatever image it replaced. Can be undone as a whole.
 _Avoid_: Art fix, cover update

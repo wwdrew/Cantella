@@ -19,6 +19,7 @@ defmodule SongOrbitWeb.OverviewLive do
       SongOrbit.MusicBrainz.subscribe()
       SongOrbit.AcoustID.subscribe()
       SongOrbit.Artwork.subscribe()
+      SongOrbit.RipLogs.subscribe()
       SongOrbit.Catalogue.Grouping.subscribe()
     end
 
@@ -33,6 +34,7 @@ defmodule SongOrbitWeb.OverviewLive do
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:artwork, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(_progress, socket), do: {:noreply, socket}
 
@@ -57,6 +59,7 @@ defmodule SongOrbitWeb.OverviewLive do
         suggestions: SongOrbit.Suggestions.attention(scope),
         artwork: SongOrbit.Artwork.attention(scope),
         copies: SongOrbit.Conversion.Upkeep.out_of_date_count(),
+        rips: SongOrbit.RipLogs.attention(),
         grouping:
           if(Authorization.can?(scope, :edit_library),
             do: SongOrbit.Catalogue.Grouping.disagreements(),
@@ -75,7 +78,8 @@ defmodule SongOrbitWeb.OverviewLive do
         scan_problems: 0,
         grouping: [],
         suggestions: %{values: [], grouping: []},
-        artwork: %{count: 0, examples: []}
+        artwork: %{count: 0, examples: []},
+        rips: %{count: 0, examples: []}
       )
     end
   end
@@ -250,6 +254,15 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Artwork problems"
               detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
               navigate={~p"/releases/artwork"}
+            />
+            <.attention
+              :if={@rips.count > 0}
+              id="attention-rips"
+              icon="hero-exclamation-triangle"
+              count={@rips.count}
+              title="Rip problems"
+              detail={"Their rip logs show read errors, Test and Copy disagreeing, or an edited log: #{Enum.map_join(@rips.examples, ", ", & &1.title)}."}
+              navigate={~p"/releases/rips"}
             />
             <.attention
               :if={@copies > 0}
@@ -562,7 +575,8 @@ defmodule SongOrbitWeb.OverviewLive do
       length(assigns.grouping) + length(assigns.suggestions.values) +
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
-      if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies
+      if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies +
+      assigns.rips.count
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do

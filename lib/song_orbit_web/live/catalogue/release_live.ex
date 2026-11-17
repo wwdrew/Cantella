@@ -9,6 +9,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.MusicBrainzComponents
   import SongOrbitWeb.ArtworkComponents
   import SongOrbitWeb.UncataloguedComponents
+  import SongOrbitWeb.RipComponents
 
   alias SongOrbit.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
   alias SongOrbit.Catalogue.{Grouping, Uncatalogued}
@@ -31,6 +32,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           MusicBrainz.subscribe()
           SongOrbit.AcoustID.subscribe()
           SongOrbit.Artwork.subscribe()
+          SongOrbit.RipLogs.subscribe()
         end
 
         {:ok, socket |> assign(:page_title, release.title) |> load(release)}
@@ -52,6 +54,15 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id)
 
     {:noreply, socket |> put_flash(:info, message) |> load(release)}
+  end
+
+  def handle_event("rip-read-again", _params, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library) do
+      {:ok, _} = SongOrbit.RipLogs.queue_check(socket.assigns.release.id)
+      {:noreply, put_flash(socket, :info, "Reading this Release's rip logs again.")}
+    else
+      {:noreply, socket}
+    end
   end
 
   def handle_event("suggestions-" <> _ = event, params, socket) do
@@ -154,6 +165,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:artwork, :changed}, socket), do: {:noreply, load_artwork(socket)}
 
+  def handle_info({:rip_logs, :changed}, socket),
+    do:
+      {:noreply,
+       assign(socket, :rip_logs, SongOrbit.RipLogs.for_release(socket.assigns.release.id))}
+
   def handle_info({:release_groups, :changed}, socket),
     do: {:noreply, socket |> load_grouping() |> load_discogs()}
 
@@ -195,6 +211,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
+    |> assign(:rip_logs, SongOrbit.RipLogs.for_release(release.id))
     |> load_grouping()
     |> load_discogs()
     |> load_artwork()
@@ -589,6 +606,12 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           </li>
         </ol>
       </section>
+
+      <.rip_summary
+        :if={@rip_logs != []}
+        logs={@rip_logs}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
     </Layouts.app>
     """
   end

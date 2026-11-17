@@ -27,6 +27,7 @@ defmodule SongOrbit.Library.ScanWorker do
     case Library.perform_scan(scan_id, &Activity.report_progress(job, &1, &2)) do
       :ok ->
         SongOrbit.Conversion.link_scanned()
+        SongOrbit.RipLogs.queue_sweep()
         :ok
 
       {:error, message} ->
