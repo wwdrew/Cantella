@@ -42,7 +42,9 @@ config :song_orbit, Oban,
        {"17 * * * *", SongOrbit.Discogs.Worker, args: %{"task" => "refresh_due"}},
        {"47 * * * *", SongOrbit.MusicBrainz.Worker, args: %{"task" => "refresh_due"}},
        {"37 * * * *", SongOrbit.Artwork.Worker, args: %{"task" => "sweep"}},
-       {"27 * * * *", SongOrbit.RipLogs.Worker, args: %{"task" => "sweep"}}
+       {"27 * * * *", SongOrbit.RipLogs.Worker, args: %{"task" => "sweep"}},
+       # Rips checked again once they're older than the audit's interval.
+       {"53 3 * * *", SongOrbit.RipLogs.Worker, args: %{"task" => "audit"}}
      ]}
   ]
 
