@@ -100,6 +100,70 @@ defmodule SongOrbit.Conversion do
     end)
   end
 
+  ## Starting up
+
+  @doc """
+  At startup: scales the queue to the Admin's choice, and queues again
+  any Copy whose job a restart interrupted.
+  """
+  def start do
+    apply_concurrency()
+
+    queued =
+      from j in Oban.Job,
+        where:
+          j.queue == "conversion" and
+            j.state in ["available", "scheduled", "executing", "retryable"],
+        select: fragment("?->>'copy_file_id'", j.args)
+
+    for copy <-
+          Repo.all(
+            from c in CopyFile,
+              where: c.status == :pending and fragment("?::text", c.id) not in subquery(queued)
+          ) do
+      {:ok, _} =
+        %{"task" => "copy", "copy_file_id" => copy.id}
+        |> Worker.new(meta: %{label: "Convert #{Path.basename(copy.relative_path)}"})
+        |> Oban.insert()
+    end
+
+    :ok
+  end
+
+  ## Encodes at once
+
+  @doc "How many Copies are made at once: the Admin's choice, else one fewer than the cores."
+  def concurrency,
+    do: Settings.get("conversion_concurrency") || max(System.schedulers_online() - 1, 1)
+
+  @doc "Sets how many Copies are made at once (1–32); nil goes back to the default."
+  def set_concurrency(%Scope{} = scope, n) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      case n do
+        nil ->
+          Settings.put("conversion_concurrency", nil)
+          apply_concurrency()
+
+        n when is_integer(n) and n in 1..32 ->
+          Settings.put("conversion_concurrency", n)
+          apply_concurrency()
+
+        _ ->
+          {:error, :invalid}
+      end
+    end
+  end
+
+  @doc "Scales the conversion queue to `concurrency/0`. Called at startup and on change."
+  def apply_concurrency do
+    # Queues don't run under Oban's manual testing mode.
+    if Oban.config().testing == :disabled do
+      Oban.scale_queue(queue: :conversion, limit: concurrency())
+    end
+
+    :ok
+  end
+
   ## Quality
 
   @doc "Each format's quality, the Admin's over the defaults."
@@ -282,48 +346,125 @@ defmodule SongOrbit.Conversion do
     end
   end
 
-  @doc "Records an approved plan as a Conversion and queues making its Copies."
-  def create(%Scope{} = scope, release_id, %{files: [_ | _]} = plan) do
+  @doc """
+  What converting several Releases would do: each Release with its plan,
+  leaving out any that can't be planned.
+  """
+  def plan_many(%Scope{} = scope, release_ids, root_id, format) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
-      {:ok, run} =
-        Repo.transaction(fn ->
-          run =
-            Repo.insert!(%Run{
-              user_id: scope.user.id,
-              release_id: release_id,
-              storage_root_id: plan.root.id,
-              format: plan.format,
-              encoder: plan.encoder,
-              settings: plan.settings,
-              status: :running
-            })
+      Enum.reduce_while(release_ids, {:ok, []}, fn id, {:ok, acc} ->
+        case {Catalogue.get_release(scope, id), plan(scope, id, root_id, format)} do
+          {{:ok, release}, {:ok, plan}} ->
+            {:cont, {:ok, acc ++ [%{release: release, plan: plan}]}}
 
-          for entry <- plan.files do
-            copy =
-              Repo.insert!(%CopyFile{
-                conversion_id: run.id,
-                original_file_id: entry.file.id,
-                storage_root_id: plan.root.id,
-                relative_path: entry.to,
-                action: entry.action,
-                status: :pending
-              })
+          {_, {:error, reason}} when reason in [:no_ffmpeg, :invalid] ->
+            {:halt, {:error, reason}}
 
-            {:ok, _} =
-              %{"task" => "copy", "copy_file_id" => copy.id}
-              |> Worker.new(meta: %{label: "Convert #{Path.basename(entry.to)}"})
-              |> Oban.insert()
-          end
+          {_, {:error, message}} when is_binary(message) ->
+            {:halt, {:error, message}}
 
-          run
-        end)
-
-      broadcast(run.id)
-      {:ok, run}
+          _ ->
+            {:cont, {:ok, acc}}
+        end
+      end)
     end
   end
 
-  def create(%Scope{}, _release_id, _plan), do: {:error, :nothing_to_do}
+  @doc "Records an approved plan as a Conversion and queues making its Copies."
+  def create(%Scope{} = scope, release_id, plan) do
+    case create_many(scope, [%{release: %{id: release_id}, plan: plan}]) do
+      {:ok, batch_id} -> {:ok, Repo.one!(from r in Run, where: r.batch_id == ^batch_id, limit: 1)}
+      error -> error
+    end
+  end
+
+  @doc """
+  Records approved plans as Conversions made together, one per Release
+  with something to convert, and queues making their Copies. Returns the
+  batch's ID.
+  """
+  def create_many(%Scope{} = scope, plans) do
+    plans = Enum.filter(plans, &(&1.plan.files != []))
+
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         true <- plans != [] || {:error, :nothing_to_do} do
+      batch_id = Ecto.UUID.generate()
+
+      {:ok, _} =
+        Repo.transaction(fn ->
+          for %{release: release, plan: plan} <- plans do
+            run =
+              Repo.insert!(%Run{
+                batch_id: batch_id,
+                user_id: scope.user.id,
+                release_id: release.id,
+                storage_root_id: plan.root.id,
+                format: plan.format,
+                encoder: plan.encoder,
+                settings: plan.settings,
+                status: :running
+              })
+
+            title = Map.get(release, :title)
+
+            for entry <- plan.files do
+              copy =
+                Repo.insert!(%CopyFile{
+                  conversion_id: run.id,
+                  original_file_id: entry.file.id,
+                  storage_root_id: plan.root.id,
+                  relative_path: entry.to,
+                  action: entry.action,
+                  status: :pending
+                })
+
+              label =
+                if title,
+                  do: "Convert #{title}: #{Path.basename(entry.to)}",
+                  else: "Convert #{Path.basename(entry.to)}"
+
+              {:ok, _} =
+                %{"task" => "copy", "copy_file_id" => copy.id}
+                |> Worker.new(meta: %{label: label, link: "/conversions/#{batch_id}"})
+                |> Oban.insert()
+            end
+          end
+        end)
+
+      broadcast(batch_id)
+      {:ok, batch_id}
+    end
+  end
+
+  @doc """
+  Stops a batch: Copies not yet started aren't made. One being encoded
+  finishes, and what was made is scanned in as usual.
+  """
+  def cancel(%Scope{} = scope, batch_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      runs =
+        Repo.all(from r in Run, where: r.batch_id == ^batch_id or r.id == ^batch_id, select: r.id)
+
+      {_, ids} =
+        Repo.update_all(
+          from(c in CopyFile,
+            where: c.conversion_id in ^runs and c.status == :pending,
+            select: c.id
+          ),
+          set: [status: :cancelled, done_at: DateTime.utc_now()]
+        )
+
+      Oban.cancel_all_jobs(
+        from j in Oban.Job,
+          where: j.queue == "conversion" and j.state in ["available", "scheduled", "retryable"],
+          where: fragment("?->>'copy_file_id'", j.args) in type(^ids, {:array, :string})
+      )
+
+      Enum.each(runs, &finish_if_done/1)
+      broadcast(batch_id)
+      :ok
+    end
+  end
 
   @doc false
   def perform_copy(id) do
@@ -340,7 +481,8 @@ defmodule SongOrbit.Conversion do
         |> Repo.update!()
 
         finish_if_done(copy.conversion_id)
-        broadcast(copy.conversion_id)
+        run = Repo.get!(Run, copy.conversion_id)
+        broadcast(run.batch_id || run.id)
         :ok
 
       _ ->
@@ -348,27 +490,27 @@ defmodule SongOrbit.Conversion do
     end
   end
 
-  # Once every Copy is made or failed, the root is scanned for them.
+  # Once nothing waits, the Conversion is done (something was made),
+  # cancelled or failed, and the root is scanned for what was made.
   defp finish_if_done(run_id) do
-    pending =
-      Repo.exists?(from c in CopyFile, where: c.conversion_id == ^run_id and c.status == :pending)
+    statuses =
+      Repo.all(from c in CopyFile, where: c.conversion_id == ^run_id, select: c.status)
+      |> MapSet.new()
 
-    with false <- pending,
+    status =
+      cond do
+        MapSet.member?(statuses, :done) -> :done
+        MapSet.member?(statuses, :cancelled) -> :cancelled
+        true -> :failed
+      end
+
+    with false <- MapSet.member?(statuses, :pending),
          {1, [run]} <-
            Repo.update_all(
              from(r in Run, where: r.id == ^run_id and r.status == :running, select: r),
-             set: [
-               status:
-                 if(
-                   Repo.exists?(
-                     from c in CopyFile, where: c.conversion_id == ^run_id and c.status == :done
-                   ),
-                   do: :done,
-                   else: :failed
-                 ),
-               finished_at: DateTime.utc_now()
-             ]
-           ) do
+             set: [status: status, finished_at: DateTime.utc_now()]
+           ),
+         true <- status == :done do
       {:ok, _} =
         %{"task" => "scan", "storage_root_id" => run.storage_root_id}
         |> Worker.new(meta: %{label: "Scan for new Copies"})
@@ -409,13 +551,30 @@ defmodule SongOrbit.Conversion do
   def get_run!(id) do
     Run
     |> Repo.get!(id)
-    |> Repo.preload([
-      :storage_root,
-      :release,
-      :user,
-      files: from(c in CopyFile, order_by: c.relative_path)
-    ])
+    |> Repo.preload(run_preloads())
   end
+
+  @doc """
+  The Conversions approved together, by their batch's ID (or, for one
+  made alone before batches, its own).
+  """
+  def get_batch(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} ->
+        Repo.all(
+          from r in Run,
+            where: r.batch_id == ^id or (is_nil(r.batch_id) and r.id == ^id),
+            order_by: r.inserted_at,
+            preload: ^run_preloads()
+        )
+
+      :error ->
+        []
+    end
+  end
+
+  defp run_preloads,
+    do: [:storage_root, :release, :user, files: from(c in CopyFile, order_by: c.relative_path)]
 
   @doc "The Release's most recent Conversions, newest first."
   def runs_for_release(release_id, limit \\ 3) do
@@ -428,9 +587,9 @@ defmodule SongOrbit.Conversion do
     )
   end
 
-  @doc "Subscribes to `{:conversion, id}` as a Conversion's Copies are made."
-  def subscribe(run_id), do: Phoenix.PubSub.subscribe(@pubsub, "conversion:#{run_id}")
+  @doc "Subscribes to `{:conversion, batch_id}` as a batch's Copies are made."
+  def subscribe(batch_id), do: Phoenix.PubSub.subscribe(@pubsub, "conversion:#{batch_id}")
 
-  defp broadcast(run_id),
-    do: Phoenix.PubSub.broadcast(@pubsub, "conversion:#{run_id}", {:conversion, run_id})
+  defp broadcast(batch_id),
+    do: Phoenix.PubSub.broadcast(@pubsub, "conversion:#{batch_id}", {:conversion, batch_id})
 end

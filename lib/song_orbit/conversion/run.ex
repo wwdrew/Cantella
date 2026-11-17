@@ -13,7 +13,9 @@ defmodule SongOrbit.Conversion.Run do
     # The AAC encoder and the quality settings used, as they were.
     field :encoder, :string
     field :settings, :map, default: %{}
-    field :status, Ecto.Enum, values: [:running, :done, :failed]
+    # Conversions approved together share one.
+    field :batch_id, :binary_id
+    field :status, Ecto.Enum, values: [:running, :done, :failed, :cancelled]
     field :finished_at, :utc_datetime_usec
     has_many :files, SongOrbit.Conversion.CopyFile, foreign_key: :conversion_id
 

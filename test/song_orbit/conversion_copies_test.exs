@@ -156,4 +156,24 @@ defmodule SongOrbit.ConversionCopiesTest do
     {:ok, again} = Conversion.plan(editor, cowboys.id, phone.id, "aac")
     assert [%{reason: "Something's already at " <> _}] = again.skipped
   end
+
+  test "a Copy a restart interrupted is queued again at startup", %{editor: editor, phone: phone} do
+    blackjazz = release("Blackjazz")
+    {:ok, plan} = Conversion.plan(editor, blackjazz.id, phone.id, "aac")
+    {:ok, run} = Conversion.create(editor, blackjazz.id, plan)
+
+    # The jobs are lost, as when SongOrbit stopped mid-way.
+    Repo.delete_all(from j in Oban.Job, where: j.queue == "conversion")
+    :ok = Conversion.start()
+    assert %{success: 2} = Oban.drain_queue(queue: :conversion)
+    assert Conversion.get_run!(run.id).status == :done
+
+    # Nothing pending: nothing more is queued.
+    :ok = Conversion.start()
+
+    assert Repo.aggregate(
+             from(j in Oban.Job, where: j.args["task"] == "copy" and j.state == "available"),
+             :count
+           ) == 0
+  end
 end

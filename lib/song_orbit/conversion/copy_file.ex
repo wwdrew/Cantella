@@ -15,7 +15,7 @@ defmodule SongOrbit.Conversion.CopyFile do
     belongs_to :storage_root, SongOrbit.Library.StorageRoot
     field :relative_path, :string
     field :action, Ecto.Enum, values: [:convert, :copy]
-    field :status, Ecto.Enum, values: [:pending, :done, :failed]
+    field :status, Ecto.Enum, values: [:pending, :done, :failed, :cancelled]
     field :error, :string
     field :done_at, :utc_datetime_usec
 
