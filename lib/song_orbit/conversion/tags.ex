@@ -140,6 +140,54 @@ defmodule SongOrbit.Conversion.Tags do
     end
   end
 
+  @doc """
+  What to send the tag writer to bring a Copy's tags (`copy_tags`) into
+  line with its original's: only the keys that differ, and the carried
+  keys the original no longer has. Tags the Copy alone holds that a Copy
+  never carries (such as ReplayGain measured on it) stay.
+  """
+  def update(original, copy_tags, target_format, lossless) do
+    %{set: wanted} = for_copy(original, target_format, lossless)
+    copy_tags = copy_tags || %{}
+
+    current =
+      Map.new(copy_tags, fn {k, v} -> {String.downcase(k), shown(target_format, k, v)} end)
+
+    wanted_keys = MapSet.new(Map.keys(wanted), &String.downcase/1)
+    verbatim = Profile.tag_format(original.format) == "vorbis" and target_format == "vorbis"
+
+    set =
+      for {key, values} <- wanted,
+          current[String.downcase(key)] != shown(target_format, key, values),
+          into: %{},
+          do: {key, values}
+
+    delete =
+      for key <- Map.keys(copy_tags),
+          lower = String.downcase(key),
+          not MapSet.member?(wanted_keys, lower),
+          lower not in @ignored,
+          lossless or not replaygain?(key),
+          verbatim or covered?(key) or
+            (target_format == "mp4" and String.starts_with?(key, "----:") and
+               Profile.tag_format(original.format) == "mp4"),
+          do: key
+
+    %{set: set, delete: delete}
+  end
+
+  # Values as the tag reader gives them back, to compare: MP4 numbers
+  # read as "n/total" (no total when 0), flags as "1".
+  defp shown("mp4", key, values) when key in ["trkn", "disk"] do
+    case Enum.map(List.wrap(values), &to_string/1) do
+      [n, "0"] -> [n]
+      [n, total] -> ["#{n}/#{total}"]
+      other -> other
+    end
+  end
+
+  defp shown(_format, _key, values), do: values |> List.wrap() |> Enum.map(&to_string/1)
+
   defp extra_table(true), do: Map.merge(@extras, @replaygain)
   defp extra_table(false), do: @extras
 

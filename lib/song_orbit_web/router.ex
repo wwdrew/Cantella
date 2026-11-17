@@ -68,6 +68,7 @@ defmodule SongOrbitWeb.Router do
       live "/organisation", OrganisationLive
       live "/renames", Renaming.RenamesLive
       live "/renames/:id", Renaming.RenameLive
+      live "/conversions/copies", Catalogue.CopiesLive
       live "/conversions/:id", Catalogue.ConversionLive
       live "/tags/history", Tagging.TagHistoryLive
       live "/tags/changes/:id", Tagging.TagChangeLive
