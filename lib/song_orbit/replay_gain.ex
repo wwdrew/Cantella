@@ -45,6 +45,18 @@ defmodule SongOrbit.ReplayGain do
     end
   end
 
+  @doc "Whether AAC and ALAC files get Apple's Sound Check beside ReplayGain (#111; on unless switched off)."
+  def soundcheck?, do: Settings.get("replaygain_soundcheck", true) != false
+
+  def set_soundcheck(%Scope{} = scope, on) when is_boolean(on) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      Settings.put("replaygain_soundcheck", on)
+      # Whether AAC and ALAC files are up to date depends on it.
+      Oban.insert(Worker.new(%{"task" => "refresh"}, meta: %{label: "ReplayGain"}))
+      :ok
+    end
+  end
+
   @doc "How many sets are measured at once."
   def concurrency,
     do: Settings.get("replaygain_concurrency") || max(System.schedulers_online() - 1, 1)
@@ -109,6 +121,10 @@ defmodule SongOrbit.ReplayGain do
 
   @doc false
   def perform(%{"task" => "sweep"}), do: sweep()
+
+  def perform(%{"task" => "refresh"}) do
+    Repo.all(from s in Set, distinct: true, select: s.release_id) |> Enum.each(&refresh_status/1)
+  end
 
   def perform(%{"task" => "measure", "release_id" => id} = args),
     do: measure(id, force: args["force"] == true)
@@ -325,6 +341,7 @@ defmodule SongOrbit.ReplayGain do
       cond do
         set.error || rows == [] -> :unmeasured
         Enum.any?(rows, &(is_nil(&1.tags.track_gain) or is_nil(&1.tags.album_gain))) -> :missing
+        Enum.any?(rows, &soundcheck_wanted?(&1, :missing)) -> :missing
         Enum.any?(rows, &outdated?(&1, set)) -> :outdated
         true -> :current
       end
@@ -332,8 +349,22 @@ defmodule SongOrbit.ReplayGain do
     %{set: set, status: status, files: rows}
   end
 
-  defp outdated?(%{tags: tags, measured: measured}, set) do
-    tags.version == 1 or
+  # AAC and ALAC files' Sound Check, when it's switched on: absent, or
+  # more than the tolerance from the measurement.
+  defp soundcheck_wanted?(%{file: %{format: :m4a}, tags: tags, measured: measured}, how) do
+    soundcheck?() and
+      case {how, tags.soundcheck} do
+        {:missing, nil} -> true
+        {:outdated, nil} -> false
+        {:outdated, gain} -> abs(gain - gain(measured["lufs"])) > @tolerance
+        _ -> false
+      end
+  end
+
+  defp soundcheck_wanted?(_row, _how), do: false
+
+  defp outdated?(%{tags: tags, measured: measured} = row, set) do
+    soundcheck_wanted?(row, :outdated) or tags.version == 1 or
       abs(tags.track_gain - gain(measured["lufs"])) > @tolerance or
       abs(tags.album_gain - gain(set.album_lufs)) > @tolerance
   end
@@ -500,7 +531,9 @@ defmodule SongOrbit.ReplayGain do
   # What to write to one file; nil when its tags already say it.
   defp entry(%{file: file, measured: measured}, set) do
     %{set: wanted, delete: delete} =
-      Tags.write(file, measured, %{lufs: set.album_lufs, peak: set.album_peak})
+      Tags.write(file, measured, %{lufs: set.album_lufs, peak: set.album_peak},
+        soundcheck: soundcheck?()
+      )
 
     current = file.tags || %{}
     set_now = Map.reject(wanted, fn {key, values} -> current[key] == values end)

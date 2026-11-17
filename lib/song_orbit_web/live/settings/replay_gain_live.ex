@@ -17,6 +17,7 @@ defmodule SongOrbitWeb.Settings.ReplayGainLive do
   defp load(socket) do
     assign(socket,
       enabled: ReplayGain.enabled?(),
+      soundcheck: ReplayGain.soundcheck?(),
       concurrency: ReplayGain.concurrency(),
       cores: System.schedulers_online(),
       status: ReplayGain.status()
@@ -26,6 +27,11 @@ defmodule SongOrbitWeb.Settings.ReplayGainLive do
   @impl true
   def handle_event("enabled", %{"on" => on}, socket) do
     :ok = ReplayGain.set_enabled(socket.assigns.current_scope, on == "true")
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+  end
+
+  def handle_event("soundcheck", %{"on" => on}, socket) do
+    :ok = ReplayGain.set_soundcheck(socket.assigns.current_scope, on == "true")
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
@@ -74,6 +80,19 @@ defmodule SongOrbitWeb.Settings.ReplayGainLive do
             phx-click="enabled"
             phx-value-on={to_string(!@enabled)}
           /> Measure Releases
+        </label>
+        <label class="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            id="replaygain-soundcheck-toggle"
+            class="toggle toggle-sm"
+            checked={@soundcheck}
+            phx-click="soundcheck"
+            phx-value-on={to_string(!@soundcheck)}
+          /> Write Sound Check to AAC and ALAC
+          <span class="text-base-content/60">
+            (Apple's own levelling, which Apple players read instead of ReplayGain)
+          </span>
         </label>
       </section>
 

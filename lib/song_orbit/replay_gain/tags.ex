@@ -12,12 +12,17 @@ defmodule SongOrbit.ReplayGain.Tags do
 
   Values are read whatever case another tool wrote them in, and written
   in these spellings, the old spellings deleted.
+
+  AAC and ALAC also get Apple's Sound Check, `----:com.apple.iTunes:iTunNORM`
+  (#111), derived from the track's ReplayGain as beets and Mp3tag derive
+  it, when it's switched on.
   """
 
   alias SongOrbit.ReplayGain
   alias SongOrbit.Tagging.Profile
 
   @names ~w(track_gain track_peak album_gain album_peak reference_loudness)
+  @itunnorm "----:com.apple.iTunes:iTunNORM"
 
   @doc """
   What a file's tags say, as ReplayGain 2.0 would: `%{track_gain,
@@ -44,8 +49,35 @@ defmodule SongOrbit.ReplayGain.Tags do
         track_peak: number(value.("track_peak")),
         album_gain: number(value.("album_gain")),
         album_peak: number(value.("album_peak")),
-        version: if(reference && String.contains?(reference, "89"), do: 1, else: 2)
+        version: if(reference && String.contains?(reference, "89"), do: 1, else: 2),
+        soundcheck: if(format == :m4a, do: soundcheck_gain(tags[String.downcase(@itunnorm)]))
       }
+    end
+  end
+
+  @doc """
+  Sound Check for a ReplayGain gain (dB) and peak (a ratio of full scale),
+  as beets' mediafile encodes it: ten hex fields, the gain in Apple's
+  1/1000 and 1/2500 scales for each channel, the peak as a sample value,
+  and four fields no one knows the use of, as zero.
+  """
+  def soundcheck(gain, peak) do
+    scale = fn base -> max(min(round(:math.pow(10, gain / -10) * base), 65_534), 1) end
+    g1 = scale.(1000)
+    g2 = scale.(2500)
+    p = trunc((peak || 0.0) * 32_768)
+
+    [g1, g1, g2, g2, 0, 0, p, p, 0, 0]
+    |> Enum.map_join(fn n -> " " <> String.pad_leading(Integer.to_string(n, 16), 8, "0") end)
+  end
+
+  @doc "The ReplayGain gain a Sound Check value stands for, or nil."
+  def soundcheck_gain(nil), do: nil
+
+  def soundcheck_gain(value) do
+    case value |> String.split() |> Enum.take(2) |> Enum.map(&Integer.parse(&1, 16)) do
+      [{a, ""}, {b, ""}] when max(a, b) > 0 -> -10 * :math.log10(max(a, b) / 1000)
+      _ -> nil
     end
   end
 
@@ -85,7 +117,7 @@ defmodule SongOrbit.ReplayGain.Tags do
   album: `%{set: %{key => [value]}, delete: [keys]}`, deleting other
   spellings the file has.
   """
-  def write(%{format: format, tags: tags}, track, album) do
+  def write(%{format: format, tags: tags}, track, album, opts \\ []) do
     present = Map.keys(tags || %{})
 
     if format == :opus do
@@ -116,7 +148,15 @@ defmodule SongOrbit.ReplayGain.Tags do
 
       set = Map.new(@names, &{hd(keys(format, &1)), [values[&1]]})
 
-      spellings = for name <- @names, key <- keys(format, name), do: String.downcase(key)
+      set =
+        if format == :m4a and opts[:soundcheck],
+          do:
+            Map.put(set, @itunnorm, [soundcheck(ReplayGain.gain(track["lufs"]), track["peak"])]),
+          else: set
+
+      spellings =
+        for(name <- @names, key <- keys(format, name), do: String.downcase(key)) ++
+          if(format == :m4a and opts[:soundcheck], do: [String.downcase(@itunnorm)], else: [])
 
       stale =
         Enum.filter(present, &(String.downcase(&1) in spellings and not Map.has_key?(set, &1)))

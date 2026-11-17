@@ -191,6 +191,69 @@ defmodule SongOrbit.ReplayGainTest do
     end
   end
 
+  describe "Sound Check" do
+    test "encoded as beets' mediafile encodes it, and read back" do
+      # mediafile's _sc_encode(-8.10, 0.998962)
+      assert Tags.soundcheck(-8.10, 0.998962) ==
+               " 00001939 00001939 00003F0D 00003F0D 00000000 00000000 00007FDD 00007FDD 00000000 00000000"
+
+      assert_in_delta Tags.soundcheck_gain(Tags.soundcheck(-8.10, 0.998962)), -8.10, 0.01
+      # Loud enough to hit Apple's cap.
+      assert Tags.soundcheck(-40.0, 1.0) =~ ~r/^ 0000FFFE 0000FFFE 0000FFFE/
+    end
+
+    test "written to AAC and ALAC only, and only when switched on" do
+      track = %{"lufs" => -10.0, "peak" => 1.0}
+      album = %{lufs: -10.0, peak: 1.0}
+
+      assert %{set: %{"----:com.apple.iTunes:iTunNORM" => [_]}} =
+               Tags.write(%{format: :m4a, tags: %{}}, track, album, soundcheck: true)
+
+      refute Map.has_key?(
+               Tags.write(%{format: :m4a, tags: %{}}, track, album, soundcheck: false).set,
+               "----:com.apple.iTunes:iTunNORM"
+             )
+
+      refute Map.has_key?(
+               Tags.write(%{format: :flac, tags: %{}}, track, album, soundcheck: true).set,
+               "----:com.apple.iTunes:iTunNORM"
+             )
+
+      # Another tool's lower-case spelling is replaced.
+      assert %{delete: ["----:com.apple.iTunes:itunnorm"]} =
+               Tags.write(
+                 %{format: :m4a, tags: %{"----:com.apple.iTunes:itunnorm" => [" 0 0"]}},
+                 track,
+                 album,
+                 soundcheck: true
+               )
+    end
+
+    test "an AAC file with ReplayGain but no Sound Check is missing it; with it, up to date", %{
+      tmp_dir: _dir
+    } do
+      set = %SongOrbit.ReplayGain.Set{
+        files: %{"f" => %{"lufs" => -10.0, "peak" => 1.0}},
+        album_lufs: -10.0,
+        album_peak: 1.0
+      }
+
+      rg = %{
+        "----:com.apple.iTunes:replaygain_track_gain" => ["-8.00 dB"],
+        "----:com.apple.iTunes:replaygain_album_gain" => ["-8.00 dB"]
+      }
+
+      file = %SongOrbit.Library.AudioFile{id: "f", format: :m4a, tags: rg}
+      assert %{status: :missing} = ReplayGain.compare(set, [file])
+
+      sc = %{"----:com.apple.iTunes:iTunNORM" => [Tags.soundcheck(-8.0, 1.0)]}
+      assert %{status: :current} = ReplayGain.compare(set, [%{file | tags: Map.merge(rg, sc)}])
+
+      off = %{"----:com.apple.iTunes:iTunNORM" => [Tags.soundcheck(-2.0, 1.0)]}
+      assert %{status: :outdated} = ReplayGain.compare(set, [%{file | tags: Map.merge(rg, off)}])
+    end
+  end
+
   describe "writing" do
     setup %{tmp_dir: dir} do
       admin = scope_fixture(:admin)
