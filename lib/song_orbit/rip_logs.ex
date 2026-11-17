@@ -13,7 +13,8 @@ defmodule SongOrbit.RipLogs do
 
   import Ecto.Query
 
-  alias SongOrbit.Repo
+  alias SongOrbit.{Authorization, Repo, Settings}
+  alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.Track
   alias SongOrbit.Library.{AudioFile, FileType}
   alias SongOrbit.Media.FFprobe
@@ -36,9 +37,62 @@ defmodule SongOrbit.RipLogs do
 
   ## Queueing
 
-  @doc "At startup: looks for logs never read, or changed since."
+  @doc "At startup: sets how many checks run at once, and looks for logs never read, or changed since."
   def start do
+    apply_concurrency()
     if migrated?(), do: queue_sweep()
+    :ok
+  end
+
+  ## Settings (#22, slice 3)
+
+  @default_audit_days 30
+
+  @doc """
+  How often every checked file is checked again, in days, so bit rot is
+  caught: it doesn't change a file's size or date, so a Scan never sees
+  it (ADR-0004). 0 means never.
+  """
+  def audit_days, do: Settings.get("rip_audit_days", @default_audit_days)
+
+  @doc "Sets how often the audit runs (0–365 days; 0 is never, nil the default)."
+  def set_audit_days(%Scope{} = scope, days) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      case days do
+        nil -> Settings.put("rip_audit_days", nil)
+        n when is_integer(n) and n in 0..365 -> Settings.put("rip_audit_days", n)
+        _ -> {:error, :invalid}
+      end
+      |> ok()
+    end
+  end
+
+  @doc "How many files are decoded and checked at once."
+  def concurrency, do: Settings.get("rip_verify_concurrency", 1)
+
+  @doc "Sets how many checks run at once (1–32; nil is the default, 1)."
+  def set_concurrency(%Scope{} = scope, n) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      case n do
+        nil -> Settings.put("rip_verify_concurrency", nil)
+        n when is_integer(n) and n in 1..32 -> Settings.put("rip_verify_concurrency", n)
+        _ -> {:error, :invalid}
+      end
+      |> ok()
+      |> tap(fn _ -> apply_concurrency() end)
+    end
+  end
+
+  defp ok({:error, _} = error), do: error
+  defp ok(_), do: :ok
+
+  @doc "Scales the checking queue to `concurrency/0`."
+  def apply_concurrency do
+    # Queues don't run under Oban's manual testing mode.
+    if Oban.config().testing == :disabled do
+      Oban.scale_queue(queue: :rip_verify, limit: concurrency())
+    end
+
     :ok
   end
 
@@ -64,6 +118,19 @@ defmodule SongOrbit.RipLogs do
     Oban.insert(VerifyWorker.new(args, meta: %{label: "Verifying rips"}))
   end
 
+  @doc "Starts the audit now: every checked file checked again."
+  def audit_now(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      Repo.all(
+        from v in Verification,
+          where: not is_nil(v.release_id),
+          distinct: true,
+          select: v.release_id
+      )
+      |> Enum.each(&queue_verify(&1, force: true))
+    end
+  end
+
   @doc false
   def verify(release_id, opts) do
     :ok = Verifier.verify_release(release_id, opts)
@@ -73,6 +140,7 @@ defmodule SongOrbit.RipLogs do
 
   @doc false
   def perform(%{"task" => "sweep"}), do: sweep()
+  def perform(%{"task" => "audit"}), do: audit()
   def perform(%{"task" => "check", "release_id" => id}), do: check(id)
 
   # Releases whose logs or lossless files changed since they were read.
@@ -96,6 +164,47 @@ defmodule SongOrbit.RipLogs do
     Enum.each(changed, &check/1)
     if gone != [], do: broadcast()
     :ok
+  end
+
+  # Every Release with a file last checked longer ago than the audit's
+  # interval is checked again in full.
+  defp audit do
+    case audit_days() do
+      0 ->
+        :ok
+
+      days ->
+        due = DateTime.add(DateTime.utc_now(), -days, :day)
+
+        Repo.all(
+          from v in Verification,
+            where: v.checked_at < ^due and not is_nil(v.release_id),
+            distinct: true,
+            select: v.release_id
+        )
+        |> Enum.each(&queue_verify(&1, force: true))
+    end
+  end
+
+  @doc "How the checks stand: files by verdict, and when the oldest check was."
+  def audit_status do
+    counts =
+      Repo.all(
+        from v in Verification, group_by: v.verdict, select: {v.verdict, count(v.audio_file_id)}
+      )
+      |> Map.new()
+
+    %{
+      counts: counts,
+      oldest: Repo.one(from v in Verification, select: min(v.checked_at)),
+      queued:
+        Repo.aggregate(
+          from(j in Oban.Job,
+            where: j.queue == "rip_verify" and j.state in ["available", "scheduled", "executing"]
+          ),
+          :count
+        )
+    }
   end
 
   # Present lossless files with their Track's place, by Release.

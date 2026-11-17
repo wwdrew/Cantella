@@ -255,6 +255,15 @@ defmodule SongOrbitWeb.Layouts do
             Conversion
           </.nav_item>
           <.nav_item
+            :if={can?(@current_scope, :manage_settings)}
+            id="nav-rips"
+            icon="hero-check-badge"
+            navigate={~p"/settings/rips"}
+            active={@view == SongOrbitWeb.Settings.RipsLive}
+          >
+            Rip verification
+          </.nav_item>
+          <.nav_item
             :if={can?(@current_scope, :manage_storage_roots)}
             id="nav-storage-roots"
             icon="hero-server-stack"
