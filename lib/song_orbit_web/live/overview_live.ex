@@ -79,7 +79,7 @@ defmodule SongOrbitWeb.OverviewLive do
         grouping: [],
         suggestions: %{values: [], grouping: []},
         artwork: %{count: 0, examples: []},
-        rips: %{count: 0, examples: []}
+        rips: %{count: 0, examples: [], mismatches: 0, mismatch_examples: []}
       )
     end
   end
@@ -254,6 +254,15 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Artwork problems"
               detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
               navigate={~p"/releases/artwork"}
+            />
+            <.attention
+              :if={@rips.mismatches > 0}
+              id="attention-rip-mismatches"
+              icon="hero-exclamation-circle"
+              count={@rips.mismatches}
+              title="Audio differs from its rip log"
+              detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
+              navigate={~p"/releases/rips"}
             />
             <.attention
               :if={@rips.count > 0}
@@ -576,7 +585,7 @@ defmodule SongOrbitWeb.OverviewLive do
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
       if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies +
-      assigns.rips.count
+      assigns.rips.count + assigns.rips.mismatches
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do

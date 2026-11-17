@@ -6,7 +6,8 @@ defmodule SongOrbitWeb.RipsLiveTest do
 
   alias SongOrbit.Repo
   alias SongOrbit.Catalogue.Release
-  alias SongOrbit.RipLogs.Log
+  alias SongOrbit.Library.{AudioFile, StorageRoot}
+  alias SongOrbit.RipLogs.{Log, Verification}
 
   setup :log_in_editor
 
@@ -60,7 +61,41 @@ defmodule SongOrbitWeb.RipsLiveTest do
         unplaced: "It doesn't match any disc here"
       })
 
-    %{release: release, good: good, bad: bad, stray: stray}
+    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music"})
+
+    [one, two] =
+      for n <- [1, 2] do
+        Repo.insert!(%AudioFile{
+          storage_root_id: root.id,
+          relative_path: "Blackjazz [IOGMAR 016]/0#{n}.flac",
+          format: :flac,
+          size: 1,
+          mtime: ~U[2026-01-01 00:00:00Z],
+          last_seen_at: DateTime.utc_now()
+        })
+      end
+
+    good =
+      good
+      |> Ecto.Changeset.change(
+        tracks: [
+          Map.put(track.(1, []), "audio_file_ids", [one.id]),
+          Map.put(track.(2, []), "audio_file_ids", [two.id])
+        ]
+      )
+      |> Repo.update!()
+
+    for {file, verdict} <- [{one, :matches}, {two, :mismatch}] do
+      Repo.insert!(%Verification{
+        audio_file_id: file.id,
+        release_id: release.id,
+        rip_log_id: good.id,
+        verdict: verdict,
+        checked_at: ~U[2026-11-17 09:00:00Z]
+      })
+    end
+
+    %{release: release, good: good, bad: bad, stray: stray, one: one, two: two}
   end
 
   test "a Release's page shows each log's rip, disc by disc", %{
@@ -89,6 +124,47 @@ defmodule SongOrbitWeb.RipsLiveTest do
     assert_enqueued(worker: SongOrbit.RipLogs.Worker, args: %{"release_id" => release.id})
   end
 
+  test "each track's file, checked against its log", %{
+    conn: conn,
+    release: release,
+    good: good
+  } do
+    {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}")
+
+    assert has_element?(
+             view,
+             "#rip-verdicts-#{good.id}",
+             "1 match their log, 1 differ from it. Checked 17 Nov 2026"
+           )
+
+    assert has_element?(
+             view,
+             "#rip-log-#{good.id} tr[data-track='1'] .rip-verdict[data-verdict=matches]",
+             "Matches its log"
+           )
+
+    assert has_element?(
+             view,
+             "#rip-log-#{good.id} tr[data-track='2'] .rip-verdict[data-verdict=mismatch]",
+             "Differs from its log"
+           )
+
+    view |> element("#rip-verify-now") |> render_click()
+
+    assert_enqueued(
+      worker: SongOrbit.RipLogs.VerifyWorker,
+      args: %{"release_id" => release.id, "force" => true}
+    )
+  end
+
+  test "a file's page says how it compares with its rip log", %{conn: conn, one: one, two: two} do
+    {:ok, view, _html} = live(conn, ~p"/library/files/#{one.id}")
+    assert has_element?(view, "#file-rip[data-verdict=matches]", "Matches its log (EAC,")
+
+    {:ok, view, _html} = live(conn, ~p"/library/files/#{two.id}")
+    assert has_element?(view, "#file-rip[data-verdict=mismatch]", "audio has changed")
+  end
+
   test "Rip problems lists only the logs with problems", %{conn: conn, release: release, bad: bad} do
     {:ok, view, _html} = live(conn, ~p"/releases/rips")
 
@@ -97,10 +173,14 @@ defmodule SongOrbitWeb.RipsLiveTest do
     assert has_element?(view, "#rips-#{release.id}", "edited after ripping")
     refute has_element?(view, "#rips-#{release.id}", "(1).log")
     assert bad.problems != []
+
+    assert has_element?(view, "#mismatch-#{release.id}", "02.flac")
+    refute has_element?(view, "#mismatch-#{release.id}", "01.flac")
   end
 
-  test "Needs attention counts the Release", %{conn: conn} do
+  test "Needs attention counts the Release and the Mismatch", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
     assert has_element?(view, "#attention-rips", "Rip problems")
+    assert has_element?(view, "#attention-rip-mismatches", "Audio differs from its rip log")
   end
 end

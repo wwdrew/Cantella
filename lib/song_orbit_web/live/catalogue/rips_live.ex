@@ -1,8 +1,9 @@
 defmodule SongOrbitWeb.Catalogue.RipsLive do
   @moduledoc """
-  Releases whose rip logs show something went wrong (#22, decision 4):
-  read errors, Test and Copy disagreeing, or a log edited since. Each
-  links to its Release, where the whole Rip summary is.
+  Files whose audio differs from their rip log (#22, slice 2), and
+  Releases whose rip logs show something went wrong (decision 4): read
+  errors, Test and Copy disagreeing, or a log edited since. Each links to
+  its Release, where the whole Rip summary is.
   """
   use SongOrbitWeb, :live_view
 
@@ -19,7 +20,8 @@ defmodule SongOrbitWeb.Catalogue.RipsLive do
   @impl true
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
 
-  defp load(socket), do: assign(socket, :rows, RipLogs.with_problems())
+  defp load(socket),
+    do: assign(socket, rows: RipLogs.with_problems(), mismatches: RipLogs.mismatches())
 
   @impl true
   def render(assigns) do
@@ -33,9 +35,41 @@ defmodule SongOrbitWeb.Catalogue.RipsLive do
         </:subtitle>
       </.header>
 
-      <p :if={@rows == []} id="rips-fine" class="text-sm text-base-content/60">
-        No rip log shows a problem.
+      <p :if={@rows == [] and @mismatches == []} id="rips-fine" class="text-sm text-base-content/60">
+        No rip log shows a problem, and every file checked matches its log.
       </p>
+
+      <section :if={@mismatches != []} id="rips-mismatches" class="mb-6 space-y-2">
+        <h2 class="font-semibold">Audio that differs from its rip log</h2>
+        <p class="text-sm text-base-content/60">
+          These files aren't what their log says came off the disc: bit rot, a bad copy, or an
+          edit since. Rip the disc again, or restore the file from a backup.
+        </p>
+        <ul class="divide-y divide-base-300 text-sm">
+          <li
+            :for={{release, verifications} <- @mismatches}
+            id={"mismatch-#{release.id}"}
+            class="py-2"
+          >
+            <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
+              {release.title}
+            </.link>
+            <span :if={release.artist} class="text-base-content/60">by {release.artist.name}</span>
+            <ul class="mt-1 space-y-0.5">
+              <li :for={v <- verifications}>
+                <.link
+                  navigate={~p"/library/files/#{v.audio_file_id}"}
+                  class="font-mono text-xs hover:underline"
+                >
+                  {v.audio_file.relative_path}
+                </.link>
+              </li>
+            </ul>
+          </li>
+        </ul>
+      </section>
+
+      <h2 :if={@rows != [] and @mismatches != []} class="font-semibold">Rip problems</h2>
 
       <ul class="divide-y divide-base-300">
         <li :for={{release, logs} <- @rows} id={"rips-#{release.id}"} class="py-3 text-sm">

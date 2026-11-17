@@ -121,6 +121,8 @@ defmodule SongOrbit.RipLogs.Placement do
 
     tracks =
       for track <- session["tracks"] do
+        position = positions[track["number"]]
+
         ids =
           with i when is_integer(i) <- positions[track["number"]],
                %{files: files} <- Enum.at(disc.tracks, i) do
@@ -131,19 +133,20 @@ defmodule SongOrbit.RipLogs.Placement do
             _ -> []
           end
 
-        Map.put(track, "audio_file_ids", ids)
+        track
+        |> Map.put("audio_file_ids", ids)
+        |> Map.put("position", position && position + 1)
       end
 
-    Map.put(session, "tracks", tracks)
+    session
+    |> Map.put("tracks", tracks)
+    |> Map.put("audio_tracks", length(toc))
   end
 
   defp place_image(_session, _discs, []), do: {:error, "It has no table of contents"}
 
   defp place_image(session, discs, tocs) do
-    totals =
-      for toc <- tocs do
-        (List.last(toc)["end"] - hd(toc)["start"] + 1) * @samples_per_sector
-      end
+    totals = Enum.map(tocs, &total/1)
 
     fits =
       for disc <- discs, t <- disc.tracks, f <- t.files, f.samples in totals, do: {disc.disc, f}
@@ -167,7 +170,10 @@ defmodule SongOrbit.RipLogs.Placement do
 
     with {:ok, {disc, file}} <- chosen do
       image = Map.put(session["image"] || %{}, "audio_file_ids", [file.id])
-      {:ok, disc, Map.put(session, "image", image)}
+      audio_tracks = Enum.find(tocs, &(total(&1) == file.samples)) |> length()
+      {:ok, disc, session |> Map.put("image", image) |> Map.put("audio_tracks", audio_tracks)}
     end
   end
+
+  defp total(toc), do: (List.last(toc)["end"] - hd(toc)["start"] + 1) * @samples_per_sector
 end

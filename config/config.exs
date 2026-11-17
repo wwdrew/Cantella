@@ -30,7 +30,8 @@ config :song_orbit, Oban,
     acoustid: 1,
     artwork: 1,
     conversion: 2,
-    rip_logs: 1
+    rip_logs: 1,
+    rip_verify: 1
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
