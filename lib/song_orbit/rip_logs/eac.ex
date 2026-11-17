@@ -85,6 +85,7 @@ defmodule SongOrbit.RipLogs.EAC do
       "read_offset" => Parser.integer(field(lines, "Read offset correction")),
       "secure" => secure(field(lines, "Read mode")),
       "gap_handling" => field(lines, "Gap handling"),
+      "crc_counts_silence" => field(lines, "Null samples used in CRC calculations") != "No",
       "range" => Enum.any?(lines, &(String.trim(&1) == "Range status and errors")),
       "toc" => toc(lines),
       "tracks" => tracks(lines),

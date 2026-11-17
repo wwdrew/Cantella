@@ -1,8 +1,11 @@
 defmodule SongOrbitWeb.RipComponents do
-  @moduledoc "A Release's rip logs, as its page shows them (#22, decision 4)."
+  @moduledoc "A Release's rip logs, and its files checked against them, as its page shows them (#22)."
   use SongOrbitWeb, :html
 
+  alias SongOrbitWeb.Format
+
   attr :logs, :list, required: true
+  attr :verifications, :map, default: %{}, doc: "verdicts by Audio File ID"
   attr :can_edit, :boolean, default: false
 
   def rip_summary(assigns) do
@@ -11,10 +14,18 @@ defmodule SongOrbitWeb.RipComponents do
       <div class="flex flex-wrap items-center gap-2">
         <h2 class="font-semibold">Rip</h2>
         <button
+          :if={@can_edit and Enum.any?(@logs, & &1.disc_number)}
+          id="rip-verify-now"
+          phx-click="rip-verify-now"
+          class="btn btn-xs ml-auto"
+        >
+          Verify now
+        </button>
+        <button
           :if={@can_edit}
           id="rip-read-again"
           phx-click="rip-read-again"
-          class="btn btn-xs btn-ghost ml-auto"
+          class="btn btn-xs btn-ghost"
         >
           Read logs again
         </button>
@@ -47,6 +58,16 @@ defmodule SongOrbitWeb.RipComponents do
           <span :if={log.secure == false} class="text-warning">· not secure mode</span>
           <span :if={log.range}>· whole disc as one file</span>
         </p>
+        <p
+          :if={log.disc_number}
+          id={"rip-verdicts-#{log.id}"}
+          class="rip-verdicts mt-1 text-xs"
+        >
+          {verdict_summary(log_verdicts(log, @verifications))}
+        </p>
+        <p :for={id <- (log.image || %{})["audio_file_ids"] || []} class="rip-image mt-1 text-xs">
+          Whole-disc file: <.verdict verification={@verifications[id]} file_id={id} />
+        </p>
 
         <ul :if={log.problems != []} class="rip-problems mt-2 space-y-0.5 text-warning">
           <li :for={problem <- log.problems}>
@@ -64,6 +85,7 @@ defmodule SongOrbitWeb.RipComponents do
                 <th>Track</th>
                 <th>Test and Copy</th>
                 <th>AccurateRip, when ripped</th>
+                <th>Now</th>
               </tr>
             </thead>
             <tbody>
@@ -71,6 +93,16 @@ defmodule SongOrbitWeb.RipComponents do
                 <td class="tabular-nums">{track["number"]}</td>
                 <td>{test_and_copy(track)}</td>
                 <td>{accuraterip(track["accuraterip"])}</td>
+                <td>
+                  <.verdict
+                    :for={id <- track["audio_file_ids"] || []}
+                    verification={@verifications[id]}
+                    file_id={id}
+                  />
+                  <span :if={(track["audio_file_ids"] || []) == []} class="text-base-content/60">
+                    No file
+                  </span>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -78,6 +110,64 @@ defmodule SongOrbitWeb.RipComponents do
       </div>
     </section>
     """
+  end
+
+  attr :verification, :any, required: true
+  attr :file_id, :string, required: true
+
+  @doc "One file's verdict against its rip log, linking to the file."
+  def verdict(assigns) do
+    ~H"""
+    <.link
+      navigate={~p"/library/files/#{@file_id}"}
+      class={["rip-verdict block hover:underline", verdict_class(@verification)]}
+      data-verdict={@verification && @verification.verdict}
+      title={@verification && "Checked #{Format.datetime(@verification.checked_at)}"}
+    >
+      {verdict_label(@verification)}
+    </.link>
+    """
+  end
+
+  @doc "A verdict in words."
+  def verdict_label(nil), do: "Not checked yet"
+  def verdict_label(%{verdict: :matches}), do: "Matches its log"
+  def verdict_label(%{verdict: :mismatch}), do: "Differs from its log"
+  def verdict_label(%{verdict: :unverifiable, reason: reason}), do: "Can't be checked: #{reason}"
+
+  defp verdict_class(%{verdict: :matches}), do: "text-success"
+  defp verdict_class(%{verdict: :mismatch}), do: "text-error font-medium"
+  defp verdict_class(_), do: "text-base-content/60"
+
+  defp log_verdicts(log, verifications) do
+    ids =
+      Enum.flat_map(log.tracks, &(&1["audio_file_ids"] || [])) ++
+        ((log.image || %{})["audio_file_ids"] || [])
+
+    Enum.map(ids, &verifications[&1])
+  end
+
+  defp verdict_summary([]), do: "No files to check."
+
+  defp verdict_summary(verdicts) do
+    counts = Enum.frequencies_by(verdicts, &(&1 && &1.verdict))
+
+    [
+      counts[:matches] && "#{counts[:matches]} match their log",
+      counts[:mismatch] && "#{counts[:mismatch]} differ from it",
+      counts[:unverifiable] && "#{counts[:unverifiable]} can't be checked",
+      counts[nil] && "#{counts[nil]} not checked yet"
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(", ")
+    |> Kernel.<>(checked(verdicts))
+  end
+
+  defp checked(verdicts) do
+    case verdicts |> Enum.reject(&is_nil/1) |> Enum.map(& &1.checked_at) do
+      [] -> "."
+      dates -> ". Checked #{Format.datetime(Enum.min(dates, DateTime))}."
+    end
   end
 
   attr :signature, :atom, required: true
