@@ -69,7 +69,16 @@ defmodule SongOrbit.Tagging do
     country: "country",
     front_cover: "front cover"
   }
-  def label(field), do: Map.fetch!(@labels, field)
+  def label(field) when is_atom(field), do: Map.fetch!(@labels, field)
+
+  # As stored: a field's name, or a tag key as the file names it (a Copy
+  # update), shown as it is.
+  def label(field) when is_binary(field) do
+    case Enum.find(Map.keys(@labels), &(Atom.to_string(&1) == field)) do
+      nil -> field
+      atom -> label(atom)
+    end
+  end
 
   ## Reading
 
@@ -422,12 +431,18 @@ defmodule SongOrbit.Tagging do
         ),
       changes: Pending.encode(entry.changes),
       # The front cover is shown, but put back by its pictures, not as a field.
+      # Tags named as the file names them (a Copy update) are only shown:
+      # those are put back from the Tag Snapshot.
       previous:
-        Pending.encode(
-          for {field, {old, _new}} <- entry.fields,
-              field != :front_cover,
-              into: %{},
-              do: {field, old}
+        if(entry[:raw_tags],
+          do: %{},
+          else:
+            Pending.encode(
+              for {field, {old, _new}} <- entry.fields,
+                  field != :front_cover,
+                  into: %{},
+                  do: {field, old}
+            )
         ),
       restore_snapshot_id: entry[:restore] && entry.restore.id,
       status: status,

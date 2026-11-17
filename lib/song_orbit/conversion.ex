@@ -415,7 +415,11 @@ defmodule SongOrbit.Conversion do
                   storage_root_id: plan.root.id,
                   relative_path: entry.to,
                   action: entry.action,
-                  status: :pending
+                  status: :pending,
+                  replaces: Map.get(entry, :replaces, false),
+                  audio_file_id: Map.get(entry, :replaces_file_id),
+                  source_signature: signature(entry.file),
+                  source_audio_hash: entry.file.audio_hash
                 })
 
               label =
@@ -464,6 +468,17 @@ defmodule SongOrbit.Conversion do
       broadcast(batch_id)
       :ok
     end
+  end
+
+  @doc """
+  What a Copy's original holds that a Copy carries: its tags and
+  pictures, as a short fingerprint.
+  """
+  def signature(%AudioFile{tags: tags, pictures: pictures}) do
+    pictures = Enum.map(pictures || [], &Enum.sort(Map.to_list(&1)))
+
+    :crypto.hash(:sha256, :erlang.term_to_binary({Enum.sort(Map.to_list(tags || %{})), pictures}))
+    |> Base.encode16(case: :lower)
   end
 
   @doc false

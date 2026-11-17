@@ -268,8 +268,8 @@ defmodule SongOrbit.Tagging.Revert do
 
   # For one file, the values to put back, or a whole Tag Snapshot to restore
   # when the change being undone was itself a restore.
-  defp reverse_file(_file, [%TagChangeFile{tag_change: %{kind: :restore}, before_snapshot_id: id}])
-       when not is_nil(id),
+  defp reverse_file(_file, [%TagChangeFile{tag_change: %{kind: kind}, before_snapshot_id: id}])
+       when kind in [:restore, :copy_update] and not is_nil(id),
        do: {:restore, Repo.get!(TagSnapshots.TagSnapshot, id)}
 
   defp reverse_file(file, cfs) do

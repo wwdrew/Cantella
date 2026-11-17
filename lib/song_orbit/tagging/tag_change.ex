@@ -13,7 +13,9 @@ defmodule SongOrbit.Tagging.TagChange do
     # another tool, found by a Scan.
     # :artist_edit renames an Artist wherever it's credited; :move moves
     # tracks to another Release. :artwork is an Artwork Change: embedded
-    # pictures, with folder images in details["folder"].
+    # pictures, with folder images in details["folder"]. :copy_update brings
+    # Copies' tags into line with their originals (#37); undone by putting
+    # each file back to its Tag Snapshot from before.
     field :kind, Ecto.Enum,
       values: [
         :release_edit,
@@ -23,7 +25,8 @@ defmodule SongOrbit.Tagging.TagChange do
         :revert,
         :restore,
         :outside_edit,
-        :artwork
+        :artwork,
+        :copy_update
       ]
 
     # e.g. "Blackjazz: album artist, genre"
