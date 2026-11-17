@@ -1,7 +1,8 @@
 defmodule SongOrbitWeb.Library.AudioFileLive do
   use SongOrbitWeb, :live_view
 
-  alias SongOrbit.{Authorization, Catalogue, Library, Repo, TagSnapshots}
+  alias SongOrbit.{Authorization, Library, Repo, TagSnapshots}
+  alias SongOrbit.Library.FileType
   alias SongOrbitWeb.Format
   import SongOrbitWeb.TaggingComponents
 
@@ -56,13 +57,42 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
     |> assign(:unwritten, SongOrbit.Tagging.unwritten(audio_file_id: file.id))
     |> assign(:baseline, TagSnapshots.get_baseline(file))
     |> assign(:versions, versions)
-    |> assign(:track, Catalogue.track_for(file))
-    |> assign(:copy_of, SongOrbit.Conversion.Upkeep.copy_of(file.id))
-    |> assign_rip(SongOrbit.RipLogs.verification(file.id))
+    |> assign_facts(file)
   end
 
-  defp assign_rip(socket, rip),
-    do: assign(socket, rip: rip, rip_accuracy: rip && SongOrbit.RipLogs.file_accuracy(rip))
+  defp assign_facts(socket, file) do
+    facts = SongOrbit.FileFacts.for_file(socket.assigns.current_scope, file)
+
+    assign(socket,
+      facts: facts,
+      track: facts.track,
+      copy_of: facts.copy_of,
+      rip: facts.rip,
+      rip_accuracy: facts.rip_accuracy
+    )
+  end
+
+  defp acoustid_text(nil), do: "Not fingerprinted yet"
+
+  defp acoustid_text(%{error: error}) when is_binary(error),
+    do: "Couldn't be fingerprinted: #{error}"
+
+  defp acoustid_text(%{looked_up_at: nil}), do: "Fingerprinted; not looked up yet"
+
+  defp acoustid_text(%{outcome: :identified, score: score}),
+    do: "Identified (score #{Float.round(score * 100) |> trunc()}%)"
+
+  defp acoustid_text(%{outcome: :doubtful, score: score}) when is_float(score),
+    do: "Not sure (best score #{Float.round(score * 100) |> trunc()}%)"
+
+  defp acoustid_text(%{outcome: :doubtful}), do: "Not sure"
+  defp acoustid_text(%{outcome: :unknown}), do: "Not known to AcoustID"
+  defp acoustid_text(_), do: "Fingerprinted"
+
+  # What a log gave beside what the file has now.
+  defp comparison(nil, _now), do: "—"
+  defp comparison(same, same), do: "#{same} ✓"
+  defp comparison(expected, now), do: "#{expected} ≠ #{now}"
 
   defp copy_state(:tags), do: "Out of date: its original's tags or cover changed since."
   defp copy_state(:audio), do: "Out of date: its original's audio changed since."
@@ -103,45 +133,6 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
           </.link>
         </:actions>
       </.header>
-
-      <div :if={@copy_of} id="file-copy-of" class="mb-4 text-sm">
-        <.icon name="hero-arrow-path-rounded-square" class="size-4 align-text-bottom" />
-        A Copy SongOrbit {if @copy_of.record.action == :copy,
-          do: "copied",
-          else: "converted to #{SongOrbit.Conversion.format_name(@copy_of.record.conversion.format)}"}
-        <span :if={@copy_of.record.done_at}>on {Format.datetime(@copy_of.record.done_at)}</span>
-        <span :if={@copy_of.original && is_nil(@copy_of.original.missing_since)}>
-          from <.link navigate={~p"/library/files/#{@copy_of.original.id}"} class="link">
-            {@copy_of.original.relative_path}
-          </.link>.
-        </span>
-        <span id="file-copy-state" data-state={@copy_of.state}>{copy_state(@copy_of.state)}</span>
-        <.link
-          :if={@copy_of.state in [:tags, :audio, :settings]}
-          navigate={~p"/conversions/copies"}
-          class="link"
-        >
-          See Copies
-        </.link>
-      </div>
-
-      <p
-        :if={@rip}
-        id="file-rip"
-        data-verdict={@rip.verdict}
-        class={["mb-4 text-sm", @rip.verdict == :mismatch && "text-error"]}
-      >
-        <.icon name="hero-check-badge" class="size-4 align-text-bottom" />
-        {SongOrbitWeb.RipComponents.verdict_label(@rip)}<span :if={@rip.rip_log}>
-          ({@rip.rip_log.ripper}, {Path.basename(@rip.rip_log.path)})</span>.
-        Checked {Format.datetime(@rip.checked_at)}.
-        <span :if={@rip.verdict == :mismatch}>
-          Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
-        </span>
-        <span :if={@rip_accuracy} id="file-rip-accuracy" data-accuracy={@rip_accuracy.verdict}>
-          Other rips: {SongOrbitWeb.RipComponents.accuracy_label(@rip_accuracy)}.
-        </span>
-      </p>
 
       <div :if={@file.missing_since} id="file-missing" class="alert alert-warning text-sm">
         A Scan couldn't find this file on {Format.datetime(@file.missing_since)}.
@@ -209,6 +200,223 @@ defmodule SongOrbitWeb.Library.AudioFileLive do
       <p :if={is_nil(@file.inspected_at)} id="not-inspected" class="text-sm text-base-content/70">
         Details haven't been read yet. They're read after each Scan.
       </p>
+
+      <ul
+        :if={@facts.attention != []}
+        id="file-attention"
+        class="alert alert-error flex-col items-start gap-1 text-sm"
+      >
+        <li :for={{text, path} <- @facts.attention}>
+          <.icon name="hero-exclamation-circle" class="size-4" /> {text}
+          <.link navigate={path} class="link">Sort it out</.link>
+        </li>
+      </ul>
+
+      <nav
+        :if={@facts.other_files != []}
+        id="file-switcher"
+        class="flex flex-wrap items-center gap-2 text-sm"
+        aria-label="This Track's files"
+      >
+        <span class="text-base-content/60">This Track's files:</span>
+        <span class="badge badge-sm badge-primary">
+          {Format.file_type(FileType.of(@file))} · this one
+        </span>
+        <.link
+          :for={other <- @facts.other_files}
+          navigate={~p"/library/files/#{other.id}"}
+          class="badge badge-sm badge-ghost hover:underline"
+          title={"#{other.storage_root.name}: #{other.relative_path}"}
+        >
+          {Format.file_type(FileType.of(other))}
+        </.link>
+      </nav>
+
+      <section id="identity" class="rounded-lg border border-base-300 p-4">
+        <h2 class="mb-3 font-semibold">Identity</h2>
+        <dl class="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+          <.fact label="Track">
+            <span :if={@track} id="identity-track">
+              {track_position(@track)}, {@track.title}, on
+              <.link navigate={~p"/releases/#{@track.release.id}"} class="link">
+                {@track.release.title}
+              </.link>
+              <span :if={@track.release.artist}>
+                by
+                <.link navigate={~p"/artists/#{@track.release.artist.id}"} class="link">
+                  {@track.release.artist.name}
+                </.link>
+              </span>
+            </span>
+            <span :if={!@track} class="text-base-content/60">Not catalogued yet</span>
+          </.fact>
+          <.fact label="Recording">
+            <span :if={@facts.recording} id="identity-recording">
+              {@facts.recording.title}
+              <a
+                :if={@facts.recording.musicbrainz_id}
+                href={"https://musicbrainz.org/recording/#{@facts.recording.musicbrainz_id}"}
+                target="_blank"
+                rel="noopener"
+                class="link"
+              >
+                on MusicBrainz
+              </a>
+            </span>
+          </.fact>
+          <.fact label="AcoustID">
+            <span
+              id="identity-acoustid"
+              data-outcome={@facts.fingerprint && @facts.fingerprint.outcome}
+            >
+              {acoustid_text(@facts.fingerprint)}
+              <a
+                :if={@facts.fingerprint && @facts.fingerprint.acoustid_id}
+                href={"https://acoustid.org/track/#{@facts.fingerprint.acoustid_id}"}
+                target="_blank"
+                rel="noopener"
+                class="link"
+              >
+                on AcoustID
+              </a>
+              <span :if={@facts.acoustid == :agrees} class="text-success">
+                · the catalogue's Recording
+              </span>
+              <span :if={@facts.acoustid == :disagrees} class="font-medium text-error">
+                · not the catalogue's Recording
+              </span>
+            </span>
+          </.fact>
+          <.fact label="ISRC"><span id="identity-isrc">{@facts.isrc}</span></.fact>
+        </dl>
+      </section>
+
+      <section id="rip-section" class="rounded-lg border border-base-300 p-4">
+        <h2 class="mb-3 font-semibold">Rip</h2>
+        <p
+          :if={@rip}
+          id="file-rip"
+          data-verdict={@rip.verdict}
+          class={["text-sm", @rip.verdict == :mismatch && "text-error"]}
+        >
+          <.icon name="hero-check-badge" class="size-4 align-text-bottom" />
+          {SongOrbitWeb.RipComponents.verdict_label(@rip)}<span :if={@rip.rip_log}>
+              ({@rip.rip_log.ripper}, {Path.basename(@rip.rip_log.path)})</span>.
+          Checked {Format.datetime(@rip.checked_at)}.
+          <span :if={@rip.verdict == :mismatch}>
+            Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
+          </span>
+          <span :if={@rip_accuracy} id="file-rip-accuracy" data-accuracy={@rip_accuracy.verdict}>
+            Other rips: {SongOrbitWeb.RipComponents.accuracy_label(@rip_accuracy)}.
+          </span>
+        </p>
+        <p :if={!@rip} id="file-no-rip" class="text-sm text-base-content/60">
+          {if FileType.lossless?(@file.format, @file.codec),
+            do: "No rip log describes this file.",
+            else: "A lossy file can't be checked against a rip log."}
+        </p>
+        <table :if={@rip && @rip.comparisons != []} class="table table-xs mt-2">
+          <thead>
+            <tr>
+              <th>Log</th>
+              <th>CRC32</th>
+              <th>AccurateRip v1</th>
+              <th>AccurateRip v2</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              :for={c <- @rip.comparisons}
+              class="rip-comparison"
+              data-matches={to_string(c["matches"])}
+            >
+              <td class="font-mono">{Path.basename(c["path"])}</td>
+              <td :for={key <- ~w(crc ar_v1 ar_v2)} class="font-mono">
+                {comparison(c["expected"][key], @rip.computed[key])}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section
+        :if={@copy_of || @facts.copies != []}
+        id="copies-section"
+        class="rounded-lg border border-base-300 p-4"
+      >
+        <h2 class="mb-3 font-semibold">Copies</h2>
+        <div :if={@copy_of} id="file-copy-of" class="text-sm">
+          <.icon name="hero-arrow-path-rounded-square" class="size-4 align-text-bottom" />
+          A Copy SongOrbit {if @copy_of.record.action == :copy,
+            do: "copied",
+            else:
+              "converted to #{SongOrbit.Conversion.format_name(@copy_of.record.conversion.format)}"}
+          <span :if={@copy_of.record.done_at}>on {Format.datetime(@copy_of.record.done_at)}</span>
+          <span :if={@copy_of.original && is_nil(@copy_of.original.missing_since)}>
+            from <.link navigate={~p"/library/files/#{@copy_of.original.id}"} class="link">
+                {@copy_of.original.relative_path}
+              </.link>.
+          </span>
+          <span id="file-copy-state" data-state={@copy_of.state}>{copy_state(@copy_of.state)}</span>
+          <.link
+            :if={@copy_of.state in [:tags, :audio, :settings]}
+            navigate={~p"/conversions/copies"}
+            class="link"
+          >
+            See Copies
+          </.link>
+        </div>
+        <ul :if={@facts.copies != []} id="file-copies" class="space-y-1 text-sm">
+          <li :for={copy <- @facts.copies} data-state={copy.state}>
+            <.link navigate={~p"/library/files/#{copy.copy.id}"} class="link font-mono text-xs">
+              {copy.copy.storage_root.name}: {copy.copy.relative_path}
+            </.link>
+            <span class="text-base-content/60">· {copy_state(copy.state)}</span>
+          </li>
+        </ul>
+      </section>
+
+      <section :if={@track} id="web-databases" class="rounded-lg border border-base-300 p-4">
+        <h2 class="mb-3 font-semibold">Its Release elsewhere</h2>
+        <ul class="space-y-1 text-sm">
+          <li id="web-musicbrainz">
+            MusicBrainz:
+            <a
+              :if={@facts.musicbrainz}
+              href={SongOrbit.MusicBrainz.url(@facts.musicbrainz)}
+              target="_blank"
+              rel="noopener"
+              class="link"
+            >
+              {@facts.musicbrainz.name || "linked"}
+            </a>
+            <span :if={!@facts.musicbrainz} class="text-base-content/60">not linked</span>
+          </li>
+          <li id="web-discogs">
+            Discogs:
+            <a
+              :if={@facts.discogs}
+              href={SongOrbit.Discogs.url(@facts.discogs)}
+              target="_blank"
+              rel="noopener"
+              class="link"
+            >
+              {@facts.discogs.name || "linked"}
+            </a>
+            <span :if={!@facts.discogs} class="text-base-content/60">not linked</span>
+          </li>
+          <li id="web-your-discogs">
+            Your Discogs collection:
+            <span :if={@facts.collection == []} class="text-base-content/60">not in it</span>
+            <span :for={row <- @facts.collection}>
+              {SongOrbit.Discogs.Collection.status_label(row.item, row.status)} ({Enum.join(
+                SongOrbit.Discogs.Collection.media(row.item),
+                ", "
+              )})
+            </span>
+          </li>
+        </ul>
+      </section>
 
       <section id="technical" class="rounded-lg border border-base-300 p-4">
         <h2 class="mb-3 font-semibold">Technical</h2>

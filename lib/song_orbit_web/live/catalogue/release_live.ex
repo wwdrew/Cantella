@@ -583,18 +583,28 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           <li
             :for={track <- tracks}
             id={"track-#{track.id}"}
-            class="flex items-center gap-3 px-3 py-2 text-sm sm:px-4"
+            class="relative flex items-center gap-3 px-3 py-2 text-sm hover:bg-base-200/60 sm:px-4"
           >
             <span class="w-6 shrink-0 text-right tabular-nums text-base-content/50">
               {track.track_number}
             </span>
             <div class="min-w-0 flex-1">
-              <p class="truncate">{track.title}</p>
+              <.link
+                :if={best = List.first(best_first(track.audio_files))}
+                navigate={~p"/library/files/#{best.id}"}
+                class="track-link block truncate after:absolute after:inset-0"
+              >
+                {track.title}
+              </.link>
+              <p :if={track.audio_files == []} class="truncate">{track.title}</p>
               <p
                 :if={track.artist && track.artist_id != @release.artist_id}
                 class="truncate text-xs text-base-content/60"
               >
-                <.link navigate={~p"/artists/#{track.artist.id}"} class="hover:underline">
+                <.link
+                  navigate={~p"/artists/#{track.artist.id}"}
+                  class="relative z-10 hover:underline"
+                >
                   {track.artist.name}
                 </.link>
               </p>
@@ -610,7 +620,10 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
               <.link
                 :for={file <- best_first(track.audio_files)}
                 navigate={~p"/library/files/#{file.id}"}
-                class={["badge badge-sm badge-ghost", file.missing_since && "line-through opacity-60"]}
+                class={[
+                  "relative z-10 badge badge-sm badge-ghost",
+                  file.missing_since && "line-through opacity-60"
+                ]}
                 title={file.relative_path}
               >
                 {Format.file_type(FileType.of(file))}
@@ -886,17 +899,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   defp undo_path(change),
     do: ~p"/releases/#{change.release_id}/revert?undo=#{change.id}"
 
-  # Present files best first, then missing ones.
-  defp best_first(files) do
-    order =
-      files
-      |> Enum.map(&{FileType.of(&1), &1.bitrate})
-      |> FileType.sort()
-      |> Enum.with_index()
-      |> Map.new()
-
-    Enum.sort_by(files, &{&1.missing_since != nil, order[FileType.of(&1)]})
-  end
+  defp best_first(files), do: FileType.best_first(files)
 
   defp total_length(tracks) do
     tracks |> Enum.map(&(&1.recording.length_ms || 0)) |> Enum.sum()
