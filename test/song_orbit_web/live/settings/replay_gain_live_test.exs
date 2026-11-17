@@ -18,6 +18,12 @@ defmodule SongOrbitWeb.Settings.ReplayGainLiveTest do
       view |> element("#replaygain-enabled-toggle") |> render_click()
       assert ReplayGain.enabled?()
 
+      assert ReplayGain.soundcheck?()
+      view |> element("#replaygain-soundcheck-toggle") |> render_click()
+      refute ReplayGain.soundcheck?()
+      view |> element("#replaygain-soundcheck-toggle") |> render_click()
+      assert ReplayGain.soundcheck?()
+
       view |> form("#replaygain-concurrency-form", %{"n" => "2"}) |> render_submit()
       assert ReplayGain.concurrency() == 2
 
