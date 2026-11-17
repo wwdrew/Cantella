@@ -29,7 +29,8 @@ config :song_orbit, Oban,
     musicbrainz: 1,
     acoustid: 1,
     artwork: 1,
-    conversion: 2
+    conversion: 2,
+    rip_logs: 1
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
@@ -39,7 +40,8 @@ config :song_orbit, Oban,
        # Discographies over a week old.
        {"17 * * * *", SongOrbit.Discogs.Worker, args: %{"task" => "refresh_due"}},
        {"47 * * * *", SongOrbit.MusicBrainz.Worker, args: %{"task" => "refresh_due"}},
-       {"37 * * * *", SongOrbit.Artwork.Worker, args: %{"task" => "sweep"}}
+       {"37 * * * *", SongOrbit.Artwork.Worker, args: %{"task" => "sweep"}},
+       {"27 * * * *", SongOrbit.RipLogs.Worker, args: %{"task" => "sweep"}}
      ]}
   ]
 
