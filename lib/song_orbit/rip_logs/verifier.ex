@@ -206,18 +206,21 @@ defmodule SongOrbit.RipLogs.Verifier do
 
   defp disc_samples(_log), do: nil
 
-  defp decode(path, state) do
+  defp decode(path, state), do: decode(path, state, &Checksums.update/2)
+
+  @doc "Decodes a file to 16-bit PCM with the configured ffmpeg, feeding it to `update`."
+  def decode(path, state, update) do
     args = ~w(-nostdin -v error -i) ++ [path] ++ ~w(-map 0:a:0 -c:a pcm_s16le -f s16le -)
 
     port =
       Port.open({:spawn_executable, ffmpeg()}, [:binary, :exit_status, args: args])
 
-    receive_pcm(port, state)
+    receive_pcm(port, state, update)
   end
 
-  defp receive_pcm(port, state) do
+  defp receive_pcm(port, state, update) do
     receive do
-      {^port, {:data, bytes}} -> receive_pcm(port, Checksums.update(state, bytes))
+      {^port, {:data, bytes}} -> receive_pcm(port, update.(state, bytes), update)
       {^port, {:exit_status, 0}} -> {:ok, state}
       {^port, {:exit_status, _}} -> {:error, "It couldn't be decoded"}
     after

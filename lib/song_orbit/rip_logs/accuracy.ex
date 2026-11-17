@@ -23,12 +23,12 @@ defmodule SongOrbit.RipLogs.Accuracy do
   def track(%{"ar_v1" => _} = computed, position, audio_tracks, %{} = lookup)
       when is_integer(position) do
     ar = accuraterip(lookup.accuraterip, computed, position)
-    ctdb = ctdb(lookup.ctdb, computed, position, audio_tracks)
-    %{verdict: verdict(ar, ctdb), accuraterip: ar, ctdb: ctdb}
+    {ctdb, offset} = ctdb(lookup.ctdb, computed, position, audio_tracks)
+    %{verdict: verdict(ar, ctdb), accuraterip: ar, ctdb: ctdb, ctdb_offset: offset}
   end
 
   def track(_computed, _position, _audio_tracks, _lookup),
-    do: %{verdict: nil, accuraterip: nil, ctdb: nil}
+    do: %{verdict: nil, accuraterip: nil, ctdb: nil, ctdb_offset: nil}
 
   defp accuraterip(%{"status" => "found", "submissions" => submissions}, computed, position) do
     ours = [computed["ar_v1"], computed["ar_v2"]]
@@ -41,22 +41,39 @@ defmodule SongOrbit.RipLogs.Accuracy do
 
   defp accuraterip(answer, _computed, _position), do: status(answer)
 
+  # The best confidence of the entries matching at this rip's own offset,
+  # or else at another drive offset (#108), with that offset.
   defp ctdb(%{"status" => "found", "entries" => entries}, computed, position, audio_tracks) do
     entries
     |> Enum.filter(&(&1["stride"] == @ctdb_stride and length(&1["track_crcs"]) == audio_tracks))
     |> case do
       # Entries for this disc, but none CTDB's way this SongOrbit computes.
       [] ->
-        :not_found
+        {:not_found, nil}
 
       comparable ->
-        comparable
-        |> Enum.filter(&(Enum.at(&1["track_crcs"], position - 1) == computed["ctdb_crc"]))
-        |> best()
+        theirs = &Enum.at(&1["track_crcs"], position - 1)
+
+        case Enum.filter(comparable, &(theirs.(&1) == computed["ctdb_crc"])) do
+          [] ->
+            shifted =
+              for %{"offset" => k, "crc" => crc} <- computed["ctdb_shifted"] || [],
+                  entry <- comparable,
+                  theirs.(entry) == crc,
+                  do: {entry["confidence"], k}
+
+            case shifted do
+              [] -> {:disagrees, nil}
+              found -> Enum.max_by(found, &elem(&1, 0))
+            end
+
+          matching ->
+            {best(matching), nil}
+        end
     end
   end
 
-  defp ctdb(answer, _computed, _position, _audio_tracks), do: status(answer)
+  defp ctdb(answer, _computed, _position, _audio_tracks), do: {status(answer), nil}
 
   defp best([]), do: :disagrees
   defp best(matching), do: matching |> Enum.map(& &1["confidence"]) |> Enum.max()
