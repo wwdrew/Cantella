@@ -31,7 +31,8 @@ config :song_orbit, Oban,
     artwork: 1,
     conversion: 2,
     rip_logs: 1,
-    rip_verify: 1
+    rip_verify: 1,
+    replaygain: 1
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
@@ -44,7 +45,8 @@ config :song_orbit, Oban,
        {"37 * * * *", SongOrbit.Artwork.Worker, args: %{"task" => "sweep"}},
        {"27 * * * *", SongOrbit.RipLogs.Worker, args: %{"task" => "sweep"}},
        # Rips checked again once they're older than the audit's interval.
-       {"53 3 * * *", SongOrbit.RipLogs.Worker, args: %{"task" => "audit"}}
+       {"53 3 * * *", SongOrbit.RipLogs.Worker, args: %{"task" => "audit"}},
+       {"7 * * * *", SongOrbit.ReplayGain.Worker, args: %{"task" => "sweep"}}
      ]}
   ]
 

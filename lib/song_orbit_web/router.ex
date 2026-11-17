@@ -42,6 +42,7 @@ defmodule SongOrbitWeb.Router do
       live "/settings/integrations", Settings.IntegrationsLive
       live "/settings/conversion", Settings.ConversionLive
       live "/settings/rips", Settings.RipsLive
+      live "/settings/replaygain", Settings.ReplayGainLive
       live "/settings/you", Settings.YourSettingsLive
       live "/library/files", Library.AudioFilesLive
       live "/library/files/:id", Library.AudioFileLive

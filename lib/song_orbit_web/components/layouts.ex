@@ -264,6 +264,15 @@ defmodule SongOrbitWeb.Layouts do
             Rip verification
           </.nav_item>
           <.nav_item
+            :if={can?(@current_scope, :manage_settings)}
+            id="nav-replaygain"
+            icon="hero-speaker-wave"
+            navigate={~p"/settings/replaygain"}
+            active={@view == SongOrbitWeb.Settings.ReplayGainLive}
+          >
+            ReplayGain
+          </.nav_item>
+          <.nav_item
             :if={can?(@current_scope, :manage_storage_roots)}
             id="nav-storage-roots"
             icon="hero-server-stack"
