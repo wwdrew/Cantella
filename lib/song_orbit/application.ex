@@ -54,6 +54,7 @@ defmodule SongOrbit.Application do
              SongOrbit.AcoustID.connect()
              SongOrbit.Artwork.start()
              SongOrbit.Conversion.start()
+             SongOrbit.RipLogs.start()
            end},
           id: :recover_interrupted
         )

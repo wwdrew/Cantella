@@ -22,6 +22,29 @@ defmodule SongOrbit.Media.FFprobe do
     end
   end
 
+  @doc """
+  A file's exact length in samples, from its first audio stream's
+  duration in its own time base, or nil when that isn't exact (it's
+  exact for FLAC and ALAC, whose time base is one sample).
+  """
+  @spec samples(String.t()) :: non_neg_integer() | nil
+  def samples(path) do
+    args =
+      ~w(-v error -print_format json -select_streams a:0 -show_entries stream=duration_ts,time_base,sample_rate) ++
+        [path]
+
+    with ffprobe when is_binary(ffprobe) <- System.find_executable("ffprobe"),
+         {output, 0} <- System.cmd(ffprobe, args, stderr_to_stdout: true),
+         {:ok, %{"streams" => [stream | _]}} <- Jason.decode(output),
+         rate when is_integer(rate) <- positive(stream["sample_rate"]),
+         true <- stream["time_base"] == "1/#{rate}",
+         samples when is_integer(samples) <- stream["duration_ts"] do
+      samples
+    else
+      _ -> nil
+    end
+  end
+
   defp parse({output, 0}) do
     case Jason.decode(output) do
       # ffprobe trusts the extension, so a non-audio "x.flac" can come back
