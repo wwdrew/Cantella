@@ -164,9 +164,18 @@ defmodule SongOrbitWeb.RipComponents do
   end
 
   @doc "What other people's rips say, in words."
-  def accuracy_label(%{verdict: :accurate, accuraterip: ar, ctdb: ctdb}) do
+  def accuracy_label(%{verdict: :accurate, accuraterip: ar, ctdb: ctdb} = accuracy) do
+    offset = accuracy[:ctdb_offset]
+
     counts =
-      [is_integer(ar) && "AccurateRip #{ar}", is_integer(ctdb) && "CTDB #{ctdb}"]
+      [
+        is_integer(ar) && "AccurateRip #{ar}",
+        is_integer(ctdb) &&
+          if(offset,
+            do: "CTDB #{ctdb}, ripped at a drive offset #{abs(offset)} samples different",
+            else: "CTDB #{ctdb}"
+          )
+      ]
       |> Enum.filter(& &1)
       |> Enum.join(", ")
 

@@ -138,6 +138,21 @@ defmodule SongOrbit.RipLogs.DatabasesTest do
                Accuracy.track(@computed, 2, 2, lookup(ar, ctdb))
     end
 
+    test "CTDB at another drive offset: the shifted CRC found by the search matches" do
+      ctdb = %{
+        "status" => "found",
+        "entries" => [%{"stride" => 5880, "confidence" => 4, "track_crcs" => ["X", "44444444"]}]
+      }
+
+      shifted = Map.put(@computed, "ctdb_shifted", [%{"offset" => -6, "crc" => "44444444"}])
+
+      assert %{verdict: :accurate, ctdb: 4, ctdb_offset: -6} =
+               Accuracy.track(shifted, 2, 2, lookup(%{"status" => "not_found"}, ctdb))
+
+      assert %{ctdb: :disagrees} =
+               Accuracy.track(@computed, 2, 2, lookup(%{"status" => "not_found"}, ctdb))
+    end
+
     test "a known pressing no submission matches disagrees; an unknown one isn't a problem" do
       ar = %{"status" => "found", "submissions" => [[%{"crc" => "AAAAAAAA", "confidence" => 50}]]}
 

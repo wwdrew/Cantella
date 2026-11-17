@@ -11,7 +11,9 @@ defmodule SongOrbit.RipVerificationTest do
 
   @moduletag :tmp_dir
 
-  @lengths [10, 12, 9]
+  # Long enough for CTDB's exclusions (two strides at the end) and its
+  # offset search, as every real CD track is.
+  @lengths [30, 25, 40]
 
   defp pcm(sectors), do: :crypto.strong_rand_bytes(sectors * 588 * 4)
 
@@ -166,6 +168,51 @@ defmodule SongOrbit.RipVerificationTest do
     # Answered recently: not asked again.
     Req.Test.stub(SongOrbit.RipLogs.Databases, fn _ -> flunk("asked again") end)
     :ok = RipLogs.perform(%{"task" => "lookup", "release_id" => release.id})
+  end
+
+  test "a CTDB entry ripped at another drive offset still agrees", %{
+    release: release,
+    pcms: pcms
+  } do
+    alias SongOrbit.RipLogs.OffsetSearch
+
+    tracks =
+      for pcm <- pcms do
+        OffsetSearch.new(div(byte_size(pcm), 4))
+        |> OffsetSearch.update(pcm)
+        |> OffsetSearch.finish()
+      end
+
+    theirs = OffsetSearch.shifted(tracks, -6)
+
+    Req.Test.stub(SongOrbit.RipLogs.Databases, fn conn ->
+      case conn.host do
+        "www.accuraterip.com" ->
+          Plug.Conn.send_resp(conn, 404, "")
+
+        "db.cue.tools" ->
+          Plug.Conn.send_resp(
+            conn,
+            200,
+            ~s(<ctdb><entry confidence="4" stride="5880" trackcrcs="#{Enum.join(theirs, " ")}" /></ctdb>)
+          )
+      end
+    end)
+
+    :ok = RipLogs.check(release.id)
+    Oban.drain_queue(queue: :rip_verify)
+    Oban.drain_queue(queue: :rip_logs)
+
+    [log] = RipLogs.for_release(release.id)
+    verdicts = RipLogs.verifications(release.id)
+    lookups = RipLogs.lookups(release.id)
+
+    for track <- log.tracks do
+      assert %{verdict: :accurate, ctdb: 4, ctdb_offset: -6} =
+               RipLogs.accuracy(log, track, verdicts[hd(track["audio_file_ids"])], lookups)
+    end
+
+    assert %{disagreements: 0} = RipLogs.attention()
   end
 
   test "a database switched off isn't asked", %{admin: admin, release: release} do
