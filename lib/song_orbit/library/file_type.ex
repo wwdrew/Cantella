@@ -49,6 +49,18 @@ defmodule SongOrbit.Library.FileType do
     |> Enum.map(&elem(&1, 0))
   end
 
+  @doc "Audio Files, present ones best first, then missing ones."
+  def best_first(files) do
+    order =
+      files
+      |> Enum.map(&{of(&1), &1.bitrate})
+      |> sort()
+      |> Enum.with_index()
+      |> Map.new()
+
+    Enum.sort_by(files, &{&1.missing_since != nil, order[of(&1)]})
+  end
+
   defp rank(%__MODULE__{lossless: true, resolution: res} = type, _bitrate) do
     {depth, rate} = res || {0, 0}
     {0, -depth, -rate, format_index(type)}
