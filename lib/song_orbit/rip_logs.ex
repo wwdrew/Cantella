@@ -280,9 +280,105 @@ defmodule SongOrbit.RipLogs do
       )
     end
 
+    for log <- logs, lookup = Repo.get(Lookup, lookup_key(log)), do: search_offsets(log, lookup)
+
     broadcast()
     :ok
   end
+
+  # CTDB entries this rip doesn't match at its own offset are searched at
+  # every other within reach (#108), once per answer; each file keeps its
+  # CRC at the offsets found, which `Accuracy` matches against.
+  defp search_offsets(
+         %Log{} = log,
+         %Lookup{ctdb: %{"status" => "found", "entries" => entries}} = lookup
+       ) do
+    alias SongOrbit.RipLogs.OffsetSearch
+
+    marker = "#{lookup.toc}@#{DateTime.to_iso8601(lookup.fetched_at)}"
+    count = log.audio_tracks || length(log.toc)
+
+    by_position =
+      for t <- log.tracks,
+          is_integer(t["position"]),
+          [id | _] <- [t["audio_file_ids"] || []],
+          into: %{},
+          do: {t["position"], id}
+
+    ids = for p <- 1..count, do: by_position[p]
+
+    verifications =
+      Repo.all(from v in Verification, where: v.audio_file_id in ^Enum.reject(ids, &is_nil/1))
+      |> Map.new(&{&1.audio_file_id, &1})
+
+    comparable =
+      Enum.filter(entries, &(&1["stride"] == 5880 and length(&1["track_crcs"]) == count))
+
+    ours = Enum.map(ids, &(verifications[&1] && verifications[&1].computed["ctdb_crc"]))
+
+    cond do
+      Enum.any?(ids, &is_nil(verifications[&1])) ->
+        :ok
+
+      Enum.all?(Map.values(verifications), &(&1.computed["ctdb_searched"] == marker)) ->
+        :ok
+
+      true ->
+        unmatched = Enum.reject(comparable, &(&1["track_crcs"] == ours))
+
+        shifted =
+          if unmatched == [] do
+            Enum.map(ids, fn _ -> [] end)
+          else
+            files =
+              Repo.all(from f in AudioFile, where: f.id in ^ids, preload: :storage_root)
+              |> Map.new(&{&1.id, &1})
+
+            tracks =
+              for id <- ids,
+                  file = files[id],
+                  path = Path.join(file.storage_root.path, file.relative_path) do
+                samples = SongOrbit.Media.FFprobe.samples(path)
+
+                case samples &&
+                       Verifier.decode(path, OffsetSearch.new(samples), &OffsetSearch.update/2) do
+                  {:ok, state} -> OffsetSearch.finish(state)
+                  _ -> nil
+                end
+              end
+
+            if Enum.any?(tracks, &is_nil/1) or length(tracks) != count do
+              Enum.map(ids, fn _ -> [] end)
+            else
+              found =
+                for entry <- unmatched,
+                    {k, _} <- [OffsetSearch.best_offset(tracks, entry["track_crcs"])],
+                    uniq: true,
+                    do: k
+
+              per_offset = for k <- found, do: {k, OffsetSearch.shifted(tracks, k)}
+
+              for i <- 0..(count - 1) do
+                for {k, crcs} <- per_offset,
+                    crc = Enum.at(crcs, i),
+                    do: %{"offset" => k, "crc" => crc}
+              end
+            end
+          end
+
+        for {id, list} <- Enum.zip(ids, shifted), v = verifications[id] do
+          v
+          |> Ecto.Changeset.change(
+            computed: Map.merge(v.computed, %{"ctdb_shifted" => list, "ctdb_searched" => marker})
+          )
+          |> Repo.update!()
+        end
+
+        :ok
+    end
+  end
+
+  defp search_offsets(_log, _lookup), do: :ok
 
   defp due_lookup?(nil), do: true
 
