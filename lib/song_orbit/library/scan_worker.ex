@@ -28,6 +28,7 @@ defmodule SongOrbit.Library.ScanWorker do
       :ok ->
         SongOrbit.Conversion.link_scanned()
         SongOrbit.RipLogs.queue_sweep()
+        SongOrbit.ReplayGain.queue_sweep()
         :ok
 
       {:error, message} ->

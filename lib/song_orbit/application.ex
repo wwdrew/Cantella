@@ -55,6 +55,7 @@ defmodule SongOrbit.Application do
              SongOrbit.Artwork.start()
              SongOrbit.Conversion.start()
              SongOrbit.RipLogs.start()
+             SongOrbit.ReplayGain.start()
            end},
           id: :recover_interrupted
         )
