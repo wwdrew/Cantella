@@ -487,6 +487,7 @@ defmodule SongOrbit.Tagging do
 
         Enum.each(affected_releases(change), &Catalogue.recatalogue_release!/1)
         change = change |> Ecto.Changeset.change(status: :completed) |> Repo.update!()
+        Enum.each(affected_releases(change), &SongOrbit.ReplayGain.refresh_status/1)
         broadcast(change)
         :ok
     end

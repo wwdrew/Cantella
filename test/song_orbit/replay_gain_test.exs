@@ -7,7 +7,9 @@ defmodule SongOrbit.ReplayGainTest do
 
   alias SongOrbit.{Library, Repo, ReplayGain}
   alias SongOrbit.Catalogue.Release
-  alias SongOrbit.ReplayGain.{Measure, Worker}
+  alias SongOrbit.Media.Mutagen
+  alias SongOrbit.ReplayGain.{Measure, Tags, Worker}
+  alias SongOrbit.Tagging.{Revert, TagChange}
 
   @moduletag :tmp_dir
 
@@ -122,6 +124,157 @@ defmodule SongOrbit.ReplayGainTest do
       :ok = ReplayGain.perform(%{"task" => "sweep"})
       refute_enqueued(worker: Worker, args: %{"task" => "measure"})
       :ok = ReplayGain.set_enabled(admin, true)
+    end
+  end
+
+  describe "tags" do
+    test "read in any spelling, ReplayGain 1 recognised, Opus's R128 as ReplayGain 2.0" do
+      assert %{track_gain: -8.1, album_gain: -7.5, track_peak: 0.99, version: 2} =
+               Tags.read(%{
+                 format: :flac,
+                 tags: %{
+                   "replaygain_track_gain" => ["-8.10 dB"],
+                   "REPLAYGAIN_ALBUM_GAIN" => ["-7.50 dB"],
+                   "REPLAYGAIN_TRACK_PEAK" => ["0.990000"]
+                 }
+               })
+
+      assert %{track_gain: 2.0, version: 1} =
+               Tags.read(%{
+                 format: :mp3,
+                 tags: %{
+                   "TXXX:replaygain_track_gain" => ["+2.00 dB"],
+                   "TXXX:REPLAYGAIN_REFERENCE_LOUDNESS" => ["89.0 dB"]
+                 }
+               })
+
+      # −3 dB against −23 LUFS is +2 dB against −18.
+      assert %{track_gain: 2.0, album_gain: nil} =
+               Tags.read(%{format: :opus, tags: %{"R128_TRACK_GAIN" => ["-768"]}})
+    end
+
+    test "written in each format's spelling, old spellings deleted" do
+      track = %{"lufs" => -5.0, "peak" => 1.06}
+      album = %{lufs: -6.0, peak: 1.07}
+
+      assert %{set: set, delete: ["replaygain_track_gain"]} =
+               Tags.write(
+                 %{format: :flac, tags: %{"replaygain_track_gain" => ["-1 dB"]}},
+                 track,
+                 album
+               )
+
+      assert set == %{
+               "REPLAYGAIN_TRACK_GAIN" => ["-13.00 dB"],
+               "REPLAYGAIN_TRACK_PEAK" => ["1.060000"],
+               "REPLAYGAIN_ALBUM_GAIN" => ["-12.00 dB"],
+               "REPLAYGAIN_ALBUM_PEAK" => ["1.070000"],
+               "REPLAYGAIN_REFERENCE_LOUDNESS" => ["-18.00 LUFS"]
+             }
+
+      assert %{set: %{"TXXX:REPLAYGAIN_TRACK_GAIN" => ["-13.00 dB"]}} =
+               Tags.write(%{format: :mp3, tags: %{}}, track, album)
+
+      assert %{set: %{"----:com.apple.iTunes:replaygain_album_gain" => ["-12.00 dB"]}} =
+               Tags.write(%{format: :m4a, tags: %{}}, track, album)
+
+      # −23 − (−5) = −18 dB, in 1/256 dB.
+      assert %{
+               set: %{"R128_TRACK_GAIN" => ["-4608"], "R128_ALBUM_GAIN" => ["-4352"]},
+               delete: ["REPLAYGAIN_TRACK_GAIN"]
+             } =
+               Tags.write(
+                 %{format: :opus, tags: %{"REPLAYGAIN_TRACK_GAIN" => ["-1 dB"]}},
+                 track,
+                 album
+               )
+    end
+  end
+
+  describe "writing" do
+    setup %{tmp_dir: dir} do
+      admin = scope_fixture(:admin)
+      music = Path.join(dir, "music")
+
+      for {n, db} <- [{1, -10}, {2, -14}] do
+        tone!(Path.join([music, "Blackjazz", "0#{n}.flac"]), db, 3, %{
+          "artist" => "Shining",
+          "album" => "Blackjazz",
+          "title" => "T#{n}",
+          "track" => "#{n}"
+        })
+      end
+
+      tone!(Path.join([music, "Cowboys", "01.mp3"]), -12, 3, %{
+        "artist" => "Pantera",
+        "album" => "Cowboys from Hell",
+        "title" => "Cowboys from Hell",
+        "track" => "1",
+        "TXXX:REPLAYGAIN_TRACK_GAIN" => "-1.00 dB"
+      })
+
+      {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: music})
+      {:ok, _} = Library.start_scan(admin, root)
+      Oban.drain_queue(queue: :scans)
+      Oban.drain_queue(queue: :inspect)
+      Oban.drain_queue(queue: :catalogue)
+
+      blackjazz = Repo.get_by!(Release, title: "Blackjazz")
+      cowboys = Repo.get_by!(Release, title: "Cowboys from Hell")
+      :ok = ReplayGain.measure(blackjazz.id)
+      :ok = ReplayGain.measure(cowboys.id)
+
+      %{editor: scope_fixture(:editor), music: music, blackjazz: blackjazz, cowboys: cowboys}
+    end
+
+    test "missing ReplayGain is listed, written as a Tag Change, then up to date; undo takes it off",
+         %{editor: editor, music: music, blackjazz: blackjazz} do
+      assert [%{status: :missing}] = ReplayGain.compared(blackjazz.id)
+      assert blackjazz.id in Enum.map(ReplayGain.attention().missing, & &1.id)
+
+      :ok = ReplayGain.write(editor, [blackjazz.id])
+      Oban.drain_queue(queue: :tags, with_safety: false)
+
+      path = Path.join([music, "Blackjazz", "01.flac"])
+      {:ok, %{tags: tags}} = Mutagen.read(path)
+      [gain] = tags["REPLAYGAIN_TRACK_GAIN"]
+      assert gain =~ ~r/^-?\d+\.\d\d dB$/
+      assert tags["REPLAYGAIN_REFERENCE_LOUDNESS"] == ["-18.00 LUFS"]
+
+      assert tags["REPLAYGAIN_ALBUM_GAIN"] ==
+               Mutagen.read(Path.join([music, "Blackjazz", "02.flac"]))
+               |> elem(1)
+               |> Map.get(:tags)
+               |> Map.get("REPLAYGAIN_ALBUM_GAIN")
+
+      assert [%{status: :current}] = ReplayGain.compared(blackjazz.id)
+      refute blackjazz.id in Enum.map(ReplayGain.attention().missing, & &1.id)
+
+      change = Repo.get_by!(TagChange, kind: :replaygain)
+      {:ok, undo} = Revert.plan(editor, {:change, change.id}, {:undo, change.id})
+      {:ok, _} = Revert.create(editor, {:change, change.id}, undo)
+      Oban.drain_queue(queue: :tags, with_safety: false)
+
+      {:ok, %{tags: tags}} = Mutagen.read(path)
+      refute Map.has_key?(tags, "REPLAYGAIN_TRACK_GAIN")
+      assert [%{status: :missing}] = ReplayGain.compared(blackjazz.id)
+    end
+
+    test "half there is missing; an MP3 gets TXXX frames", %{
+      editor: editor,
+      music: music,
+      cowboys: cowboys
+    } do
+      # Track gain alone, no album gain.
+      assert [%{status: :missing}] = ReplayGain.compared(cowboys.id)
+
+      :ok = ReplayGain.write(editor, [cowboys.id])
+      Oban.drain_queue(queue: :tags, with_safety: false)
+
+      {:ok, %{tags: tags}} = Mutagen.read(Path.join([music, "Cowboys", "01.mp3"]))
+      assert [_] = tags["TXXX:REPLAYGAIN_TRACK_GAIN"]
+      assert [_] = tags["TXXX:REPLAYGAIN_ALBUM_PEAK"]
+      assert [%{status: :current}] = ReplayGain.compared(cowboys.id)
     end
   end
 end
