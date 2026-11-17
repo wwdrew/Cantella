@@ -10,6 +10,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
   import SongOrbitWeb.ArtworkComponents
   import SongOrbitWeb.UncataloguedComponents
   import SongOrbitWeb.RipComponents
+  import SongOrbitWeb.ReplayGainComponents
 
   alias SongOrbit.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
   alias SongOrbit.Catalogue.{Grouping, Uncatalogued}
@@ -33,6 +34,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           SongOrbit.AcoustID.subscribe()
           SongOrbit.Artwork.subscribe()
           SongOrbit.RipLogs.subscribe()
+          SongOrbit.ReplayGain.subscribe()
         end
 
         {:ok, socket |> assign(:page_title, release.title) |> load(release)}
@@ -54,6 +56,13 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
       Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id)
 
     {:noreply, socket |> put_flash(:info, message) |> load(release)}
+  end
+
+  def handle_event("replaygain-write", _params, socket) do
+    case SongOrbit.ReplayGain.write(socket.assigns.current_scope, [socket.assigns.release.id]) do
+      :ok -> {:noreply, put_flash(socket, :info, "Writing ReplayGain; see Tag History.")}
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("rip-verify-now", _params, socket) do
@@ -176,6 +185,11 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
 
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load_rips(socket)}
 
+  def handle_info({:replaygain, :changed}, socket),
+    do:
+      {:noreply,
+       assign(socket, :replaygain, SongOrbit.ReplayGain.compared(socket.assigns.release.id))}
+
   def handle_info({:release_groups, :changed}, socket),
     do: {:noreply, socket |> load_grouping() |> load_discogs()}
 
@@ -218,6 +232,7 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
     |> load_rips()
+    |> assign(:replaygain, SongOrbit.ReplayGain.compared(release.id))
     |> load_grouping()
     |> load_discogs()
     |> load_artwork()
@@ -635,6 +650,12 @@ defmodule SongOrbitWeb.Catalogue.ReleaseLive do
           </li>
         </ol>
       </section>
+
+      <.replaygain
+        :if={@replaygain != []}
+        sets={@replaygain}
+        can_edit={Authorization.can?(@current_scope, :edit_library)}
+      />
 
       <.rip_summary
         :if={@rip_logs != []}

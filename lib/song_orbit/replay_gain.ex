@@ -13,11 +13,12 @@ defmodule SongOrbit.ReplayGain do
 
   import Ecto.Query
 
-  alias SongOrbit.{Authorization, Conversion, Repo, Settings}
+  alias SongOrbit.{Authorization, Conversion, Repo, Settings, Tagging}
   alias SongOrbit.Accounts.Scope
   alias SongOrbit.Catalogue.Track
   alias SongOrbit.Library.AudioFile
-  alias SongOrbit.ReplayGain.{Measure, Set, Worker}
+  alias SongOrbit.ReplayGain.{Measure, Set, Tags, Worker}
+  alias SongOrbit.Tagging.Profile
 
   @topic "replaygain"
   @reference -18.0
@@ -128,8 +129,39 @@ defmodule SongOrbit.ReplayGain do
         end)
       end)
       |> Enum.each(fn {release_id, _} -> queue_measure(release_id) end)
+
+      # Tags another tool changed since: the files were read again.
+      Repo.all(
+        from s in Set,
+          join: t in Track,
+          on: t.release_id == s.release_id,
+          join: f in AudioFile,
+          on: f.track_id == t.id,
+          where: is_nil(s.status_at) or f.inspected_at > s.status_at,
+          distinct: true,
+          select: s.release_id
+      )
+      |> Enum.each(&refresh_status/1)
     end
 
+    :ok
+  end
+
+  @doc """
+  Compares a Release's sets with their files' tags again, keeping each
+  set's status. Called after measuring, after a Tag Change to the
+  Release, and by the sweep when files were read again.
+  """
+  def refresh_status(release_id) do
+    now = DateTime.utc_now(:second)
+    compared = Map.new(compared(release_id), &{&1.set.id, &1.status})
+
+    for set <- Repo.all(from s in Set, where: s.release_id == ^release_id) do
+      status = if compared[set.id] in [:missing, :outdated, :current], do: compared[set.id]
+      set |> Ecto.Changeset.change(status: status, status_at: now) |> Repo.update!()
+    end
+
+    broadcast()
     :ok
   end
 
@@ -222,13 +254,12 @@ defmodule SongOrbit.ReplayGain do
             updated_at: now
           })
         ],
-        on_conflict: {:replace_all_except, [:id, :inserted_at]},
+        on_conflict: {:replace_all_except, [:id, :inserted_at, :status, :status_at]},
         conflict_target: [:release_id, :storage_root_id, :kind]
       )
     end
 
-    broadcast()
-    :ok
+    refresh_status(release_id)
   end
 
   defp ffmpeg do
@@ -264,6 +295,158 @@ defmodule SongOrbit.ReplayGain do
   end
 
   def for_file(_file), do: nil
+
+  ## Comparing with the tags (#97, decision 2)
+
+  # A gain further than this from the measurement is out of date.
+  @tolerance 1.0
+
+  @doc """
+  A set measured beside its files' tags: `%{set, status, files}`, where
+  `status` is `:missing` (no ReplayGain, or only half), `:outdated`
+  (ReplayGain 1, or a gain more than 1 dB from the measurement),
+  `:current`, or `:unmeasured`; `files` has each file with what its tags
+  say and what was measured.
+  """
+  def compare(%Set{} = set, files) do
+    rows =
+      for file <- files, measured = set.files[file.id] do
+        %{file: file, tags: Tags.read(file), measured: measured}
+      end
+
+    status =
+      cond do
+        set.error || rows == [] -> :unmeasured
+        Enum.any?(rows, &(is_nil(&1.tags.track_gain) or is_nil(&1.tags.album_gain))) -> :missing
+        Enum.any?(rows, &outdated?(&1, set)) -> :outdated
+        true -> :current
+      end
+
+    %{set: set, status: status, files: rows}
+  end
+
+  defp outdated?(%{tags: tags, measured: measured}, set) do
+    tags.version == 1 or
+      abs(tags.track_gain - gain(measured["lufs"])) > @tolerance or
+      abs(tags.album_gain - gain(set.album_lufs)) > @tolerance
+  end
+
+  @doc "A Release's sets beside their files' tags (originals only; Copies come with #37's upkeep)."
+  def compared(release_id) do
+    copies = copy_ids()
+
+    files =
+      Repo.all(
+        from f in AudioFile,
+          join: t in Track,
+          on: f.track_id == t.id,
+          where: t.release_id == ^release_id and is_nil(f.missing_since),
+          preload: :storage_root
+      )
+      |> Enum.reject(&MapSet.member?(copies, &1.id))
+
+    for set <- for_release(release_id),
+        here = Enum.filter(files, &Map.has_key?(set.files, &1.id)),
+        here != [] do
+      compare(set, here)
+    end
+  end
+
+  defp copy_ids do
+    Repo.all(
+      from c in SongOrbit.Conversion.CopyFile,
+        where: not is_nil(c.audio_file_id),
+        select: c.audio_file_id
+    )
+    |> MapSet.new()
+  end
+
+  @doc "Releases whose ReplayGain is missing or out of date, with how, by Release."
+  def needing do
+    Repo.all(
+      from s in Set,
+        where: s.status in [:missing, :outdated],
+        preload: [release: :artist]
+    )
+    |> Enum.group_by(& &1.release, & &1.status)
+    |> Enum.map(fn {release, statuses} -> {release, Enum.uniq(statuses)} end)
+    |> Enum.sort_by(fn {release, _} -> {release.artist && release.artist.name, release.title} end)
+  end
+
+  @doc "For Needs attention: Releases with no ReplayGain, and with ReplayGain out of date."
+  def attention do
+    needing = needing()
+    missing = Enum.filter(needing, fn {_, s} -> :missing in s end) |> Enum.map(&elem(&1, 0))
+    outdated = Enum.filter(needing, fn {_, s} -> :outdated in s end) |> Enum.map(&elem(&1, 0))
+    %{missing: missing, outdated: outdated}
+  end
+
+  ## Writing
+
+  @doc """
+  Writes the measured ReplayGain to these Releases' files whose tags are
+  missing or out of date, as one Tag Change per Release, which can be
+  undone like any other.
+  """
+  def write(%Scope{} = scope, release_ids) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      for id <- release_ids,
+          release = Repo.get(SongOrbit.Catalogue.Release, id),
+          entries =
+            for(
+              %{status: status, set: set, files: rows} <- compared(id),
+              status in [:missing, :outdated],
+              row <- rows,
+              entry = entry(row, set),
+              do: entry
+            ),
+          entries != [] do
+        {:ok, _} =
+          Tagging.record_change(scope, Tagging.split_writable(entries),
+            kind: :replaygain,
+            summary: "#{release.title}: ReplayGain",
+            release_id: release.id,
+            label: release.title
+          )
+      end
+
+      :ok
+    end
+  end
+
+  # What to write to one file; nil when its tags already say it.
+  defp entry(%{file: file, measured: measured}, set) do
+    %{set: wanted, delete: delete} =
+      Tags.write(file, measured, %{lufs: set.album_lufs, peak: set.album_peak})
+
+    current = file.tags || %{}
+    set_now = Map.reject(wanted, fn {key, values} -> current[key] == values end)
+
+    if set_now == %{} and delete == [] do
+      nil
+    else
+      shown = fn key ->
+        current
+        |> Map.get(key)
+        |> List.wrap()
+        |> Enum.join("; ")
+        |> then(&((&1 != "" && &1) || nil))
+      end
+
+      fields =
+        Map.new(set_now, fn {key, values} -> {key, {shown.(key), Enum.join(values, "; ")}} end)
+        |> Map.merge(Map.new(delete, &{&1, {shown.(&1), nil}}))
+
+      %{
+        file: file,
+        tag_format: Profile.tag_format(file.format),
+        changes: %{},
+        fields: fields,
+        instructions: %{set: set_now, delete: delete, notices: []},
+        raw_tags: true
+      }
+    end
+  end
 
   @doc "How measuring stands: sets measured, failed, and waiting."
   def status do

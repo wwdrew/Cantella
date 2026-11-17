@@ -20,6 +20,7 @@ defmodule SongOrbitWeb.OverviewLive do
       SongOrbit.AcoustID.subscribe()
       SongOrbit.Artwork.subscribe()
       SongOrbit.RipLogs.subscribe()
+      SongOrbit.ReplayGain.subscribe()
       SongOrbit.Catalogue.Grouping.subscribe()
     end
 
@@ -35,6 +36,7 @@ defmodule SongOrbitWeb.OverviewLive do
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:artwork, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:replaygain, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(_progress, socket), do: {:noreply, socket}
 
@@ -60,6 +62,7 @@ defmodule SongOrbitWeb.OverviewLive do
         artwork: SongOrbit.Artwork.attention(scope),
         copies: SongOrbit.Conversion.Upkeep.out_of_date_count(),
         rips: SongOrbit.RipLogs.attention(),
+        replaygain: SongOrbit.ReplayGain.attention(),
         grouping:
           if(Authorization.can?(scope, :edit_library),
             do: SongOrbit.Catalogue.Grouping.disagreements(),
@@ -79,6 +82,7 @@ defmodule SongOrbitWeb.OverviewLive do
         grouping: [],
         suggestions: %{values: [], grouping: []},
         artwork: %{count: 0, examples: []},
+        replaygain: %{missing: [], outdated: []},
         rips: %{
           count: 0,
           examples: [],
@@ -270,6 +274,24 @@ defmodule SongOrbitWeb.OverviewLive do
               title="Audio differs from its rip log"
               detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
               navigate={~p"/releases/rips"}
+            />
+            <.attention
+              :if={@replaygain.missing != []}
+              id="attention-replaygain-missing"
+              icon="hero-speaker-wave"
+              count={length(@replaygain.missing)}
+              title="No ReplayGain"
+              detail={"Measured, but their files have none, or only some: #{Enum.map_join(Enum.take(@replaygain.missing, 3), ", ", & &1.title)}."}
+              navigate={~p"/releases/replaygain"}
+            />
+            <.attention
+              :if={@replaygain.outdated != []}
+              id="attention-replaygain-outdated"
+              icon="hero-speaker-wave"
+              count={length(@replaygain.outdated)}
+              title="ReplayGain is out of date"
+              detail={"ReplayGain 1, or more than 1 dB from what was measured: #{Enum.map_join(Enum.take(@replaygain.outdated, 3), ", ", & &1.title)}."}
+              navigate={~p"/releases/replaygain"}
             />
             <.attention
               :if={@rips.disagreements > 0}
@@ -602,7 +624,8 @@ defmodule SongOrbitWeb.OverviewLive do
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
       if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies +
       assigns.rips.count + assigns.rips.mismatches +
-      assigns.rips.disagreements
+      assigns.rips.disagreements + length(assigns.replaygain.missing) +
+      length(assigns.replaygain.outdated)
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do
