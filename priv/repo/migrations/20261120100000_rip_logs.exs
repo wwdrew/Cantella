@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.RipLogs do
+defmodule Cantella.Repo.Migrations.RipLogs do
   use Ecto.Migration
 
   def change do

@@ -1,4 +1,4 @@
-# SongOrbit
+# Cantella
 
 Self-hosted music library management. See `spec.md` for the product specification.
 
@@ -20,17 +20,17 @@ Run `mix precommit` before committing.
 `Dockerfile` builds a release image. It's built and checked in CI, not during development.
 
 ```sh
-docker build -t songorbit .
+docker build -t cantella .
 docker run -p 4000:4000 \
-  -e DATABASE_URL=ecto://USER:PASS@HOST/song_orbit \
+  -e DATABASE_URL=ecto://USER:PASS@HOST/cantella \
   -e SECRET_KEY_BASE=$(mix phx.gen.secret) \
   -e PHX_HOST=localhost \
-  songorbit
+  cantella
 ```
 
 ## Homelab deployment
 
-`compose.yml` runs SongOrbit with your music on an NFS share, plus a bundled Postgres (optional).
+`compose.yml` runs Cantella with your music on an NFS share, plus a bundled Postgres (optional).
 
 ```sh
 cp .env.example .env    # then fill it in
@@ -42,7 +42,7 @@ Open `http://<PHX_HOST>:4000` and create the first Admin, then add `/music` as a
 **Settings** (in `.env`)
 
 - `NFS_SERVER`, `NFS_PATH`: the export holding your music. Docker mounts it as the `music` volume at `/music`; the host doesn't need to mount it. Extra mount options go in `NFS_OPTIONS` (default `nfsvers=4.1,rw`).
-- `PUID`, `PGID`: the user and group the app runs as. Use the ids of the share's owner (`id <user>` on the NAS), so SongOrbit can write tags and new files belong to you. With `root_squash`, root can't write either, so don't run as 0.
+- `PUID`, `PGID`: the user and group the app runs as. Use the ids of the share's owner (`id <user>` on the NAS), so Cantella can write tags and new files belong to you. With `root_squash`, root can't write either, so don't run as 0.
 - `PHX_HOST`: the hostname you browse to. Live pages only connect from this host.
 - `SECRET_KEY_BASE`: `openssl rand -base64 48`.
 - Database: `COMPOSE_PROFILES=db` starts the bundled Postgres with `POSTGRES_PASSWORD`. To use your own instead, remove `COMPOSE_PROFILES` and set `DATABASE_URL`.

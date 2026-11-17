@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.Fingerprints do
+defmodule Cantella.Repo.Migrations.Fingerprints do
   use Ecto.Migration
 
   def change do

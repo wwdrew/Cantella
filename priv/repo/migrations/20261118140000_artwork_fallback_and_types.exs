@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.ArtworkFallbackAndTypes do
+defmodule Cantella.Repo.Migrations.ArtworkFallbackAndTypes do
   use Ecto.Migration
 
   def change do

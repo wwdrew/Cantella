@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.Replaygain do
+defmodule Cantella.Repo.Migrations.Replaygain do
   use Ecto.Migration
 
   def change do

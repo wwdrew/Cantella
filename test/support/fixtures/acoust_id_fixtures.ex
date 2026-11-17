@@ -1,7 +1,7 @@
-defmodule SongOrbit.AcoustIDFixtures do
+defmodule Cantella.AcoustIDFixtures do
   @moduledoc """
   AcoustID answers shaped like the real lookup's (`meta=recordings
-  releases tracks`), keyed by the fingerprint `SongOrbit.FakeFingerprinter`
+  releases tracks`), keyed by the fingerprint `Cantella.FakeFingerprinter`
   gives: the audio's hash.
   """
 
@@ -9,8 +9,8 @@ defmodule SongOrbit.AcoustIDFixtures do
 
   @doc "Sets an AcoustID key for the test."
   def connect_acoustid do
-    Application.put_env(:song_orbit, :acoustid_key, "test-key")
-    on_exit(fn -> Application.delete_env(:song_orbit, :acoustid_key) end)
+    Application.put_env(:cantella, :acoustid_key, "test-key")
+    on_exit(fn -> Application.delete_env(:cantella, :acoustid_key) end)
   end
 
   @doc """
@@ -19,7 +19,7 @@ defmodule SongOrbit.AcoustIDFixtures do
   have no results.
   """
   def stub_acoustid(answers) do
-    Req.Test.stub(SongOrbit.AcoustID.Client, fn conn ->
+    Req.Test.stub(Cantella.AcoustID.Client, fn conn ->
       {:ok, body, conn} = Plug.Conn.read_body(conn)
       params = URI.decode_query(body)
 

@@ -1,0 +1,150 @@
+defmodule Cantella.MergedDiscographyTest do
+  # Tokens and contacts are app-wide config, so these run apart from async tests.
+  use Cantella.DataCase, async: false
+
+  import Cantella.AccountsFixtures
+  import Cantella.AudioFixtures
+  import Cantella.DiscogsFixtures
+  import Cantella.MusicBrainzFixtures
+
+  alias Cantella.{Discogs, ExternalLink, Library, MusicBrainz}
+  alias Cantella.Catalogue.{Artist, Release}
+  alias Cantella.Discogs.Checklist
+
+  @moduletag :tmp_dir
+
+  defp scan!(dir, albums) do
+    admin = scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    for {{folder, tags}, i} <- Enum.with_index(albums), n <- [1, 2] do
+      audio_file!(Path.join([dir, folder, "#{n}.flac"]),
+        tags:
+          Map.merge(
+            %{
+              "artist" => "Shining",
+              "album_artist" => "Shining",
+              "title" => "T#{n}",
+              "track" => "#{n}"
+            },
+            tags
+          ),
+        seconds: i + n / 10
+      )
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+    drain()
+  end
+
+  defp drain do
+    for _ <- 1..3 do
+      Oban.drain_queue(queue: :musicbrainz, with_safety: false, with_recursion: true)
+      Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
+    end
+  end
+
+  defp entries(checklist), do: Enum.flat_map(checklist.sections, &elem(&1, 1))
+
+  defp entry(checklist, title),
+    do: Enum.find(entries(checklist), &(&1.item.title == title))
+
+  defp artist, do: Repo.get_by!(Artist, name: "Shining")
+
+  @albums [
+    {"blackjazz",
+     %{
+       "album" => "Blackjazz",
+       "date" => "2010",
+       "MUSICBRAINZ_ALBUMARTISTID" => Cantella.MusicBrainzFixtures.shining()
+     }},
+    {"hwp", %{"album" => "Blackjazz Live at the Heavy Water Plant", "date" => "2024"}}
+  ]
+
+  test "with MusicBrainz alone, an Artist not on Discogs still gets a checklist", %{tmp_dir: dir} do
+    connect_musicbrainz()
+    stub_musicbrainz()
+    scan!(dir, @albums)
+
+    list = Checklist.checklist(scope_fixture(:viewer), artist().id)
+    assert list.sources == ["musicbrainz"]
+
+    assert %{item: %{item_type: "release-group"}, only: nil, owned: [_]} =
+             entry(list, "Blackjazz")
+
+    assert %{owned: [%Release{title: "Blackjazz Live at the Heavy Water Plant"}]} =
+             entry(list, "Blackjazz Live at the Heavy Water Plant")
+
+    assert %{kind: :live} = entry(list, "Live Blackjazz").item
+    assert list.score == %{owned: 2, total: 5, editions: nil}
+  end
+
+  test "with both, an album both list is one entry, and the others say which list has them", %{
+    tmp_dir: dir
+  } do
+    connect_discogs()
+    stub_discogs()
+    connect_musicbrainz()
+    stub_musicbrainz()
+    scan!(dir, @albums)
+
+    # Linked on MusicBrainz from the tags, then on Discogs through MusicBrainz's link.
+    assert %ExternalLink{external_id: "272635", origin: :crossed} =
+             Discogs.linked("artist", artist().id)
+
+    viewer = scope_fixture(:viewer)
+    list = Checklist.checklist(viewer, artist().id)
+    assert list.sources == ["discogs", "musicbrainz"]
+
+    assert %{
+             item: %{item_type: "master", discogs_id: "227594"},
+             sources: ["discogs", "musicbrainz"],
+             only: nil
+           } =
+             entry(list, "Blackjazz")
+
+    assert [_] = Enum.filter(entries(list), &(&1.item.title in ["Blackjazz"]))
+    # MusicBrainz links Live Blackjazz to no Master; the title and year join it.
+    assert %{sources: ["discogs", "musicbrainz"], only: nil} = entry(list, "Live Blackjazz")
+    assert %{only: "musicbrainz"} = entry(list, "Where the Ragged People Go")
+    assert %{only: "discogs"} = entry(list, "House Of Control")
+
+    # Not interested in a MusicBrainz-only entry.
+    ragged = entry(list, "Where the Ragged People Go")
+    :ok = Checklist.not_interested(viewer, {"release-group", ragged.item.discogs_id}, true)
+
+    assert %{not_interested: true} =
+             entry(Checklist.checklist(viewer, artist().id), "Where the Ragged People Go")
+  end
+
+  test "an Artist linked on Discogs links on MusicBrainz through it", %{tmp_dir: dir} do
+    connect_discogs()
+    stub_discogs()
+    connect_musicbrainz()
+    stub_musicbrainz()
+
+    scan!(dir, [
+      {"blackjazz", %{"album" => "Blackjazz", "date" => "2010", "DISCOGS" => "2131338"}}
+    ])
+
+    assert %ExternalLink{origin: :tags} = Discogs.linked("artist", artist().id)
+
+    assert %ExternalLink{origin: :crossed, name: "Shining"} =
+             MusicBrainz.linked("artist", artist().id)
+
+    # Looked at once: unlinking doesn't bring it back.
+    link = MusicBrainz.linked("artist", artist().id)
+    :ok = MusicBrainz.unlink(scope_fixture(:editor), link.id)
+    MusicBrainz.Discographies.queue_due()
+    drain()
+    refute MusicBrainz.linked("artist", artist().id)
+  end
+end

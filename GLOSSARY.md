@@ -1,4 +1,4 @@
-# SongOrbit
+# Cantella
 
 Self-hosted management of a personal music library: identifying, tagging, organising and keeping the history of audio files that other players then use.
 
@@ -82,14 +82,14 @@ A complete, recoverable copy of everything in an Audio File except its Audio Pay
 _Avoid_: Backup, tag copy
 
 **Baseline**:
-The first Tag Snapshot of an Audio File, taken when SongOrbit first reads it. Never replaced, so the file as it was found can always be restored.
+The first Tag Snapshot of an Audio File, taken when Cantella first reads it. Never replaced, so the file as it was found can always be restored.
 
 **Tag Change**:
 One approved edit to embedded tags across a set of Audio Files, such as setting *Blackjazz*'s album artist on all its files, or an edit noticed from another tool. Can be undone; undoing is itself a Tag Change.
 _Avoid_: Edit, change set
 
 **Unwritten Tag Change**:
-A Tag Change that SongOrbit holds but hasn't written to a particular Audio File yet, because the file couldn't be written. Waits for an Editor to Write or Discard it.
+A Tag Change that Cantella holds but hasn't written to a particular Audio File yet, because the file couldn't be written. Waits for an Editor to Write or Discard it.
 _Avoid_: Pending write, queued change
 
 **Track Move**:
@@ -124,7 +124,7 @@ One recorded change to an Audio File: first seen, moved, tags changed, audio cha
 _Avoid_: Revision, event
 
 **Possible Move**:
-An Audio File that may be a missing Audio File moved elsewhere, but where SongOrbit can't tell which, for example because there are copies. An Editor decides; joining keeps the missing file's history.
+An Audio File that may be a missing Audio File moved elsewhere, but where Cantella can't tell which, for example because there are copies. An Editor decides; joining keeps the missing file's history.
 
 **Scan**:
 One pass over a Storage Root that records which Audio Files are in it. A file a complete Scan no longer finds is marked missing, never forgotten.
@@ -134,7 +134,7 @@ _Avoid_: Import, sync
 Something a Scan couldn't read or chose not to follow, such as an unreadable folder or a symbolic link. Recorded, never fatal.
 
 **Storage Root**:
-A configured top-level directory whose Audio Files SongOrbit manages.
+A configured top-level directory whose Audio Files Cantella manages.
 _Avoid_: Library folder, music directory
 
 ### People

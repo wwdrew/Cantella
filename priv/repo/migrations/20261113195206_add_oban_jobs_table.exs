@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.AddObanJobsTable do
+defmodule Cantella.Repo.Migrations.AddObanJobsTable do
   use Ecto.Migration
 
   def up, do: Oban.Migration.up()

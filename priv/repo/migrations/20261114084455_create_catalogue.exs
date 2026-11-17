@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.CreateCatalogue do
+defmodule Cantella.Repo.Migrations.CreateCatalogue do
   use Ecto.Migration
 
   def change do

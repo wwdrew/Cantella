@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.NamingPatterns do
+defmodule Cantella.Repo.Migrations.NamingPatterns do
   use Ecto.Migration
 
   def change do

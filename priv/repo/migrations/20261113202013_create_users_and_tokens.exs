@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.CreateUsersAndTokens do
+defmodule Cantella.Repo.Migrations.CreateUsersAndTokens do
   use Ecto.Migration
 
   def change do

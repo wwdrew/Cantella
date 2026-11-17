@@ -1,4 +1,4 @@
-defmodule SongOrbit.Repo.Migrations.Conversions do
+defmodule Cantella.Repo.Migrations.Conversions do
   use Ecto.Migration
 
   def change do

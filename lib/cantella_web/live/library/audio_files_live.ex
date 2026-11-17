@@ -1,0 +1,140 @@
+defmodule CantellaWeb.Library.AudioFilesLive do
+  use CantellaWeb, :live_view
+
+  alias Cantella.Library
+  alias CantellaWeb.Format
+
+  on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
+
+  @filters %{
+    "missing" => :missing,
+    "unreadable" => :unreadable,
+    "no_snapshot" => :no_snapshot,
+    "audio_changed" => :audio_changed,
+    "possible_moves" => :possible_moves,
+    "duplicates" => :duplicates
+  }
+
+  @impl true
+  def mount(_params, _session, socket) do
+    {:ok, assign(socket, :page_title, "Files")}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    page =
+      case Integer.parse(params["page"] || "1") do
+        {n, ""} -> n
+        _ -> 1
+      end
+
+    filter = Map.get(@filters, params["filter"])
+
+    {:ok, result} =
+      Library.list_audio_files(socket.assigns.current_scope, page: page, filter: filter)
+
+    {:noreply,
+     socket
+     |> assign(:filter, filter)
+     |> assign(Map.take(result, [:page, :total_pages, :total]))
+     |> stream(:files, result.entries, reset: true)}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+      <.header>
+        Files
+        <:subtitle>
+          <span :if={!@filter}>
+            {ngettext("1 Audio File", "%{count} Audio Files", @total)} across all Storage Roots.
+          </span>
+          <span :if={@filter} id="files-filter">
+            {filter_text(@filter, @total)} ·
+            <.link patch={~p"/library/files"} class="link">Show all</.link>
+          </span>
+        </:subtitle>
+      </.header>
+
+      <p :if={@total == 0 && !@filter} id="files-empty" class="text-sm text-base-content/70">
+        No Audio Files yet. Scan a Storage Root to find them.
+      </p>
+
+      <.table :if={@total > 0} id="files" rows={@streams.files}>
+        <:col :let={{_id, file}} label="Path">
+          <.link
+            navigate={~p"/library/files/#{file.id}"}
+            class={[
+              "font-mono text-xs hover:underline",
+              file.missing_since && "line-through opacity-60"
+            ]}
+          >
+            {file.relative_path}
+          </.link>
+          <span :if={file.missing_since} class="ml-1 text-xs text-warning">missing</span>
+        </:col>
+        <:col :let={{_id, file}} label="Root">{file.storage_root.name}</:col>
+        <:col :let={{_id, file}} label="Format">{Format.format(file.format)}</:col>
+        <:col :let={{_id, file}} label="Length">
+          <span class="tabular-nums">{Format.duration(file.duration_ms)}</span>
+        </:col>
+        <:col :let={{_id, file}} label="Size">
+          <span class="tabular-nums">{Format.size(file.size)}</span>
+        </:col>
+      </.table>
+
+      <nav :if={@total_pages > 1} id="pagination" class="flex items-center justify-between text-sm">
+        <.link
+          :if={@page > 1}
+          id="prev-page"
+          patch={page_path(@filter, @page - 1)}
+          class="btn btn-sm"
+        >
+          Previous
+        </.link>
+        <span class="mx-auto text-base-content/70">Page {@page} of {@total_pages}</span>
+        <.link
+          :if={@page < @total_pages}
+          id="next-page"
+          patch={page_path(@filter, @page + 1)}
+          class="btn btn-sm"
+        >
+          Next
+        </.link>
+      </nav>
+    </Layouts.app>
+    """
+  end
+
+  defp filter_text(:missing, n),
+    do: ngettext("1 missing Audio File", "%{count} missing Audio Files", n)
+
+  defp filter_text(:unreadable, n),
+    do: ngettext("1 unreadable Audio File", "%{count} unreadable Audio Files", n)
+
+  defp filter_text(:audio_changed, n),
+    do:
+      ngettext(
+        "1 Audio File whose audio changed",
+        "%{count} Audio Files whose audio changed",
+        n
+      )
+
+  defp filter_text(:duplicates, n),
+    do: ngettext("1 Duplicate", "%{count} Duplicates", n)
+
+  defp filter_text(:possible_moves, n),
+    do: ngettext("1 possible move", "%{count} possible moves", n)
+
+  defp filter_text(:no_snapshot, n),
+    do:
+      ngettext(
+        "1 Audio File without a Tag Snapshot",
+        "%{count} Audio Files without a Tag Snapshot",
+        n
+      )
+
+  defp page_path(nil, page), do: ~p"/library/files?#{[page: page]}"
+  defp page_path(filter, page), do: ~p"/library/files?#{[filter: filter, page: page]}"
+end
