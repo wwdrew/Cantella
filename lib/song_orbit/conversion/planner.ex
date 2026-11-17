@@ -231,7 +231,12 @@ defmodule SongOrbit.Conversion.Planner do
         ),
         if(replaygain,
           do:
-            "ReplayGain isn't carried to a lossy Copy, whose levels differ a little; the Copies go without until ReplayGain can be measured (#97)."
+            if(SongOrbit.ReplayGain.enabled?(),
+              do:
+                "ReplayGain isn't carried to a lossy Copy, whose levels differ a little: each Copy's own is measured and written once they're all made.",
+              else:
+                "ReplayGain isn't carried to a lossy Copy, whose levels differ a little, and measuring is switched off, so the Copies go without."
+            )
         )
       ],
       &is_nil/1
