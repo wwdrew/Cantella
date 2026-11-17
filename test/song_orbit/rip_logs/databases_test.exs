@@ -57,7 +57,7 @@ defmodule SongOrbit.RipLogs.DatabasesTest do
   test "CTDB's XML answer" do
     xml = """
     <?xml version="1.0" encoding="utf-8"?>
-    <ctdb xmlns="http://db.cuetools.net/ns/mmd-1.0#">
+    <ctdb xmlns="http://db.cue.tools/ns/mmd-1.0#">
       <entry confidence="112" crc32="9a3b0c1d" id="1" npar="8" stride="5880" toc="0:1000:2000" trackcrcs="0000abcd deadbeef" />
     </ctdb>
     """
@@ -78,7 +78,7 @@ defmodule SongOrbit.RipLogs.DatabasesTest do
           assert agent =~ "SongOrbit/"
           Plug.Conn.send_resp(conn, 404, "")
 
-        "db.cuetools.net" ->
+        "db.cue.tools" ->
           assert conn.query_params["toc"] =~ ~r/^0:11680:/
           Plug.Conn.send_resp(conn, 503, "")
       end

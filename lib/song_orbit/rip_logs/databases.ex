@@ -117,7 +117,7 @@ defmodule SongOrbit.RipLogs.Databases do
   """
   def ctdb(toc, audio_tracks) do
     [
-      base_url: "https://db.cuetools.net",
+      base_url: "https://db.cue.tools",
       url: "/lookup2.php",
       params: [
         version: 3,

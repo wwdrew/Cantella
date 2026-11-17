@@ -131,7 +131,7 @@ defmodule SongOrbit.RipVerificationTest do
 
           Plug.Conn.send_resp(conn, 200, body)
 
-        "db.cuetools.net" ->
+        "db.cue.tools" ->
           Plug.Conn.send_resp(
             conn,
             200,
@@ -172,7 +172,7 @@ defmodule SongOrbit.RipVerificationTest do
     :ok = RipLogs.set_database(admin, "accuraterip", false)
 
     Req.Test.stub(SongOrbit.RipLogs.Databases, fn conn ->
-      assert conn.host == "db.cuetools.net"
+      assert conn.host == "db.cue.tools"
       Plug.Conn.send_resp(conn, 200, "<ctdb></ctdb>")
     end)
 
