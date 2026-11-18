@@ -322,7 +322,7 @@ defmodule Cantella.Library do
 
         job =
           ScanWorker.new(%{scan_id: scan.id, storage_root_id: root.id},
-            meta: %{label: "Scan #{root.name}"}
+            meta: %{label: "Scanning #{root.name}"}
           )
 
         case Oban.insert(job) do
@@ -574,7 +574,7 @@ defmodule Cantella.Library do
   def start_inspection(%StorageRoot{} = root) do
     {:ok, _job} =
       %{storage_root_id: root.id}
-      |> InspectWorker.new(meta: %{label: "Read file details · #{root.name}"})
+      |> InspectWorker.new(meta: %{label: "Reading file details · #{root.name}"})
       |> Oban.insert()
 
     Activity.broadcast_change()

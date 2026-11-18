@@ -1,13 +1,21 @@
 defmodule CantellaWeb.ActivityLive do
   @moduledoc """
-  The Activity drawer: background jobs, live, along the bottom of every page.
-  Rendered sticky from the app layout, so it stays open across navigation.
+  The Activity drawer along the bottom of every page (#147): a progress bar
+  for each thing in progress, and how many jobs failed since the User last
+  looked. Each job, its errors and Retry are on the Activity & Jobs page.
+  Rendered sticky from the app layout, so it stays across navigation.
   """
   use CantellaWeb, :live_view
 
-  alias Cantella.{Activity, Authorization}
+  alias Cantella.Activity
+  alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, :require_authenticated}
+
+  # Job events can come many times a second; the drawer redraws at most this often.
+  @reload_ms 300
+  # How long a finished line stays, full, before it fades out.
+  @linger_ms 2_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -15,9 +23,8 @@ defmodule CantellaWeb.ActivityLive do
 
     {:ok,
      socket
-     |> assign(:open?, false)
-     |> assign(:can_retry?, Authorization.can?(socket.assigns.current_scope, :retry_jobs))
-     |> load_jobs()}
+     |> assign(lines: %{}, order: [], leaving: MapSet.new(), reload?: false)
+     |> load()}
   end
 
   @impl true
@@ -27,139 +34,157 @@ defmodule CantellaWeb.ActivityLive do
       id="activity-drawer"
       class="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 shadow-lg lg:left-64"
     >
-      <div
-        :if={@open?}
-        id="activity-panel"
-        class="mx-auto max-h-80 max-w-5xl overflow-y-auto px-4 sm:px-6"
-      >
-        <p :if={@active == [] and @recent == []} class="py-3 text-sm text-base-content/60">
-          No background jobs yet.
-        </p>
-        <ul class="divide-y divide-base-200">
-          <.job :for={job <- @active ++ @recent} job={job} can_retry?={@can_retry?} />
+      <div class="mx-auto max-w-5xl px-4 sm:px-6">
+        <ul id="activity-lines" class="max-h-[40vh] divide-y divide-base-200 overflow-y-auto">
+          <.line
+            :for={id <- @order}
+            line={@lines[id]}
+            finished?={MapSet.member?(@leaving, id)}
+          />
         </ul>
+        <div
+          :if={@failures > 0}
+          id="activity-failures"
+          class="flex items-center gap-2 py-1.5 text-sm text-error"
+        >
+          <.icon name="hero-exclamation-triangle" class="size-4" />
+          <.link navigate={~p"/activity?state=failed"} class="hover:underline">
+            {ngettext("1 job failed", "%{count} jobs failed", @failures)}. See Activity & Jobs
+          </.link>
+          <button
+            id="activity-failures-dismiss"
+            type="button"
+            phx-click="dismiss-failures"
+            aria-label="Dismiss"
+            class="btn btn-ghost btn-xs ml-auto"
+          >
+            <.icon name="hero-x-mark" class="size-4" />
+          </button>
+        </div>
+        <div
+          :if={@order == [] and @failures == 0}
+          id="activity-idle"
+          class="flex items-center gap-2 py-1 text-xs text-base-content/60"
+        >
+          <.icon name="hero-check-circle" class="size-4" />
+          <span>Nothing running</span>
+          <.link navigate={~p"/activity"} class="ml-auto hover:underline">Activity & Jobs</.link>
+        </div>
       </div>
-      <button
-        id="activity-toggle"
-        type="button"
-        phx-click="toggle"
-        aria-expanded={to_string(@open?)}
-        class="mx-auto flex w-full max-w-5xl items-center gap-2 px-4 py-2 text-sm hover:bg-base-200 sm:px-6"
-      >
-        <span :if={@status == :busy} class="loading loading-spinner loading-xs text-primary"></span>
-        <.icon :if={@status == :failed} name="hero-exclamation-triangle" class="size-4 text-error" />
-        <.icon :if={@status == :idle} name="hero-check-circle" class="size-4 text-base-content/50" />
-        <span id="activity-summary" data-status={@status}>{@summary}</span>
-        <.icon
-          name={if @open?, do: "hero-chevron-down", else: "hero-chevron-up"}
-          class="ml-auto size-4"
-        />
-      </button>
     </div>
     """
   end
 
-  attr :job, :map, required: true
-  attr :can_retry?, :boolean, required: true
+  attr :line, :map, required: true
+  attr :finished?, :boolean, required: true
 
-  defp job(assigns) do
+  defp line(assigns) do
     ~H"""
     <li
-      id={"job-#{@job.id}"}
-      data-state={@job.state}
-      class="flex flex-wrap items-center gap-x-3 py-2 text-sm"
+      id={"activity-line-#{@line.id}"}
+      data-finished={to_string(@finished?)}
+      phx-remove={
+        JS.hide(
+          transition: {"transition-opacity duration-500", "opacity-100", "opacity-0"},
+          time: 500
+        )
+      }
+      class="flex items-center gap-3 py-1.5 text-sm"
     >
-      <.link :if={@job.link} navigate={@job.link} class="font-medium hover:underline">
-        {@job.label}
-      </.link>
-      <span :if={!@job.link} class="font-medium">{@job.label}</span>
-      <span class={["rounded px-1.5 py-0.5 text-xs", state_class(@job.state)]}>
-        {state_label(@job.state)}
-      </span>
-      <span :if={@job.state == :executing && @job.progress} class="flex items-center gap-2 text-xs">
-        <progress
-          :if={@job.progress.total}
-          class="progress progress-primary w-32"
-          value={@job.progress.done}
-          max={max(@job.progress.total, 1)}
-        />
-        <span class="tabular-nums text-base-content/70">{progress_text(@job.progress)}</span>
-      </span>
-      <span :if={@job.finished_at} class="text-xs text-base-content/60">
-        {Calendar.strftime(@job.finished_at, "%H:%M")}
-      </span>
-      <.button
-        :if={@can_retry? && @job.state in [:discarded, :cancelled]}
-        id={"retry-job-#{@job.id}"}
-        phx-click="retry"
-        phx-value-id={@job.id}
-        class="btn btn-xs ml-auto"
+      <.link
+        navigate={~p"/activity?kind=#{@line.kind}"}
+        class="w-56 truncate font-medium hover:underline sm:w-72"
+        title={@line.title}
       >
-        Retry
-      </.button>
-      <p :if={@job.error} class="basis-full text-xs text-error">{@job.error}</p>
+        {@line.title}
+      </.link>
+      <progress :if={bar(@line, @finished?) == :moving} class="progress progress-primary flex-1" />
+      <progress
+        :if={bar(@line, @finished?) != :moving}
+        class={["progress flex-1", if(@finished?, do: "progress-success", else: "progress-primary")]}
+        value={elem(bar(@line, @finished?), 0)}
+        max={elem(bar(@line, @finished?), 1)}
+      />
+      <span class="w-40 text-right text-xs tabular-nums text-base-content/70">
+        {count_text(@line, @finished?)}
+        <span :if={@line.failed > 0} class="text-error">· {@line.failed} failed</span>
+      </span>
     </li>
     """
   end
 
-  defp state_label(:executing), do: "Running"
-  defp state_label(state) when state in [:available, :scheduled], do: "Queued"
-  defp state_label(:retryable), do: "Retrying"
-  defp state_label(:completed), do: "Done"
-  defp state_label(:discarded), do: "Failed"
-  defp state_label(:cancelled), do: "Cancelled"
+  defp bar(_line, true), do: {1, 1}
+  defp bar(%{total: total, done: done}, _) when is_integer(total), do: {done, max(total, 1)}
+  defp bar(%{running: true}, _), do: :moving
+  defp bar(_line, _), do: {0, 1}
 
-  defp state_class(:executing), do: "bg-primary/15 text-primary"
-  defp state_class(:completed), do: "bg-success/15 text-success"
-  defp state_class(state) when state in [:discarded, :retryable], do: "bg-error/15 text-error"
-  defp state_class(_), do: "bg-base-200 text-base-content/70"
+  defp count_text(%{total: nil, done: nil}, true), do: "Done"
+  defp count_text(%{total: nil, done: nil, running: running}, _), do: if(!running, do: "Queued")
+  defp count_text(%{total: nil, done: done}, finished?), do: found(done, finished?)
 
-  defp progress_text(%{done: done, total: nil}), do: "#{done} found"
-  defp progress_text(%{done: done, total: total}), do: "#{done} / #{total}"
+  defp count_text(%{done: done, total: total}, finished?) do
+    done = if finished?, do: total, else: done
+    "#{Format.count(done)}/#{Format.count(total)} · #{percent(done, total)}%"
+  end
+
+  defp found(done, true), do: "#{Format.count(done)} found · Done"
+  defp found(done, _), do: "#{Format.count(done)} found"
+
+  defp percent(_done, 0), do: 100
+  defp percent(done, total), do: min(floor(done * 100 / total), 100)
 
   @impl true
-  def handle_event("toggle", _params, socket), do: {:noreply, update(socket, :open?, &(!&1))}
+  def handle_event("dismiss-failures", _params, socket) do
+    Activity.see_failures(socket.assigns.current_scope)
+    {:noreply, assign(socket, :failures, 0)}
+  end
 
-  def handle_event("retry", %{"id" => id}, socket) do
-    case Activity.retry_job(socket.assigns.current_scope, String.to_integer(id)) do
-      :ok -> {:noreply, socket}
-      {:error, _} -> {:noreply, put_flash(socket, :error, "That job can't be retried.")}
+  @impl true
+  def handle_info(:activity_changed, socket), do: {:noreply, reload_soon(socket)}
+  def handle_info({:progress, _id, _progress}, socket), do: {:noreply, reload_soon(socket)}
+
+  def handle_info(:reload, socket), do: {:noreply, socket |> assign(:reload?, false) |> load()}
+
+  def handle_info({:forget, id}, socket) do
+    if MapSet.member?(socket.assigns.leaving, id) do
+      {:noreply,
+       assign(socket,
+         lines: Map.delete(socket.assigns.lines, id),
+         order: List.delete(socket.assigns.order, id),
+         leaving: MapSet.delete(socket.assigns.leaving, id)
+       )}
+    else
+      {:noreply, socket}
     end
   end
 
-  @impl true
-  def handle_info(:activity_changed, socket), do: {:noreply, load_jobs(socket)}
+  defp reload_soon(%{assigns: %{reload?: true}} = socket), do: socket
 
-  def handle_info({:progress, id, progress}, socket) do
-    active =
-      Enum.map(socket.assigns.active, &if(&1.id == id, do: %{&1 | progress: progress}, else: &1))
-
-    {:noreply, assign(socket, :active, active)}
+  defp reload_soon(socket) do
+    Process.send_after(self(), :reload, @reload_ms)
+    assign(socket, :reload?, true)
   end
 
-  defp load_jobs(socket) do
-    {:ok, %{active: active, recent: recent}} = Activity.list_jobs(socket.assigns.current_scope)
-    {status, summary} = summarise(active, recent)
-    assign(socket, active: active, recent: recent, status: status, summary: summary)
-  end
+  # Lines keep their place: new ones go at the end, and one that's gone
+  # stays, full, for a moment before it fades out.
+  defp load(socket) do
+    scope = socket.assigns.current_scope
+    {:ok, current} = Activity.in_progress(scope)
+    {:ok, failures} = Activity.unseen_failures(scope, current)
 
-  defp summarise(active, recent) do
-    running = Enum.count(active, &(&1.state == :executing))
-    waiting = length(active) - running
-    failed = Enum.count(recent, &(&1.state == :discarded))
+    %{lines: lines, order: order, leaving: leaving} = socket.assigns
+    ids = MapSet.new(current, & &1.id)
 
-    cond do
-      active != [] ->
-        {:busy,
-         [running > 0 && "#{running} running", waiting > 0 && "#{waiting} queued"]
-         |> Enum.filter(& &1)
-         |> Enum.join(" · ")}
+    gone =
+      for id <- order, not MapSet.member?(ids, id), not MapSet.member?(leaving, id), do: id
 
-      failed > 0 ->
-        {:failed, ngettext("1 job failed", "%{count} jobs failed", failed)}
+    for id <- gone, do: Process.send_after(self(), {:forget, id}, @linger_ms)
 
-      true ->
-        {:idle, "No jobs running"}
-    end
+    assign(socket,
+      lines: Map.merge(lines, Map.new(current, &{&1.id, &1})),
+      order: order ++ for(%{id: id} <- current, id not in order, do: id),
+      leaving: leaving |> MapSet.union(MapSet.new(gone)) |> MapSet.difference(ids),
+      failures: failures
+    )
   end
 end

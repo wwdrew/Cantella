@@ -1,93 +1,172 @@
 defmodule CantellaWeb.ActivityLiveTest do
   use CantellaWeb.ConnCase, async: true
 
+  import Ecto.Query
   import Phoenix.LiveViewTest
 
-  alias Cantella.{Activity, Library}
+  alias Cantella.{Activity, Library, Repo}
   alias Cantella.Library.ScanWorker
 
   @moduletag :tmp_dir
 
   defp drawer(view), do: find_live_child(view, "activity")
 
-  describe "as an Admin" do
+  # The drawer redraws a moment after jobs change.
+  defp redraw(view) do
+    send(drawer(view).pid, :reload)
+    render(drawer(view))
+  end
+
+  defp identify!(state \\ "available") do
+    {:ok, job} =
+      Oban.insert(
+        Cantella.AcoustID.Worker.new(
+          %{"task" => "identify", "audio_file_id" => Ecto.UUID.generate()},
+          meta: %{label: "AcoustID · identify a track"}
+        )
+      )
+
+    now = DateTime.utc_now()
+
+    changes =
+      case state do
+        "available" -> []
+        "completed" -> [state: state, completed_at: now]
+        "discarded" -> [state: state, discarded_at: now]
+        "retryable" -> [state: state, scheduled_at: DateTime.add(now, 600)]
+      end
+
+    if changes != [],
+      do: Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id), set: changes)
+
+    job
+  end
+
+  defp failed_scan!(dir) do
+    admin = Cantella.AccountsFixtures.scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    {:ok, job} =
+      Oban.insert(
+        ScanWorker.new(%{scan_id: Ecto.UUID.generate(), storage_root_id: root.id},
+          meta: %{label: "Scanning Music"}
+        )
+      )
+
+    Activity.fail(job, "Doesn't exist")
+
+    Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id),
+      set: [state: "discarded", discarded_at: DateTime.utc_now()]
+    )
+
+    job
+  end
+
+  describe "the drawer" do
     setup :log_in_admin
 
-    test "opens in place and follows a Scan live", %{conn: conn, scope: scope, tmp_dir: dir} do
+    test "is a thin strip while nothing runs", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/library/files")
+      assert has_element?(drawer(view), "#activity-idle", "Nothing running")
+      assert has_element?(drawer(view), ~s(#activity-idle a[href="/activity"]))
+      assert has_element?(view, "h1", "Files")
+    end
+
+    test "shows a bar per thing in progress, which goes once it's done", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      identify!("completed")
+      job = identify!()
+      redraw(view)
+
+      assert has_element?(drawer(view), "#activity-line-acoustid-identify", "Identifying tracks")
+      assert has_element?(drawer(view), "#activity-line-acoustid-identify", "1/2 · 50%")
+      refute has_element?(drawer(view), "#activity-idle")
+
+      Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id),
+        set: [state: "completed", completed_at: DateTime.utc_now()]
+      )
+
+      redraw(view)
 
       assert has_element?(
                drawer(view),
-               ~s(#activity-summary[data-status="idle"]),
-               "No jobs running"
+               ~s(#activity-line-acoustid-identify[data-finished="true"]),
+               "2/2 · 100%"
              )
 
-      drawer(view) |> element("#activity-toggle") |> render_click()
-      assert has_element?(drawer(view), "#activity-panel", "No background jobs yet.")
-      assert has_element?(view, "h1", "Files")
+      send(drawer(view).pid, {:forget, "acoustid-identify"})
+      refute has_element?(drawer(view), "#activity-line-acoustid-identify")
+      assert has_element?(drawer(view), "#activity-idle")
+    end
 
-      {:ok, root} =
-        Library.create_storage_root(scope, %{
-          name: "Music #{System.unique_integer([:positive])}",
-          path: dir
-        })
+    test "counts failures in red until they're dismissed", %{conn: conn, tmp_dir: dir} do
+      failed_scan!(dir)
+      {:ok, view, _html} = live(conn, ~p"/")
 
-      {:ok, _scan} = Library.start_scan(scope, root)
-      assert has_element?(drawer(view), "#activity-summary", "1 queued")
-      assert has_element?(drawer(view), "#activity-panel", "Scan Music")
+      assert has_element?(drawer(view), "#activity-failures", "1 job failed. See Activity & Jobs")
+      assert has_element?(drawer(view), ~s(#activity-failures a[href="/activity?state=failed"]))
+
+      drawer(view) |> element("#activity-failures-dismiss") |> render_click()
+      refute has_element?(drawer(view), "#activity-failures")
+      assert has_element?(drawer(view), "#activity-idle")
     end
   end
 
-  describe "a failed job" do
-    setup %{conn: conn, tmp_dir: dir} do
-      admin = Cantella.AccountsFixtures.scope_fixture(:admin)
+  describe "the Activity & Jobs page" do
+    test "opening the failures counts as seeing them", %{tmp_dir: dir} = context do
+      %{conn: conn} = log_in_viewer(context)
+      job = failed_scan!(dir)
 
-      {:ok, root} =
-        Library.create_storage_root(admin, %{
-          name: "Music #{System.unique_integer([:positive])}",
-          path: dir
-        })
+      {:ok, view, _html} = live(conn, ~p"/activity?state=failed")
+      assert has_element?(view, "#job-#{job.id}", "Doesn't exist")
+      refute has_element?(view, "#retry-all")
 
-      {:ok, job} =
-        Oban.insert(
-          ScanWorker.new(%{scan_id: Ecto.UUID.generate(), storage_root_id: root.id},
-            meta: %{label: "Scan Music"}
-          )
-        )
-
-      Activity.fail(job, "Doesn't exist")
-
-      Cantella.Repo.update_all(Oban.Job,
-        set: [state: "discarded", discarded_at: DateTime.utc_now()]
-      )
-
-      %{conn: conn, job: job}
+      redraw(view)
+      refute has_element?(drawer(view), "#activity-failures")
     end
 
-    test "shows the error and can be retried by an Editor", %{conn: conn, job: job} = context do
-      %{conn: conn} = log_in_editor(Map.put(context, :conn, conn))
-      {:ok, view, _html} = live(conn, ~p"/")
+    test "lists jobs with filters and opens one in a side panel", %{tmp_dir: dir} = context do
+      %{conn: conn} = log_in_viewer(context)
+      failed = failed_scan!(dir)
+      queued = identify!()
 
-      assert has_element?(
-               drawer(view),
-               ~s(#activity-summary[data-status="failed"]),
-               "1 job failed"
-             )
+      {:ok, view, _html} = live(conn, ~p"/activity")
+      assert has_element?(view, "#in-progress-acoustid-identify", "Identifying tracks")
+      assert has_element?(view, "#job-#{failed.id}")
+      assert has_element?(view, "#job-#{queued.id}")
 
-      drawer(view) |> element("#activity-toggle") |> render_click()
-      assert has_element?(drawer(view), "#job-#{job.id}", "Doesn't exist")
+      view |> form("#job-filters", %{state: "", kind: "acoustid-identify"}) |> render_change()
+      assert_patch(view, ~p"/activity?kind=acoustid-identify")
+      refute has_element?(view, "#job-#{failed.id}")
 
-      drawer(view) |> element("#retry-job-#{job.id}") |> render_click()
-      assert has_element?(drawer(view), ~s(#job-#{job.id}[data-state="available"]))
+      {:ok, view, _html} = live(conn, ~p"/activity?job=#{failed.id}")
+      assert has_element?(view, "#job-detail", "Scanning Music")
+      assert has_element?(view, "#job-error", "Doesn't exist")
+      refute has_element?(view, "#job-retry")
     end
 
-    test "has no retry button for a Viewer", %{conn: conn, job: job} = context do
-      %{conn: conn} = log_in_viewer(Map.put(context, :conn, conn))
-      {:ok, view, _html} = live(conn, ~p"/")
-      drawer(view) |> element("#activity-toggle") |> render_click()
+    test "Editors retry, run now and cancel", %{tmp_dir: dir} = context do
+      %{conn: conn} = log_in_editor(context)
+      failed = failed_scan!(dir)
+      waiting = identify!("retryable")
 
-      assert has_element?(drawer(view), "#job-#{job.id}")
-      refute has_element?(drawer(view), "#retry-job-#{job.id}")
+      {:ok, view, _html} = live(conn, ~p"/activity?job=#{waiting.id}")
+      assert has_element?(view, "#job-next-run")
+      view |> element("#job-run-now") |> render_click()
+      assert %{state: "available"} = Repo.reload!(waiting)
+
+      view |> element("#cancel-kind-acoustid-identify") |> render_click()
+      assert %{state: "cancelled"} = Repo.reload!(waiting)
+
+      {:ok, view, _html} = live(conn, ~p"/activity?state=failed")
+      view |> element("#retry-all") |> render_click()
+      assert %{state: "available"} = Repo.reload!(failed)
     end
   end
 end
