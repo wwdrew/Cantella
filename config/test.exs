@@ -74,3 +74,6 @@ config :cantella, :rip_databases,
   req_options: [plug: {Req.Test, Cantella.RipLogs.Databases}, retry: false]
 
 config :cantella, :artwork, req_options: [plug: {Req.Test, Cantella.Artwork.Client}, retry: false]
+
+# Prowlarr and the Download Clients answer from one Req.Test stub, by host.
+config :cantella, :acquisition, req_options: [plug: {Req.Test, Cantella.Acquisition}]

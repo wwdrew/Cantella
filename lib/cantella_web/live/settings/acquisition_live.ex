@@ -1,0 +1,471 @@
+defmodule CantellaWeb.Settings.AcquisitionLive do
+  @moduledoc """
+  Settings → Acquisition (#119): Prowlarr, whose indexers are searched,
+  and the Download Clients Cantella sends downloads to, each with its
+  Remote Path Mappings and a health check, as Lidarr has them.
+  """
+  use CantellaWeb, :live_view
+
+  alias Cantella.Acquisition
+  alias Cantella.Acquisition.{DownloadClient, Indexer}
+  alias CantellaWeb.Format
+
+  on_mount {CantellaWeb.UserAuth, {:require, :manage_settings}}
+
+  @impl true
+  def mount(_params, _session, socket) do
+    if connected?(socket), do: Acquisition.subscribe()
+
+    {:ok,
+     socket
+     |> assign(page_title: "Acquisition", editing: nil, form: nil, checking: MapSet.new())
+     |> load()}
+  end
+
+  @impl true
+  def handle_info({:acquisition, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info(_other, socket), do: {:noreply, socket}
+
+  defp load(socket) do
+    prowlarr = Acquisition.prowlarr()
+
+    assign(socket,
+      prowlarr: prowlarr,
+      prowlarr_status: Acquisition.prowlarr_status(),
+      prowlarr_form: to_form(%{"url" => (prowlarr && prowlarr.url) || ""}, as: :prowlarr),
+      indexers: Acquisition.indexers(),
+      clients: Acquisition.list_clients(),
+      now: DateTime.utc_now()
+    )
+  end
+
+  @impl true
+  def handle_event("prowlarr-save", %{"prowlarr" => %{"url" => url, "api_key" => key}}, socket) do
+    case Acquisition.set_prowlarr(socket.assigns.current_scope, url, key) do
+      :ok ->
+        {:noreply, socket |> put_flash(:info, "Prowlarr is connected.") |> load()}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply,
+         socket
+         |> put_flash(:error, message)
+         |> assign(:prowlarr_form, to_form(%{"url" => url}, as: :prowlarr))}
+    end
+  end
+
+  def handle_event("prowlarr-sync", _params, socket) do
+    case Acquisition.sync_indexers() do
+      :ok -> {:noreply, socket |> put_flash(:info, "Indexers read again.") |> load()}
+      {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
+    end
+  end
+
+  def handle_event("prowlarr-remove", _params, socket) do
+    :ok = Acquisition.remove_prowlarr(socket.assigns.current_scope)
+    {:noreply, socket |> put_flash(:info, "Prowlarr is disconnected.") |> load()}
+  end
+
+  def handle_event("client-new", %{"kind" => kind}, socket)
+      when kind in ["qbittorrent", "sabnzbd"] do
+    client = %DownloadClient{
+      kind: kind,
+      name: DownloadClient.kind_name(kind),
+      url: if(kind == "qbittorrent", do: "http://localhost:8080", else: "http://localhost:8085")
+    }
+
+    {:noreply, edit(socket, client)}
+  end
+
+  def handle_event("client-edit", %{"id" => id}, socket),
+    do: {:noreply, edit(socket, Acquisition.get_client!(id))}
+
+  def handle_event("client-cancel", _params, socket),
+    do: {:noreply, assign(socket, editing: nil, form: nil)}
+
+  def handle_event("client-validate", %{"download_client" => params}, socket) do
+    changeset =
+      socket.assigns.editing
+      |> Acquisition.change_client(params)
+      |> Map.put(:action, :validate)
+
+    {:noreply, assign(socket, :form, to_form(changeset))}
+  end
+
+  def handle_event("client-save", %{"download_client" => params}, socket) do
+    case Acquisition.save_client(socket.assigns.current_scope, socket.assigns.editing, params) do
+      {:ok, client} ->
+        message =
+          if client.problems == [],
+            do: "#{client.name} is connected.",
+            else: "#{client.name} is saved, but needs a look."
+
+        {:noreply,
+         socket |> put_flash(:info, message) |> assign(editing: nil, form: nil) |> load()}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, :form, to_form(changeset))}
+    end
+  end
+
+  def handle_event("client-check", %{"id" => id}, socket) do
+    client = Acquisition.get_client!(id)
+
+    {:noreply,
+     socket
+     |> update(:checking, &MapSet.put(&1, id))
+     |> start_async({:check, id}, fn -> Acquisition.check_client(client) end)}
+  end
+
+  def handle_event("client-delete", %{"id" => id}, socket) do
+    :ok = Acquisition.delete_client(socket.assigns.current_scope, Acquisition.get_client!(id))
+    {:noreply, socket |> put_flash(:info, "Download Client removed.") |> load()}
+  end
+
+  @impl true
+  def handle_async({:check, id}, _result, socket),
+    do: {:noreply, socket |> update(:checking, &MapSet.delete(&1, id)) |> load()}
+
+  defp edit(socket, client),
+    do: assign(socket, editing: client, form: to_form(Acquisition.change_client(client)))
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+      <.header>
+        Acquisition
+        <:subtitle>
+          Where Cantella searches for music, and what downloads it. Prowlarr is only searched;
+          Cantella talks to each Download Client itself, as Lidarr does.
+        </:subtitle>
+      </.header>
+
+      <section id="prowlarr" class="space-y-3 rounded-box border border-base-300 p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-semibold">Prowlarr</h2>
+          <.prowlarr_status prowlarr={@prowlarr} status={@prowlarr_status} />
+        </div>
+
+        <.form
+          for={@prowlarr_form}
+          id="prowlarr-form"
+          phx-submit="prowlarr-save"
+          class="flex flex-wrap items-end gap-2"
+        >
+          <.input
+            field={@prowlarr_form[:url]}
+            label="Address"
+            placeholder="http://prowlarr:9696"
+            class="input input-sm w-72"
+          />
+          <.input
+            type="password"
+            name="prowlarr[api_key]"
+            id="prowlarr_api_key"
+            value=""
+            label="API key"
+            placeholder={
+              if @prowlarr, do: "Saved: leave blank to keep it", else: "From Settings → General"
+            }
+            autocomplete="off"
+            class="input input-sm w-72"
+          />
+          <button class="btn btn-sm btn-primary mb-2">
+            {if @prowlarr, do: "Save", else: "Connect"}
+          </button>
+          <button
+            :if={@prowlarr}
+            type="button"
+            id="prowlarr-sync"
+            phx-click="prowlarr-sync"
+            class="btn btn-sm btn-ghost mb-2"
+          >
+            Read indexers again
+          </button>
+          <button
+            :if={@prowlarr}
+            type="button"
+            id="prowlarr-remove"
+            phx-click="prowlarr-remove"
+            data-confirm="Disconnect Prowlarr? Nothing can be searched for until it's connected again."
+            class="btn btn-sm btn-ghost text-error mb-2"
+          >
+            Disconnect
+          </button>
+        </.form>
+
+        <div :if={@indexers != []} id="indexers" class="overflow-x-auto">
+          <table class="table table-sm">
+            <thead>
+              <tr>
+                <th>Indexer</th>
+                <th>Kind</th>
+                <th>Searches by</th>
+                <th>Priority</th>
+                <th>Health</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={indexer <- @indexers}
+                id={"indexer-#{indexer.prowlarr_id}"}
+                class={(!indexer.enabled or !Indexer.music?(indexer)) && "text-base-content/50"}
+              >
+                <td class="font-medium">{indexer.name}</td>
+                <td>{if indexer.protocol == "torrent", do: "Torrents", else: "Usenet"}</td>
+                <td>{if indexer.music_search, do: "Artist and album", else: "Words"}</td>
+                <td class="tabular-nums">{indexer.priority}</td>
+                <td class="indexer-health">
+                  <.indexer_health indexer={indexer} now={@now} />
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="download-clients" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-semibold">Download Clients</h2>
+          <div :if={!@editing} class="ml-auto flex gap-1">
+            <button
+              :for={kind <- DownloadClient.kinds()}
+              id={"client-new-#{kind}"}
+              phx-click="client-new"
+              phx-value-kind={kind}
+              class="btn btn-sm"
+            >
+              <.icon name="hero-plus" class="size-4" /> {DownloadClient.kind_name(kind)}
+            </button>
+          </div>
+        </div>
+        <p :if={@clients == [] and !@editing} class="text-sm text-base-content/60">
+          None yet. Add the one you use for torrents, Usenet, or both.
+        </p>
+
+        <ul :if={@clients != []} class="divide-y divide-base-300">
+          <li
+            :for={client <- @clients}
+            id={"client-#{client.id}"}
+            data-healthy={client.checked_at && client.problems == []}
+            class="space-y-1 py-3"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium">{client.name}</span>
+              <span class="badge badge-ghost badge-sm">{DownloadClient.kind_name(client.kind)}</span>
+              <span :if={!client.enabled} class="badge badge-sm">Off</span>
+              <span class="font-mono text-xs text-base-content/60">{client.url}</span>
+              <span class="text-xs text-base-content/60">category “{client.category}”</span>
+              <div class="ml-auto flex gap-1">
+                <button
+                  id={"client-check-#{client.id}"}
+                  phx-click="client-check"
+                  phx-value-id={client.id}
+                  disabled={MapSet.member?(@checking, client.id)}
+                  class="btn btn-xs btn-ghost"
+                >
+                  Check
+                </button>
+                <button
+                  id={"client-edit-#{client.id}"}
+                  phx-click="client-edit"
+                  phx-value-id={client.id}
+                  class="btn btn-xs btn-ghost"
+                >
+                  Edit
+                </button>
+                <button
+                  id={"client-delete-#{client.id}"}
+                  phx-click="client-delete"
+                  phx-value-id={client.id}
+                  data-confirm={"Remove #{client.name}? Its downloads stay in it, but Cantella stops watching them."}
+                  class="btn btn-xs btn-ghost text-error"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+            <p :if={client.checked_at && client.problems == []} class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" />
+              Connected{if client.version, do: ", version #{client.version}"} · checked {Format.datetime(
+                client.checked_at
+              )}
+            </p>
+            <p
+              :for={problem <- client.problems}
+              class="client-problem flex items-start gap-1 text-sm text-warning"
+            >
+              <.icon name="hero-exclamation-triangle" class="mt-0.5 size-4 shrink-0" /> {problem}
+            </p>
+            <p :for={mapping <- client.path_mappings} class="font-mono text-xs text-base-content/60">
+              {mapping.remote} → {mapping.local}
+            </p>
+          </li>
+        </ul>
+
+        <.client_form :if={@editing} form={@form} client={@editing} />
+      </section>
+    </Layouts.app>
+    """
+  end
+
+  attr :prowlarr, :map
+  attr :status, :map
+
+  defp prowlarr_status(assigns) do
+    ~H"""
+    <span :if={!@prowlarr} id="prowlarr-status" data-status="off" class="text-sm text-base-content/60">
+      Not connected
+    </span>
+    <span
+      :if={@prowlarr && @status && @status.error}
+      id="prowlarr-status"
+      data-status="failing"
+      class="text-sm text-warning"
+    >
+      <.icon name="hero-exclamation-triangle" class="size-4" /> {@status.error}
+    </span>
+    <span
+      :if={@prowlarr && @status && !@status.error}
+      id="prowlarr-status"
+      data-status="connected"
+      class="text-sm"
+    >
+      <.icon name="hero-check-circle" class="size-4 text-success" />
+      Connected, version {@status.version} · checked {Format.datetime(@status.checked_at)}
+    </span>
+    """
+  end
+
+  attr :indexer, Indexer, required: true
+  attr :now, DateTime, required: true
+
+  defp indexer_health(assigns) do
+    ~H"""
+    <%= cond do %>
+      <% !@indexer.enabled -> %>
+        Off in Prowlarr
+      <% !Indexer.music?(@indexer) -> %>
+        Lists no music, so isn't searched
+      <% Indexer.backed_off?(@indexer, @now) -> %>
+        <span class="text-warning">
+          {String.capitalize(@indexer.last_error || "failing")}; resting until {Format.datetime(
+            @indexer.backoff_until
+          )}
+        </span>
+      <% @indexer.failures > 0 -> %>
+        <span class="text-warning">{String.capitalize(@indexer.last_error || "failing")}</span>
+      <% true -> %>
+        <.icon name="hero-check-circle" class="size-4 text-success" />
+    <% end %>
+    """
+  end
+
+  attr :form, :any, required: true
+  attr :client, DownloadClient, required: true
+
+  defp client_form(assigns) do
+    ~H"""
+    <.form
+      for={@form}
+      id="client-form"
+      phx-change="client-validate"
+      phx-submit="client-save"
+      class="space-y-2 rounded-box bg-base-200 p-4"
+    >
+      <h3 class="font-medium">
+        {if @client.id,
+          do: "Edit #{@client.name}",
+          else: "Add #{DownloadClient.kind_name(@client.kind)}"}
+      </h3>
+      <input type="hidden" name="download_client[kind]" value={@client.kind} />
+      <div class="grid gap-x-4 sm:grid-cols-2">
+        <.input field={@form[:name]} label="Name" />
+        <.input field={@form[:url]} label="Address" placeholder="http://qbittorrent:8080" />
+        <%= if @client.kind == "qbittorrent" do %>
+          <.input field={@form[:username]} label="Username" autocomplete="off" />
+          <.input
+            field={@form[:password]}
+            type="password"
+            value=""
+            label="Password"
+            placeholder={if @client.password, do: "Saved: leave blank to keep it"}
+            autocomplete="new-password"
+          />
+        <% else %>
+          <.input
+            field={@form[:api_key]}
+            type="password"
+            value=""
+            label="API key"
+            placeholder={
+              if @client.api_key, do: "Saved: leave blank to keep it", else: "From Config → General"
+            }
+            autocomplete="off"
+          />
+        <% end %>
+        <.input field={@form[:category]} label="Category" />
+        <.input
+          field={@form[:priority]}
+          type="number"
+          min="1"
+          max="50"
+          label="Priority (1 is tried first)"
+        />
+      </div>
+      <.input field={@form[:enabled]} type="checkbox" label="Send downloads to it" />
+
+      <fieldset class="space-y-1">
+        <legend class="text-sm font-medium">Remote Path Mappings</legend>
+        <p class="text-xs text-base-content/60">
+          When {DownloadClient.kind_name(@client.kind)} runs in another container, the folders it
+          reports may be somewhere else here. Map each one it reports to where Cantella sees it.
+        </p>
+        <.inputs_for :let={mapping} field={@form[:path_mappings]}>
+          <div class="flex flex-wrap items-end gap-2">
+            <input type="hidden" name="download_client[mappings_sort][]" value={mapping.index} />
+            <.input
+              field={mapping[:remote]}
+              label="It reports"
+              placeholder="/downloads"
+              class="input input-sm"
+            />
+            <.input
+              field={mapping[:local]}
+              label="Cantella sees"
+              placeholder="/mnt/downloads"
+              class="input input-sm"
+            />
+            <button
+              type="button"
+              name="download_client[mappings_drop][]"
+              value={mapping.index}
+              phx-click={JS.dispatch("change")}
+              class="btn btn-sm btn-ghost mb-2"
+              aria-label="Remove this mapping"
+            >
+              <.icon name="hero-x-mark" class="size-4" />
+            </button>
+          </div>
+        </.inputs_for>
+        <input type="hidden" name="download_client[mappings_drop][]" />
+        <button
+          type="button"
+          id="mapping-add"
+          name="download_client[mappings_sort][]"
+          value="new"
+          phx-click={JS.dispatch("change")}
+          class="btn btn-xs"
+        >
+          <.icon name="hero-plus" class="size-3" /> Add a mapping
+        </button>
+      </fieldset>
+
+      <div class="flex gap-2">
+        <button class="btn btn-sm btn-primary">Save and check</button>
+        <button type="button" phx-click="client-cancel" class="btn btn-sm btn-ghost">Cancel</button>
+      </div>
+    </.form>
+    """
+  end
+end

@@ -109,4 +109,33 @@ defmodule CantellaWeb.DiscographyLiveTest do
       assert has_element?(page, "#discography-score", "1 of 7")
     end
   end
+
+  describe "Manual search (#119)" do
+    setup :log_in_editor
+
+    test "is offered on what's missing once Acquisition is set up", %{
+      conn: conn,
+      shining: shining
+    } do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
+      refute has_element?(page, "#search-master-500")
+
+      Cantella.AcquisitionFixtures.stub_acquisition()
+
+      Cantella.AcquisitionFixtures.connect_prowlarr(
+        Cantella.AccountsFixtures.scope_fixture(:admin)
+      )
+
+      Cantella.AcquisitionFixtures.qbittorrent_fixture()
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
+      refute has_element?(page, "#item-master-227594 a", "Manual search")
+
+      assert page
+             |> element("#search-master-500")
+             |> render_click()
+             |> follow_redirect(conn)
+             |> elem(2) =~ "every music indexer"
+    end
+  end
 end

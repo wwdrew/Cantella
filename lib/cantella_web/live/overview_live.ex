@@ -22,6 +22,7 @@ defmodule CantellaWeb.OverviewLive do
       Cantella.RipLogs.subscribe()
       Cantella.ReplayGain.subscribe()
       Cantella.Catalogue.Grouping.subscribe()
+      Cantella.Acquisition.subscribe()
     end
 
     {:ok, socket |> assign(:page_title, "Overview") |> load()}
@@ -38,6 +39,7 @@ defmodule CantellaWeb.OverviewLive do
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:replaygain, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:acquisition, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(_progress, socket), do: {:noreply, socket}
 
   defp load(socket) do
@@ -68,6 +70,7 @@ defmodule CantellaWeb.OverviewLive do
             do: Cantella.Catalogue.Grouping.disagreements(),
             else: []
           ),
+        downloads: if(Cantella.Acquisition.configured?(), do: Cantella.Acquisition.counts()),
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -77,6 +80,7 @@ defmodule CantellaWeb.OverviewLive do
     else
       assign(socket,
         overview: nil,
+        downloads: nil,
         latest_scans: [],
         scan_problems: 0,
         grouping: [],
@@ -427,6 +431,35 @@ defmodule CantellaWeb.OverviewLive do
           </ul>
         </.panel>
 
+        <.panel :if={@downloads} id="downloads" title="Downloads">
+          <:badge>
+            <.link navigate={~p"/downloads"} class="text-sm text-base-content/60 hover:underline">
+              Queue →
+            </.link>
+          </:badge>
+          <dl class="space-y-3 text-sm">
+            <div
+              :for={
+                {key, label, statuses} <- [
+                  {"downloading", "Downloading", [:queued, :downloading, :paused]},
+                  {"waiting", "Finished, waiting to be imported", [:completed]},
+                  {"failed", "Failed", [:failed]}
+                ]
+              }
+              id={"downloads-#{key}"}
+              class="flex items-center justify-between"
+            >
+              <dt class="text-base-content/70">{label}</dt>
+              <dd class={[
+                "tabular-nums",
+                (key == "failed" and count(@downloads, statuses) > 0) && "text-error"
+              ]}>
+                {count(@downloads, statuses)}
+              </dd>
+            </div>
+          </dl>
+        </.panel>
+
         <.panel id="library-health" title="Library health">
           <dl class="space-y-3 text-sm">
             <div id="health-audio-files" class="flex items-center justify-between">
@@ -493,6 +526,8 @@ defmodule CantellaWeb.OverviewLive do
     </Layouts.app>
     """
   end
+
+  defp count(counts, statuses), do: statuses |> Enum.map(&Map.get(counts, &1, 0)) |> Enum.sum()
 
   attr :id, :string, required: true
   attr :icon, :string, required: true

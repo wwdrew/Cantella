@@ -137,6 +137,34 @@ Something a Scan couldn't read or chose not to follow, such as an unreadable fol
 A configured top-level directory whose Audio Files Cantella manages.
 _Avoid_: Library folder, music directory
 
+### Acquisition
+
+**Wanted**:
+A Discography entry, or a Completionist's edition, that Cantella should download: it searches for it, grabs the best result that fits the Download Rules, and keeps trying until the library holds it at the cutoff. Wanting something approves downloading it.
+_Avoid_: Monitored
+
+**Indexer**:
+A torrent or Usenet site that can be searched for releases, reached through Prowlarr.
+_Avoid_: Tracker, provider
+
+**Download Client**:
+The program that fetches a grabbed result, such as qBittorrent or SABnzbd.
+
+**Download Rules**:
+What a result must be to be grabbed: a Quality Profile (formats in order of preference, and a cutoff where Cantella stops looking for better), a Release Profile (words required, refused or preferred) and a Metadata Profile (which kinds of release count). Set for the library or an artist; the most specific wins.
+_Avoid_: Quality settings
+
+**Download**:
+One grabbed result, from being sent to a Download Client to being imported or failing.
+
+**Import**:
+Bringing a finished Download's files into a Storage Root: checking them against what was Wanted, then tagging and naming them like the rest of the library. One that isn't a sure match waits for an Editor. The downloaded files themselves are never changed.
+_Avoid_: Scan (that finds files already in a Storage Root)
+
+**Blocklist**:
+Results that failed or were turned down, never grabbed again unless taken off it.
+_Avoid_: Blacklist
+
 ### People
 
 **User**:

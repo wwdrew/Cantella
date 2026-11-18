@@ -1,0 +1,159 @@
+defmodule CantellaWeb.AcquisitionLiveTest do
+  use CantellaWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+  import Cantella.AcquisitionFixtures
+
+  alias Cantella.Acquisition.{Download, DownloadClient}
+  alias Cantella.Repo
+
+  setup do
+    stub_acquisition()
+    :ok
+  end
+
+  describe "Settings → Acquisition" do
+    setup :log_in_admin
+
+    test "connecting Prowlarr lists its indexers and their health", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+      assert has_element?(view, "#prowlarr-status[data-status=off]")
+
+      view
+      |> form("#prowlarr-form", prowlarr: %{url: "http://prowlarr:9696", api_key: "wrong"})
+      |> render_submit()
+
+      assert render(view) =~ "Prowlarr refused the API key."
+
+      view
+      |> form("#prowlarr-form", prowlarr: %{url: "http://prowlarr:9696", api_key: "prowlarr-key"})
+      |> render_submit()
+
+      assert has_element?(view, "#prowlarr-status[data-status=connected]", "1.28.2.4885")
+      assert has_element?(view, "#indexer-1", "Artist and album")
+      assert has_element?(view, "#indexer-2", "Words")
+      assert has_element?(view, "#indexer-3 .indexer-health", "Lists no music")
+      # The key is never shown back.
+      refute render(view) =~ "prowlarr-key"
+    end
+
+    @tag :tmp_dir
+    test "adding qBittorrent with a Remote Path Mapping, checked as it's saved", %{
+      conn: conn,
+      tmp_dir: tmp_dir
+    } do
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+
+      view |> element("#client-new-qbittorrent") |> render_click()
+
+      view
+      |> form("#client-form")
+      |> render_change(%{"download_client" => %{"mappings_sort" => ["new"]}})
+
+      assert has_element?(
+               view,
+               "#client-form input[name='download_client[path_mappings][0][remote]']"
+             )
+
+      view
+      |> form("#client-form",
+        download_client: %{
+          name: "qBittorrent",
+          url: "http://qbit:8080/",
+          username: "admin",
+          password: "secret",
+          path_mappings: %{"0" => %{remote: "/downloads", local: tmp_dir}}
+        }
+      )
+      |> render_submit()
+
+      client = Repo.one!(DownloadClient)
+      assert client.url == "http://qbit:8080"
+      assert [%{remote: "/downloads", local: ^tmp_dir}] = client.path_mappings
+      assert has_element?(view, "#client-#{client.id}[data-healthy]", "Connected, version v5.0.2")
+      refute render(view) =~ "secret"
+    end
+
+    test "a client Cantella can't see the folder of says how to fix it", %{conn: conn} do
+      client = qbittorrent_fixture()
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+
+      view |> element("#client-check-#{client.id}") |> render_click()
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "#client-#{client.id} .client-problem",
+               "add a Remote Path Mapping"
+             )
+    end
+
+    test "Editors can't open it", %{conn: conn} do
+      editor = Cantella.AccountsFixtures.user_fixture(:editor)
+      conn = log_in_user(conn, editor)
+      assert {:error, {:redirect, _}} = live(conn, ~p"/settings/acquisition")
+    end
+  end
+
+  describe "Manual search, the Queue and the Overview" do
+    setup :log_in_editor
+
+    setup %{scope: _} do
+      admin = Cantella.AccountsFixtures.scope_fixture(:admin)
+      connect_prowlarr(admin)
+      qbittorrent_fixture(System.tmp_dir!())
+      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+      %{artist: artist}
+    end
+
+    test "search for an album, grab a result, and see it in the Queue", %{
+      conn: conn,
+      artist: artist
+    } do
+      params = %{
+        artist: artist.id,
+        source: "discogs",
+        type: "master",
+        id: "227594",
+        title: "Blackjazz"
+      }
+
+      {:ok, view, _html} = live(conn, ~p"/downloads/search?#{params}")
+      render_async(view)
+
+      assert has_element?(view, "#result-0", "Shining - Blackjazz 24bit FLAC")
+      assert has_element?(view, "#result-0", "FLAC 24-bit")
+      assert has_element?(view, "#result-1", "Log")
+      assert has_element?(view, "#result-2[data-protocol=usenet]")
+
+      view |> element("#grab-1") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#result-1", "Sent")
+
+      download = Repo.one!(Download)
+      assert {download.artist_id, download.target_id} == {artist.id, "227594"}
+
+      {:ok, queue, _html} = live(conn, ~p"/downloads")
+      assert has_element?(queue, "#download-#{download.id}[data-status=queued]", "Blackjazz")
+      assert has_element?(queue, "#download-#{download.id}", "for")
+
+      {:ok, overview, _html} = live(conn, ~p"/")
+      assert has_element?(overview, "#downloads-downloading", "1")
+    end
+
+    test "with no SABnzbd, a Usenet result can't be grabbed, and says why", %{
+      conn: conn,
+      artist: artist
+    } do
+      {:ok, view, _html} =
+        live(conn, ~p"/downloads/search?#{%{artist: artist.id, title: "Blackjazz"}}")
+
+      render_async(view)
+
+      view |> element("#result-2[data-protocol=usenet] button") |> render_click()
+      render_async(view)
+
+      assert render(view) =~ "no Download Client for Usenet"
+    end
+  end
+end

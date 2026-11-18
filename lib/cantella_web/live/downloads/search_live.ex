@@ -1,0 +1,233 @@
+defmodule CantellaWeb.Downloads.SearchLive do
+  @moduledoc """
+  Manual search (#119), as Lidarr's interactive search: every music
+  indexer searched for one Discography entry or edition, results best
+  first, and any one grabbed by hand. What it was searched for goes with
+  the Download.
+  """
+  use CantellaWeb, :live_view
+
+  alias Cantella.{Acquisition, Repo}
+  alias Cantella.Acquisition.{Quality, Result}
+  alias Cantella.Catalogue.Artist
+  alias CantellaWeb.Format
+
+  on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
+
+  @target_params ~w(source type id title edition_type edition_id edition_title)
+
+  @impl true
+  def mount(%{"artist" => artist_id, "title" => title} = params, _session, socket) do
+    artist = Repo.get!(Artist, artist_id)
+
+    target = %{
+      artist_id: artist.id,
+      target_source: params["source"],
+      target_type: params["type"],
+      target_id: params["id"],
+      target_title: title,
+      edition_type: params["edition_type"],
+      edition_id: params["edition_id"],
+      edition_title: params["edition_title"]
+    }
+
+    socket =
+      socket
+      |> assign(
+        page_title: "Search: #{title}",
+        artist: artist,
+        target: target,
+        params: Map.take(params, @target_params),
+        results: nil,
+        failed: [],
+        error: nil,
+        grabbed: %{},
+        grabbing: nil,
+        configured: Acquisition.configured?(),
+        now: DateTime.utc_now()
+      )
+
+    {:ok, if(connected?(socket), do: search(socket), else: socket)}
+  end
+
+  defp search(socket) do
+    scope = socket.assigns.current_scope
+    terms = %{artist: socket.assigns.artist.name, album: socket.assigns.target.target_title}
+
+    socket
+    |> assign(results: nil, failed: [], error: nil)
+    |> start_async(:search, fn -> Acquisition.search(scope, terms) end)
+  end
+
+  @impl true
+  def handle_event("search-again", _params, socket), do: {:noreply, search(socket)}
+
+  def handle_event("grab", %{"index" => index}, socket) do
+    result = Enum.at(socket.assigns.results, String.to_integer(index))
+    scope = socket.assigns.current_scope
+    target = socket.assigns.target
+
+    {:noreply,
+     socket
+     |> assign(:grabbing, index)
+     |> start_async({:grab, index}, fn -> Acquisition.grab(scope, result, target) end)}
+  end
+
+  @impl true
+  def handle_async(:search, {:ok, {:ok, %{results: results, failed: failed}}}, socket),
+    do: {:noreply, assign(socket, results: results, failed: failed, now: DateTime.utc_now())}
+
+  def handle_async(:search, {:ok, {:error, message}}, socket),
+    do: {:noreply, assign(socket, results: [], error: message)}
+
+  def handle_async(:search, {:exit, _}, socket),
+    do: {:noreply, assign(socket, results: [], error: "The search stopped before it finished.")}
+
+  def handle_async({:grab, index}, {:ok, {:ok, download}}, socket) do
+    {:noreply,
+     socket
+     |> assign(grabbing: nil)
+     |> update(:grabbed, &Map.put(&1, index, download))
+     |> put_flash(:info, "Sent “#{download.title}” to be downloaded.")}
+  end
+
+  def handle_async({:grab, _index}, {:ok, {:error, message}}, socket),
+    do: {:noreply, socket |> assign(grabbing: nil) |> put_flash(:error, message)}
+
+  def handle_async({:grab, _index}, {:exit, _}, socket),
+    do: {:noreply, socket |> assign(grabbing: nil) |> put_flash(:error, "Grabbing it failed.")}
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+      <.header>
+        {@target.target_title}
+        <:subtitle>
+          <.link navigate={~p"/artists/#{@artist.id}"} class="hover:underline">{@artist.name}</.link>
+          <span :if={@target.edition_title}>· {@target.edition_title}</span>
+          · every music indexer, best first
+        </:subtitle>
+        <:actions>
+          <.link navigate={~p"/downloads"} class="btn btn-sm btn-ghost">Queue</.link>
+          <button
+            id="search-again"
+            phx-click="search-again"
+            disabled={is_nil(@results)}
+            class="btn btn-sm"
+          >
+            Search again
+          </button>
+        </:actions>
+      </.header>
+
+      <p :if={!@configured} id="search-not-configured" class="mb-4 text-sm text-warning">
+        <.icon name="hero-exclamation-triangle" class="size-4" />
+        Connect Prowlarr and a Download Client in
+        <.link navigate={~p"/settings/acquisition"} class="link">Settings → Acquisition</.link>
+        to search and download.
+      </p>
+
+      <p :if={is_nil(@results)} id="searching" class="text-sm text-base-content/70">
+        <span class="loading loading-spinner loading-xs" /> Searching…
+      </p>
+      <p :if={@error} id="search-error" class="text-sm text-error">{@error}</p>
+
+      <p
+        :for={{indexer, message} <- @failed}
+        class="search-failed text-sm text-warning"
+      >
+        <.icon name="hero-exclamation-triangle" class="size-4" /> {indexer.name} {message}, so it's
+        resting for a while.
+      </p>
+
+      <p :if={@results == [] and !@error} id="no-results" class="text-sm text-base-content/70">
+        No indexer has anything for it.
+      </p>
+
+      <div :if={@results not in [nil, []]} class="overflow-x-auto">
+        <table id="results" class="table table-sm">
+          <thead>
+            <tr>
+              <th>Title</th>
+              <th>Quality</th>
+              <th>Indexer</th>
+              <th class="text-right">Size</th>
+              <th class="text-right">Peers</th>
+              <th class="text-right">Age</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              :for={{result, i} <- Enum.with_index(@results)}
+              id={"result-#{i}"}
+              data-protocol={result.protocol}
+            >
+              <td class="max-w-md">
+                <a
+                  :if={result.info_url}
+                  href={result.info_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="break-words hover:underline"
+                >
+                  {result.title}
+                </a>
+                <span :if={!result.info_url} class="break-words">{result.title}</span>
+              </td>
+              <td class="whitespace-nowrap">
+                <span :if={label = Quality.label(result.quality)} class="badge badge-sm">
+                  {label}
+                </span>
+                <span :if={result.quality.log} class="badge badge-ghost badge-sm">Log</span>
+                <span :if={result.quality.cue} class="badge badge-ghost badge-sm">Cue</span>
+              </td>
+              <td class="whitespace-nowrap">
+                {result.indexer}
+                <span class="text-xs text-base-content/50">
+                  {if result.protocol == "torrent", do: "Torrent", else: "Usenet"}
+                </span>
+              </td>
+              <td class="whitespace-nowrap text-right tabular-nums">{Format.size(result.size)}</td>
+              <td class="text-right tabular-nums">
+                {if result.protocol == "torrent",
+                  do: "#{result.seeders || 0} / #{result.leechers || 0}"}
+              </td>
+              <td class="whitespace-nowrap text-right tabular-nums">{age(result, @now)}</td>
+              <td class="text-right">
+                <span :if={@grabbed[to_string(i)]} class="text-success">
+                  <.icon name="hero-check" class="size-4" /> Sent
+                </span>
+                <button
+                  :if={!@grabbed[to_string(i)]}
+                  id={"grab-#{i}"}
+                  phx-click="grab"
+                  phx-value-index={i}
+                  disabled={!is_nil(@grabbing)}
+                  class="btn btn-xs btn-primary"
+                  title="Send it to be downloaded"
+                >
+                  <span :if={@grabbing == to_string(i)} class="loading loading-spinner loading-xs" />
+                  <.icon :if={@grabbing != to_string(i)} name="hero-arrow-down-tray" class="size-3" />
+                  Grab
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </Layouts.app>
+    """
+  end
+
+  defp age(result, now) do
+    case Result.age_days(result, now) do
+      nil -> nil
+      0 -> "today"
+      days when days < 60 -> "#{days} d"
+      days when days < 730 -> "#{div(days, 30)} mo"
+      days -> "#{div(days, 365)} y"
+    end
+  end
+end

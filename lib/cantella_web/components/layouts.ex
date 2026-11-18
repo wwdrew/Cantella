@@ -198,7 +198,15 @@ defmodule CantellaWeb.Layouts do
         </.nav_section>
 
         <.nav_section title="Management">
-          <.nav_item icon="hero-arrow-down-tray">Acquisition</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-downloads"
+            icon="hero-arrow-down-tray"
+            navigate={~p"/downloads"}
+            active={@view in [CantellaWeb.Downloads.DownloadsLive, CantellaWeb.Downloads.SearchLive]}
+          >
+            Downloads
+          </.nav_item>
           <.nav_item icon="hero-tag">Metadata</.nav_item>
           <.nav_item
             :if={can?(@current_scope, :view_library)}
@@ -265,6 +273,15 @@ defmodule CantellaWeb.Layouts do
             active={@view == CantellaWeb.Settings.ReplayGainLive}
           >
             ReplayGain
+          </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :manage_settings)}
+            id="nav-acquisition"
+            icon="hero-cloud-arrow-down"
+            navigate={~p"/settings/acquisition"}
+            active={@view == CantellaWeb.Settings.AcquisitionLive}
+          >
+            Acquisition
           </.nav_item>
           <.nav_item
             :if={can?(@current_scope, :manage_storage_roots)}

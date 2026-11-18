@@ -43,6 +43,9 @@ defmodule CantellaWeb.Router do
       live "/settings/conversion", Settings.ConversionLive
       live "/settings/rips", Settings.RipsLive
       live "/settings/replaygain", Settings.ReplayGainLive
+      live "/settings/acquisition", Settings.AcquisitionLive
+      live "/downloads", Downloads.DownloadsLive
+      live "/downloads/search", Downloads.SearchLive
       live "/settings/you", Settings.YourSettingsLive
       live "/library/files", Library.AudioFilesLive
       live "/library/files/:id", Library.AudioFileLive
