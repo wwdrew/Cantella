@@ -42,6 +42,18 @@ defmodule Cantella.AcquisitionFixtures do
     )
   end
 
+  @doc "A saved Transmission, its downloads at /downloads mapped to `local`."
+  def transmission_fixture(local \\ nil) do
+    Repo.insert!(%DownloadClient{
+      kind: "transmission",
+      name: "Transmission",
+      url: "http://transmission:9091",
+      username: "admin",
+      password: "secret",
+      path_mappings: mappings(local)
+    })
+  end
+
   def sabnzbd_fixture(local \\ nil) do
     Repo.insert!(%DownloadClient{
       kind: "sabnzbd",
@@ -281,6 +293,10 @@ defmodule Cantella.AcquisitionFixtures do
       else: send_resp(conn, 403, "Forbidden")
   end
 
+  ## Transmission
+
+  def answer(%{host: "transmission"} = conn), do: transmission(conn, [])
+
   ## SABnzbd
 
   def answer(%{host: "sab", query_params: %{"apikey" => "sab-key"} = params} = conn),
@@ -298,6 +314,45 @@ defmodule Cantella.AcquisitionFixtures do
   end
 
   def answer(conn), do: send_resp(conn, 404, "Not found")
+
+  @doc """
+  Transmission's RPC, listing `torrents`: its login, then its session
+  id, asked for with a 409 as Transmission does. Each call is sent to
+  the test process as `{:transmission, method, arguments}`.
+  """
+  def transmission(conn, torrents) do
+    {:ok, body, conn} = read_body(conn)
+    %{"method" => method, "arguments" => arguments} = Jason.decode!(body)
+
+    cond do
+      get_req_header(conn, "authorization") != ["Basic " <> Base.encode64("admin:secret")] ->
+        send_resp(conn, 401, "Unauthorized")
+
+      get_req_header(conn, "x-transmission-session-id") != ["session-1"] ->
+        conn
+        |> put_resp_header("x-transmission-session-id", "session-1")
+        |> send_resp(409, "")
+
+      true ->
+        if test = Process.get(:transmission_test),
+          do: send(test, {:transmission, method, arguments})
+
+        Req.Test.json(conn, %{
+          "result" => "success",
+          "arguments" => rpc(method, arguments, torrents)
+        })
+    end
+  end
+
+  defp rpc("session-get", _arguments, _torrents),
+    do: %{"version" => "4.0.6 (38c164933e)", "download-dir" => "/downloads"}
+
+  defp rpc("torrent-get", _arguments, torrents), do: %{"torrents" => torrents}
+
+  defp rpc("torrent-add", _arguments, _torrents),
+    do: %{"torrent-added" => %{"id" => 1, "name" => "Shining - Blackjazz"}}
+
+  defp rpc("torrent-remove", _arguments, _torrents), do: %{}
 
   defp slskd("GET", "/api/v0/application", conn),
     do: Req.Test.json(conn, %{"version" => %{"current" => "0.22.5", "full" => "0.22.5.0"}})

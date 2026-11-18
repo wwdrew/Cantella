@@ -515,7 +515,7 @@ defmodule Cantella.Acquisition do
 
   defp update_download(%Download{status: :imported} = download, _client, item) do
     # Stopped by the client once its seeding goal is reached, or gone.
-    if is_nil(item) or item.client_status in ~w(pausedUP stoppedUP),
+    if is_nil(item) or Map.get(item, :seeding_done, false),
       do: Cantella.Acquisition.Import.clear(download),
       else: download
   end
