@@ -161,6 +161,14 @@ One grabbed result, from being sent to a Download Client to being imported or fa
 Bringing a finished Download's files into a Storage Root: checking them against what was Wanted, then tagging and naming them like the rest of the library. One that isn't a sure match waits for an Editor. The downloaded files themselves are never changed.
 _Avoid_: Scan (that finds files already in a Storage Root)
 
+**Upgrade**:
+A better version of an album held below its cutoff, downloaded because it's still Wanted. It's imported alongside what was held, which stays until an Editor keeps both or moves the lossy files to the Recycle Bin.
+_Avoid_: Replacement
+
+**Recycle Bin**:
+The one folder, outside every Storage Root, that files Cantella removes are moved to, keeping their place in their Storage Root. Nothing in it is deleted until someone empties it.
+_Avoid_: Trash
+
 **Blocklist**:
 Results that failed or were turned down, never grabbed again unless taken off it.
 _Avoid_: Blacklist

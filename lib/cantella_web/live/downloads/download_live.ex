@@ -29,7 +29,19 @@ defmodule CantellaWeb.Downloads.DownloadLive do
 
   defp load(socket) do
     download = Acquisition.get_download!(socket.assigns.id)
-    assign(socket, download: download, page_title: download.title)
+
+    # An upgrade not yet dealt with (#124): the lossy files it left.
+    left =
+      if download.upgrade_from && !download.notice_dismissed_at,
+        do: Cantella.Acquisition.Upgrades.lossy_left(download),
+        else: []
+
+    assign(socket,
+      download: download,
+      page_title: download.title,
+      lossy_left: left,
+      recycle_bin: Cantella.Library.RecycleBin.path()
+    )
   end
 
   @impl true
@@ -44,6 +56,17 @@ defmodule CantellaWeb.Downloads.DownloadLive do
     kind = if params["uncatalogued"] in [nil, ""], do: nil, else: params["uncatalogued"]
     work(socket, &Import.as_is(&1, &2, kind), "Importing it as it is.")
   end
+
+  def handle_event("keep-both", _params, socket),
+    do: work(socket, &Cantella.Acquisition.Upgrades.keep_both(&1, &2), "Kept both.")
+
+  def handle_event("remove-lossy", _params, socket),
+    do:
+      work(
+        socket,
+        &Cantella.Acquisition.Upgrades.remove_lossy(&1, &2),
+        "The lossy files are in the Recycle Bin."
+      )
 
   def handle_event("ignore", _params, socket),
     do: work(socket, &Import.ignore(&1, &2), "Ignored: nothing is imported.")
@@ -131,6 +154,49 @@ defmodule CantellaWeb.Downloads.DownloadLive do
           <.icon name="hero-exclamation-triangle" class="mt-0.5 size-4 shrink-0 text-warning" />
           {problem}
         </p>
+      </section>
+
+      <section
+        :if={@download.upgrade_from && !@download.notice_dismissed_at}
+        id="upgraded"
+        class="mt-4 space-y-2 rounded-box border border-success/40 bg-success/5 p-4 text-sm"
+      >
+        <h2 class="font-semibold">
+          Upgraded: {(@download.release && @download.release.title) || @download.target_title}
+        </h2>
+        <p>
+          Now held as {Cantella.Acquisition.Rules.quality_name(
+            Cantella.Acquisition.Upgrades.held(@download.release_id) || "unknown"
+          )}, alongside the {Cantella.Acquisition.Rules.quality_name(@download.upgrade_from)} it was
+          held as. The older files are kept as Copies: Cantella never removes them by itself.
+        </p>
+        <ul :if={@lossy_left != []} class="font-mono text-xs text-base-content/70">
+          <li :for={file <- @lossy_left}>{file.storage_root.name}: {file.relative_path}</li>
+        </ul>
+        <div :if={@can_edit} class="flex flex-wrap items-center gap-2">
+          <button
+            :if={@lossy_left != []}
+            id="remove-lossy"
+            phx-click="remove-lossy"
+            disabled={@working or is_nil(@recycle_bin)}
+            data-confirm={"Move these #{length(@lossy_left)} lossy files to the Recycle Bin? They aren't deleted: you can get them back from there."}
+            class="btn btn-sm"
+          >
+            Remove lossy files
+          </button>
+          <button
+            id="keep-both"
+            phx-click="keep-both"
+            disabled={@working}
+            class="btn btn-sm btn-ghost"
+          >
+            Keep both
+          </button>
+          <span :if={is_nil(@recycle_bin) and @lossy_left != []} class="text-xs text-base-content/60">
+            Set a Recycle Bin in <.link navigate={~p"/recycle-bin"} class="link">Recycle Bin</.link>
+            to remove them.
+          </span>
+        </div>
       </section>
 
       <section

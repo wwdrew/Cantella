@@ -762,7 +762,7 @@ defmodule Cantella.Library do
   end
 
   defp filter_audio_files(:missing),
-    do: where(filter_audio_files(nil), [f], not is_nil(f.missing_since))
+    do: where(filter_audio_files(nil), [f], not is_nil(f.missing_since) and is_nil(f.recycled_at))
 
   defp filter_audio_files(:unreadable) do
     where(

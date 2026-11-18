@@ -72,6 +72,8 @@ defmodule CantellaWeb.OverviewLive do
           ),
         downloads: if(Cantella.Acquisition.configured?(), do: Cantella.Acquisition.counts()),
         waiting_downloads: Cantella.Acquisition.waiting(),
+        upgrades: Cantella.Acquisition.Upgrades.notices(),
+        recycle_waiting: Cantella.Library.RecycleBin.waiting(),
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -83,6 +85,8 @@ defmodule CantellaWeb.OverviewLive do
         overview: nil,
         downloads: nil,
         waiting_downloads: [],
+        upgrades: [],
+        recycle_waiting: [],
         latest_scans: [],
         scan_problems: 0,
         grouping: [],
@@ -290,6 +294,24 @@ defmodule CantellaWeb.OverviewLive do
               title="Audio differs from its rip log"
               detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
               navigate={~p"/releases/rips"}
+            />
+            <.attention
+              :for={download <- @upgrades}
+              id={"attention-upgraded-#{download.id}"}
+              icon="hero-arrow-up-circle"
+              count={1}
+              title={"Upgraded: #{(download.release && download.release.title) || download.target_title}"}
+              detail={"Now held better than the #{Cantella.Acquisition.Rules.quality_name(download.upgrade_from)} it was. Keep both, or move the lossy files to the Recycle Bin."}
+              navigate={~p"/downloads/#{download.id}"}
+            />
+            <.attention
+              :if={@recycle_waiting != []}
+              id="attention-recycle-bin"
+              icon="hero-trash"
+              count={length(@recycle_waiting)}
+              title="Waiting in the Recycle Bin"
+              detail={"#{Enum.map_join(Enum.take(@recycle_waiting, 3), ", ", & &1.title)}: in the Recycle Bin for #{Cantella.Library.RecycleBin.days()} days or more. Empty or dismiss."}
+              navigate={~p"/recycle-bin"}
             />
             <.attention
               :if={@waiting_downloads != []}
@@ -684,7 +706,8 @@ defmodule CantellaWeb.OverviewLive do
       if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies +
       assigns.rips.count + assigns.rips.mismatches +
       assigns.rips.disagreements + length(assigns.replaygain.missing) +
-      length(assigns.replaygain.outdated) + length(assigns.waiting_downloads)
+      length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
+      length(assigns.upgrades) + length(assigns.recycle_waiting)
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do

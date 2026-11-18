@@ -64,7 +64,8 @@ defmodule Cantella.Acquisition.Wanting do
        Repo.all(
          from w in Wanted,
            join: a in assoc(w, :artist),
-           where: is_nil(w.fulfilled_at),
+           # Held below the cutoff is Cutoff Unmet (#124), not missing.
+           where: is_nil(w.fulfilled_at) and is_nil(w.release_id),
            order_by: [a.name, asc_nulls_last: w.year, asc: w.title],
            preload: [artist: a]
        )}
@@ -159,7 +160,9 @@ defmodule Cantella.Acquisition.Wanting do
         else: nil
 
     judged =
-      Rules.judge(results, Rules.profiles(wanted.artist_id), wanted.edition_title, tracklists)
+      results
+      |> Rules.judge(Rules.profiles(wanted.artist_id), wanted.edition_title, tracklists)
+      |> Enum.map(&better_than_held(&1, wanted.held_quality))
 
     case Enum.find(judged, & &1.ok) do
       nil when results == [] ->
@@ -183,6 +186,19 @@ defmodule Cantella.Acquisition.Wanting do
             message
         end
     end
+  end
+
+  # An upgrade (#124) is only worth grabbing if it's better than what's held.
+  defp better_than_held(judged, nil), do: judged
+
+  defp better_than_held(judged, held) do
+    if Cantella.Acquisition.Upgrades.better?(judged.quality, held),
+      do: judged,
+      else: %{
+        judged
+        | ok: false,
+          reasons: judged.reasons ++ ["not better than the #{Rules.quality_name(held)} held"]
+      }
   end
 
   # Automatic grabs are made as whoever wanted it.

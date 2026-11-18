@@ -927,7 +927,7 @@ defmodule Cantella.Acquisition.Import do
       download =
         set(download, status: :imported, imported_at: DateTime.utc_now(), release_id: release_id)
 
-      Cantella.Acquisition.Wanting.fulfil(download)
+      Cantella.Acquisition.Upgrades.after_import(download)
       Acquisition.broadcast()
       :ok
     end
