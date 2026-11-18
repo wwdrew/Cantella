@@ -311,16 +311,23 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           )}
         </select>
       </label>
-      <label class="flex items-center gap-2">
-        Import into
+      <label :for={kind <- ~w(lossless lossy)} class="flex items-center gap-2">
+        {String.capitalize(kind)} into
         <select
-          name="acquisition[import_storage_root_id]"
-          id="acquisition-root"
+          name={"acquisition[#{kind}_root_id]"}
+          id={"acquisition-#{kind}-root"}
           class="select select-xs w-auto"
         >
           {Phoenix.HTML.Form.options_for_select(
-            [{"The library's", ""} | Enum.map(@acquisition.roots, &{&1.name, &1.id})],
-            @acquisition.setting.import_storage_root_id || ""
+            [
+              {"The library's", ""}
+              | for(
+                  root <- @acquisition.roots,
+                  Cantella.Acquisition.Import.holds?(root, kind),
+                  do: {root.name, root.id}
+                )
+            ],
+            Map.get(@acquisition.setting, :"#{kind}_root_id") || ""
           )}
         </select>
       </label>

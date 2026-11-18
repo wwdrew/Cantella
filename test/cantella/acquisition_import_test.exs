@@ -498,4 +498,75 @@ defmodule Cantella.AcquisitionImportTest do
 
     assert "1 of 2 files look like they were made from lossy audio: their sound stops below 20 kHz, as MP3s at 128 kbps or so do." in download.problems
   end
+
+  describe "lossless and lossy libraries (#132)" do
+    setup %{root: root, admin: admin, tmp_dir: tmp_dir} do
+      {:ok, lossless} = Library.change_holds(admin, root, %{"holds" => "lossless"})
+      lossy_path = Path.join(tmp_dir, "lossy")
+      File.mkdir_p!(lossy_path)
+      {:ok, lossy} = Library.create_storage_root(admin, %{name: "Phone", path: lossy_path})
+      {:ok, lossy} = Library.change_holds(admin, lossy, %{"holds" => "lossy"})
+      %{lossless: lossless, lossy: lossy}
+    end
+
+    test "a FLAC download goes to the Lossless library", %{download: download, lossless: lossless} do
+      finish_downloading()
+      run_import()
+      assert %{status: :imported, storage_root_id: id} = Repo.reload!(download)
+      assert id == lossless.id
+    end
+
+    test "an MP3 download goes to the Lossy library, and with none it waits", %{
+      download: download,
+      folder: folder,
+      editor: editor,
+      lossy: lossy,
+      admin: admin
+    } do
+      for name <- File.ls!(folder),
+          String.ends_with?(name, ".flac"),
+          do: File.rm!(Path.join(folder, name))
+
+      for {name, title} <- [{"01 Fisheye.mp3", "Fisheye"}, {"02 Madness.mp3", "Madness"}] do
+        audio_file!(Path.join(folder, name),
+          tags: %{artist: "Shining", album: "Blackjazz", title: title},
+          seconds: 1
+        )
+      end
+
+      {:ok, no_lossy} = Library.change_holds(admin, lossy, %{"holds" => "lossless"})
+      Application.delete_env(:cantella, :musicbrainz_contact)
+      finish_downloading()
+      run_import()
+
+      # Without MusicBrainz it waits; imported as it is, there's nowhere for MP3s.
+      download = Repo.reload!(download)
+      assert download.status == :waiting
+      {:ok, _} = Import.as_is(editor, download)
+
+      assert Repo.reload!(download).problems == [
+               "There's no Lossy library Cantella can write to. Set a Storage Root to hold Lossy audio, or Any, in Storage Roots."
+             ]
+
+      {:ok, _} = Library.change_holds(admin, no_lossy, %{"holds" => "lossy"})
+      {:ok, _} = Import.as_is(editor, Repo.reload!(download))
+      run_import()
+      assert %{status: :imported, storage_root_id: id} = Repo.reload!(download)
+      assert id == lossy.id
+    end
+
+    test "a download of both kinds waits", %{download: download, folder: folder, editor: editor} do
+      audio_file!(Path.join(folder, "03 Exit Sun.mp3"), tags: %{title: "Exit Sun"}, seconds: 1)
+      Application.delete_env(:cantella, :musicbrainz_contact)
+      finish_downloading()
+      run_import()
+
+      download = Repo.reload!(download)
+      {:ok, _} = Import.as_is(editor, download)
+
+      assert Repo.reload!(download).problems == [
+               "It has both lossless and lossy files, which belong in different libraries. Import them separately."
+             ]
+    end
+  end
 end

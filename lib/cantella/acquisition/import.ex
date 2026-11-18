@@ -43,33 +43,43 @@ defmodule Cantella.Acquisition.Import do
 
   ## Settings
 
+  @kinds ~w(lossless lossy)
+
   @doc """
-  The Storage Root imports go into: the Artist's own (#121), else the
-  library's, else the first writable one by name.
+  The Storage Root a `kind` of import (`"lossless"` or `"lossy"`) goes
+  into (#132, decision 13): the Artist's own library for it, else the
+  library's, else the first writable root that holds it. A root holds
+  what it's set to, or either for "any". Nil when none fits.
   """
-  def root(artist_id \\ nil) do
+  def root(kind, artist_id \\ nil) when kind in @kinds do
     roots = Repo.all(from r in StorageRoot, where: is_nil(r.detached_at), order_by: r.name)
     own = artist_id && Repo.get(Cantella.Acquisition.ArtistSetting, artist_id)
+    fits = &(holds?(&1, kind) and writable?(&1))
 
-    (own && Enum.find(roots, &(&1.id == own.import_storage_root_id))) ||
-      Enum.find(roots, &(&1.id == Settings.get("import_storage_root_id"))) ||
-      Enum.find(roots, &writable?/1)
+    [own && Map.get(own, :"#{kind}_root_id"), Settings.get("import_#{kind}_root_id")]
+    |> Enum.find_value(fn id -> id && Enum.find(roots, &(&1.id == id and fits.(&1))) end)
+    |> Kernel.||(Enum.find(roots, fits))
   end
+
+  @doc "Whether a Storage Root may hold a kind of audio."
+  def holds?(%StorageRoot{holds: "any"}, _kind), do: true
+  def holds?(%StorageRoot{holds: holds}, kind), do: holds == kind
 
   @doc "Whether Cantella can write to a Storage Root's folder."
   def writable?(%StorageRoot{path: path}) do
     match?({:ok, %File.Stat{type: :directory, access: :read_write}}, File.stat(path))
   end
 
-  def set_root(%Scope{} = scope, root_id) do
+  @doc "Sets the library's Lossless or Lossy library; nil for the first that fits."
+  def set_root(%Scope{} = scope, kind, root_id) when kind in @kinds do
     with :ok <- Authorization.authorize(scope, :manage_settings) do
-      case root_id && Repo.get(StorageRoot, root_id) do
-        nil when root_id in [nil, ""] ->
-          Settings.put("import_storage_root_id", nil)
+      case root_id && root_id != "" && Repo.get(StorageRoot, root_id) do
+        falsy when falsy in [nil, false] ->
+          Settings.put("import_#{kind}_root_id", nil)
 
         %StorageRoot{detached_at: nil} = root ->
-          if writable?(root),
-            do: Settings.put("import_storage_root_id", root_id),
+          if holds?(root, kind) and writable?(root),
+            do: Settings.put("import_#{kind}_root_id", root_id),
             else: {:error, :invalid}
 
         _ ->
@@ -77,6 +87,22 @@ defmodule Cantella.Acquisition.Import do
       end
     end
   end
+
+  @doc """
+  What a download's audio is, by its files: `"lossless"` (FLAC, ALAC),
+  `"lossy"`, or `:mixed`.
+  """
+  def kind(files) do
+    case files |> Enum.map(&lossless?/1) |> Enum.uniq() do
+      [true] -> "lossless"
+      [false] -> "lossy"
+      _ -> :mixed
+    end
+  end
+
+  defp lossless?(%{"format" => "flac"}), do: true
+  defp lossless?(%{"format" => "m4a", "bit_depth" => depth}) when is_integer(depth), do: true
+  defp lossless?(_file), do: false
 
   @doc "Whether downloads are taken out of their client once done with, as Lidarr's Remove does."
   def remove_when_done?, do: Settings.get("acquisition_remove_completed", true) != false
@@ -502,7 +528,8 @@ defmodule Cantella.Acquisition.Import do
   placed and the Download waits with the reason.
   """
   def place(%Download{} = download, mode) when mode in [:match, :as_is] do
-    with {:root, %StorageRoot{} = root} <- {:root, root(download.artist_id)},
+    with {:kind, kind} when kind != :mixed <- {:kind, kind(download.files)},
+         {:root, %StorageRoot{} = root} <- {:root, root(kind, download.artist_id)},
          {:ok, plan} <- plan(download, root, mode) do
       download = Repo.preload(download, :download_client, force: true)
 
@@ -529,10 +556,24 @@ defmodule Cantella.Acquisition.Import do
       Acquisition.broadcast()
       download
     else
-      {:root, nil} ->
+      {:kind, :mixed} ->
         wait(
           download,
-          ["There's no Storage Root Cantella can write to, to import into."],
+          [
+            "It has both lossless and lossy files, which belong in different libraries. Import them separately."
+          ],
+          download.files,
+          download.match
+        )
+
+      {:root, nil} ->
+        name = kind_name(kind(download.files))
+
+        wait(
+          download,
+          [
+            "There's no #{name} library Cantella can write to. Set a Storage Root to hold #{name} audio, or Any, in Storage Roots."
+          ],
           download.files,
           download.match
         )
@@ -541,6 +582,9 @@ defmodule Cantella.Acquisition.Import do
         wait(download, [problem], download.files, download.match)
     end
   end
+
+  defp kind_name("lossless"), do: "Lossless"
+  defp kind_name("lossy"), do: "Lossy"
 
   defp plan(download, root, mode) do
     {:ok, nodes} = Cantella.Naming.Pattern.parse(Naming.pattern_for(root))

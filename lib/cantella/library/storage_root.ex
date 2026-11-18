@@ -16,6 +16,8 @@ defmodule Cantella.Library.StorageRoot do
     field :detached_at, :utc_datetime
     # Its own Naming Pattern (ADR-0010); nil uses the library's.
     field :naming_pattern, :string
+    # What it holds (#132): "lossless", "lossy" or "any".
+    field :holds, :string, default: "any"
 
     timestamps(type: :utc_datetime)
   end
@@ -53,6 +55,16 @@ defmodule Cantella.Library.StorageRoot do
     root
     |> cast(attrs, [:rescan_interval], empty_values: [])
     |> validate_inclusion(:rescan_interval, @rescan_intervals)
+  end
+
+  @holds ~w(any lossless lossy)
+  def holds, do: @holds
+
+  @doc "What it holds (#132): Lossless, Lossy, or Any."
+  def holds_changeset(root, attrs) do
+    root
+    |> cast(attrs, [:holds])
+    |> validate_inclusion(:holds, @holds)
   end
 
   def naming_changeset(root, attrs) do
