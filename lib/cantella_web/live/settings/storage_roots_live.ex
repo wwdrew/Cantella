@@ -104,6 +104,28 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
                 {Phoenix.HTML.Form.options_for_select(rescan_options(), root.rescan_interval)}
               </select>
             </form>
+            <form
+              id={"holds-#{root.id}"}
+              phx-change="set_holds"
+              class="mt-1 flex items-center gap-2 text-xs text-base-content/70"
+            >
+              <input type="hidden" name="root_id" value={root.id} />
+              <label for={"holds-select-#{root.id}"}>Holds</label>
+              <select
+                id={"holds-select-#{root.id}"}
+                name="root[holds]"
+                class="select select-xs w-auto"
+              >
+                {Phoenix.HTML.Form.options_for_select(
+                  [
+                    {"Any audio", "any"},
+                    {"Lossless only (FLAC, ALAC)", "lossless"},
+                    {"Lossy only (MP3, AAC, Opus…)", "lossy"}
+                  ],
+                  root.holds
+                )}
+              </select>
+            </form>
           </div>
           <.status_badge id={"status-#{root.id}"} check={@checks[root.id]} />
           <div class="flex gap-1">
@@ -458,6 +480,15 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
 
         {:error, _} ->
           {:noreply, put_flash(socket, :error, "Couldn't change the rescan interval.")}
+      end
+    end)
+  end
+
+  def handle_event("set_holds", %{"root_id" => id, "root" => params}, socket) do
+    with_root(socket, id, fn root ->
+      case Library.change_holds(socket.assigns.current_scope, root, params) do
+        {:ok, root} -> {:noreply, stream_insert(socket, :roots, root)}
+        {:error, _} -> {:noreply, put_flash(socket, :error, "Couldn't change what it holds.")}
       end
     end)
   end

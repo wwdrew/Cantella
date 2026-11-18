@@ -35,7 +35,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
       prowlarr_form: to_form(%{"url" => (prowlarr && prowlarr.url) || ""}, as: :prowlarr),
       indexers: Acquisition.indexers(),
       clients: Acquisition.list_clients(),
-      import_root: Import.root(),
+      import_roots: %{"lossless" => Import.root("lossless"), "lossy" => Import.root("lossy")},
       roots:
         Enum.filter(
           elem(Cantella.Library.list_storage_roots(socket.assigns.current_scope), 1),
@@ -78,10 +78,11 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
     {:noreply, socket |> put_flash(:info, "Prowlarr is disconnected.") |> load()}
   end
 
-  def handle_event("import-root", %{"root" => root_id}, socket) do
-    case Import.set_root(socket.assigns.current_scope, root_id) do
+  def handle_event("import-root", %{"kind" => kind, "root" => root_id}, socket)
+      when kind in ~w(lossless lossy) do
+    case Import.set_root(socket.assigns.current_scope, kind, root_id) do
       :ok -> {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
-      _ -> {:noreply, put_flash(socket, :error, "Cantella can't write to that Storage Root.")}
+      _ -> {:noreply, put_flash(socket, :error, "That Storage Root can't take it.")}
     end
   end
 
@@ -413,17 +414,29 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         <h2 class="font-semibold">Importing</h2>
         <p class="text-sm text-base-content/60">
           A finished download is checked against what it was grabbed for. A sure match is copied
-          (torrents, which keep seeding) or moved (Usenet) into this Storage Root, named by its
-          Naming Pattern, tagged from MusicBrainz, and given its cover and ReplayGain. Anything else
-          waits for you under Downloads. The downloaded files themselves are never changed.
+          (torrents, which keep seeding) or moved (Usenet, Soulseek) into the library for its kind of
+          audio, named by its Naming Pattern, tagged from MusicBrainz, and given its cover and
+          ReplayGain. Anything else waits for you under Downloads. The downloaded files themselves are
+          never changed. What each Storage Root holds is set on the Storage Roots page.
         </p>
-        <form id="import-root-form" phx-change="import-root" class="flex items-center gap-2 text-sm">
-          <label for="import-root">Import into</label>
-          <select id="import-root" name="root" class="select select-sm w-auto">
-            <option :if={@roots == []} value="">No Storage Root Cantella can write to</option>
+        <form
+          :for={
+            {kind, label} <- [
+              {"lossless", "Lossless (FLAC, ALAC) into"},
+              {"lossy", "Lossy (MP3, AAC, Opus…) into"}
+            ]
+          }
+          id={"import-#{kind}-form"}
+          phx-change="import-root"
+          class="flex items-center gap-2 text-sm"
+        >
+          <input type="hidden" name="kind" value={kind} />
+          <label for={"import-#{kind}"}>{label}</label>
+          <select id={"import-#{kind}"} name="root" class="select select-sm w-auto">
+            <option :if={!@import_roots[kind]} value="">No Storage Root takes it</option>
             {Phoenix.HTML.Form.options_for_select(
-              Enum.map(@roots, &{&1.name, &1.id}),
-              @import_root && @import_root.id
+              for(root <- @roots, Import.holds?(root, kind), do: {root.name, root.id}),
+              @import_roots[kind] && @import_roots[kind].id
             )}
           </select>
         </form>

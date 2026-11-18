@@ -115,10 +115,14 @@ defmodule Cantella.Conversion.Planner do
       present ->
         best = present |> Enum.map(&{FileType.of(&1), &1.bitrate}) |> FileType.sort() |> hd()
 
+        # Among equals, one in a Lossless library (#132), the masters.
+        lossless_roots =
+          Repo.all(from r in StorageRoot, where: r.holds == "lossless", select: r.id)
+
         [
           present
           |> Enum.filter(&(FileType.of(&1) == best))
-          |> Enum.max_by(&(&1.bitrate || 0))
+          |> Enum.max_by(&{&1.storage_root_id in lossless_roots, &1.bitrate || 0})
         ]
     end
   end

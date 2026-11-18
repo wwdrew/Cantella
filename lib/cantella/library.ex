@@ -300,6 +300,17 @@ defmodule Cantella.Library do
     end
   end
 
+  @doc """
+  Sets what a Storage Root holds (#132): `"lossless"`, `"lossy"` or
+  `"any"`. Files already in it aren't moved; ones that don't belong are
+  flagged.
+  """
+  def change_holds(%Scope{} = scope, %StorageRoot{} = root, attrs) do
+    with :ok <- Authorization.authorize(scope, :manage_storage_roots) do
+      root |> StorageRoot.holds_changeset(attrs) |> Repo.update()
+    end
+  end
+
   @doc false
   # A Scan Cantella starts itself, such as after a Conversion made Copies.
   def queue_scan(%StorageRoot{} = root), do: enqueue_scan(root)
@@ -738,7 +749,8 @@ defmodule Cantella.Library do
     :audio_changed,
     :no_snapshot,
     :possible_moves,
-    :duplicates
+    :duplicates,
+    :misplaced
   ]
 
   # Files of removed Storage Roots are left out everywhere: removing a root
@@ -795,6 +807,19 @@ defmodule Cantella.Library do
           )
   end
 
+  # Present files in a library that doesn't hold their kind (#132):
+  # lossy files in a Lossless library, lossless ones in a Lossy one.
+  # FLAC, and ALAC in an M4A, are lossless.
+  defp filter_audio_files(:misplaced) do
+    from f in filter_audio_files(nil),
+      join: r in StorageRoot,
+      on: r.id == f.storage_root_id,
+      where:
+        is_nil(f.missing_since) and
+          ((r.holds == "lossless" and not (f.format == :flac or f.codec == "alac")) or
+             (r.holds == "lossy" and (f.format == :flac or f.codec == "alac")))
+  end
+
   defp filter_audio_files(:possible_moves) do
     from f in filter_audio_files(nil),
       where: f.id in subquery(select(FileHistory.possible_moves(), [m], m.id))
@@ -845,6 +870,7 @@ defmodule Cantella.Library do
          missing: Repo.aggregate(filter_audio_files(:missing), :count),
          possible_moves: Repo.aggregate(filter_audio_files(:possible_moves), :count),
          duplicates: Repo.aggregate(filter_audio_files(:duplicates), :count),
+         misplaced: Repo.aggregate(filter_audio_files(:misplaced), :count),
          storage_roots: Repo.aggregate(attached_roots(), :count),
          formats: formats,
          examples: Map.new(@attention_filters, &{&1, examples(&1)})

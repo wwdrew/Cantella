@@ -377,4 +377,45 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       assert Cantella.Acquisition.Blocklist.user_days() == 3
     end
   end
+
+  describe "lossless and lossy libraries (#132)" do
+    setup :log_in_admin
+
+    @tag :tmp_dir
+    test "what each Storage Root holds, and the library for each kind", %{
+      conn: conn,
+      tmp_dir: dir
+    } do
+      for name <- ~w(masters phone), do: File.mkdir_p!(Path.join(dir, name))
+
+      masters =
+        Repo.insert!(%Cantella.Library.StorageRoot{
+          name: "Masters",
+          path: Path.join(dir, "masters")
+        })
+
+      phone =
+        Repo.insert!(%Cantella.Library.StorageRoot{name: "Phone", path: Path.join(dir, "phone")})
+
+      {:ok, roots, _html} = live(conn, ~p"/settings/storage-roots")
+
+      roots
+      |> form("#holds-#{phone.id}", %{"root_id" => phone.id, "root" => %{"holds" => "lossy"}})
+      |> render_change()
+
+      assert Repo.reload!(phone).holds == "lossy"
+
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+      # Phone holds only lossy audio, so it isn't offered for lossless.
+      refute has_element?(view, "#import-lossless option[value='#{phone.id}']")
+      assert has_element?(view, "#import-lossy option[value='#{phone.id}']")
+
+      view
+      |> form("#import-lossy-form", %{"kind" => "lossy", "root" => phone.id})
+      |> render_change()
+
+      assert Cantella.Acquisition.Import.root("lossy").id == phone.id
+      assert Cantella.Acquisition.Import.root("lossless").id == masters.id
+    end
+  end
 end

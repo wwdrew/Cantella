@@ -334,8 +334,8 @@ defmodule Cantella.Acquisition.Wanting do
           quality_profile_id: Map.get(attrs, "quality_profile_id", setting.quality_profile_id),
           release_profile_id: Map.get(attrs, "release_profile_id", setting.release_profile_id),
           metadata_profile_id: Map.get(attrs, "metadata_profile_id", setting.metadata_profile_id),
-          import_storage_root_id:
-            Map.get(attrs, "import_storage_root_id", setting.import_storage_root_id)
+          lossless_root_id: Map.get(attrs, "lossless_root_id", setting.lossless_root_id),
+          lossy_root_id: Map.get(attrs, "lossy_root_id", setting.lossy_root_id)
         }
         |> Map.merge(
           if mode != setting.wanted_mode,
