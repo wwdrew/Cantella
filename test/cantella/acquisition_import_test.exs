@@ -344,7 +344,8 @@ defmodule Cantella.AcquisitionImportTest do
   test "Cantella can't see the files without a Remote Path Mapping", %{
     download: download,
     qbit: qbit,
-    editor: editor
+    editor: editor,
+    folder: folder
   } do
     qbit |> Ecto.Changeset.change(path_mappings: []) |> Repo.update!()
     finish_downloading()
@@ -355,8 +356,17 @@ defmodule Cantella.AcquisitionImportTest do
     assert [problem] = download.problems
     assert problem =~ "Cantella can't see /downloads/Shining - Blackjazz (2010) [FLAC]"
 
-    {:ok, _} = Import.ignore(editor, download)
-    assert {:ok, [%{status: :ignored}]} = Acquisition.history(editor)
+    # With the mapping added, Check again finds the files.
+    qbit
+    |> Ecto.Changeset.change(
+      path_mappings: [%{remote: "/downloads", local: Path.dirname(folder)}]
+    )
+    |> Repo.update!()
+
+    {:ok, checked} = Import.recheck(editor, Repo.reload!(download))
+    assert checked.local_path == folder
+    run_import()
+    assert Repo.reload!(download).status == :imported
   end
 
   test "a Usenet download is moved in, and cleared from SABnzbd's history", %{

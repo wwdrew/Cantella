@@ -120,7 +120,7 @@ defmodule Cantella.Acquisition.Import do
   forces one MusicBrainz release (an Editor's choice of edition).
   """
   def check(%Download{} = download, opts \\ []) do
-    download = set(download, status: :checking, problems: [])
+    download = set(download, status: :checking, problems: [], local_path: local_path(download))
     Acquisition.broadcast()
 
     case read(download) do
@@ -138,6 +138,18 @@ defmodule Cantella.Acquisition.Import do
         end
     end
   end
+
+  # Where Cantella sees the files now, through the client's Remote Path
+  # Mappings as they are: a mapping fixed after the download finished
+  # applies when it's checked again.
+  defp local_path(%Download{remote_path: remote} = download) when is_binary(remote) do
+    case Repo.preload(download, :download_client, force: true).download_client do
+      %DownloadClient{} = client -> DownloadClient.local_path(client, remote)
+      nil -> download.local_path
+    end
+  end
+
+  defp local_path(download), do: download.local_path
 
   defp wait(download, problems, files, match) do
     download
