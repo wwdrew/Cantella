@@ -21,9 +21,13 @@ services:
     volumes:
       # Tag Snapshots and artwork. Back this up; it's how files are restored.
       - data:/data
-      # Mount your music anywhere you like, then add the folders as Storage
-      # Roots in Cantella. Add more lines for more libraries.
-      - ${MUSIC_PATH:?set MUSIC_PATH in .env}:/music
+      # Your music libraries: host folder on the left, where Cantella sees it
+      # on the right. Mount as many as you like, from anywhere, then add each
+      # one as a Storage Root in Cantella. Either mount each library:
+      - /srv/music/lossless:/music/lossless
+      - /srv/music/lossy:/music/lossy
+      # ...or one parent folder holding them all, and add its subfolders:
+      # - /srv/music:/music
       # Where your Download Client puts finished downloads, if you use one.
       # Map its paths to this in Settings → Acquisition if they differ.
       # - /srv/downloads:/downloads

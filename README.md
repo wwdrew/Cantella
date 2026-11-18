@@ -30,22 +30,24 @@ docker run -p 4000:4000 \
 
 ## Homelab deployment
 
-`compose.yml` runs Cantella with your music folder bind-mounted into the container, plus a bundled Postgres (optional).
+`compose.yml` runs Cantella with your music folders bind-mounted into the container, plus a bundled Postgres (optional).
 
 ```sh
 cp .env.example .env    # then fill it in
+# edit the music volumes in compose.yml
 docker compose up -d    # builds the image, runs migrations, starts on port 4000
 ```
 
-Open `http://<PHX_HOST>:4000` and create the first Admin, then go to Settings → Storage Roots and pick your library folders under `/music`.
+Open `http://<PHX_HOST>:4000` and create the first Admin, then go to Settings → Storage Roots and add each library folder under `/music`.
 
 **Settings** (in `.env`)
 
-- `MUSIC_PATH`: the folder on the host holding your music, mounted at `/music`. Cantella doesn't care what's behind it (local disk, NFS, SMB); mount it on the host as you would for any other app. For several libraries, add more bind mounts to `compose.yml` and add each folder as a Storage Root.
 - `PUID`, `PGID`: the user and group the app runs as. Use the ids of your music files' owner (`id <user>`), so Cantella can write tags and new files belong to you. On a network share with `root_squash`, root can't write either, so don't run as 0.
 - `PHX_HOST`: the hostname you browse to. Live pages only connect from this host.
 - `SECRET_KEY_BASE`: `openssl rand -base64 48`.
 - Database: `COMPOSE_PROFILES=db` starts the bundled Postgres with `POSTGRES_PASSWORD`. To use your own instead, remove `COMPOSE_PROFILES` and set `DATABASE_URL`.
+
+**Libraries.** Each library is a Storage Root, and you can have as many as you like, for example lossless and lossy kept apart. Mount them in `compose.yml` under the app's `volumes`, either one line per library (`- /srv/music/lossless:/music/lossless`) or one parent folder (`- /srv/music:/music`) whose subfolders you add separately. Cantella only sees paths inside the container, so it doesn't matter what's behind them on the host: a local disk, or an NFS or SMB share the host has mounted.
 
 **Data.** The `data` volume holds Tag Snapshots and artwork. Back it up along with the database: Tag Snapshots are how files are restored. It must not be inside a Storage Root.
 

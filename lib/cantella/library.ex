@@ -207,7 +207,7 @@ defmodule Cantella.Library do
 
   @doc """
   Logs a warning for each Storage Root the app can't read or write, naming
-  the user it runs as. Run at startup, so a wrong PUID/PGID or NFS export
+  the user it runs as. Run at startup, so a wrong PUID/PGID or share permission
   shows up in the container log straight away.
   """
   def report_storage_access do

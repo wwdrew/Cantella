@@ -1,6 +1,6 @@
 #!/bin/sh
 # The image's entrypoint. Starts as root only to hand the data directory to
-# PUID:PGID (so files match the owner of an NFS share), then drops to that
+# PUID:PGID (so files match the owner of the music), then drops to that
 # user. Runs migrations before starting the server.
 set -eu
 
