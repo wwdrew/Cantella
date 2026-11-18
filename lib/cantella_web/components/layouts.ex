@@ -250,7 +250,15 @@ defmodule CantellaWeb.Layouts do
           >
             Tag History
           </.nav_item>
-          <.nav_item icon="hero-queue-list">Activity & Jobs</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-activity"
+            icon="hero-queue-list"
+            navigate={~p"/activity"}
+            active={@view == CantellaWeb.ActivityJobsLive}
+          >
+            Activity & Jobs
+          </.nav_item>
         </.nav_section>
 
         <.nav_section title="Configuration" class="mt-auto">

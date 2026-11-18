@@ -39,7 +39,7 @@ defmodule Cantella.ActivityTest do
     {:ok, _scan} = Library.start_scan(admin, root)
     assert_receive :activity_changed
 
-    label = "Scan #{root.name}"
+    label = "Scanning #{root.name}"
 
     assert {:ok, %{active: [%{label: ^label, state: :available}], recent: []}} =
              Activity.list_jobs(scope_fixture(:viewer))
@@ -85,5 +85,179 @@ defmodule Cantella.ActivityTest do
 
     assert %Scan{status: :failed} = Repo.reload!(scan)
     assert {:ok, _} = Library.start_scan(admin, root)
+  end
+
+  defp identify!(state \\ "available", meta \\ %{}) do
+    {:ok, job} =
+      Oban.insert(
+        Cantella.AcoustID.Worker.new(
+          %{"task" => "identify", "audio_file_id" => Ecto.UUID.generate()},
+          meta: Map.put(meta, :label, "AcoustID · identify a track")
+        )
+      )
+
+    finish!(job, state)
+  end
+
+  defp finish!(job, "available"), do: job
+
+  defp finish!(job, state) do
+    now = DateTime.utc_now()
+
+    at =
+      case state do
+        "completed" -> [completed_at: now]
+        "discarded" -> [discarded_at: now]
+        "cancelled" -> [cancelled_at: now]
+        "executing" -> [attempted_at: now]
+        "scheduled" -> [scheduled_at: DateTime.add(now, 3600)]
+      end
+
+    Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id), set: [state: state] ++ at)
+    Repo.reload!(job)
+  end
+
+  describe "lines in progress" do
+    test "a batch shares a line, counting finished and failed jobs since it appeared",
+         %{admin: admin} do
+      identify!("completed")
+      identify!("discarded")
+      identify!("executing")
+      identify!()
+      # Started by a timer: not on a line, and not counted.
+      identify!("completed", %{cron: true})
+
+      assert {:ok, [line]} = Activity.in_progress(scope_fixture(:viewer))
+
+      assert %{
+               id: "acoustid-identify",
+               kind: "acoustid-identify",
+               title: "Identifying tracks",
+               done: 2,
+               total: 4,
+               failed: 1,
+               running: true
+             } = line
+
+      assert {:ok, 0} = Activity.unseen_failures(admin, [line])
+      assert {:ok, 1} = Activity.unseen_failures(admin, [])
+    end
+
+    test "work finished before the line appeared isn't counted" do
+      old = identify!("completed")
+
+      Repo.update_all(from(j in Oban.Job, where: j.id == ^old.id),
+        set: [completed_at: DateTime.add(DateTime.utc_now(), -3600)]
+      )
+
+      identify!()
+
+      assert {:ok, [%{done: nil, total: nil, running: false}]} =
+               Activity.in_progress(scope_fixture(:viewer))
+    end
+
+    test "a job reporting its own progress has a line of its own", %{admin: admin, root: root} do
+      {:ok, _scan} = Library.start_scan(admin, root)
+      [job] = all_enqueued(worker: ScanWorker)
+      Activity.report_progress(job, 40, 100)
+
+      assert {:ok, [line]} = Activity.in_progress(admin)
+      assert line.id == "job-#{job.id}"
+      assert %{kind: "library-scan", title: "Scanning " <> _, done: 40, total: 100} = line
+    end
+
+    test "jobs started by a timer are left out" do
+      identify!("available", %{cron: true})
+      assert {:ok, []} = Activity.in_progress(scope_fixture(:viewer))
+    end
+  end
+
+  test "failures are counted until the User has seen them", %{admin: admin, root: root} do
+    failed_job!(root)
+    assert {:ok, 1} = Activity.unseen_failures(admin, [])
+
+    Activity.see_failures(admin)
+    assert {:ok, 0} = Activity.unseen_failures(admin, [])
+    assert {:ok, 1} = Activity.unseen_failures(scope_fixture(:editor), [])
+  end
+
+  describe "the jobs page" do
+    test "filters by state and kind of work, newest first", %{root: root} do
+      viewer = scope_fixture(:viewer)
+      failed = failed_job!(root)
+      done = identify!("completed")
+      queued = identify!()
+
+      assert {:ok, %{jobs: jobs, total: 3}} = Activity.jobs(viewer, %{})
+      assert Enum.map(jobs, & &1.id) == [queued.id, done.id, failed.id]
+
+      assert {:ok, %{jobs: [%{id: id}]}} = Activity.jobs(viewer, %{"state" => "failed"})
+      assert id == failed.id
+
+      assert {:ok, %{total: 2}} = Activity.jobs(viewer, %{"kind" => "acoustid-identify"})
+
+      assert {:ok, %{total: 1}} =
+               Activity.jobs(viewer, %{"kind" => "acoustid-identify", "state" => "queued"})
+
+      assert {:ok, kinds} = Activity.kinds(viewer)
+      assert {"acoustid-identify", "Identifying tracks"} in kinds
+    end
+
+    test "one job shows every attempt's error", %{root: root} do
+      job = failed_job!(root)
+
+      Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id),
+        set: [
+          errors: [
+            %{
+              "attempt" => 1,
+              "at" => "2026-11-18T13:10:00.755381Z",
+              "error" => "** (RuntimeError) boom\n    lib/x.ex:1"
+            }
+          ]
+        ]
+      )
+
+      assert {:ok, %{attempts: [attempt], error: "Doesn't exist", queue: "scans"}} =
+               Activity.get_job(scope_fixture(:viewer), job.id)
+
+      assert %{
+               attempt: 1,
+               message: "** (RuntimeError) boom",
+               trace: "** (RuntimeError) boom\n" <> _
+             } =
+               attempt
+    end
+
+    test "Editors cancel, run now and retry; Viewers can't", %{root: root} do
+      editor = scope_fixture(:editor)
+      viewer = scope_fixture(:viewer)
+
+      queued = identify!()
+      assert {:error, :unauthorized} = Activity.cancel_job(viewer, queued.id)
+      assert :ok = Activity.cancel_job(editor, queued.id)
+      assert %{state: "cancelled"} = Repo.reload!(queued)
+      assert {:error, :not_cancellable} = Activity.cancel_job(editor, queued.id)
+
+      later = identify!("scheduled")
+      assert {:error, :unauthorized} = Activity.run_now(viewer, later.id)
+      assert :ok = Activity.run_now(editor, later.id)
+      assert %{state: "available"} = Repo.reload!(later)
+
+      failed_job!(root)
+      failed_job!(root)
+      assert {:ok, 2} = Activity.retry_all(editor, %{"state" => "failed"})
+      assert {:ok, %{total: 0}} = Activity.jobs(viewer, %{"state" => "failed"})
+    end
+
+    test "Cancel all stops a kind of work's unfinished jobs" do
+      identify!()
+      identify!("scheduled")
+      done = identify!("completed")
+
+      assert {:ok, 2} = Activity.cancel_kind(scope_fixture(:editor), "acoustid-identify")
+      assert {:ok, %{total: 2}} = Activity.jobs(scope_fixture(:viewer), %{"state" => "cancelled"})
+      assert %{state: "completed"} = Repo.reload!(done)
+    end
   end
 end

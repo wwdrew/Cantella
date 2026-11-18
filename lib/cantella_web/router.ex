@@ -83,6 +83,7 @@ defmodule CantellaWeb.Router do
       live "/conversions/copies", Catalogue.CopiesLive
       live "/conversions/:id", Catalogue.ConversionLive
       live "/tags/history", Tagging.TagHistoryLive
+      live "/activity", ActivityJobsLive
       live "/tags/changes/:id", Tagging.TagChangeLive
       live "/search", Catalogue.SearchLive
     end

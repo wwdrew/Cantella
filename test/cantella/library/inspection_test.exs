@@ -38,7 +38,7 @@ defmodule Cantella.Library.InspectionTest do
 
     {:ok, _scan} = Library.start_scan(admin, root)
     Oban.drain_queue(queue: :scans)
-    assert_enqueued(worker: InspectWorker, meta: %{label: "Read file details · #{root.name}"})
+    assert_enqueued(worker: InspectWorker, meta: %{label: "Reading file details · #{root.name}"})
 
     assert %{success: 1} = Oban.drain_queue(queue: :inspect)
 
@@ -161,7 +161,7 @@ defmodule Cantella.Library.InspectionTest do
 
     assert_enqueued(
       worker: Cantella.Catalogue.CatalogueWorker,
-      meta: %{label: "Update catalogue · #{root.name}"}
+      meta: %{label: "Updating the catalogue · #{root.name}"}
     )
 
     assert %{success: 1} = Oban.drain_queue(queue: :catalogue)
