@@ -7,7 +7,10 @@ defmodule Cantella.Acquisition.Client do
 
   alias Cantella.Acquisition.DownloadClient
 
-  @typedoc "One download as the client reports it."
+  @typedoc """
+  One download as the client reports it. `seeding_done`, from torrent
+  clients only: stopped by the client because its seeding goal is reached.
+  """
   @type item :: %{
           ref: String.t(),
           status: :queued | :downloading | :paused | :completed | :failed,
@@ -17,7 +20,8 @@ defmodule Cantella.Acquisition.Client do
           eta_seconds: integer | nil,
           client_status: String.t(),
           path: String.t() | nil,
-          error: String.t() | nil
+          error: String.t() | nil,
+          seeding_done: boolean
         }
 
   @doc """
@@ -43,6 +47,7 @@ defmodule Cantella.Acquisition.Client do
 
   @doc "The module for a kind of client."
   def module("qbittorrent"), do: Cantella.Acquisition.Clients.QBittorrent
+  def module("transmission"), do: Cantella.Acquisition.Clients.Transmission
   def module("sabnzbd"), do: Cantella.Acquisition.Clients.Sabnzbd
   def module("slskd"), do: Cantella.Acquisition.Clients.Slskd
 end

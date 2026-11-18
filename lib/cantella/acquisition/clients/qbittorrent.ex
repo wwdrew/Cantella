@@ -125,7 +125,8 @@ defmodule Cantella.Acquisition.Clients.QBittorrent do
       eta_seconds: if(is_integer(eta) and eta < 8_640_000, do: eta),
       client_status: state,
       path: t["content_path"] || t["save_path"],
-      error: if(status == :failed, do: state_error(state))
+      error: if(status == :failed, do: state_error(state)),
+      seeding_done: state in ~w(pausedUP stoppedUP)
     }
   end
 
