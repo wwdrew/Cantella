@@ -218,6 +218,7 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :artist, :any, required: true
   attr :can_edit, :boolean, default: false
   attr :can_search, :boolean, default: false, doc: "offer Manual search on what's missing (#119)"
+  attr :wanted, :map, default: %{}, doc: "Wanted entries by `{type, id, edition_id}` (#121)"
 
   @doc "A linked Artist's Discography: owned items with your covers, missing ones dimmed."
   def discography(assigns) do
@@ -338,21 +339,33 @@ defmodule CantellaWeb.DiscogsComponents do
                   {if entry.not_interested, do: "Undo", else: "Not interested"}
                 </button>
               </p>
-              <.link
-                :if={@can_search}
-                id={"search-#{entry.item.item_type}-#{entry.item.discogs_id}"}
-                navigate={search_path(@artist, entry.item)}
-                class="btn btn-xs btn-ghost mt-1"
-              >
-                <.icon name="hero-magnifying-glass" class="size-3" /> Manual search
-              </.link>
+              <div :if={@can_search} class="mt-1 flex flex-wrap gap-1">
+                <.want_button
+                  id={"want-#{entry.item.item_type}-#{entry.item.discogs_id}"}
+                  item={entry.item}
+                  wanted={@wanted[{entry.item.item_type, entry.item.discogs_id, nil}]}
+                />
+                <.link
+                  id={"search-#{entry.item.item_type}-#{entry.item.discogs_id}"}
+                  navigate={search_path(@artist, entry.item)}
+                  class="btn btn-xs btn-ghost"
+                >
+                  <.icon name="hero-magnifying-glass" class="size-3" /> Manual search
+                </.link>
+              </div>
               <.your_discogs entry={entry} />
               <.album_completionist
                 :if={entry.item.item_type in ["master", "release-group"]}
                 entry={entry}
               />
             </div>
-            <.editions :if={entry.tracked} entry={entry} artist={@artist} can_search={@can_search} />
+            <.editions
+              :if={entry.tracked}
+              entry={entry}
+              artist={@artist}
+              can_search={@can_search}
+              wanted={@wanted}
+            />
           <% end %>
         </.cover_grid>
       </section>
@@ -475,6 +488,7 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :entry, :map, required: true
   attr :artist, :any, required: true
   attr :can_search, :boolean, default: false
+  attr :wanted, :map, default: %{}
 
   # A tracked Master's versions: owned only through an exact link, the
   # rest missing.
@@ -546,11 +560,20 @@ defmodule CantellaWeb.DiscogsComponents do
               yours
             </.link>
             <span :if={row.not_interested and row.owned == []}>· Not interested</span>
+            <.want_button
+              :if={@can_search and row.owned == []}
+              id={"want-version-#{row.dom}"}
+              item={@entry.item}
+              edition={row.skip}
+              edition_title={version_line(row.version)}
+              wanted={@wanted[{@entry.item.item_type, @entry.item.discogs_id, elem(row.skip, 1)}]}
+              class="ml-auto"
+            />
             <.link
               :if={@can_search and row.owned == []}
               id={"search-version-#{row.dom}"}
               navigate={search_path(@artist, @entry.item, row.skip, version_line(row.version))}
-              class="link ml-auto"
+              class="link"
             >
               Manual search
             </.link>
@@ -568,6 +591,46 @@ defmodule CantellaWeb.DiscogsComponents do
         </ul>
       </details>
     </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :item, :map, required: true
+  attr :wanted, :any, default: nil
+  attr :edition, :any, default: nil
+  attr :edition_title, :string, default: nil
+  attr :class, :string, default: nil
+
+  # Wanting a Discography entry or one edition (#121), or no longer.
+  defp want_button(assigns) do
+    ~H"""
+    <button
+      :if={@wanted}
+      id={@id}
+      phx-click="acq-unwant"
+      phx-value-wanted={@wanted.id}
+      data-wanted
+      class={["btn btn-xs btn-soft btn-primary", @class]}
+      title={@wanted.last_result || "Searching"}
+    >
+      <.icon name="hero-star-solid" class="size-3" /> Wanted
+    </button>
+    <button
+      :if={!@wanted}
+      id={@id}
+      phx-click="acq-want"
+      phx-value-type={@item.item_type}
+      phx-value-id={@item.discogs_id}
+      phx-value-title={@item.title}
+      phx-value-year={@item.year}
+      phx-value-edition_type={@edition && elem(@edition, 0)}
+      phx-value-edition_id={@edition && elem(@edition, 1)}
+      phx-value-edition_title={@edition_title}
+      class={["btn btn-xs btn-ghost", @class]}
+      title="Download it: Cantella searches now and keeps looking"
+    >
+      <.icon name="hero-star" class="size-3" /> Want
+    </button>
     """
   end
 

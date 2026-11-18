@@ -200,6 +200,15 @@ defmodule CantellaWeb.Layouts do
         <.nav_section title="Management">
           <.nav_item
             :if={can?(@current_scope, :view_library)}
+            id="nav-wanted"
+            icon="hero-star"
+            navigate={~p"/wanted"}
+            active={@view == CantellaWeb.WantedLive}
+          >
+            Wanted
+          </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
             id="nav-downloads"
             icon="hero-arrow-down-tray"
             navigate={~p"/downloads"}
@@ -288,6 +297,15 @@ defmodule CantellaWeb.Layouts do
             active={@view == CantellaWeb.Settings.AcquisitionLive}
           >
             Acquisition
+          </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :manage_settings)}
+            id="nav-download-rules"
+            icon="hero-adjustments-horizontal"
+            navigate={~p"/settings/download-rules"}
+            active={@view == CantellaWeb.Settings.DownloadRulesLive}
+          >
+            Download Rules
           </.nav_item>
           <.nav_item
             :if={can?(@current_scope, :manage_storage_roots)}

@@ -138,4 +138,58 @@ defmodule CantellaWeb.DiscographyLiveTest do
              |> elem(2) =~ "every music indexer"
     end
   end
+
+  describe "Wanted (#121)" do
+    setup :log_in_editor
+
+    setup do
+      Cantella.AcquisitionFixtures.stub_acquisition()
+
+      Cantella.AcquisitionFixtures.connect_prowlarr(
+        Cantella.AccountsFixtures.scope_fixture(:admin)
+      )
+
+      Cantella.AcquisitionFixtures.qbittorrent_fixture()
+      :ok
+    end
+
+    test "Want an album, see it on the Wanted page, and unwant it", %{
+      conn: conn,
+      shining: shining,
+      user: user
+    } do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
+
+      page |> element("#want-master-500") |> render_click()
+      assert has_element?(page, "#want-master-500[data-wanted]", "Wanted")
+
+      wanted = Repo.one!(Cantella.Acquisition.Wanted)
+      assert {wanted.title, wanted.item_id, wanted.added_by_id} == {"One One One", "500", user.id}
+
+      {:ok, wanted_page, _html} = live(conn, ~p"/wanted")
+      assert has_element?(wanted_page, "#wanted-#{wanted.id}", "One One One")
+      assert has_element?(wanted_page, "#wanted-#{wanted.id} .wanted-result", "Not searched yet")
+
+      wanted_page |> element("#wanted-#{wanted.id} button", "Unwant") |> render_click()
+      assert has_element?(wanted_page, "#wanted-empty")
+    end
+
+    test "every missing album of the kinds counted is Wanted for an artist", %{
+      conn: conn,
+      shining: shining
+    } do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
+
+      page
+      |> form("#artist-acquisition")
+      |> render_change(%{"acquisition" => %{"wanted_mode" => "all"}})
+
+      titles = Repo.all(Cantella.Acquisition.Wanted) |> Enum.map(& &1.title) |> Enum.sort()
+      assert "One One One" in titles
+      # Albums and EPs only: not the live album, and not what's owned.
+      refute "Live Blackjazz" in titles
+      refute "Blackjazz" in titles
+      assert has_element?(page, "#want-master-500[data-wanted]")
+    end
+  end
 end

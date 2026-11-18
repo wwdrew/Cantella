@@ -112,6 +112,7 @@ defmodule Cantella.MusicBrainz.Discographies do
         store(discography, groups)
         discography |> Ecto.Changeset.change(refreshed_at: DateTime.utc_now()) |> Repo.update!()
         Cantella.Discogs.Completionist.queue_needed()
+        Cantella.Acquisition.Wanting.queue_apply(artist_id)
         MusicBrainz.broadcast()
         Discogs.broadcast()
       end
