@@ -3,7 +3,7 @@ defmodule Cantella.Library.StorageCheck do
   Checks what Cantella can actually do with a directory.
 
   Writability is tested by creating and deleting a probe file, because mode
-  bits lie on network mounts (e.g. NFS with root_squash).
+  bits lie on network shares (e.g. NFS with root_squash).
   """
 
   @type t :: %{status: :ok | :read_only | :unavailable, reason: String.t() | nil}
