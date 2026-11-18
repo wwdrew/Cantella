@@ -54,6 +54,17 @@ defmodule Cantella.AcquisitionFixtures do
     })
   end
 
+  @doc "A saved Deluge (its Web UI), its downloads at /downloads mapped to `local`."
+  def deluge_fixture(local \\ nil) do
+    Repo.insert!(%DownloadClient{
+      kind: "deluge",
+      name: "Deluge",
+      url: "http://deluge:8112",
+      password: "deluge",
+      path_mappings: mappings(local)
+    })
+  end
+
   def sabnzbd_fixture(local \\ nil) do
     Repo.insert!(%DownloadClient{
       kind: "sabnzbd",
@@ -297,6 +308,10 @@ defmodule Cantella.AcquisitionFixtures do
 
   def answer(%{host: "transmission"} = conn), do: transmission(conn, [])
 
+  ## Deluge
+
+  def answer(%{host: "deluge"} = conn), do: deluge(conn, %{})
+
   ## SABnzbd
 
   def answer(%{host: "sab", query_params: %{"apikey" => "sab-key"} = params} = conn),
@@ -343,6 +358,54 @@ defmodule Cantella.AcquisitionFixtures do
         })
     end
   end
+
+  @doc """
+  Deluge's Web UI JSON API, with `torrents` (by hash) and these options:
+  `plugins`, `labels`, `connected`. Each call is sent to the test
+  process as `{:deluge, method, params}`.
+  """
+  def deluge(conn, torrents, options \\ []) do
+    {:ok, body, conn} = read_body(conn)
+    %{"method" => method, "params" => params, "id" => id} = Jason.decode!(body)
+    if test = Process.get(:deluge_test), do: send(test, {:deluge, method, params})
+
+    reply = fn result ->
+      Req.Test.json(conn, %{"result" => result, "error" => nil, "id" => id})
+    end
+
+    cond do
+      method == "auth.login" and params == ["deluge"] ->
+        conn
+        |> put_resp_header("set-cookie", "_session_id=deluge-session; Path=/json")
+        |> Req.Test.json(%{"result" => true, "error" => nil, "id" => id})
+
+      method == "auth.login" ->
+        reply.(false)
+
+      get_req_header(conn, "cookie") != ["_session_id=deluge-session"] ->
+        Req.Test.json(conn, %{
+          "result" => nil,
+          "error" => %{"message" => "Not authenticated", "code" => 1},
+          "id" => id
+        })
+
+      true ->
+        reply.(deluge_rpc(method, params, torrents, options))
+    end
+  end
+
+  defp deluge_rpc("web.connected", _, _, options), do: Keyword.get(options, :connected, true)
+  defp deluge_rpc("web.get_hosts", _, _, _), do: [["host-1", "127.0.0.1", 58846, "localclient"]]
+  defp deluge_rpc("web.connect", _, _, _), do: []
+  defp deluge_rpc("daemon.info", _, _, _), do: "2.1.1"
+  defp deluge_rpc("core.get_config", _, _, _), do: %{"download_location" => "/downloads"}
+
+  defp deluge_rpc("core.get_enabled_plugins", _, _, options),
+    do: Keyword.get(options, :plugins, ["Label"])
+
+  defp deluge_rpc("label.get_labels", _, _, options), do: Keyword.get(options, :labels, [])
+  defp deluge_rpc("core.get_torrents_status", _, torrents, _), do: torrents
+  defp deluge_rpc(_method, _params, _torrents, _options), do: nil
 
   defp rpc("session-get", _arguments, _torrents),
     do: %{"version" => "4.0.6 (38c164933e)", "download-dir" => "/downloads"}

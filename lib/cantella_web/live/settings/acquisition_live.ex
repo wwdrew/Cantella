@@ -111,7 +111,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   end
 
   def handle_event("client-new", %{"kind" => kind}, socket)
-      when kind in ["qbittorrent", "transmission", "sabnzbd", "slskd"] do
+      when kind in ["qbittorrent", "transmission", "deluge", "sabnzbd", "slskd"] do
     client = %DownloadClient{
       kind: kind,
       name: DownloadClient.kind_name(kind),
@@ -119,6 +119,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         case kind do
           "qbittorrent" -> "http://localhost:8080"
           "transmission" -> "http://localhost:9091"
+          "deluge" -> "http://localhost:8112"
           "sabnzbd" -> "http://localhost:8085"
           "slskd" -> "http://localhost:5030"
         end
@@ -530,8 +531,13 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
       <div class="grid gap-x-4 sm:grid-cols-2">
         <.input field={@form[:name]} label="Name" />
         <.input field={@form[:url]} label="Address" placeholder="http://qbittorrent:8080" />
-        <%= if @client.kind in ["qbittorrent", "transmission"] do %>
-          <.input field={@form[:username]} label="Username" autocomplete="off" />
+        <%= if @client.kind in ["qbittorrent", "transmission", "deluge"] do %>
+          <.input
+            :if={@client.kind != "deluge"}
+            field={@form[:username]}
+            label="Username"
+            autocomplete="off"
+          />
           <.input
             field={@form[:password]}
             type="password"
@@ -558,6 +564,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
             case @client.kind do
               "slskd" -> "Folder inside slskd's downloads"
               "transmission" -> "Folder inside Transmission's downloads"
+              "deluge" -> "Label"
               _ -> "Category"
             end
           }
