@@ -11,7 +11,7 @@ defmodule Cantella.Acquisition.Import do
        of the files by its sound, lengths are within a few seconds, and
        it's what was wanted.
     2. **Place.** A sure match (or an Editor's choice) is copied
-       (torrents, which keep seeding) or moved (Usenet) into the Import
+       (torrents, which keep seeding) or moved (Usenet, Soulseek) into the Import
        Storage Root at the paths its Naming Pattern gives, with the
        folder's logs, cue sheets and images, and the root is scanned.
     3. **Tag.** Once Cantella has read the files (so each has its
@@ -501,7 +501,7 @@ defmodule Cantella.Acquisition.Import do
           storage_root_id: root.id
         )
 
-      if download.protocol == "usenet", do: clear(download)
+      if download.protocol != "torrent", do: clear(download)
       Library.queue_scan(root)
       Acquisition.broadcast()
       download
@@ -660,7 +660,8 @@ defmodule Cantella.Acquisition.Import do
     end
   end
 
-  # Torrents are copied, so they keep seeding; Usenet downloads are moved.
+  # Torrents are copied, so they keep seeding; Usenet and Soulseek
+  # downloads, with nothing to seed, are moved.
   # Written under a hidden name first, so a Scan never reads half a file.
   defp transfer!(download, source, dest) do
     File.mkdir_p!(Path.dirname(dest))
@@ -668,11 +669,11 @@ defmodule Cantella.Acquisition.Import do
     partial =
       Path.join(Path.dirname(dest), ".cantella-import-#{download.id}-#{Path.basename(dest)}")
 
-    if download.protocol == "usenet" and File.rename(source, partial) == :ok do
+    if download.protocol != "torrent" and File.rename(source, partial) == :ok do
       :ok
     else
       File.cp!(source, partial)
-      if download.protocol == "usenet", do: File.rm(source)
+      if download.protocol != "torrent", do: File.rm(source)
     end
 
     File.rename!(partial, dest)
@@ -936,8 +937,8 @@ defmodule Cantella.Acquisition.Import do
 
   @doc """
   Takes a finished-with Download out of its client, when that's switched
-  on: a Usenet job as soon as it's moved in, a torrent once its client
-  has stopped it after reaching its seeding goal.
+  on: a Usenet job or Soulseek transfer as soon as it's moved in, a
+  torrent once its client has stopped it after reaching its seeding goal.
   """
   def clear(%Download{cleared_at: nil} = download) do
     download = Repo.preload(download, :download_client)

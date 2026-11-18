@@ -115,14 +115,26 @@ defmodule Cantella.Acquisition.Wanting do
 
         true ->
           %{results: results} =
-            Acquisition.search_indexers(%{artist: wanted.artist.name, album: wanted.title})
+            Acquisition.search_indexers(%{artist: wanted.artist.name, album: wanted.title},
+              automatic: true
+            )
 
           grab_best(wanted, results)
       end
 
     if outcome do
+      now = DateTime.utc_now()
+
       wanted
-      |> Ecto.Changeset.change(searched_at: DateTime.utc_now(), last_result: outcome)
+      |> Ecto.Changeset.change(
+        searched_at: now,
+        last_result: outcome,
+        soulseek_searched_at:
+          if(Acquisition.soulseek_automatic?() and Cantella.Acquisition.Soulseek.client(),
+            do: now,
+            else: wanted.soulseek_searched_at
+          )
+      )
       |> Repo.update!()
 
       Acquisition.broadcast()
@@ -140,7 +152,14 @@ defmodule Cantella.Acquisition.Wanting do
   end
 
   defp grab_best(wanted, results) do
-    judged = Rules.judge(results, Rules.profiles(wanted.artist_id), wanted.edition_title)
+    # A Soulseek folder is grabbed by itself only if it's the tracklist.
+    tracklists =
+      if Enum.any?(results, & &1.soulseek),
+        do: Cantella.Acquisition.Tracklists.for_target(Wanted.target(wanted)),
+        else: nil
+
+    judged =
+      Rules.judge(results, Rules.profiles(wanted.artist_id), wanted.edition_title, tracklists)
 
     case Enum.find(judged, & &1.ok) do
       nil when results == [] ->
@@ -179,6 +198,61 @@ defmodule Cantella.Acquisition.Wanting do
       nil ->
         {:error, "Whoever wanted it is no longer a User"}
     end
+  end
+
+  ## Soulseek, which has no feed
+
+  @doc """
+  Searches Soulseek again for each Wanted entry that's due (#131,
+  decision 5): daily for its first week Wanted, every 3 days to a month,
+  then weekly. Searches queue one at a time behind `Soulseek.Lock`.
+  """
+  def soulseek_sweep do
+    if Acquisition.soulseek_automatic?() and Cantella.Acquisition.Soulseek.client() do
+      now = DateTime.utc_now()
+
+      Repo.all(from(w in Wanted, where: is_nil(w.fulfilled_at), preload: [:artist, :added_by]))
+      |> Enum.filter(&soulseek_due?(&1, now))
+      |> Enum.reject(&busy?/1)
+      |> Enum.each(&search_soulseek(&1, now))
+    end
+
+    :ok
+  end
+
+  @doc false
+  def soulseek_due?(%Wanted{soulseek_searched_at: nil}, _now), do: true
+
+  def soulseek_due?(%Wanted{soulseek_searched_at: last, inserted_at: wanted_at}, now) do
+    days_wanted = DateTime.diff(now, wanted_at, :day)
+
+    every =
+      cond do
+        days_wanted < 7 -> 1
+        days_wanted < 30 -> 3
+        true -> 7
+      end
+
+    DateTime.diff(now, last, :second) >= every * 86_400 - 3600
+  end
+
+  defp search_soulseek(wanted, now) do
+    %{results: results} =
+      Acquisition.search_indexers(%{artist: wanted.artist.name, album: wanted.title},
+        only: :soulseek
+      )
+
+    outcome = grab_best(wanted, results)
+
+    wanted
+    |> Ecto.Changeset.change(
+      soulseek_searched_at: now,
+      searched_at: now,
+      last_result: outcome <> " on Soulseek"
+    )
+    |> Repo.update!()
+
+    Acquisition.broadcast()
   end
 
   ## Feeds

@@ -136,6 +136,7 @@ defmodule Cantella.Acquisition.Wanted do
     # What the last search came to, in words.
     field :last_result, :string
     field :fulfilled_at, :utc_datetime_usec
+    field :soulseek_searched_at, :utc_datetime_usec
     timestamps(type: :utc_datetime_usec)
   end
 

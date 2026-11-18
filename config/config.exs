@@ -53,7 +53,9 @@ config :cantella, Oban,
        # Prowlarr's indexers read again, and every Download Client checked.
        {"41 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "check"}},
        # New uploads on the indexers' feeds, for anything Wanted (RSS Sync).
-       {"*/15 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "rss_sync"}}
+       {"*/15 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "rss_sync"}},
+       # Soulseek has no feed: Wanted searched on it again, with back-off.
+       {"23 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "soulseek_sweep"}}
      ]}
   ]
 
