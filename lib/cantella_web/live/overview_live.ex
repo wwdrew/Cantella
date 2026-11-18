@@ -71,6 +71,7 @@ defmodule CantellaWeb.OverviewLive do
             else: []
           ),
         downloads: if(Cantella.Acquisition.configured?(), do: Cantella.Acquisition.counts()),
+        waiting_downloads: Cantella.Acquisition.waiting(),
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -81,6 +82,7 @@ defmodule CantellaWeb.OverviewLive do
       assign(socket,
         overview: nil,
         downloads: nil,
+        waiting_downloads: [],
         latest_scans: [],
         scan_problems: 0,
         grouping: [],
@@ -280,6 +282,15 @@ defmodule CantellaWeb.OverviewLive do
               navigate={~p"/releases/rips"}
             />
             <.attention
+              :if={@waiting_downloads != []}
+              id="attention-downloads"
+              icon="hero-arrow-down-tray"
+              count={length(@waiting_downloads)}
+              title="Downloads waiting for you"
+              detail={"Not a sure match, so not imported: #{Enum.join(Enum.take(@waiting_downloads, 3), ", ")}."}
+              navigate={~p"/downloads"}
+            />
+            <.attention
               :if={@replaygain.missing != []}
               id="attention-replaygain-missing"
               icon="hero-speaker-wave"
@@ -442,7 +453,9 @@ defmodule CantellaWeb.OverviewLive do
               :for={
                 {key, label, statuses} <- [
                   {"downloading", "Downloading", [:queued, :downloading, :paused]},
-                  {"waiting", "Finished, waiting to be imported", [:completed]},
+                  {"importing", "Being imported", [:completed, :checking, :importing]},
+                  {"waiting", "Waiting for you", [:waiting]},
+                  {"imported", "Imported", [:imported]},
                   {"failed", "Failed", [:failed]}
                 ]
               }
@@ -660,7 +673,7 @@ defmodule CantellaWeb.OverviewLive do
       if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies +
       assigns.rips.count + assigns.rips.mismatches +
       assigns.rips.disagreements + length(assigns.replaygain.missing) +
-      length(assigns.replaygain.outdated)
+      length(assigns.replaygain.outdated) + length(assigns.waiting_downloads)
   end
 
   defp suggestions_detail(%{values: values, grouping: grouping}) do

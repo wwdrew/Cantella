@@ -73,6 +73,14 @@ defmodule Cantella.Acquisition.Clients.Sabnzbd do
     end
   end
 
+  @impl true
+  def remove(client, nzo_id) do
+    case api(client, mode: "history", name: "delete", value: nzo_id, del_files: 1) do
+      {:ok, _} -> :ok
+      error -> error
+    end
+  end
+
   defp queued(slot) do
     mb = number(slot["mb"])
     left = number(slot["mbleft"])

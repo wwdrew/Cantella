@@ -82,6 +82,23 @@ defmodule Cantella.Acquisition.Clients.QBittorrent do
     end
   end
 
+  @impl true
+  def remove(client, hash) do
+    with {:ok, cookie} <- login(client),
+         {:ok, %Req.Response{status: 200}} <-
+           request(client, cookie,
+             method: :post,
+             url: "/api/v2/torrents/delete",
+             form: [hashes: hash, deleteFiles: true]
+           ) do
+      :ok
+    else
+      {:ok, response} -> {:error, "qBittorrent #{HTTP.reason(response)}"}
+      {:error, %{} = exception} -> {:error, "qBittorrent #{HTTP.reason(exception)}"}
+      error -> error
+    end
+  end
+
   # https://github.com/qbittorrent/qBittorrent/wiki/WebUI-API-(qBittorrent-4.1)#get-torrent-list
   defp item(t) do
     state = t["state"]

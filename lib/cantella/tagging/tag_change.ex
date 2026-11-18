@@ -28,7 +28,8 @@ defmodule Cantella.Tagging.TagChange do
         :outside_edit,
         :artwork,
         :copy_update,
-        :replaygain
+        :replaygain,
+        :import
       ]
 
     # e.g. "Blackjazz: album artist, genre"

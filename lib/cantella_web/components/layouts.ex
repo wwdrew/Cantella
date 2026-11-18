@@ -203,7 +203,13 @@ defmodule CantellaWeb.Layouts do
             id="nav-downloads"
             icon="hero-arrow-down-tray"
             navigate={~p"/downloads"}
-            active={@view in [CantellaWeb.Downloads.DownloadsLive, CantellaWeb.Downloads.SearchLive]}
+            active={
+              @view in [
+                CantellaWeb.Downloads.DownloadsLive,
+                CantellaWeb.Downloads.SearchLive,
+                CantellaWeb.Downloads.DownloadLive
+              ]
+            }
           >
             Downloads
           </.nav_item>

@@ -1,9 +1,11 @@
 defmodule CantellaWeb.Downloads.DownloadsLive do
   @moduledoc """
-  Downloads → Queue (#119): what's being downloaded for Cantella, with
-  its progress and time left as the Download Client reports them, asked
-  again every few seconds while the page is open. History and the
-  Blocklist come with #120 and #123.
+  Downloads (#119, #120). The Queue: what's being downloaded for
+  Cantella, with its progress and time left as the Download Client
+  reports them (asked again every few seconds while the page is open),
+  and finished Downloads being imported or waiting for an Editor.
+  History: what was imported, ignored, failed or removed. The Blocklist
+  comes with #123.
   """
   use CantellaWeb, :live_view
 
@@ -23,9 +25,18 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
     end
 
     {:ok,
-     socket
-     |> assign(page_title: "Downloads", configured: Acquisition.configured?())
-     |> load()}
+     assign(socket, page_title: "Downloads", configured: Acquisition.configured?(), tab: :queue)}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    tab = if params["tab"] == "history", do: :history, else: :queue
+    {:noreply, socket |> assign(:tab, tab) |> load()}
+  end
+
+  defp load(%{assigns: %{tab: :history}} = socket) do
+    {:ok, history} = Acquisition.history(socket.assigns.current_scope)
+    assign(socket, :queue, history)
   end
 
   defp load(socket) do
@@ -61,7 +72,15 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
       </.header>
 
       <div role="tablist" class="tabs tabs-border mb-4">
-        <span role="tab" class="tab tab-active">Queue</span>
+        <.link
+          :for={{tab, label} <- [queue: "Queue", history: "History"]}
+          id={"tab-#{tab}"}
+          role="tab"
+          patch={if tab == :queue, do: ~p"/downloads", else: ~p"/downloads?tab=history"}
+          class={["tab", @tab == tab && "tab-active"]}
+        >
+          {label}
+        </.link>
       </div>
 
       <p :if={!@configured} id="downloads-not-configured" class="mb-4 text-sm text-base-content/70">
@@ -78,8 +97,15 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
         </span>.
       </p>
 
-      <p :if={@queue == []} id="queue-empty" class="text-sm text-base-content/60">
+      <p :if={@queue == [] and @tab == :queue} id="queue-empty" class="text-sm text-base-content/60">
         Nothing in the queue. Search for an album from its artist's Discography.
+      </p>
+      <p
+        :if={@queue == [] and @tab == :history}
+        id="history-empty"
+        class="text-sm text-base-content/60"
+      >
+        Nothing finished with yet.
       </p>
 
       <ul
@@ -94,7 +120,12 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
           class="space-y-1 px-4 py-3"
         >
           <div class="flex flex-wrap items-baseline gap-x-2">
-            <span class="font-medium break-words">{download.title}</span>
+            <.link
+              navigate={~p"/downloads/#{download.id}"}
+              class="font-medium break-words hover:underline"
+            >
+              {download.title}
+            </.link>
             <span :if={download.artist} class="text-sm text-base-content/70">
               for
               <.link navigate={~p"/artists/#{download.artist.id}"} class="hover:underline">
@@ -130,6 +161,18 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
             </span>
           </div>
           <p :if={download.error} class="text-xs text-error">{download.error}</p>
+          <p :if={download.status == :waiting} class="text-xs">
+            <.link navigate={~p"/downloads/#{download.id}"} class="link text-warning">
+              {List.first(download.problems)} Choose what to do →
+            </.link>
+          </p>
+          <p :if={download.status == :imported and download.release} class="text-xs">
+            Imported into
+            <.link navigate={~p"/releases/#{download.release.id}"} class="link">
+              {download.release.title}
+            </.link>
+            <span :if={download.storage_root}>in {download.storage_root.name}</span>
+          </p>
           <p
             :if={download.status == :completed && download.local_path}
             class="font-mono text-xs text-base-content/60"
@@ -142,16 +185,24 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
     """
   end
 
-  defp status_text(%{status: :queued}), do: "Queued"
-  defp status_text(%{status: :downloading, client_status: "stalledDL"}), do: "Stalled"
-  defp status_text(%{status: :downloading, progress: p}) when p >= 0.99, do: "Finishing"
-  defp status_text(%{status: :downloading}), do: "Downloading"
-  defp status_text(%{status: :paused}), do: "Paused"
-  defp status_text(%{status: :completed}), do: "Finished, waiting to be imported"
-  defp status_text(%{status: :failed}), do: "Failed"
+  @doc "A Download's status in words."
+  def status_text(%{status: :queued}), do: "Queued"
+  def status_text(%{status: :downloading, client_status: "stalledDL"}), do: "Stalled"
+  def status_text(%{status: :downloading, progress: p}) when p >= 0.99, do: "Finishing"
+  def status_text(%{status: :downloading}), do: "Downloading"
+  def status_text(%{status: :paused}), do: "Paused"
+  def status_text(%{status: :completed}), do: "Finished, about to be imported"
+  def status_text(%{status: :checking}), do: "Checking its files"
+  def status_text(%{status: :waiting}), do: "Waiting for you"
+  def status_text(%{status: :importing}), do: "Importing"
+  def status_text(%{status: :imported}), do: "Imported"
+  def status_text(%{status: :ignored}), do: "Ignored"
+  def status_text(%{status: :failed}), do: "Failed"
+  def status_text(%{status: :removed}), do: "Removed"
 
   defp status_class(:failed), do: "text-error"
-  defp status_class(:completed), do: "text-success"
+  defp status_class(:waiting), do: "text-warning"
+  defp status_class(:imported), do: "text-success"
   defp status_class(_), do: nil
 
   defp eta(seconds) when seconds < 60, do: "#{seconds} s"
