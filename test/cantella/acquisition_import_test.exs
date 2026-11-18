@@ -363,10 +363,29 @@ defmodule Cantella.AcquisitionImportTest do
     )
     |> Repo.update!()
 
-    {:ok, checked} = Import.recheck(editor, Repo.reload!(download))
-    assert checked.local_path == folder
+    {:ok, checking} = Import.recheck(editor, Repo.reload!(download))
+    assert checking.status == :checking
     run_import()
-    assert Repo.reload!(download).status == :imported
+    download = Repo.reload!(download)
+    assert {download.status, download.local_path} == {:imported, folder}
+  end
+
+  test "a check that crashes waits with what went wrong, never stuck Checking", %{
+    download: download,
+    folder: folder
+  } do
+    locked = Path.join(folder, "Scans")
+    File.mkdir_p!(locked)
+    File.chmod!(locked, 0o000)
+    on_exit(fn -> File.chmod(locked, 0o755) end)
+
+    finish_downloading()
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :waiting
+    assert [problem] = download.problems
+    assert problem =~ "Checking stopped: could not list directory"
   end
 
   test "a Usenet download is moved in, and cleared from SABnzbd's history", %{

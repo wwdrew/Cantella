@@ -123,19 +123,25 @@ defmodule Cantella.Acquisition.Import do
     download = set(download, status: :checking, problems: [], local_path: local_path(download))
     Acquisition.broadcast()
 
-    case read(download) do
-      {:error, problem} ->
-        wait(download, [problem], [], nil)
+    try do
+      case read(download) do
+        {:error, problem} ->
+          wait(download, [problem], [], nil)
 
-      {:ok, files} ->
-        {match, problems} = match(download, files, opts[:release])
-        problems = problems ++ fake_lossless(files)
+        {:ok, files} ->
+          {match, problems} = match(download, files, opts[:release])
+          problems = problems ++ fake_lossless(files)
 
-        if problems == [] and match do
-          download |> set(files: stored(files), match: match) |> place(:match)
-        else
-          wait(download, problems, files, match)
-        end
+          if problems == [] and match do
+            download |> set(files: stored(files), match: match) |> place(:match)
+          else
+            wait(download, problems, files, match)
+          end
+      end
+    rescue
+      # Never left Checking: what went wrong waits for an Editor.
+      exception ->
+        wait(download, ["Checking stopped: #{Exception.message(exception)}"], [], nil)
     end
   end
 
@@ -1006,13 +1012,22 @@ defmodule Cantella.Acquisition.Import do
     end
   end
 
-  @doc "Checks a waiting Download again, against a MusicBrainz release when one's given."
+  @doc """
+  Checks a waiting Download again, against a MusicBrainz release when
+  one's given, as a job. One stuck Checking can be checked again too.
+  """
   def recheck(%Scope{} = scope, %Download{status: status} = download, release \\ nil)
-      when status in [:waiting, :completed] do
+      when status in [:waiting, :completed, :checking] do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       case release && mbid(release) do
-        :error -> {:error, "Give a MusicBrainz release's address or ID."}
-        id -> {:ok, download |> set(decided_by_id: scope.user.id) |> check(release: id)}
+        :error ->
+          {:error, "Give a MusicBrainz release's address or ID."}
+
+        id ->
+          download = set(download, decided_by_id: scope.user.id, status: :checking, problems: [])
+          {:ok, _job} = Acquisition.queue_import(download, id)
+          Acquisition.broadcast()
+          {:ok, download}
       end
     end
   end

@@ -1,5 +1,6 @@
 defmodule CantellaWeb.AcquisitionLiveTest do
   use CantellaWeb.ConnCase, async: true
+  use Oban.Testing, repo: Cantella.Repo
 
   import Phoenix.LiveViewTest
   import Cantella.AcquisitionFixtures
@@ -261,6 +262,26 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       view |> form("#import-recheck", %{release: "not an id"}) |> render_submit()
       render_async(view)
       assert render(view) =~ "Give a MusicBrainz release"
+    end
+
+    test "Check again is a job, and one stuck Checking can be checked again", %{
+      conn: conn,
+      download: download
+    } do
+      {:ok, view, _html} = live(conn, ~p"/downloads/#{download.id}")
+      view |> form("#import-recheck", %{release: ""}) |> render_submit()
+      render_async(view)
+      assert has_element?(view, "#download-status[data-status=checking]")
+      refute has_element?(view, "#manual-import")
+
+      assert_enqueued(
+        worker: Cantella.Acquisition.Worker,
+        args: %{"task" => "import", "download_id" => download.id}
+      )
+
+      view |> element("#check-again-stuck") |> render_click()
+      render_async(view)
+      assert render(view) =~ "Checking it again."
     end
 
     test "Viewers see it but can't choose", %{conn: conn, download: download} do

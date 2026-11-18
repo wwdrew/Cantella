@@ -563,8 +563,12 @@ defmodule Cantella.Acquisition do
   end
 
   @doc "Queues checking and importing a finished Download (#120)."
-  def queue_import(%Download{id: id}),
-    do: Oban.insert(Worker.new(%{"task" => "import", "download_id" => id}))
+  def queue_import(%Download{id: id}, release \\ nil) do
+    %{"task" => "import", "download_id" => id}
+    |> then(&if release, do: Map.put(&1, "release", release), else: &1)
+    |> Worker.new()
+    |> Oban.insert()
+  end
 
   @doc "After a Scan's cataloguing: moves on Imports whose files are now in the library."
   def after_cataloguing do
