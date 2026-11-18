@@ -32,7 +32,8 @@ config :cantella, Oban,
     conversion: 2,
     rip_logs: 1,
     rip_verify: 1,
-    replaygain: 1
+    replaygain: 1,
+    acquisition: 2
   ],
   plugins: [
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60},
@@ -46,7 +47,11 @@ config :cantella, Oban,
        {"27 * * * *", Cantella.RipLogs.Worker, args: %{"task" => "sweep"}},
        # Rips checked again once they're older than the audit's interval.
        {"53 3 * * *", Cantella.RipLogs.Worker, args: %{"task" => "audit"}},
-       {"7 * * * *", Cantella.ReplayGain.Worker, args: %{"task" => "sweep"}}
+       {"7 * * * *", Cantella.ReplayGain.Worker, args: %{"task" => "sweep"}},
+       # How Cantella's downloads are going, while any are under way.
+       {"* * * * *", Cantella.Acquisition.Worker, args: %{"task" => "refresh"}},
+       # Prowlarr's indexers read again, and every Download Client checked.
+       {"41 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "check"}}
      ]}
   ]
 
