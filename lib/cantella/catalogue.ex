@@ -104,6 +104,7 @@ defmodule Cantella.Catalogue do
     Cantella.MusicBrainz.after_cataloguing()
     Cantella.AcoustID.after_cataloguing()
     Cantella.ReplayGain.queue_sweep()
+    Cantella.Acquisition.after_cataloguing()
     :ok
   end
 

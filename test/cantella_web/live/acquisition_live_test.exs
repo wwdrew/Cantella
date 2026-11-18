@@ -156,4 +156,112 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       assert render(view) =~ "no Download Client for Usenet"
     end
   end
+
+  describe "Manual Import and History (#120)" do
+    setup :log_in_editor
+
+    setup %{user: user} do
+      download =
+        Repo.insert!(%Download{
+          client_ref: "bbb",
+          title: "Shining - Blackjazz (2010) [FLAC]",
+          protocol: "torrent",
+          status: :waiting,
+          grabbed_by_id: user.id,
+          local_path: "/downloads/Shining - Blackjazz",
+          problems: ["It has 2 audio files; this edition has 3 tracks."],
+          files: [
+            %{
+              "path" => "/downloads/Shining - Blackjazz/01 Fisheye.flac",
+              "duration_ms" => 1000,
+              "recording_id" => "r1"
+            },
+            %{
+              "path" => "/downloads/Shining - Blackjazz/02 Madness.flac",
+              "duration_ms" => 1000,
+              "recording_id" => nil
+            }
+          ],
+          match: %{
+            "release_id" => "11111111-2222-3333-4444-555555555555",
+            "title" => "Blackjazz",
+            "artist" => "Shining",
+            "summary" => "2010-01-18 · CD · Indie Recordings INDIE045CD · NO",
+            "values" => %{},
+            "tracks" => [
+              %{
+                "disc" => 1,
+                "number" => 1,
+                "title" => "Fisheye",
+                "length_ms" => 1000,
+                "file" => 0
+              },
+              %{
+                "disc" => 1,
+                "number" => 2,
+                "title" => "The Madness",
+                "length_ms" => 1000,
+                "file" => 1
+              },
+              %{
+                "disc" => 1,
+                "number" => 3,
+                "title" => "Exit Sun",
+                "length_ms" => 1000,
+                "file" => nil
+              }
+            ]
+          }
+        })
+
+      %{download: download}
+    end
+
+    test "a waiting Download shows its files beside the edition, and can be ignored", %{
+      conn: conn,
+      download: download
+    } do
+      {:ok, overview, _html} = live(conn, ~p"/")
+      assert has_element?(overview, "#attention-downloads", "Downloads waiting for you")
+
+      {:ok, queue, _html} = live(conn, ~p"/downloads")
+
+      assert has_element?(
+               queue,
+               "#download-#{download.id}[data-status=waiting]",
+               "Choose what to do"
+             )
+
+      {:ok, view, _html} = live(conn, ~p"/downloads/#{download.id}")
+      assert has_element?(view, "#download-problems", "this edition has 3 tracks")
+      assert has_element?(view, "#file-0", "by its sound")
+      assert has_element?(view, "#file-1", "Not by its sound")
+      assert has_element?(view, "#download-files", "Exit Sun")
+      assert has_element?(view, "#import-accept", "Import as Blackjazz")
+
+      view |> element("#import-ignore") |> render_click()
+      render_async(view)
+      assert has_element?(view, "#download-status[data-status=ignored]")
+
+      {:ok, history, _html} = live(conn, ~p"/downloads?tab=history")
+      assert has_element?(history, "#download-#{download.id}[data-status=ignored]")
+    end
+
+    test "checking again against a release needs a MusicBrainz address", %{
+      conn: conn,
+      download: download
+    } do
+      {:ok, view, _html} = live(conn, ~p"/downloads/#{download.id}")
+      view |> form("#import-recheck", %{release: "not an id"}) |> render_submit()
+      render_async(view)
+      assert render(view) =~ "Give a MusicBrainz release"
+    end
+
+    test "Viewers see it but can't choose", %{conn: conn, download: download} do
+      viewer = Cantella.AccountsFixtures.user_fixture(:viewer)
+      {:ok, view, _html} = live(log_in_user(conn, viewer), ~p"/downloads/#{download.id}")
+      assert has_element?(view, "#download-problems")
+      refute has_element?(view, "#manual-import")
+    end
+  end
 end

@@ -412,10 +412,15 @@ defmodule Cantella.Acquisition do
   def refresh do
     active = Download.active()
 
+    # Downloads still in their client: those under way, and imported
+    # torrents still seeding until it's time to take them out.
     downloads =
       Repo.all(
         from d in Download,
-          where: d.status in ^active and not is_nil(d.download_client_id),
+          where:
+            not is_nil(d.download_client_id) and
+              (d.status in ^active or
+                 (d.status == :imported and d.protocol == "torrent" and is_nil(d.cleared_at))),
           preload: :download_client
       )
 
@@ -441,6 +446,13 @@ defmodule Cantella.Acquisition do
   # one it has never listed is only given up on after a few minutes.
   @listing_grace 5 * 60
 
+  defp update_download(%Download{status: :imported} = download, _client, item) do
+    # Stopped by the client once its seeding goal is reached, or gone.
+    if is_nil(item) or item.client_status in ~w(pausedUP stoppedUP),
+      do: Cantella.Acquisition.Import.clear(download),
+      else: download
+  end
+
   defp update_download(download, client, nil) do
     if download.client_status != nil or
          DateTime.diff(DateTime.utc_now(), download.inserted_at) > @listing_grace,
@@ -465,6 +477,19 @@ defmodule Cantella.Acquisition do
       completed_at: if(completed, do: download.completed_at || DateTime.utc_now())
     )
     |> Repo.update!()
+    |> tap(fn updated -> if completed, do: queue_import(updated) end)
+  end
+
+  @doc "Queues checking and importing a finished Download (#120)."
+  def queue_import(%Download{id: id}),
+    do: Oban.insert(Worker.new(%{"task" => "import", "download_id" => id}))
+
+  @doc "After a Scan's cataloguing: moves on Imports whose files are now in the library."
+  def after_cataloguing do
+    if Repo.exists?(from d in Download, where: d.status == :importing),
+      do: Oban.insert(Worker.new(%{"task" => "continue_imports"}))
+
+    :ok
   end
 
   defp removed(download, client) do
@@ -479,17 +504,51 @@ defmodule Cantella.Acquisition do
   @doc "Whether anything is being downloaded, so the queue is worth asking about."
   def watching?, do: Repo.exists?(from d in Download, where: d.status in ^Download.active())
 
-  @doc "The Queue: everything not yet imported or removed, newest first."
+  @doc "The Queue: everything not finished with, newest first."
   def queue(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
       {:ok,
        Repo.all(
          from d in Download,
-           where: d.status != :removed,
+           where: d.status not in ^Download.finished(),
            order_by: [desc: d.inserted_at],
-           preload: [:download_client, :artist, :grabbed_by]
+           preload: [:download_client, :artist, :grabbed_by, :release, :storage_root]
        )}
     end
+  end
+
+  @doc "History: what was imported, ignored, failed or removed, latest first."
+  def history(%Scope{} = scope, limit \\ 200) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok,
+       Repo.all(
+         from d in Download,
+           where: d.status in ^Download.finished(),
+           order_by: [desc: d.updated_at],
+           limit: ^limit,
+           preload: [:download_client, :artist, :grabbed_by, :decided_by, :release, :storage_root]
+       )}
+    end
+  end
+
+  def get_download!(id),
+    do:
+      Download
+      |> Repo.get!(id)
+      |> Repo.preload([
+        :download_client,
+        :artist,
+        :grabbed_by,
+        :decided_by,
+        :release,
+        :storage_root
+      ])
+
+  @doc "Downloads waiting for an Editor, for Needs attention."
+  def waiting do
+    Repo.all(
+      from d in Download, where: d.status == :waiting, order_by: d.updated_at, select: d.title
+    )
   end
 
   @doc "Counts for the Overview's Downloads panel."

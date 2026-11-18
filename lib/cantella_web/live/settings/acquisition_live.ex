@@ -7,7 +7,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   use CantellaWeb, :live_view
 
   alias Cantella.Acquisition
-  alias Cantella.Acquisition.{DownloadClient, Indexer}
+  alias Cantella.Acquisition.{DownloadClient, Import, Indexer}
   alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, {:require, :manage_settings}}
@@ -35,6 +35,13 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
       prowlarr_form: to_form(%{"url" => (prowlarr && prowlarr.url) || ""}, as: :prowlarr),
       indexers: Acquisition.indexers(),
       clients: Acquisition.list_clients(),
+      import_root: Import.root(),
+      roots:
+        Enum.filter(
+          elem(Cantella.Library.list_storage_roots(socket.assigns.current_scope), 1),
+          &Import.writable?/1
+        ),
+      remove_when_done: Import.remove_when_done?(),
       now: DateTime.utc_now()
     )
   end
@@ -63,6 +70,18 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   def handle_event("prowlarr-remove", _params, socket) do
     :ok = Acquisition.remove_prowlarr(socket.assigns.current_scope)
     {:noreply, socket |> put_flash(:info, "Prowlarr is disconnected.") |> load()}
+  end
+
+  def handle_event("import-root", %{"root" => root_id}, socket) do
+    case Import.set_root(socket.assigns.current_scope, root_id) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+      _ -> {:noreply, put_flash(socket, :error, "Cantella can't write to that Storage Root.")}
+    end
+  end
+
+  def handle_event("import-remove", %{"on" => on}, socket) do
+    :ok = Import.set_remove_when_done(socket.assigns.current_scope, on == "true")
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
   def handle_event("client-new", %{"kind" => kind}, socket)
@@ -304,6 +323,37 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         </ul>
 
         <.client_form :if={@editing} form={@form} client={@editing} />
+      </section>
+
+      <section id="import" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">Importing</h2>
+        <p class="text-sm text-base-content/60">
+          A finished download is checked against what it was grabbed for. A sure match is copied
+          (torrents, which keep seeding) or moved (Usenet) into this Storage Root, named by its
+          Naming Pattern, tagged from MusicBrainz, and given its cover and ReplayGain. Anything else
+          waits for you under Downloads. The downloaded files themselves are never changed.
+        </p>
+        <form id="import-root-form" phx-change="import-root" class="flex items-center gap-2 text-sm">
+          <label for="import-root">Import into</label>
+          <select id="import-root" name="root" class="select select-sm w-auto">
+            <option :if={@roots == []} value="">No Storage Root Cantella can write to</option>
+            {Phoenix.HTML.Form.options_for_select(
+              Enum.map(@roots, &{&1.name, &1.id}),
+              @import_root && @import_root.id
+            )}
+          </select>
+        </form>
+        <label class="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            id="import-remove"
+            class="toggle toggle-sm"
+            checked={@remove_when_done}
+            phx-click="import-remove"
+            phx-value-on={to_string(!@remove_when_done)}
+          /> Take downloads out of their client once imported: Usenet straight away, torrents once
+          they've reached the client's seeding goal and it has stopped them
+        </label>
       </section>
     </Layouts.app>
     """

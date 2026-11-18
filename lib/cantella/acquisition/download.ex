@@ -9,11 +9,29 @@ defmodule Cantella.Acquisition.Download do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @statuses [:queued, :downloading, :paused, :completed, :failed, :removed]
+  # After :completed, an Import (#120): :checking its files against what
+  # was wanted, :waiting for an Editor when it isn't a sure match,
+  # :importing once placed in the library, then :imported; or :ignored.
+  @statuses [
+    :queued,
+    :downloading,
+    :paused,
+    :completed,
+    :checking,
+    :waiting,
+    :importing,
+    :imported,
+    :ignored,
+    :failed,
+    :removed
+  ]
   def statuses, do: @statuses
 
-  @doc "Statuses still being watched in the client."
+  @doc "Statuses still being downloaded in the client."
   def active, do: [:queued, :downloading, :paused]
+
+  @doc "Statuses that are finished with, shown in History."
+  def finished, do: [:imported, :ignored, :failed, :removed]
 
   schema "downloads" do
     belongs_to :download_client, Cantella.Acquisition.DownloadClient
@@ -46,6 +64,20 @@ defmodule Cantella.Acquisition.Download do
 
     belongs_to :grabbed_by, Cantella.Accounts.User
     field :completed_at, :utc_datetime_usec
+
+    # Each audio file in it, as `Import` read it: `path`, `duration_ms`,
+    # `tags`, `recording_id`, `acoustid_id`, `track` (its place in the
+    # match) and, once placed, `dest` (relative to the Storage Root).
+    field :files, {:array, :map}, default: []
+    # The MusicBrainz release it was matched to; see `Import.match/2`.
+    field :match, :map
+    field :problems, {:array, :string}, default: []
+    belongs_to :storage_root, Cantella.Library.StorageRoot
+    belongs_to :release, Cantella.Catalogue.Release
+    belongs_to :tag_change, Cantella.Tagging.TagChange
+    belongs_to :decided_by, Cantella.Accounts.User
+    field :imported_at, :utc_datetime_usec
+    field :cleared_at, :utc_datetime_usec
 
     timestamps(type: :utc_datetime_usec)
   end
