@@ -157,10 +157,27 @@ defmodule Cantella.Acquisition.Rules do
   """
   def judge(results, profiles, edition \\ nil, tracklists \\ nil) do
     preferred = preferred_source()
+    blocked = Cantella.Acquisition.Blocklist.for_results(results)
+    failed_users = Cantella.Acquisition.Blocklist.failed_users()
 
     results
     |> Enum.map(&judge_one(&1, profiles, edition, tracklists, preferred))
+    |> Enum.map(&mark(&1, blocked, failed_users))
     |> Enum.sort_by(&{not &1.ok, &1.rank})
+  end
+
+  # On the Blocklist (#123), or from a Soulseek user who failed lately.
+  defp mark(%{result: result} = judged, blocked, failed_users) do
+    reasons =
+      [
+        (entry = blocked[{result.protocol, Cantella.Acquisition.Blocklist.key(result)}]) &&
+          "on the Blocklist: #{entry.reason}",
+        result.soulseek && MapSet.member?(failed_users, result.soulseek.username) &&
+          "#{result.soulseek.username} failed recently"
+      ]
+      |> Enum.filter(& &1)
+
+    %{judged | reasons: judged.reasons ++ reasons, ok: judged.ok and reasons == []}
   end
 
   defp judge_one(result, %{quality: quality, release: release}, edition, tracklists, source) do

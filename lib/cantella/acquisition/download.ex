@@ -81,6 +81,10 @@ defmodule Cantella.Acquisition.Download do
     belongs_to :decided_by, Cantella.Accounts.User
     field :imported_at, :utc_datetime_usec
     field :cleared_at, :utc_datetime_usec
+    # When it last got further, for telling it's stalled (#123).
+    field :progress_at, :utc_datetime_usec
+    # Soulseek files asked for again after failing (#134).
+    field :retries, :integer, default: 0
 
     timestamps(type: :utc_datetime_usec)
   end

@@ -43,6 +43,11 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         ),
       remove_when_done: Import.remove_when_done?(),
       soulseek_automatic: Acquisition.soulseek_automatic?(),
+      failures:
+        Map.new(
+          ~w(torrent_stall_hours soulseek_queue_hours soulseek_idle_hours soulseek_user_days),
+          &{&1, Cantella.Acquisition.Failures.setting(&1)}
+        ),
       now: DateTime.utc_now()
     )
   end
@@ -83,6 +88,20 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   def handle_event("soulseek-automatic", %{"on" => on}, socket) do
     :ok = Acquisition.set_soulseek_automatic(socket.assigns.current_scope, on == "true")
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+  end
+
+  def handle_event("failures", params, socket) do
+    results =
+      for {key, value} <- Map.take(params, Map.keys(socket.assigns.failures)) do
+        case Integer.parse(value) do
+          {n, ""} -> Cantella.Acquisition.Failures.set(socket.assigns.current_scope, key, n)
+          _ -> {:error, :invalid}
+        end
+      end
+
+    if Enum.all?(results, &(&1 == :ok)),
+      do: {:noreply, socket |> put_flash(:info, "Saved.") |> load()},
+      else: {:noreply, put_flash(socket, :error, "Give whole numbers from 0 to 720.")}
   end
 
   def handle_event("import-remove", %{"on" => on}, socket) do
@@ -348,6 +367,46 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         </label>
 
         <.client_form :if={@editing} form={@form} client={@editing} />
+      </section>
+
+      <section id="failures" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">When downloads fail</h2>
+        <p class="text-sm text-base-content/60">
+          A download that fails goes on the Blocklist and out of its client, and if it's Wanted, the
+          next-best result is tried. Soulseek files that fail are asked for again up to 3 times
+          first. 0 means never.
+        </p>
+        <.form
+          for={%{}}
+          id="failures-form"
+          phx-submit="failures"
+          class="grid gap-2 text-sm sm:grid-cols-2"
+        >
+          <label
+            :for={
+              {key, text, unit} <- [
+                {"torrent_stall_hours", "A torrent with no progress for", "hours"},
+                {"soulseek_queue_hours", "Soulseek: still in a user's queue after", "hours"},
+                {"soulseek_idle_hours", "Soulseek: nothing arriving for", "hours"},
+                {"soulseek_user_days", "Soulseek: leave out a user who failed for", "days"}
+              ]
+            }
+            class="flex items-center gap-2"
+          >
+            {text}
+            <input
+              type="number"
+              name={key}
+              id={"failures-#{key}"}
+              value={@failures[key]}
+              min="0"
+              max="720"
+              class="input input-sm w-20"
+            />
+            {unit}
+          </label>
+          <div><button class="btn btn-sm">Save</button></div>
+        </.form>
       </section>
 
       <section id="import" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">

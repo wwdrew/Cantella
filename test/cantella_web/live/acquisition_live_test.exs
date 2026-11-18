@@ -337,4 +337,44 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       assert Cantella.Acquisition.Rules.preferred_source() == "torrent"
     end
   end
+
+  describe "failures and the Blocklist (#123, #134)" do
+    setup :log_in_admin
+
+    test "the Blocklist, and taking an entry off", %{conn: conn} do
+      entry =
+        Cantella.Acquisition.Blocklist.add(
+          %Download{
+            protocol: "soulseek",
+            guid: "slsk://goodrips/x",
+            title: "Blackjazz [FLAC]",
+            indexer: "Soulseek: goodrips"
+          },
+          "goodrips rejected it"
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/downloads?tab=blocklist")
+      assert has_element?(view, "#blocked-#{entry.id}", "goodrips rejected it")
+
+      view |> element("#blocked-#{entry.id} button", "Take off") |> render_click()
+      assert has_element?(view, "#blocklist-empty")
+    end
+
+    test "the failure settings", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+      assert has_element?(view, "#failures-torrent_stall_hours[value='24']")
+
+      view
+      |> form("#failures-form", %{
+        "torrent_stall_hours" => "48",
+        "soulseek_queue_hours" => "6",
+        "soulseek_idle_hours" => "1",
+        "soulseek_user_days" => "3"
+      })
+      |> render_submit()
+
+      assert Cantella.Acquisition.Failures.setting("torrent_stall_hours") == 48
+      assert Cantella.Acquisition.Blocklist.user_days() == 3
+    end
+  end
 end

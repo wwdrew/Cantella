@@ -4,7 +4,9 @@ defmodule Cantella.Acquisition.Clients.Slskd do
   of its files, into a destination Cantella names: the client's category
   then the batch's id, under slskd's downloads folder. A transfer's
   state is slskd's flags, such as "Completed, Succeeded" or "Queued,
-  Remotely".
+  Remotely". Files asked for again after failing (#134) go in batches of
+  their own, into the same destination; the Download's ref lists every
+  batch, the first first ("id1,id2").
   """
   @behaviour Cantella.Acquisition.Client
 
@@ -51,7 +53,27 @@ defmodule Cantella.Acquisition.Clients.Slskd do
 
   def add(client, {:soulseek, %{username: username, files: files}}, _title) do
     id = Ecto.UUID.generate()
+    enqueue(client, id, id, username, files)
+  end
 
+  @doc """
+  Asks again for a download's failed files (raw transfers, as `items/1`
+  gives them), as a new batch into its first batch's destination: the
+  Download's new ref, or why not.
+  """
+  def retry(client, ref, transfers) do
+    [first | _] = String.split(ref, ",")
+    id = Ecto.UUID.generate()
+    username = hd(transfers)["username"]
+    files = Enum.map(transfers, &%{filename: &1["filename"], size: &1["size"]})
+
+    # The failed transfers are forgotten, so only the new ones are watched.
+    for transfer <- transfers, do: delete_transfer(client, transfer)
+
+    with {:ok, _} <- enqueue(client, id, first, username, files), do: {:ok, ref <> "," <> id}
+  end
+
+  defp enqueue(client, id, first, username, files) do
     case request(client,
            method: :post,
            url: "/transfers/downloads/batches",
@@ -59,7 +81,7 @@ defmodule Cantella.Acquisition.Clients.Slskd do
              id: id,
              username: username,
              files: Enum.map(files, &%{filename: &1.filename, size: &1.size}),
-             options: %{destination: destination(client, id)}
+             options: %{destination: destination(client, first)}
            }
          ) do
       {:ok, %Req.Response{status: status}} when status in [200, 201, 207] ->
@@ -98,7 +120,9 @@ defmodule Cantella.Acquisition.Clients.Slskd do
        transfers
        |> Enum.group_by(& &1["batchId"])
        |> Enum.map(fn {batch, files} ->
-         item(batch, files, Path.join(dir, destination(client, batch)))
+         batch
+         |> item(files, Path.join(dir, destination(client, batch)))
+         |> Map.put(:path_root, dir)
        end)}
     else
       {:ok, _} -> {:error, "slskd didn't list its downloads"}
@@ -106,9 +130,36 @@ defmodule Cantella.Acquisition.Clients.Slskd do
     end
   end
 
+  @doc """
+  A Download's item from every batch its ref lists: each file as its
+  latest transfer has it, in the first batch's destination.
+  """
+  def combine(client, ref, by_ref) do
+    [first | _] = batches = String.split(ref, ",")
+
+    case batches |> Enum.map(&by_ref[&1]) |> Enum.reject(&is_nil/1) do
+      [] ->
+        nil
+
+      [%{path_root: root} | _] = items ->
+        files =
+          items
+          |> Enum.flat_map(& &1.files)
+          |> Enum.group_by(& &1["filename"])
+          |> Enum.map(fn {_name, transfers} ->
+            Enum.max_by(transfers, &(&1["requestedAt"] || ""), fn -> hd(transfers) end)
+          end)
+
+        first
+        |> item(files, Path.join(root, destination(client, first)))
+        |> Map.put(:path_root, root)
+    end
+  end
+
   @doc false
   # A batch's files folded into one download: finished once every file
-  # has succeeded, failed once every file has finished and any failed.
+  # has succeeded. `failed` are files that failed and can be asked for
+  # again; `rejected` files the user refused, which can't.
   def item(batch, files, path) do
     states = Enum.map(files, &state(&1["state"]))
     size = files |> Enum.map(&(&1["size"] || 0)) |> Enum.sum()
@@ -125,6 +176,9 @@ defmodule Cantella.Acquisition.Clients.Slskd do
 
     failed = Enum.filter(files, &(state(&1["state"]) == :failed))
 
+    {rejected, retryable} =
+      Enum.split_with(failed, &(to_string(&1["state"]) =~ "Rejected" or &1["state"] == 528))
+
     %{
       ref: batch,
       status: status,
@@ -140,7 +194,9 @@ defmodule Cantella.Acquisition.Clients.Slskd do
             "#{length(failed)} of #{length(files)} files failed: #{failed |> List.first() |> then(&(&1["exception"] || &1["state"]))}"
         ),
       username: files |> List.first() |> Map.get("username"),
-      files: files
+      files: files,
+      failed: retryable,
+      rejected: rejected
     }
   end
 
@@ -177,19 +233,28 @@ defmodule Cantella.Acquisition.Clients.Slskd do
     end
   end
 
+  @doc """
+  Forgets every transfer of a download's batches, and deletes what
+  arrived of a download that didn't finish (Cantella moves finished ones
+  away when it imports them).
+  """
   @impl true
-  def remove(client, batch) do
+  def remove(client, ref) do
+    batches = String.split(ref, ",")
+
     with {:ok, users} when is_list(users) <- get(client, "/transfers/downloads") do
       for user <- users,
           directory <- user["directories"] || [],
           file <- directory["files"] || [],
-          file["batchId"] == batch do
-        request(client,
-          method: :delete,
-          url:
-            "/transfers/downloads/#{URI.encode(file["username"], &URI.char_unreserved?/1)}/#{file["id"]}",
-          params: [remove: true]
+          file["batchId"] in batches,
+          do: delete_transfer(client, file)
+
+      with dir when is_binary(dir) <- downloads_dir(client) do
+        client
+        |> Cantella.Acquisition.DownloadClient.local_path(
+          Path.join(dir, destination(client, hd(batches)))
         )
+        |> File.rm_rf()
       end
 
       :ok
@@ -197,6 +262,15 @@ defmodule Cantella.Acquisition.Clients.Slskd do
       {:ok, _} -> {:error, "slskd didn't list its downloads"}
       error -> error
     end
+  end
+
+  defp delete_transfer(client, transfer) do
+    request(client,
+      method: :delete,
+      url:
+        "/transfers/downloads/#{URI.encode(transfer["username"], &URI.char_unreserved?/1)}/#{transfer["id"]}",
+      params: [remove: true]
+    )
   end
 
   @doc "A GET from slskd's API: `{:ok, body}` or `{:error, message}`."
