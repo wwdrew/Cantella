@@ -14,7 +14,7 @@ defmodule Cantella.Acquisition do
   alias Cantella.{Authorization, Repo, Settings}
   alias Cantella.Accounts.Scope
 
-  alias Cantella.Acquisition.Soulseek
+  alias Cantella.Acquisition.{Failures, Soulseek}
 
   alias Cantella.Acquisition.{
     Client,
@@ -483,7 +483,7 @@ defmodule Cantella.Acquisition do
       case Client.module(client.kind).items(client) do
         {:ok, items} ->
           by_ref = Map.new(items, &{&1.ref, &1})
-          Enum.each(downloads, &update_download(&1, client, by_ref[&1.client_ref]))
+          Enum.each(downloads, &update_download(&1, client, item_for(client, &1, by_ref)))
 
         {:error, _message} ->
           # The client's health check says why; try again next time.
@@ -494,6 +494,12 @@ defmodule Cantella.Acquisition do
     if downloads != [], do: broadcast()
     :ok
   end
+
+  # A Soulseek download can span batches: the first, and each retry.
+  defp item_for(%DownloadClient{kind: "slskd"} = client, download, by_ref),
+    do: Cantella.Acquisition.Clients.Slskd.combine(client, download.client_ref, by_ref)
+
+  defp item_for(_client, download, by_ref), do: by_ref[download.client_ref]
 
   # A client can take a moment to list a download it was just given, so
   # one it has never listed is only given up on after a few minutes.
@@ -514,7 +520,16 @@ defmodule Cantella.Acquisition do
   end
 
   defp update_download(download, client, item) do
+    case Failures.verdict(download, client, item) do
+      :ok -> follow(download, client, item)
+      {:retry, files} -> Failures.retry(download, client, files)
+      {:fail, reason} -> download |> follow(client, item) |> Failures.fail(reason)
+    end
+  end
+
+  defp follow(download, client, item) do
     completed = item.status == :completed
+    now = DateTime.utc_now()
 
     download
     |> Ecto.Changeset.change(
@@ -527,10 +542,16 @@ defmodule Cantella.Acquisition do
       error: item.error,
       remote_path: item.path || download.remote_path,
       local_path: DownloadClient.local_path(client, item.path) || download.local_path,
-      completed_at: if(completed, do: download.completed_at || DateTime.utc_now())
+      completed_at: if(completed, do: download.completed_at || now),
+      # When it last got further, for telling it's stalled.
+      progress_at:
+        if(item.progress > download.progress or is_nil(download.progress_at),
+          do: now,
+          else: download.progress_at
+        )
     )
     |> Repo.update!()
-    |> tap(fn updated -> if completed, do: queue_import(updated) end)
+    |> tap(fn updated -> if completed and item.status != :failed, do: queue_import(updated) end)
   end
 
   @doc "Queues checking and importing a finished Download (#120)."
