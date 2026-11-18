@@ -70,25 +70,39 @@ defmodule CantellaWeb.ActivityLiveTest do
   describe "the drawer" do
     setup :log_in_admin
 
-    test "is a thin strip while nothing runs", %{conn: conn} do
+    test "says nothing is running, and links to the page", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/library/files")
-      assert has_element?(drawer(view), "#activity-idle", "Nothing running")
-      assert has_element?(drawer(view), ~s(#activity-idle a[href="/activity"]))
+
+      assert has_element?(
+               drawer(view),
+               ~s(#activity-summary[data-busy="false"]),
+               "Nothing running"
+             )
+
+      assert has_element?(drawer(view), ~s(a[href="/activity"]))
+      refute has_element?(drawer(view), "#activity-panel")
       assert has_element?(view, "h1", "Files")
     end
 
-    test "shows a bar per thing in progress, which goes once it's done", %{conn: conn} do
+    test "closed, counts jobs in progress; open, a bar per thing, gone once done",
+         %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
 
       identify!("completed")
       job = identify!()
+      identify!("retryable")
       redraw(view)
 
+      assert has_element?(drawer(view), "#activity-summary", "2 jobs in progress")
+      refute has_element?(drawer(view), "#activity-line-acoustid-identify")
+
+      drawer(view) |> element("#activity-toggle") |> render_click()
       assert has_element?(drawer(view), "#activity-line-acoustid-identify", "Identifying tracks")
-      assert has_element?(drawer(view), "#activity-line-acoustid-identify", "1/2 · 50%")
+      assert has_element?(drawer(view), "#activity-line-acoustid-identify", "1/3 · 33%")
       refute has_element?(drawer(view), "#activity-idle")
 
-      Repo.update_all(from(j in Oban.Job, where: j.id == ^job.id),
+      Repo.update_all(
+        from(j in Oban.Job, where: j.worker == "Cantella.AcoustID.Worker" and j.id >= ^job.id),
         set: [state: "completed", completed_at: DateTime.utc_now()]
       )
 
@@ -97,12 +111,13 @@ defmodule CantellaWeb.ActivityLiveTest do
       assert has_element?(
                drawer(view),
                ~s(#activity-line-acoustid-identify[data-finished="true"]),
-               "2/2 · 100%"
+               "3/3 · 100%"
              )
 
       send(drawer(view).pid, {:forget, "acoustid-identify"})
       refute has_element?(drawer(view), "#activity-line-acoustid-identify")
-      assert has_element?(drawer(view), "#activity-idle")
+      assert has_element?(drawer(view), "#activity-panel", "Nothing running.")
+      assert has_element?(drawer(view), "#activity-summary", "Nothing running")
     end
 
     test "counts failures in red until they're dismissed", %{conn: conn, tmp_dir: dir} do
@@ -114,7 +129,6 @@ defmodule CantellaWeb.ActivityLiveTest do
 
       drawer(view) |> element("#activity-failures-dismiss") |> render_click()
       refute has_element?(drawer(view), "#activity-failures")
-      assert has_element?(drawer(view), "#activity-idle")
     end
   end
 
