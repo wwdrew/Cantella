@@ -11,7 +11,7 @@ defmodule Cantella.Acquisition.DownloadClient do
 
   # slskd (#131) is Soulseek's daemon: both a Download Client and a
   # place to search.
-  @kinds ~w(qbittorrent transmission deluge sabnzbd slskd)
+  @kinds ~w(qbittorrent transmission deluge sabnzbd nzbget slskd)
   def kinds, do: @kinds
 
   schema "download_clients" do
@@ -43,6 +43,7 @@ defmodule Cantella.Acquisition.DownloadClient do
   def protocol("transmission"), do: "torrent"
   def protocol("deluge"), do: "torrent"
   def protocol("sabnzbd"), do: "usenet"
+  def protocol("nzbget"), do: "usenet"
   def protocol("slskd"), do: "soulseek"
 
   @doc "A kind's name as people know it."
@@ -50,6 +51,7 @@ defmodule Cantella.Acquisition.DownloadClient do
   def kind_name("transmission"), do: "Transmission"
   def kind_name("deluge"), do: "Deluge"
   def kind_name("sabnzbd"), do: "SABnzbd"
+  def kind_name("nzbget"), do: "NZBGet"
   def kind_name("slskd"), do: "slskd"
 
   @doc """

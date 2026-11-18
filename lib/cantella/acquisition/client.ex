@@ -50,5 +50,6 @@ defmodule Cantella.Acquisition.Client do
   def module("transmission"), do: Cantella.Acquisition.Clients.Transmission
   def module("deluge"), do: Cantella.Acquisition.Clients.Deluge
   def module("sabnzbd"), do: Cantella.Acquisition.Clients.Sabnzbd
+  def module("nzbget"), do: Cantella.Acquisition.Clients.NZBGet
   def module("slskd"), do: Cantella.Acquisition.Clients.Slskd
 end
