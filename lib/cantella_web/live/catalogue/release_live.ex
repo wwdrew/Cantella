@@ -58,6 +58,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     {:noreply, socket |> put_flash(:info, message) |> load(release)}
   end
 
+  def handle_event("want-upgrade", _params, socket) do
+    release = socket.assigns.release
+
+    case Cantella.Acquisition.Upgrades.want(socket.assigns.current_scope, release) do
+      {:ok, _} ->
+        {:noreply,
+         socket |> put_flash(:info, "Wanted: something better is searched for.") |> load_upgrade()}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That couldn't be Wanted.")}
+    end
+  end
+
   def handle_event("replaygain-write", _params, socket) do
     case Cantella.ReplayGain.write(socket.assigns.current_scope, [socket.assigns.release.id]) do
       :ok -> {:noreply, put_flash(socket, :info, "Writing ReplayGain; see Tag History.")}
@@ -239,6 +252,23 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> load_collection()
     |> assign(:uncatalogued_hint, Uncatalogued.hint(release))
     |> assign(:uncatalogued_editing, false)
+    |> load_upgrade()
+  end
+
+  # Held below its cutoff (#124), and whether an upgrade is Wanted.
+  defp load_upgrade(socket) do
+    release = socket.assigns.release
+    alias Cantella.Acquisition.{Rules, Upgrades}
+
+    held = Upgrades.held(release.id)
+    profile = Rules.profiles(release.artist_id).quality
+
+    upgrade =
+      if held && release.artist_id && profile && !Rules.cutoff_met?(profile, held) &&
+           !release.uncatalogued_kind,
+         do: %{held: held, cutoff: profile.cutoff, wanted: Upgrades.wanted(release.id)}
+
+    assign(socket, :upgrade, upgrade)
   end
 
   defp load_rips(socket) do
@@ -383,6 +413,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
             · {Format.duration(total_length(@release.tracks))}
           </p>
           <.edition_details release={@release} />
+          <p :if={@upgrade} id="release-upgrade" class="text-sm text-base-content/70">
+            Held as {Cantella.Acquisition.Rules.quality_name(@upgrade.held)}, below the cutoff ({Cantella.Acquisition.Rules.quality_name(
+              @upgrade.cutoff
+            )}). <span :if={@upgrade.wanted} class="text-primary">An upgrade is Wanted.</span>
+            <button
+              :if={!@upgrade.wanted and Authorization.can?(@current_scope, :edit_library)}
+              id="want-upgrade"
+              phx-click="want-upgrade"
+              class="link"
+            >
+              Want an upgrade
+            </button>
+          </p>
           <p
             :if={@collection_edition or @collection_others != []}
             id="your-discogs-note"

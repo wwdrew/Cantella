@@ -234,6 +234,15 @@ defmodule CantellaWeb.Layouts do
           </.nav_item>
           <.nav_item
             :if={can?(@current_scope, :view_library)}
+            id="nav-recycle-bin"
+            icon="hero-trash"
+            navigate={~p"/recycle-bin"}
+            active={@view == CantellaWeb.RecycleBinLive}
+          >
+            Recycle Bin
+          </.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
             id="nav-tag-history"
             icon="hero-clock"
             navigate={~p"/tags/history"}

@@ -1,0 +1,163 @@
+defmodule CantellaWeb.RecycleBinLive do
+  @moduledoc """
+  The Recycle Bin (#132, #124): where removed files wait, never deleted
+  but by Empty. An Admin sets its folder and how long before what's in
+  it is listed in Needs attention.
+  """
+  use CantellaWeb, :live_view
+
+  alias Cantella.Authorization
+  alias Cantella.Library.RecycleBin
+  alias CantellaWeb.Format
+
+  on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
+
+  @impl true
+  def mount(_params, _session, socket) do
+    scope = socket.assigns.current_scope
+
+    {:ok,
+     socket
+     |> assign(
+       page_title: "Recycle Bin",
+       can_edit: Authorization.can?(scope, :edit_library),
+       can_set: Authorization.can?(scope, :manage_settings)
+     )
+     |> load()}
+  end
+
+  defp load(socket) do
+    {:ok, batches} = RecycleBin.batches(socket.assigns.current_scope)
+
+    assign(socket,
+      path: RecycleBin.path(),
+      days: RecycleBin.days(),
+      stats: RecycleBin.stats(),
+      batches: batches,
+      now: DateTime.utc_now()
+    )
+  end
+
+  @impl true
+  def handle_event("settings", %{"path" => path, "days" => days}, socket) do
+    scope = socket.assigns.current_scope
+
+    with :ok <- RecycleBin.set_path(scope, path),
+         {n, ""} <- Integer.parse(days),
+         :ok <- RecycleBin.set_days(scope, n) do
+      {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+    else
+      {:error, message} when is_binary(message) -> {:noreply, put_flash(socket, :error, message)}
+      _ -> {:noreply, put_flash(socket, :error, "Give a number of days from 1 to 3650.")}
+    end
+  end
+
+  def handle_event("empty", %{"id" => id}, socket) do
+    {:ok, _} = RecycleBin.empty(socket.assigns.current_scope, RecycleBin.get!(id))
+    {:noreply, socket |> put_flash(:info, "Deleted for good.") |> load()}
+  end
+
+  def handle_event("dismiss", %{"id" => id}, socket) do
+    {:ok, _} = RecycleBin.dismiss(socket.assigns.current_scope, RecycleBin.get!(id))
+    {:noreply, socket |> put_flash(:info, "Dismissed; the files stay.") |> load()}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+      <.header>
+        Recycle Bin
+        <:subtitle>
+          Files Cantella removes go here, keeping their place in their Storage Root. Nothing here is
+          deleted until you empty it.
+        </:subtitle>
+      </.header>
+
+      <p id="recycle-bin-stats" class="text-sm">
+        <%= if @path do %>
+          {Format.size(@stats.size) || "0 B"} in {ngettext(
+            "1 batch",
+            "%{count} batches",
+            @stats.count
+          )}
+          <span :if={@stats.oldest}>· the oldest went in {Format.datetime(@stats.oldest)}</span>
+        <% else %>
+          No Recycle Bin is set, so nothing can be removed.
+        <% end %>
+      </p>
+
+      <.form
+        :if={@can_set}
+        for={%{}}
+        id="recycle-bin-settings"
+        phx-submit="settings"
+        class="mt-4 flex flex-wrap items-end gap-2 text-sm"
+      >
+        <label class="flex flex-col gap-1">
+          Folder, outside every Storage Root
+          <input
+            type="text"
+            name="path"
+            value={@path}
+            placeholder="/data/recycle-bin"
+            class="input input-sm w-80"
+          />
+        </label>
+        <label class="flex flex-col gap-1">
+          List in Needs attention after
+          <span class="flex items-center gap-1">
+            <input
+              type="number"
+              name="days"
+              value={@days}
+              min="1"
+              max="3650"
+              class="input input-sm w-20"
+            /> days
+          </span>
+        </label>
+        <button class="btn btn-sm">Save</button>
+      </.form>
+
+      <ul
+        :if={@batches != []}
+        id="recycle-batches"
+        class="mt-6 divide-y divide-base-300 rounded-box border border-base-300"
+      >
+        <li :for={batch <- @batches} id={"batch-#{batch.id}"} class="space-y-1 px-4 py-3">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium">{batch.title}</span>
+            <span class="text-xs text-base-content/60">
+              {ngettext("1 file", "%{count} files", length(batch.entries))} · {Format.size(batch.size)} · {Format.datetime(
+                batch.inserted_at
+              )}
+            </span>
+            <div :if={@can_edit} class="ml-auto flex gap-1">
+              <button
+                phx-click="empty"
+                phx-value-id={batch.id}
+                data-confirm={"Delete #{batch.title} for good? This can't be undone."}
+                class="btn btn-xs btn-ghost text-error"
+              >
+                Empty
+              </button>
+              <button
+                :if={!batch.dismissed_at}
+                phx-click="dismiss"
+                phx-value-id={batch.id}
+                class="btn btn-xs btn-ghost"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+          <p :for={entry <- batch.entries} class="font-mono text-xs text-base-content/60">
+            {entry["to"]}
+          </p>
+        </li>
+      </ul>
+    </Layouts.app>
+    """
+  end
+end

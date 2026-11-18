@@ -87,6 +87,11 @@ defmodule Cantella.Acquisition.Download do
     field :retries, :integer, default: 0
     # Imported as it is, as an Uncatalogued Release of this kind (#122).
     field :uncatalogued_kind, :string
+    # An upgrade (#124): the quality it was held at before, and as which
+    # Release; shown in Needs attention until dismissed.
+    field :upgrade_from, :string
+    belongs_to :upgrade_release, Cantella.Catalogue.Release
+    field :notice_dismissed_at, :utc_datetime_usec
 
     timestamps(type: :utc_datetime_usec)
   end

@@ -139,6 +139,9 @@ defmodule Cantella.Acquisition.Wanted do
     field :last_result, :string
     field :fulfilled_at, :utc_datetime_usec
     field :soulseek_searched_at, :utc_datetime_usec
+    # Held below the cutoff (#124): as this Release, at this quality.
+    belongs_to :release, Cantella.Catalogue.Release
+    field :held_quality, :string
     timestamps(type: :utc_datetime_usec)
   end
 

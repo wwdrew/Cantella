@@ -19,6 +19,9 @@ defmodule Cantella.Library.AudioFile do
     field :first_seen_at, :utc_datetime_usec, read_after_writes: true
     # Set when a complete Scan no longer finds the file. Cleared if it reappears.
     field :missing_since, :utc_datetime
+    # Moved to the Recycle Bin (#124): gone, so missing, but not to be
+    # looked for.
+    field :recycled_at, :utc_datetime_usec
 
     # Technical info, from ffprobe.
     field :container, :string

@@ -3,7 +3,8 @@ defmodule CantellaWeb.WantedLive do
   Wanted → Missing (#121): everything Cantella should download and
   doesn't hold yet, as Lidarr's Wanted page. Each searches by itself;
   Search asks again now, Manual search shows the results to pick from.
-  Cutoff Unmet comes with #124.
+  Cutoff Unmet (#124): albums held below their cutoff, still searched
+  for something better.
   """
   use CantellaWeb, :live_view
 
@@ -22,9 +23,21 @@ defmodule CantellaWeb.WantedLive do
      |> assign(
        page_title: "Wanted",
        can_edit: Authorization.can?(socket.assigns.current_scope, :edit_library),
-       configured: Acquisition.configured?()
-     )
-     |> load()}
+       configured: Acquisition.configured?(),
+       tab: :missing,
+       wanted: []
+     )}
+  end
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    tab = if params["tab"] == "cutoff", do: :cutoff, else: :missing
+    {:noreply, socket |> assign(:tab, tab) |> load()}
+  end
+
+  defp load(%{assigns: %{tab: :cutoff}} = socket) do
+    {:ok, wanted} = Cantella.Acquisition.Upgrades.cutoff_unmet(socket.assigns.current_scope)
+    assign(socket, :wanted, wanted)
   end
 
   defp load(socket) do
@@ -86,12 +99,32 @@ defmodule CantellaWeb.WantedLive do
       </.header>
 
       <div role="tablist" class="tabs tabs-border mb-4">
-        <span role="tab" class="tab tab-active">Missing</span>
+        <.link
+          :for={{tab, label} <- [missing: "Missing", cutoff: "Cutoff Unmet"]}
+          id={"tab-#{tab}"}
+          role="tab"
+          patch={if tab == :missing, do: ~p"/wanted", else: ~p"/wanted?tab=cutoff"}
+          class={["tab", @tab == tab && "tab-active"]}
+        >
+          {label}
+        </.link>
       </div>
 
-      <p :if={@wanted == []} id="wanted-empty" class="text-sm text-base-content/60">
+      <p
+        :if={@wanted == [] and @tab == :missing}
+        id="wanted-empty"
+        class="text-sm text-base-content/60"
+      >
         Nothing's Wanted. Want an album from its artist's Discography, or have an artist's albums
         Wanted for you on their page.
+      </p>
+      <p
+        :if={@wanted == [] and @tab == :cutoff}
+        id="cutoff-empty"
+        class="text-sm text-base-content/60"
+      >
+        Everything Wanted is held at its cutoff. An album you have below it can be Wanted for an
+        upgrade from its page.
       </p>
 
       <ul
@@ -117,6 +150,15 @@ defmodule CantellaWeb.WantedLive do
             </p>
             <p :if={wanted.edition_title} class="text-xs text-base-content/70">
               This edition: {wanted.edition_title}
+            </p>
+            <p :if={wanted.release_id} class="wanted-held text-xs text-base-content/70">
+              Held as <.link
+                :if={wanted.release}
+                navigate={~p"/releases/#{wanted.release_id}"}
+                class="link"
+              >
+                {Cantella.Acquisition.Rules.quality_name(wanted.held_quality || "unknown")}
+              </.link>, below the cutoff, so something better is still looked for
             </p>
             <p class="wanted-result text-xs text-base-content/60">
               <%= if wanted.searched_at do %>
