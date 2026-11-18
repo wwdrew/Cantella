@@ -7,9 +7,6 @@ defmodule Cantella.Acquisition.Prowlarr do
 
   alias Cantella.Acquisition.{HTTP, Torznab}
 
-  # Torznab's Audio, Audio/MP3 and Audio/Lossless.
-  @categories [3000, 3010, 3040]
-
   @doc "Prowlarr's version, as a check that the URL and API key work."
   def version(%{url: url, api_key: key}) do
     case get(url, key, "/api/v1/system/status") do
@@ -69,45 +66,8 @@ defmodule Cantella.Acquisition.Prowlarr do
   (`%{query}`), or reads its feed (`:feed`): `{:ok, [Result]}` or
   `{:error, message}`.
   """
-  def search(%{url: url, api_key: key}, indexer, terms) do
-    params =
-      case terms do
-        # The indexer's latest uploads, as Lidarr's RSS Sync reads them.
-        :feed ->
-          [t: "search"]
-
-        %{artist: artist, album: album} when indexer.music_search ->
-          [t: "music", artist: artist, album: album]
-
-        %{artist: artist, album: album} ->
-          [t: "search", q: "#{artist} #{album}"]
-
-        %{query: query} ->
-          [t: "search", q: query]
-      end
-
-    case HTTP.request(
-           url: "#{url}/#{indexer.prowlarr_id}/api",
-           params: params ++ [cat: Enum.join(@categories, ","), extended: 1, apikey: key],
-           decode_body: false,
-           receive_timeout: 60_000
-         ) do
-      {:ok, %Req.Response{status: 200, body: body}} ->
-        Torznab.parse(body, indexer.protocol)
-
-      {:ok, %Req.Response{status: 429}} ->
-        {:error, "is limiting how often it's searched"}
-
-      {:ok, %Req.Response{body: body} = response} ->
-        case Torznab.parse(to_string(body), indexer.protocol) do
-          {:error, message} when is_binary(body) and body != "" -> {:error, message}
-          _ -> {:error, HTTP.reason(response)}
-        end
-
-      {:error, exception} ->
-        {:error, HTTP.reason(exception)}
-    end
-  end
+  def search(%{url: url, api_key: key}, indexer, terms),
+    do: Torznab.search("#{url}/#{indexer.prowlarr_id}/api", key, indexer, terms)
 
   @doc """
   Fetches a result's download, which Prowlarr's links carry their own key

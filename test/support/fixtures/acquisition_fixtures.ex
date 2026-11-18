@@ -296,6 +296,53 @@ defmodule Cantella.AcquisitionFixtures do
   def answer(%{host: "prowlarr", request_path: "/2/download"} = conn),
     do: conn |> put_resp_content_type("application/x-nzb") |> send_resp(200, nzb())
 
+  ## A Torznab indexer added directly (#125)
+
+  def answer(%{host: "torznab", request_path: "/api", query_params: params} = conn) do
+    cond do
+      params["apikey"] != "torznab-key" ->
+        conn
+        |> put_resp_content_type("application/xml")
+        |> send_resp(
+          200,
+          ~s(<?xml version="1.0"?><error code="100" description="Incorrect user credentials"/>)
+        )
+
+      params["t"] == "caps" ->
+        conn
+        |> put_resp_content_type("application/xml")
+        |> send_resp(200, """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <caps>
+          <server title="Tracker"/>
+          <searching>
+            <search available="yes" supportedParams="q"/>
+            <music-search available="yes" supportedParams="q,artist,album"/>
+          </searching>
+          <categories>
+            <category id="3000" name="Audio">
+              <subcat id="3010" name="Audio/MP3"/>
+              <subcat id="3040" name="Audio/Lossless"/>
+            </category>
+          </categories>
+        </caps>
+        """)
+
+      params["t"] == "music" and params["artist"] == "Leprous" ->
+        rss(conn, [
+          item(
+            "Leprous - Pitfalls (2019) [FLAC]",
+            "magnet:?xt=urn:btih:#{String.duplicate("d", 40)}",
+            seeders: 7,
+            size: 450_000_000
+          )
+        ])
+
+      true ->
+        rss(conn, [])
+    end
+  end
+
   ## qBittorrent
 
   def answer(%{host: "qbit", request_path: "/api/v2/auth/login"} = conn) do
