@@ -29,7 +29,11 @@ defmodule Cantella.Acquisition.Client do
                %{version: String.t(), download_dir: String.t() | nil, problems: [String.t()]}}
               | {:error, String.t()}
 
-  @callback add(DownloadClient.t(), {:file, binary} | {:magnet, String.t()}, String.t()) ::
+  @callback add(
+              DownloadClient.t(),
+              {:file, binary} | {:magnet, String.t()} | {:soulseek, map},
+              String.t()
+            ) ::
               {:ok, String.t()} | {:error, String.t()}
 
   @callback items(DownloadClient.t()) :: {:ok, [item]} | {:error, String.t()}
@@ -40,4 +44,5 @@ defmodule Cantella.Acquisition.Client do
   @doc "The module for a kind of client."
   def module("qbittorrent"), do: Cantella.Acquisition.Clients.QBittorrent
   def module("sabnzbd"), do: Cantella.Acquisition.Clients.Sabnzbd
+  def module("slskd"), do: Cantella.Acquisition.Clients.Slskd
 end

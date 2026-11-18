@@ -9,6 +9,8 @@ defmodule Cantella.Acquisition.Worker do
   ReplayGain. Wanted (#121): `"search_wanted"` searches for one entry,
   `"rss_sync"` reads the indexers' feeds every 15 minutes, and
   `"apply_wanted"` wants an Artist's entries as their setting says.
+  Soulseek (#131): `"soulseek_sweep"` searches it again, hourly, for
+  Wanted entries due another look.
   """
   use Oban.Worker,
     queue: :acquisition,
@@ -50,6 +52,9 @@ defmodule Cantella.Acquisition.Worker do
 
   def perform(%Oban.Job{args: %{"task" => "rss_sync"}}),
     do: Cantella.Acquisition.Wanting.rss_sync()
+
+  def perform(%Oban.Job{args: %{"task" => "soulseek_sweep"}}),
+    do: Cantella.Acquisition.Wanting.soulseek_sweep()
 
   def perform(%Oban.Job{args: %{"task" => "apply_wanted", "artist_id" => id}}),
     do: Cantella.Acquisition.Wanting.apply_mode(id)

@@ -148,7 +148,7 @@ A torrent or Usenet site that can be searched for releases, reached through Prow
 _Avoid_: Tracker, provider
 
 **Download Client**:
-The program that fetches a grabbed result, such as qBittorrent or SABnzbd.
+The program that fetches a grabbed result, such as qBittorrent, SABnzbd, or slskd for Soulseek. slskd is also searched, alongside the Indexers: on Soulseek a result is one user's folder.
 
 **Download Rules**:
 What a result must be to be grabbed: a Quality Profile (formats in order of preference, and a cutoff where Cantella stops looking for better), a Release Profile (words required, refused or preferred) and a Metadata Profile (which kinds of release count). Set for the library or an artist; the most specific wins.

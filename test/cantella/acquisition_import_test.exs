@@ -401,4 +401,71 @@ defmodule Cantella.AcquisitionImportTest do
     refute File.exists?(Path.join(folder, "01 Fisheye.flac"))
     assert_received {:cleared, "SABnzbd_nzo_1"}
   end
+
+  test "a Soulseek download is moved in, and its transfers cleared from slskd", %{
+    download: download,
+    music: music,
+    tmp_dir: tmp_dir,
+    folder: folder
+  } do
+    batch = Ecto.UUID.generate()
+    slskd = slskd_fixture(Path.join(tmp_dir, "slskd"))
+
+    # slskd put the folder's files in the destination Cantella named.
+    landed = Path.join([tmp_dir, "slskd", "cantella", batch])
+    File.mkdir_p!(Path.dirname(landed))
+    File.rename!(folder, landed)
+
+    download =
+      download
+      |> Ecto.Changeset.change(
+        download_client_id: slskd.id,
+        client_ref: batch,
+        protocol: "soulseek"
+      )
+      |> Repo.update!()
+
+    test = self()
+
+    transfer = fn id ->
+      %{
+        "id" => id,
+        "batchId" => batch,
+        "username" => "goodrips",
+        "size" => 1,
+        "bytesTransferred" => 1,
+        "state" => "Completed, Succeeded"
+      }
+    end
+
+    stub_acquisition(fn
+      %{host: "slskd", method: "GET", request_path: "/api/v0/transfers/downloads"} = conn ->
+        Req.Test.json(conn, [
+          %{
+            "username" => "goodrips",
+            "directories" => [%{"files" => [transfer.("t1"), transfer.("t2")]}]
+          }
+        ])
+
+      %{
+        host: "slskd",
+        method: "DELETE",
+        request_path: "/api/v0/transfers/downloads/goodrips/" <> id
+      } = conn ->
+        send(test, {:removed, id, conn.query_string})
+        Plug.Conn.send_resp(conn, 204, "")
+
+      _ ->
+        nil
+    end)
+
+    :ok = Acquisition.refresh()
+    run_import()
+
+    assert Repo.reload!(download).status == :imported
+    assert File.exists?(Path.join([music, "Shining", "Blackjazz", "01 Fisheye.flac"]))
+    refute File.exists?(Path.join(landed, "01 Fisheye.flac"))
+    assert_received {:removed, "t1", "remove=true"}
+    assert_received {:removed, "t2", "remove=true"}
+  end
 end

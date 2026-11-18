@@ -20,6 +20,7 @@ defmodule Cantella.Application do
         Cantella.Discogs.Pacer,
         Cantella.MusicBrainz.Pacer,
         Cantella.AcoustID.Pacer,
+        Cantella.Acquisition.Soulseek.Lock,
         {Oban, Application.fetch_env!(:cantella, Oban)}
       ] ++
         recovery(started_at) ++

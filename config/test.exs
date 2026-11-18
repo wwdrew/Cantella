@@ -79,4 +79,8 @@ config :cantella, :artwork, req_options: [plug: {Req.Test, Cantella.Artwork.Clie
 # host; downloaded files are fingerprinted by name.
 config :cantella, :acquisition,
   req_options: [plug: {Req.Test, Cantella.Acquisition}],
-  fingerprinter: Cantella.FakeImportFingerprinter
+  fingerprinter: Cantella.FakeImportFingerprinter,
+  # Soulseek searches without waiting between them.
+  soulseek_interval_ms: 0,
+  soulseek_poll_ms: 0,
+  soulseek_search_seconds: 1

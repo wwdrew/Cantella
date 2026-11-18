@@ -52,6 +52,90 @@ defmodule Cantella.AcquisitionFixtures do
     })
   end
 
+  @doc "A saved slskd, its downloads folder (/slskd/downloads) mapped to `local`."
+  def slskd_fixture(local \\ nil) do
+    Repo.insert!(%DownloadClient{
+      kind: "slskd",
+      name: "slskd",
+      url: "http://slskd:5030",
+      api_key: "slskd-key",
+      path_mappings:
+        if(local,
+          do: [%DownloadClient.PathMapping{remote: "/slskd/downloads", local: local}],
+          else: []
+        )
+    })
+  end
+
+  @doc """
+  What slskd's users answer a search for Blackjazz with: goodrips has the
+  CD in FLAC with its log; slowpoke an MP3 320 copy, queued; partial only
+  one track; and a two-disc FLAC in disc folders.
+  """
+  def soulseek_responses do
+    flac = fn name, size ->
+      %{
+        "filename" => "Music\\Shining\\2010 - Blackjazz [FLAC]\\#{name}",
+        "size" => size,
+        "extension" => "flac",
+        "bitDepth" => 16,
+        "sampleRate" => 44_100
+      }
+    end
+
+    [
+      %{
+        "username" => "goodrips",
+        "hasFreeUploadSlot" => true,
+        "queueLength" => 0,
+        "uploadSpeed" => 2_000_000,
+        "files" => [
+          flac.("01 Fisheye.flac", 30_000_000),
+          flac.("02 The Madness and the Damage Done.flac", 40_000_000),
+          %{
+            "filename" => "Music\\Shining\\2010 - Blackjazz [FLAC]\\Blackjazz.log",
+            "size" => 4000,
+            "extension" => "log"
+          }
+        ]
+      },
+      %{
+        "username" => "slowpoke",
+        "hasFreeUploadSlot" => false,
+        "queueLength" => 12,
+        "uploadSpeed" => 100_000,
+        "files" => [
+          %{
+            "filename" => "mp3\\Shining - Blackjazz\\01 - Fisheye.mp3",
+            "size" => 9_000_000,
+            "extension" => "mp3",
+            "bitRate" => 320
+          },
+          %{
+            "filename" => "mp3\\Shining - Blackjazz\\02 - The Madness and the Damage Done.mp3",
+            "size" => 9_000_000,
+            "extension" => "mp3",
+            "bitRate" => 320
+          }
+        ]
+      },
+      %{
+        "username" => "partial",
+        "hasFreeUploadSlot" => true,
+        "queueLength" => 0,
+        "uploadSpeed" => 5_000_000,
+        "files" => [
+          %{
+            "filename" => "x\\Blackjazz\\01 Fisheye.flac",
+            "size" => 30_000_000,
+            "extension" => "flac",
+            "bitDepth" => 16
+          }
+        ]
+      }
+    ]
+  end
+
   defp mappings(nil), do: []
   defp mappings(local), do: [%DownloadClient.PathMapping{remote: "/downloads", local: local}]
 
@@ -205,7 +289,46 @@ defmodule Cantella.AcquisitionFixtures do
   def answer(%{host: "sab"} = conn),
     do: Req.Test.json(conn, %{"status" => false, "error" => "API Key Incorrect"})
 
+  ## slskd
+
+  def answer(%{host: "slskd"} = conn) do
+    if get_req_header(conn, "x-api-key") == ["slskd-key"],
+      do: slskd(conn.method, conn.request_path, conn),
+      else: send_resp(conn, 401, "")
+  end
+
   def answer(conn), do: send_resp(conn, 404, "Not found")
+
+  defp slskd("GET", "/api/v0/application", conn),
+    do: Req.Test.json(conn, %{"version" => %{"current" => "0.22.5", "full" => "0.22.5.0"}})
+
+  defp slskd("GET", "/api/v0/server", conn),
+    do: Req.Test.json(conn, %{"isConnected" => true, "isLoggedIn" => true})
+
+  defp slskd("GET", "/api/v0/options", conn),
+    do:
+      Req.Test.json(conn, %{
+        "directories" => %{"downloads" => "/slskd/downloads", "incomplete" => "/slskd/incomplete"}
+      })
+
+  defp slskd("POST", "/api/v0/searches", conn),
+    do: Req.Test.json(conn, %{"id" => "s", "state" => "InProgress"})
+
+  defp slskd("GET", "/api/v0/searches/" <> rest, conn) do
+    if String.ends_with?(rest, "/responses"),
+      do: Req.Test.json(conn, soulseek_responses()),
+      else: Req.Test.json(conn, %{"isComplete" => true, "state" => "Completed, TimedOut"})
+  end
+
+  defp slskd(method, "/api/v0/searches/" <> _, conn) when method in ["DELETE", "PUT"],
+    do: send_resp(conn, 204, "")
+
+  defp slskd("POST", "/api/v0/transfers/downloads/batches", conn),
+    do: Req.Test.json(Plug.Conn.put_status(conn, 201), %{})
+
+  defp slskd("GET", "/api/v0/transfers/downloads", conn), do: Req.Test.json(conn, [])
+  defp slskd("DELETE", "/api/v0/transfers/downloads/" <> _, conn), do: send_resp(conn, 204, "")
+  defp slskd(_method, _path, conn), do: send_resp(conn, 404, "")
 
   defp qbit(%{request_path: "/api/v2/app/version"} = conn), do: send_resp(conn, 200, "v5.0.2")
 

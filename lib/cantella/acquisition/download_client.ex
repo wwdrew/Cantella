@@ -9,7 +9,9 @@ defmodule Cantella.Acquisition.DownloadClient do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
-  @kinds ~w(qbittorrent sabnzbd)
+  # slskd (#131) is Soulseek's daemon: both a Download Client and a
+  # place to search.
+  @kinds ~w(qbittorrent sabnzbd slskd)
   def kinds, do: @kinds
 
   schema "download_clients" do
@@ -39,10 +41,12 @@ defmodule Cantella.Acquisition.DownloadClient do
   @doc "Which protocol a kind of client downloads."
   def protocol("qbittorrent"), do: "torrent"
   def protocol("sabnzbd"), do: "usenet"
+  def protocol("slskd"), do: "soulseek"
 
   @doc "A kind's name as people know it."
   def kind_name("qbittorrent"), do: "qBittorrent"
   def kind_name("sabnzbd"), do: "SABnzbd"
+  def kind_name("slskd"), do: "slskd"
 
   @doc """
   Saving a client. A blank password or API key keeps the saved one, as
@@ -85,7 +89,7 @@ defmodule Cantella.Acquisition.DownloadClient do
   end
 
   defp validate_api_key(changeset) do
-    if get_field(changeset, :kind) == "sabnzbd",
+    if get_field(changeset, :kind) in ["sabnzbd", "slskd"],
       do: validate_required(changeset, [:api_key]),
       else: changeset
   end

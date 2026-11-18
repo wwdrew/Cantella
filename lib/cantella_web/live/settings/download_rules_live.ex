@@ -21,7 +21,8 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
   defp load(socket) do
     assign(socket,
       profiles: Map.new(@kinds, &{&1, Rules.list(&1)}),
-      library: Map.new(@kinds, &{&1, Rules.library(&1)})
+      library: Map.new(@kinds, &{&1, Rules.library(&1)}),
+      preferred_source: Rules.preferred_source()
     )
   end
 
@@ -53,6 +54,11 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
       :ok -> {:noreply, socket |> put_flash(:info, "Deleted.") |> load()}
       {:error, message} -> {:noreply, put_flash(socket, :error, message)}
     end
+  end
+
+  def handle_event("preferred-source", %{"source" => source}, socket) do
+    :ok = Rules.set_preferred_source(socket.assigns.current_scope, source)
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
   def handle_event("library", %{"kind" => kind, "id" => id}, socket) do
@@ -110,6 +116,24 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
           library uses one of each; an Artist can use others, on their page.
         </:subtitle>
       </.header>
+
+      <form
+        id="preferred-source-form"
+        phx-change="preferred-source"
+        class="mt-6 flex flex-wrap items-center gap-2 rounded-box border border-base-300 p-4 text-sm"
+      >
+        <label for="preferred-source" class="font-semibold">Preferred source</label>
+        <select id="preferred-source" name="source" class="select select-sm w-auto">
+          {Phoenix.HTML.Form.options_for_select(
+            [{"Soulseek", "soulseek"}, {"Torrents", "torrent"}, {"Usenet", "usenet"}],
+            @preferred_source
+          )}
+        </select>
+        <span class="text-base-content/60">
+          Between results otherwise equal: after quality and preferred words, before seeders or a
+          Soulseek user's free slot and queue.
+        </span>
+      </form>
 
       <section
         :for={{kind, title, blurb} <- sections()}
