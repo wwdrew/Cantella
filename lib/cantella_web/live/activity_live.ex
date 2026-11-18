@@ -1,8 +1,8 @@
 defmodule CantellaWeb.ActivityLive do
   @moduledoc """
-  The Activity drawer along the bottom of every page (#147): a progress bar
-  for each thing in progress, and how many jobs failed since the User last
-  looked. Each job, its errors and Retry are on the Activity & Jobs page.
+  The Activity drawer along the bottom of every page (#147): closed, how
+  many jobs are in progress; open, a progress bar for each thing in
+  progress. Also how many jobs failed since the User last looked. Each job, its errors and Retry are on the Activity & Jobs page.
   Rendered sticky from the app layout, so it stays across navigation.
   """
   use CantellaWeb, :live_view
@@ -23,7 +23,7 @@ defmodule CantellaWeb.ActivityLive do
 
     {:ok,
      socket
-     |> assign(lines: %{}, order: [], leaving: MapSet.new(), reload?: false)
+     |> assign(lines: %{}, order: [], leaving: MapSet.new(), reload?: false, open?: false)
      |> load()}
   end
 
@@ -35,13 +35,16 @@ defmodule CantellaWeb.ActivityLive do
       class="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 shadow-lg lg:left-64"
     >
       <div class="mx-auto max-w-5xl px-4 sm:px-6">
-        <ul id="activity-lines" class="max-h-[40vh] divide-y divide-base-200 overflow-y-auto">
-          <.line
-            :for={id <- @order}
-            line={@lines[id]}
-            finished?={MapSet.member?(@leaving, id)}
-          />
-        </ul>
+        <div :if={@open?} id="activity-panel" class="border-b border-base-200">
+          <p :if={@order == []} class="py-2 text-sm text-base-content/60">Nothing running.</p>
+          <ul id="activity-lines" class="max-h-[40vh] divide-y divide-base-200 overflow-y-auto">
+            <.line
+              :for={id <- @order}
+              line={@lines[id]}
+              finished?={MapSet.member?(@leaving, id)}
+            />
+          </ul>
+        </div>
         <div
           :if={@failures > 0}
           id="activity-failures"
@@ -61,14 +64,29 @@ defmodule CantellaWeb.ActivityLive do
             <.icon name="hero-x-mark" class="size-4" />
           </button>
         </div>
-        <div
-          :if={@order == [] and @failures == 0}
-          id="activity-idle"
-          class="flex items-center gap-2 py-1 text-xs text-base-content/60"
-        >
-          <.icon name="hero-check-circle" class="size-4" />
-          <span>Nothing running</span>
-          <.link navigate={~p"/activity"} class="ml-auto hover:underline">Activity & Jobs</.link>
+        <div class="flex items-center gap-2 text-sm">
+          <button
+            id="activity-toggle"
+            type="button"
+            phx-click="toggle"
+            aria-expanded={to_string(@open?)}
+            class="flex flex-1 items-center gap-2 py-2 hover:text-base-content"
+          >
+            <span :if={@unfinished > 0} class="loading loading-spinner loading-xs text-primary">
+            </span>
+            <.icon
+              :if={@unfinished == 0}
+              name="hero-check-circle"
+              class="size-4 text-base-content/50"
+            />
+            <span id="activity-summary" data-busy={to_string(@unfinished > 0)}>
+              {summary(@unfinished)}
+            </span>
+            <.icon name={if @open?, do: "hero-chevron-down", else: "hero-chevron-up"} class="size-4" />
+          </button>
+          <.link navigate={~p"/activity"} class="text-xs text-base-content/60 hover:underline">
+            Activity & Jobs
+          </.link>
         </div>
       </div>
     </div>
@@ -113,6 +131,9 @@ defmodule CantellaWeb.ActivityLive do
     """
   end
 
+  defp summary(0), do: "Nothing running"
+  defp summary(n), do: ngettext("1 job in progress", "%{count} jobs in progress", n)
+
   defp bar(_line, true), do: {1, 1}
   defp bar(%{total: total, done: done}, _) when is_integer(total), do: {done, max(total, 1)}
   defp bar(%{running: true}, _), do: :moving
@@ -134,6 +155,8 @@ defmodule CantellaWeb.ActivityLive do
   defp percent(done, total), do: min(floor(done * 100 / total), 100)
 
   @impl true
+  def handle_event("toggle", _params, socket), do: {:noreply, update(socket, :open?, &(!&1))}
+
   def handle_event("dismiss-failures", _params, socket) do
     Activity.see_failures(socket.assigns.current_scope)
     {:noreply, assign(socket, :failures, 0)}
@@ -184,6 +207,7 @@ defmodule CantellaWeb.ActivityLive do
       lines: Map.merge(lines, Map.new(current, &{&1.id, &1})),
       order: order ++ for(%{id: id} <- current, id not in order, do: id),
       leaving: leaving |> MapSet.union(MapSet.new(gone)) |> MapSet.difference(ids),
+      unfinished: current |> Enum.map(& &1.unfinished) |> Enum.sum(),
       failures: failures
     )
   end
