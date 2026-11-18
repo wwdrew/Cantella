@@ -30,19 +30,19 @@ docker run -p 4000:4000 \
 
 ## Homelab deployment
 
-`compose.yml` runs Cantella with your music on an NFS share, plus a bundled Postgres (optional).
+`compose.yml` runs Cantella with your music folder bind-mounted into the container, plus a bundled Postgres (optional).
 
 ```sh
 cp .env.example .env    # then fill it in
 docker compose up -d    # builds the image, runs migrations, starts on port 4000
 ```
 
-Open `http://<PHX_HOST>:4000` and create the first Admin, then add `/music` as a Storage Root.
+Open `http://<PHX_HOST>:4000` and create the first Admin, then go to Settings → Storage Roots and pick your library folders under `/music`.
 
 **Settings** (in `.env`)
 
-- `NFS_SERVER`, `NFS_PATH`: the export holding your music. Docker mounts it as the `music` volume at `/music`; the host doesn't need to mount it. Extra mount options go in `NFS_OPTIONS` (default `nfsvers=4.1,rw`).
-- `PUID`, `PGID`: the user and group the app runs as. Use the ids of the share's owner (`id <user>` on the NAS), so Cantella can write tags and new files belong to you. With `root_squash`, root can't write either, so don't run as 0.
+- `MUSIC_PATH`: the folder on the host holding your music, mounted at `/music`. Cantella doesn't care what's behind it (local disk, NFS, SMB); mount it on the host as you would for any other app. For several libraries, add more bind mounts to `compose.yml` and add each folder as a Storage Root.
+- `PUID`, `PGID`: the user and group the app runs as. Use the ids of your music files' owner (`id <user>`), so Cantella can write tags and new files belong to you. On a network share with `root_squash`, root can't write either, so don't run as 0.
 - `PHX_HOST`: the hostname you browse to. Live pages only connect from this host.
 - `SECRET_KEY_BASE`: `openssl rand -base64 48`.
 - Database: `COMPOSE_PROFILES=db` starts the bundled Postgres with `POSTGRES_PASSWORD`. To use your own instead, remove `COMPOSE_PROFILES` and set `DATABASE_URL`.
@@ -55,6 +55,6 @@ Open `http://<PHX_HOST>:4000` and create the first Admin, then add `/music` as a
 [warning] Storage Root "Music" (/music): Not writable by the app, so tags can't be written here. Running as user 1000, group 1000.
 ```
 
-Fix it by matching `PUID`/`PGID` to the share's owner, or by allowing that user in the NFS export. The Storage Roots page shows the same status.
+Fix it by matching `PUID`/`PGID` to the files' owner, or, on a network share, by allowing that user on the share. The Storage Roots page shows the same status.
 
-**Using a local folder instead of NFS.** Replace the `music` volume in `compose.yml` with a bind mount, e.g. `- /srv/music:/music` under the app's `volumes`.
+**Downloads.** If you use Acquisition, also bind-mount the Download Client's finished-downloads folder (see the commented line in `compose.yml`). If the client reports paths that differ from where they appear in Cantella, add a Remote Path Mapping in Settings → Acquisition.
