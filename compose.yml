@@ -1,4 +1,4 @@
-# Homelab deployment.
+# Homelab deployment, with the music library on an NFS share.
 # Copy .env.example to .env, fill it in, then: docker compose up -d
 # See "Homelab deployment" in README.md.
 services:
@@ -12,7 +12,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:-ecto://cantella:${POSTGRES_PASSWORD:-}@db/cantella}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}
       PHX_HOST: ${PHX_HOST:-localhost}
-      # The app runs as this user and group: match the owner of your music files.
+      # The app runs as this user and group: match the owner of the NFS share.
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
@@ -21,12 +21,8 @@ services:
     volumes:
       # Tag Snapshots and artwork. Back this up; it's how files are restored.
       - data:/data
-      # Mount your music anywhere you like, then add the folders as Storage
-      # Roots in Cantella. Add more lines for more libraries.
-      - ${MUSIC_PATH:?set MUSIC_PATH in .env}:/music
-      # Where your Download Client puts finished downloads, if you use one.
-      # Map its paths to this in Settings → Acquisition if they differ.
-      # - /srv/downloads:/downloads
+      # Add /music as a Storage Root in Cantella.
+      - music:/music
     depends_on:
       db:
         condition: service_healthy
@@ -53,3 +49,9 @@ services:
 volumes:
   data:
   pgdata:
+  music:
+    driver: local
+    driver_opts:
+      type: nfs
+      o: "addr=${NFS_SERVER:?set NFS_SERVER in .env},${NFS_OPTIONS:-nfsvers=4.1,rw}"
+      device: ":${NFS_PATH:?set NFS_PATH in .env}"
