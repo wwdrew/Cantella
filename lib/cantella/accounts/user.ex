@@ -15,6 +15,7 @@ defmodule Cantella.Accounts.User do
     field :hashed_password, :string, redact: true
     field :role, Ecto.Enum, values: @roles
     field :disabled_at, :utc_datetime
+    field :job_failures_seen_at, :utc_datetime_usec
 
     timestamps(type: :utc_datetime)
   end

@@ -42,7 +42,7 @@ defmodule Cantella.Catalogue do
   def start_cataloguing(%StorageRoot{} = root) do
     {:ok, _job} =
       %{storage_root_id: root.id}
-      |> CatalogueWorker.new(meta: %{label: "Update catalogue · #{root.name}"})
+      |> CatalogueWorker.new(meta: %{label: "Updating the catalogue · #{root.name}"})
       |> Oban.insert()
 
     Activity.broadcast_change()
