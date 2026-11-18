@@ -144,11 +144,11 @@ A Discography entry, or a Completionist's edition, that Cantella should download
 _Avoid_: Monitored
 
 **Indexer**:
-A torrent or Usenet site that can be searched for releases, reached through Prowlarr.
+A torrent or Usenet site that can be searched for releases, reached through Prowlarr or added directly by its Torznab or Newznab address.
 _Avoid_: Tracker, provider
 
 **Download Client**:
-The program that fetches a grabbed result, such as qBittorrent, SABnzbd, or slskd for Soulseek. slskd is also searched, alongside the Indexers: on Soulseek a result is one user's folder.
+The program that fetches a grabbed result: qBittorrent, Transmission or Deluge for torrents, SABnzbd or NZBGet for Usenet, or slskd for Soulseek. slskd is also searched, alongside the Indexers: on Soulseek a result is one user's folder.
 
 **Download Rules**:
 What a result must be to be grabbed: a Quality Profile (formats in order of preference, and a cutoff where Cantella stops looking for better), a Release Profile (words required, refused or preferred) and a Metadata Profile (which kinds of release count). Set for the library or an artist; the most specific wins.
