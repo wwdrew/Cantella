@@ -116,7 +116,8 @@ defmodule Cantella.Activity do
           done: non_neg_integer() | nil,
           total: non_neg_integer() | nil,
           failed: non_neg_integer(),
-          running: boolean()
+          running: boolean(),
+          unfinished: pos_integer()
         }
 
   @doc """
@@ -223,6 +224,7 @@ defmodule Cantella.Activity do
       total: total,
       failed: 0,
       running: job.state == "executing",
+      unfinished: 1,
       first: job.id
     }
   end
@@ -263,6 +265,7 @@ defmodule Cantella.Activity do
       total: total,
       failed: failed,
       running: Enum.any?(jobs, &(&1.state == "executing")),
+      unfinished: length(jobs),
       first: hd(jobs).id
     }
   end
