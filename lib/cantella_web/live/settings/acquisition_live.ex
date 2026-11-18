@@ -1,7 +1,8 @@
 defmodule CantellaWeb.Settings.AcquisitionLive do
   @moduledoc """
   Settings → Acquisition (#119): Prowlarr, whose indexers are searched,
-  and the Download Clients Cantella sends downloads to, each with its
+  Torznab and Newznab indexers added directly (#125), and the Download
+  Clients Cantella sends downloads to, each with its
   Remote Path Mappings and a health check, as Lidarr has them.
   """
   use CantellaWeb, :live_view
@@ -18,7 +19,14 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Acquisition", editing: nil, form: nil, checking: MapSet.new())
+     |> assign(
+       page_title: "Acquisition",
+       editing: nil,
+       form: nil,
+       indexer_editing: nil,
+       indexer_form: nil,
+       checking: MapSet.new()
+     )
      |> load()}
   end
 
@@ -71,6 +79,39 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
       :ok -> {:noreply, socket |> put_flash(:info, "Indexers read again.") |> load()}
       {:error, message} -> {:noreply, socket |> put_flash(:error, message) |> load()}
     end
+  end
+
+  def handle_event("indexer-new", %{"kind" => kind}, socket) when kind in ~w(torznab newznab) do
+    {:noreply, edit_indexer(socket, %Indexer{kind: kind, name: Indexer.kind_name(kind)})}
+  end
+
+  def handle_event("indexer-edit", %{"id" => id}, socket),
+    do: {:noreply, edit_indexer(socket, Acquisition.get_indexer!(id))}
+
+  def handle_event("indexer-cancel", _params, socket),
+    do: {:noreply, assign(socket, indexer_editing: nil, indexer_form: nil)}
+
+  def handle_event("indexer-save", %{"indexer" => params}, socket) do
+    case Acquisition.save_indexer(
+           socket.assigns.current_scope,
+           socket.assigns.indexer_editing,
+           params
+         ) do
+      {:ok, indexer} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "#{indexer.name} is added.")
+         |> assign(indexer_editing: nil, indexer_form: nil)
+         |> load()}
+
+      {:error, %Ecto.Changeset{} = changeset} ->
+        {:noreply, assign(socket, :indexer_form, to_form(changeset, as: :indexer))}
+    end
+  end
+
+  def handle_event("indexer-delete", %{"id" => id}, socket) do
+    :ok = Acquisition.delete_indexer(socket.assigns.current_scope, Acquisition.get_indexer!(id))
+    {:noreply, socket |> put_flash(:info, "Indexer removed.") |> load()}
   end
 
   def handle_event("prowlarr-remove", _params, socket) do
@@ -178,6 +219,13 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   def handle_async({:check, id}, _result, socket),
     do: {:noreply, socket |> update(:checking, &MapSet.delete(&1, id)) |> load()}
 
+  defp edit_indexer(socket, indexer),
+    do:
+      assign(socket,
+        indexer_editing: indexer,
+        indexer_form: to_form(Acquisition.change_indexer(indexer), as: :indexer)
+      )
+
   defp edit(socket, client),
     do: assign(socket, editing: client, form: to_form(Acquisition.change_client(client)))
 
@@ -246,35 +294,124 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
             Disconnect
           </button>
         </.form>
+      </section>
+
+      <section id="indexers-section" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="font-semibold">Indexers</h2>
+          <div :if={!@indexer_editing} class="ml-auto flex gap-1">
+            <button
+              :for={kind <- ~w(torznab newznab)}
+              id={"indexer-new-#{kind}"}
+              phx-click="indexer-new"
+              phx-value-kind={kind}
+              class="btn btn-sm"
+            >
+              <.icon name="hero-plus" class="size-4" /> {Indexer.kind_name(kind)}
+            </button>
+          </div>
+        </div>
+        <p :if={@indexers == [] and !@indexer_editing} class="text-sm text-base-content/60">
+          None yet. Connect Prowlarr above to search its indexers, or add a Torznab or Newznab
+          indexer directly, as in Lidarr.
+        </p>
 
         <div :if={@indexers != []} id="indexers" class="overflow-x-auto">
           <table class="table table-sm">
             <thead>
               <tr>
                 <th>Indexer</th>
+                <th>From</th>
                 <th>Kind</th>
                 <th>Searches by</th>
                 <th>Priority</th>
                 <th>Health</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
               <tr
                 :for={indexer <- @indexers}
-                id={"indexer-#{indexer.prowlarr_id}"}
+                id={"indexer-#{indexer.prowlarr_id || indexer.id}"}
                 class={(!indexer.enabled or !Indexer.music?(indexer)) && "text-base-content/50"}
               >
                 <td class="font-medium">{indexer.name}</td>
+                <td>{Indexer.kind_name(indexer.kind)}</td>
                 <td>{if indexer.protocol == "torrent", do: "Torrents", else: "Usenet"}</td>
                 <td>{if indexer.music_search, do: "Artist and album", else: "Words"}</td>
                 <td class="tabular-nums">{indexer.priority}</td>
                 <td class="indexer-health">
                   <.indexer_health indexer={indexer} now={@now} />
                 </td>
+                <td class="text-right whitespace-nowrap">
+                  <%= if Indexer.direct?(indexer) do %>
+                    <button
+                      phx-click="indexer-edit"
+                      phx-value-id={indexer.id}
+                      class="btn btn-xs btn-ghost"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      phx-click="indexer-delete"
+                      phx-value-id={indexer.id}
+                      data-confirm={"Remove #{indexer.name}?"}
+                      class="btn btn-xs btn-ghost text-error"
+                    >
+                      Remove
+                    </button>
+                  <% end %>
+                </td>
               </tr>
             </tbody>
           </table>
         </div>
+
+        <.form
+          :if={@indexer_editing}
+          for={@indexer_form}
+          id="indexer-form"
+          phx-submit="indexer-save"
+          class="space-y-2 rounded-box bg-base-200 p-4"
+        >
+          <h3 class="font-medium">
+            {if @indexer_editing.id,
+              do: "Edit #{@indexer_editing.name}",
+              else: "Add a #{Indexer.kind_name(@indexer_editing.kind)} indexer"}
+          </h3>
+          <input type="hidden" name="indexer[kind]" value={@indexer_editing.kind} />
+          <div class="grid gap-x-4 sm:grid-cols-2">
+            <.input field={@indexer_form[:name]} label="Name" />
+            <.input
+              field={@indexer_form[:url]}
+              label="Address"
+              placeholder="https://indexer.example"
+            />
+            <.input field={@indexer_form[:api_path]} label="API path" />
+            <.input
+              field={@indexer_form[:api_key]}
+              type="password"
+              value=""
+              label="API key"
+              placeholder={if @indexer_editing.api_key, do: "Saved: leave blank to keep it"}
+              autocomplete="off"
+            />
+            <.input
+              field={@indexer_form[:priority]}
+              type="number"
+              min="1"
+              max="50"
+              label="Priority (1 is preferred)"
+            />
+          </div>
+          <.input field={@indexer_form[:enabled]} type="checkbox" label="Search it" />
+          <div class="flex gap-2">
+            <button class="btn btn-sm btn-primary">Save</button>
+            <button type="button" phx-click="indexer-cancel" class="btn btn-sm btn-ghost">
+              Cancel
+            </button>
+          </div>
+        </.form>
       </section>
 
       <section id="download-clients" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">

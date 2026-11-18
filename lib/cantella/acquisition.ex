@@ -23,6 +23,7 @@ defmodule Cantella.Acquisition do
     Indexer,
     Prowlarr,
     Quality,
+    Torznab,
     Worker
   }
 
@@ -82,7 +83,7 @@ defmodule Cantella.Acquisition do
         true ->
           case Prowlarr.version(%{url: url, api_key: key}) do
             {:ok, _version} ->
-              newly = prowlarr() == nil
+              newly = not indexers?()
               Settings.put("prowlarr_url", url)
               Settings.put("prowlarr_api_key", key)
 
@@ -103,7 +104,7 @@ defmodule Cantella.Acquisition do
   def remove_prowlarr(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :manage_settings) do
       Enum.each(~w(prowlarr_url prowlarr_api_key prowlarr_status), &Settings.put(&1, nil))
-      Repo.delete_all(Indexer)
+      Repo.delete_all(from i in Indexer, where: i.kind == "prowlarr")
       broadcast()
       :ok
     end
@@ -145,7 +146,7 @@ defmodule Cantella.Acquisition do
               )
             end
 
-            Repo.delete_all(from i in Indexer, where: i.seen_at < ^now)
+            Repo.delete_all(from i in Indexer, where: i.kind == "prowlarr" and i.seen_at < ^now)
             {:ok, version}
           end
 
@@ -165,8 +166,73 @@ defmodule Cantella.Acquisition do
     end
   end
 
-  @doc "Prowlarr's indexers, by priority as Prowlarr orders them."
+  @doc "Every indexer, Prowlarr's and those added directly, by priority."
   def indexers, do: Repo.all(from i in Indexer, order_by: [i.priority, i.name])
+
+  @doc "Whether there's an indexer to search: Prowlarr's, or one added directly."
+  def indexers? do
+    prowlarr() != nil or Repo.exists?(from i in Indexer, where: i.kind in ~w(torznab newznab))
+  end
+
+  ## Indexers added directly (#125)
+
+  def get_indexer!(id), do: Repo.get!(Indexer, id)
+
+  def change_indexer(%Indexer{} = indexer, attrs \\ %{}), do: Indexer.changeset(indexer, attrs)
+
+  @doc """
+  Saves a Torznab or Newznab indexer added directly, as Lidarr adds one:
+  only once it answers, with what it can do read from its caps. The
+  first place to search makes Cantella search for what was Wanted.
+  """
+  def save_indexer(%Scope{} = scope, %Indexer{} = indexer, attrs) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      changeset = Indexer.changeset(indexer, attrs)
+
+      with {:ok, candidate} <- Ecto.Changeset.apply_action(changeset, :save),
+           {:ok, caps} <- caps(changeset, candidate) do
+        newly = not indexers?()
+
+        saved =
+          changeset
+          |> Ecto.Changeset.change(
+            music_search: caps.music_search,
+            categories: caps.categories,
+            seen_at: DateTime.utc_now(),
+            failures: 0,
+            failing_since: nil,
+            backoff_until: nil,
+            last_error: nil
+          )
+          |> Repo.insert_or_update!()
+
+        if newly, do: Cantella.Acquisition.Wanting.search_everything()
+        broadcast()
+        {:ok, saved}
+      end
+    end
+  end
+
+  defp caps(changeset, candidate) do
+    case Torznab.caps(Indexer.endpoint(candidate), candidate.api_key) do
+      {:ok, caps} ->
+        {:ok, caps}
+
+      {:error, message} ->
+        {:error,
+         changeset
+         |> Ecto.Changeset.add_error(:url, "#{candidate.name} #{message}")
+         |> Map.put(:action, :save)}
+    end
+  end
+
+  def delete_indexer(%Scope{} = scope, %Indexer{} = indexer) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      if Indexer.direct?(indexer), do: Repo.delete!(indexer)
+      broadcast()
+      :ok
+    end
+  end
 
   ## Download Clients
 
@@ -246,7 +312,7 @@ defmodule Cantella.Acquisition do
 
   @doc "Whether there's somewhere to search and something to download with."
   def configured? do
-    (prowlarr() != nil and Repo.exists?(from c in DownloadClient, where: c.enabled)) or
+    (indexers?() and Repo.exists?(from c in DownloadClient, where: c.enabled)) or
       Soulseek.client() != nil
   end
 
@@ -265,8 +331,10 @@ defmodule Cantella.Acquisition do
   """
   def search(%Scope{} = scope, terms) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
-      if prowlarr() == nil and Soulseek.client() == nil,
-        do: {:error, "Connect Prowlarr or slskd in Settings → Acquisition first."},
+      if not indexers?() and Soulseek.client() == nil,
+        do:
+          {:error,
+           "Connect Prowlarr or slskd, or add an indexer, in Settings → Acquisition first."},
         else: {:ok, search_indexers(terms)}
     end
   end
@@ -282,11 +350,12 @@ defmodule Cantella.Acquisition do
     now = DateTime.utc_now()
 
     indexers =
-      if config && opts[:only] != :soulseek,
+      if opts[:only] != :soulseek,
         do:
           Enum.filter(
             indexers(),
-            &(&1.enabled and Indexer.music?(&1) and not Indexer.backed_off?(&1, now))
+            &((config != nil or Indexer.direct?(&1)) and &1.enabled and Indexer.music?(&1) and
+                not Indexer.backed_off?(&1, now))
           ),
         else: []
 
@@ -343,7 +412,12 @@ defmodule Cantella.Acquisition do
     }
   end
 
-  defp ask(%Indexer{} = indexer, config, terms), do: Prowlarr.search(config, indexer, terms)
+  defp ask(%Indexer{kind: "prowlarr"} = indexer, config, terms),
+    do: Prowlarr.search(config, indexer, terms)
+
+  defp ask(%Indexer{} = indexer, _config, terms),
+    do: Torznab.search(Indexer.endpoint(indexer), indexer.api_key, indexer, terms)
+
   defp ask({:soulseek, client}, _config, terms), do: Soulseek.search(client, terms)
 
   defp source_name(%Indexer{} = indexer), do: indexer

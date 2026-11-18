@@ -38,6 +38,22 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       refute render(view) =~ "prowlarr-key"
     end
 
+    test "adding a Torznab indexer directly, without Prowlarr", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+      view |> element("#indexer-new-torznab") |> render_click()
+
+      attrs = %{name: "Tracker", url: "http://torznab", api_path: "/api", api_key: "wrong"}
+      view |> form("#indexer-form", indexer: attrs) |> render_submit()
+      assert render(view) =~ "Tracker Incorrect user credentials"
+
+      view |> form("#indexer-form", indexer: %{attrs | api_key: "torznab-key"}) |> render_submit()
+      assert render(view) =~ "Tracker is added."
+      refute has_element?(view, "#indexer-form")
+      assert has_element?(view, "#indexers tr", "Torznab")
+      assert has_element?(view, "#indexers tr", "Artist and album")
+      refute render(view) =~ "torznab-key"
+    end
+
     @tag :tmp_dir
     test "adding qBittorrent with a Remote Path Mapping, checked as it's saved", %{
       conn: conn,
