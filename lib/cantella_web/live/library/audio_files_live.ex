@@ -12,7 +12,8 @@ defmodule CantellaWeb.Library.AudioFilesLive do
     "no_snapshot" => :no_snapshot,
     "audio_changed" => :audio_changed,
     "possible_moves" => :possible_moves,
-    "duplicates" => :duplicates
+    "duplicates" => :duplicates,
+    "misplaced" => :misplaced
   }
 
   @impl true
@@ -123,6 +124,14 @@ defmodule CantellaWeb.Library.AudioFilesLive do
 
   defp filter_text(:duplicates, n),
     do: ngettext("1 Duplicate", "%{count} Duplicates", n)
+
+  defp filter_text(:misplaced, n),
+    do:
+      ngettext(
+        "1 Audio File in a library that doesn't hold its kind",
+        "%{count} Audio Files in libraries that don't hold their kind",
+        n
+      )
 
   defp filter_text(:possible_moves, n),
     do: ngettext("1 possible move", "%{count} possible moves", n)

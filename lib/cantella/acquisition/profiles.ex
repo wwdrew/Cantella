@@ -87,8 +87,8 @@ defmodule Cantella.Acquisition.ArtistSetting do
   An Artist's own acquisition settings (#121): what of theirs is Wanted,
   as Lidarr's monitoring options (`"all"` missing entries the Metadata
   Profile counts, `"future"` ones that appear from now on, `"latest"`,
-  or `"none"`), and profiles and an Import Storage Root overriding the
-  library's.
+  or `"none"`), and profiles and Lossless and Lossy libraries (#132)
+  overriding the library's.
   """
   use Ecto.Schema
 
@@ -105,7 +105,9 @@ defmodule Cantella.Acquisition.ArtistSetting do
     belongs_to :quality_profile, Cantella.Acquisition.QualityProfile
     belongs_to :release_profile, Cantella.Acquisition.ReleaseProfile
     belongs_to :metadata_profile, Cantella.Acquisition.MetadataProfile
-    belongs_to :import_storage_root, Cantella.Library.StorageRoot
+    # Where this Artist's imports go, by kind (#132); nil for the library's.
+    belongs_to :lossless_root, Cantella.Library.StorageRoot
+    belongs_to :lossy_root, Cantella.Library.StorageRoot
     timestamps(type: :utc_datetime_usec)
   end
 end

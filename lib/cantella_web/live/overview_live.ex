@@ -185,6 +185,16 @@ defmodule CantellaWeb.OverviewLive do
               files={@overview.examples.duplicates}
             />
             <.attention
+              :if={@overview.misplaced > 0}
+              id="attention-misplaced"
+              icon="hero-arrows-right-left"
+              count={@overview.misplaced}
+              title="Files in the wrong library"
+              detail="Lossy files in a Lossless library, or lossless ones in a Lossy one. Nothing is moved."
+              navigate={~p"/library/files?filter=misplaced"}
+              files={@overview.examples.misplaced}
+            />
+            <.attention
               :if={@tagging.conflicts.count > 0}
               id="attention-tag-conflicts"
               icon="hero-exclamation-circle"
@@ -665,6 +675,7 @@ defmodule CantellaWeb.OverviewLive do
     mb = assigns.musicbrainz
 
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
+      o.misplaced +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
       assigns.scan_problems + d.candidates.count + d.editions.count + d.conflicts.count +
       length(assigns.grouping) + length(assigns.suggestions.values) +

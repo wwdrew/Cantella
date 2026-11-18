@@ -134,7 +134,7 @@ _Avoid_: Import, sync
 Something a Scan couldn't read or chose not to follow, such as an unreadable folder or a symbolic link. Recorded, never fatal.
 
 **Storage Root**:
-A configured top-level directory whose Audio Files Cantella manages.
+A configured top-level directory whose Audio Files Cantella manages. Each holds lossless audio (FLAC, ALAC), lossy audio, or any: a Lossless library keeps the masters Copies are made from, a Lossy library what couldn't be found lossless. Imports go to the library for their kind.
 _Avoid_: Library folder, music directory
 
 ### Acquisition
