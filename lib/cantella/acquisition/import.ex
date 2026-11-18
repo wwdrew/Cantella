@@ -867,6 +867,15 @@ defmodule Cantella.Acquisition.Import do
         if download.match,
           do: MusicBrainz.perform(%{"task" => "link_release", "release_id" => id})
 
+        if download.uncatalogued_kind,
+          do:
+            Cantella.Catalogue.Uncatalogued.mark(
+              scope,
+              id,
+              download.uncatalogued_kind,
+              "Downloaded: #{download.title}"
+            )
+
         cover(scope, id)
         replaygain(scope, id)
       end
@@ -919,10 +928,25 @@ defmodule Cantella.Acquisition.Import do
     end
   end
 
-  @doc "Imports a waiting Download as it is: named from its own tags, not tagged."
-  def as_is(%Scope{} = scope, %Download{status: :waiting, files: [_ | _]} = download) do
+  @doc """
+  Imports a waiting Download as it is: named from its own tags, not
+  tagged. With an `uncatalogued` kind (#122), its Release is marked an
+  Uncatalogued Release of that kind once imported.
+  """
+  def as_is(
+        %Scope{} = scope,
+        %Download{status: :waiting, files: [_ | _]} = download,
+        uncatalogued \\ nil
+      ) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
-      {:ok, download |> set(decided_by_id: scope.user.id) |> place(:as_is)}
+      kind =
+        if uncatalogued in Enum.map(Cantella.Catalogue.Uncatalogued.kinds(), &elem(&1, 0)),
+          do: uncatalogued
+
+      {:ok,
+       download
+       |> set(decided_by_id: scope.user.id, uncatalogued_kind: kind)
+       |> place(:as_is)}
     end
   end
 

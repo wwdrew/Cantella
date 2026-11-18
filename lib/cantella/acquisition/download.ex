@@ -85,6 +85,8 @@ defmodule Cantella.Acquisition.Download do
     field :progress_at, :utc_datetime_usec
     # Soulseek files asked for again after failing (#134).
     field :retries, :integer, default: 0
+    # Imported as it is, as an Uncatalogued Release of this kind (#122).
+    field :uncatalogued_kind, :string
 
     timestamps(type: :utc_datetime_usec)
   end

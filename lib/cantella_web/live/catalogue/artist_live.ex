@@ -99,6 +99,22 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
      socket |> put_flash(:info, "Wanted: searching for #{wanted.title}.") |> load_acquisition()}
   end
 
+  def handle_event("remove-artist", _params, socket) do
+    case Cantella.Acquisition.AddArtist.remove(
+           socket.assigns.current_scope,
+           socket.assigns.artist
+         ) do
+      :ok ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Removed #{socket.assigns.artist.name}.")
+         |> push_navigate(to: ~p"/artists")}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   def handle_event("acq-unwant", %{"wanted" => id}, socket) do
     :ok = Wanting.unwant(socket.assigns.current_scope, id)
     {:noreply, socket |> put_flash(:info, "No longer Wanted.") |> load_acquisition()}
@@ -160,6 +176,15 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           </span>
         </:subtitle>
         <:actions :if={@can_edit}>
+          <button
+            :if={@artist.added_at && @releases == []}
+            id="remove-artist"
+            phx-click="remove-artist"
+            data-confirm={"Remove #{@artist.name}? Nothing of theirs is in the library; what's Wanted of theirs goes too."}
+            class="btn btn-sm btn-ghost text-error"
+          >
+            Remove artist
+          </button>
           <.link navigate={~p"/artists/#{@artist.id}/edit"} id="rename-artist" class="btn btn-sm">
             <.icon name="hero-pencil-square" class="size-4" /> Rename…
           </.link>

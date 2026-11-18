@@ -46,6 +46,7 @@ defmodule CantellaWeb.Router do
       live "/settings/acquisition", Settings.AcquisitionLive
       live "/settings/download-rules", Settings.DownloadRulesLive
       live "/wanted", WantedLive
+      live "/wanted/add", AddArtistLive
       live "/downloads", Downloads.DownloadsLive
       live "/downloads/search", Downloads.SearchLive
       live "/downloads/:id", Downloads.DownloadLive
