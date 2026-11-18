@@ -11,6 +11,9 @@ defmodule Cantella.Catalogue.Artist do
     field :sort_name, :string
     field :name_key, :string
     field :musicbrainz_id, Ecto.UUID
+    # Added from Discogs or MusicBrainz (#122) rather than found in files.
+    field :added_at, :utc_datetime
+    belongs_to :added_by, Cantella.Accounts.User
 
     has_many :releases, Cantella.Catalogue.Release
 

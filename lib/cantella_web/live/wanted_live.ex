@@ -66,6 +66,14 @@ defmodule CantellaWeb.WantedLive do
           indexers' feeds every 15 minutes for it.
         </:subtitle>
         <:actions>
+          <.link
+            :if={@can_edit}
+            navigate={~p"/wanted/add"}
+            id="add-artist"
+            class="btn btn-sm btn-primary"
+          >
+            <.icon name="hero-plus" class="size-4" /> Add Artist
+          </.link>
           <button
             :if={@can_edit and @wanted != [] and @configured}
             id="search-all"

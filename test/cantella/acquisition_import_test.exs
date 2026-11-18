@@ -309,11 +309,17 @@ defmodule Cantella.AcquisitionImportTest do
              "MusicBrainz isn't connected, so the files can't be matched to an edition."
            ]
 
-    {:ok, _} = Import.as_is(editor, download)
+    {:ok, _} = Import.as_is(editor, download, "bootleg")
     run_import()
 
     download = Repo.reload!(download)
     assert {download.status, download.tag_change_id} == {:imported, nil}
+
+    # Marked as it was imported: an Uncatalogued Release, a bootleg.
+    release = Repo.get!(Cantella.Catalogue.Release, download.release_id)
+
+    assert {release.uncatalogued_kind, release.uncatalogued_note} ==
+             {"bootleg", "Downloaded: #{download.title}"}
 
     assert File.ls!(Path.join([music, "shining", "blackjazz [flac]"])) |> Enum.sort() == [
              "Shining - Blackjazz.log",

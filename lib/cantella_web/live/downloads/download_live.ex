@@ -40,8 +40,10 @@ defmodule CantellaWeb.Downloads.DownloadLive do
   def handle_event("accept", _params, socket),
     do: work(socket, &Import.accept(&1, &2), "Importing it with this edition.")
 
-  def handle_event("as-is", _params, socket),
-    do: work(socket, &Import.as_is(&1, &2), "Importing it as it is.")
+  def handle_event("as-is", params, socket) do
+    kind = if params["uncatalogued"] in [nil, ""], do: nil, else: params["uncatalogued"]
+    work(socket, &Import.as_is(&1, &2, kind), "Importing it as it is.")
+  end
 
   def handle_event("ignore", _params, socket),
     do: work(socket, &Import.ignore(&1, &2), "Ignored: nothing is imported.")
@@ -147,16 +149,34 @@ defmodule CantellaWeb.Downloads.DownloadLive do
           >
             Import as {@download.match["title"]} ({@download.match["summary"]})
           </button>
-          <button
+          <form
             :if={@download.files != []}
-            id="import-as-is"
-            phx-click="as-is"
-            disabled={@working}
-            data-confirm="Import the files named from their own tags, without tagging them?"
-            class="btn btn-sm"
+            id="import-as-is-form"
+            phx-submit="as-is"
+            class="join"
           >
-            Import as it is
-          </button>
+            <button
+              id="import-as-is"
+              disabled={@working}
+              data-confirm="Import the files named from their own tags, without tagging them?"
+              class="btn btn-sm join-item"
+            >
+              Import as it is
+            </button>
+            <select
+              name="uncatalogued"
+              id="import-uncatalogued"
+              class="select select-sm join-item w-auto"
+            >
+              <option value="">as an ordinary Release</option>
+              {Phoenix.HTML.Form.options_for_select(
+                Enum.map(Cantella.Catalogue.Uncatalogued.kinds(), fn {kind, label} ->
+                  {"as an Uncatalogued Release: #{String.downcase(label)}", kind}
+                end),
+                nil
+              )}
+            </select>
+          </form>
           <button
             id="import-ignore"
             phx-click="ignore"

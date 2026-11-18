@@ -775,6 +775,8 @@ defmodule Cantella.Catalogue do
     Repo.delete_all(
       from a in Artist,
         as: :a,
+        # An Artist someone added is kept until they remove it.
+        where: is_nil(a.added_at),
         where:
           not exists(from r in Release, where: r.artist_id == parent_as(:a).id) and
             not exists(from t in Track, where: t.artist_id == parent_as(:a).id) and

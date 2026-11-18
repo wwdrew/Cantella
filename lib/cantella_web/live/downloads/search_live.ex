@@ -17,7 +17,29 @@ defmodule CantellaWeb.Downloads.SearchLive do
 
   @target_params ~w(source type id title edition_type edition_id edition_title)
 
+  # Free search (#122): words, with nothing to be checked against. What's
+  # grabbed is identified once it's downloaded.
   @impl true
+  def mount(%{"q" => query}, _session, socket) do
+    socket =
+      assign(socket,
+        page_title: "Search: #{query}",
+        artist: nil,
+        query: String.trim(query),
+        target: %{artist_id: nil, target_title: nil, edition_title: nil},
+        params: %{},
+        results: nil,
+        failed: [],
+        error: nil,
+        grabbed: %{},
+        grabbing: nil,
+        configured: Acquisition.configured?(),
+        now: DateTime.utc_now()
+      )
+
+    {:ok, if(connected?(socket) and socket.assigns.query != "", do: search(socket), else: socket)}
+  end
+
   def mount(%{"artist" => artist_id, "title" => title} = params, _session, socket) do
     artist = Repo.get!(Artist, artist_id)
 
@@ -37,6 +59,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
       |> assign(
         page_title: "Search: #{title}",
         artist: artist,
+        query: nil,
         target: target,
         params: Map.take(params, @target_params),
         results: nil,
@@ -53,7 +76,11 @@ defmodule CantellaWeb.Downloads.SearchLive do
 
   defp search(socket) do
     scope = socket.assigns.current_scope
-    terms = %{artist: socket.assigns.artist.name, album: socket.assigns.target.target_title}
+
+    terms =
+      if socket.assigns.query,
+        do: %{query: socket.assigns.query},
+        else: %{artist: socket.assigns.artist.name, album: socket.assigns.target.target_title}
 
     target = socket.assigns.target
 
@@ -64,7 +91,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
         {:ok, %{results: results} = found} ->
           # Soulseek folders are checked against the tracklist (#131).
           tracklists =
-            if Enum.any?(results, & &1.soulseek),
+            if target.artist_id && Enum.any?(results, & &1.soulseek),
               do: Cantella.Acquisition.Tracklists.for_target(target)
 
           {:ok, Map.put(found, :tracklists, tracklists)}
@@ -129,11 +156,18 @@ defmodule CantellaWeb.Downloads.SearchLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.header>
-        {@target.target_title}
+        {@target.target_title || "“#{@query}”"}
         <:subtitle>
-          <.link navigate={~p"/artists/#{@artist.id}"} class="hover:underline">{@artist.name}</.link>
-          <span :if={@target.edition_title}>· {@target.edition_title}</span>
-          · every music indexer, best first
+          <%= if @artist do %>
+            <.link navigate={~p"/artists/#{@artist.id}"} class="hover:underline">
+              {@artist.name}
+            </.link>
+            <span :if={@target.edition_title}>· {@target.edition_title}</span>
+            · every music indexer, best first
+          <% else %>
+            Every music indexer and Soulseek, for any music. What you grab is identified once it's
+            downloaded; it can be imported as an Uncatalogued Release.
+          <% end %>
         </:subtitle>
         <:actions>
           <.link navigate={~p"/downloads"} class="btn btn-sm btn-ghost">Queue</.link>

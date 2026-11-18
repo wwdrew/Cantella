@@ -916,6 +916,13 @@ defmodule Cantella.Discogs do
     end
   end
 
+  @doc "Links an Artist an Editor added from a Discogs search (#122)."
+  def link_added_artist(%Scope{} = scope, artist_id, id, name) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, link} <- link_by_user(scope, artist_id, id, name, :added),
+         do: {:ok, link}
+  end
+
   defp link_by_user(scope, artist_id, id, name, origin) do
     if linked("artist", artist_id) do
       {:error, "This Artist is already linked."}
