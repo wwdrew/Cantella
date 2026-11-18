@@ -1,14 +1,15 @@
 defmodule CantellaWeb.Downloads.SearchLive do
   @moduledoc """
   Manual search (#119), as Lidarr's interactive search: every music
-  indexer searched for one Discography entry or edition, results best
-  first, and any one grabbed by hand. What it was searched for goes with
-  the Download.
+  indexer searched for one Discography entry or edition, results ranked
+  by the Artist's Download Rules (#121), those the rules turn down after
+  with why, and any one grabbed by hand. What it was searched for goes
+  with the Download.
   """
   use CantellaWeb, :live_view
 
   alias Cantella.{Acquisition, Repo}
-  alias Cantella.Acquisition.{Quality, Result}
+  alias Cantella.Acquisition.{Quality, Result, Rules}
   alias Cantella.Catalogue.Artist
   alias CantellaWeb.Format
 
@@ -63,7 +64,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
   def handle_event("search-again", _params, socket), do: {:noreply, search(socket)}
 
   def handle_event("grab", %{"index" => index}, socket) do
-    result = Enum.at(socket.assigns.results, String.to_integer(index))
+    %{result: result} = Enum.at(socket.assigns.results, String.to_integer(index))
     scope = socket.assigns.current_scope
     target = socket.assigns.target
 
@@ -74,8 +75,11 @@ defmodule CantellaWeb.Downloads.SearchLive do
   end
 
   @impl true
-  def handle_async(:search, {:ok, {:ok, %{results: results, failed: failed}}}, socket),
-    do: {:noreply, assign(socket, results: results, failed: failed, now: DateTime.utc_now())}
+  def handle_async(:search, {:ok, {:ok, %{results: results, failed: failed}}}, socket) do
+    target = socket.assigns.target
+    judged = Rules.judge(results, Rules.profiles(target.artist_id), target.edition_title)
+    {:noreply, assign(socket, results: judged, failed: failed, now: DateTime.utc_now())}
+  end
 
   def handle_async(:search, {:ok, {:error, message}}, socket),
     do: {:noreply, assign(socket, results: [], error: message)}
@@ -160,9 +164,11 @@ defmodule CantellaWeb.Downloads.SearchLive do
           </thead>
           <tbody>
             <tr
-              :for={{result, i} <- Enum.with_index(@results)}
+              :for={{%{result: result} = judged, i} <- Enum.with_index(@results)}
               id={"result-#{i}"}
               data-protocol={result.protocol}
+              data-ok={judged.ok}
+              class={!judged.ok && "opacity-60"}
             >
               <td class="max-w-md">
                 <a
@@ -175,6 +181,9 @@ defmodule CantellaWeb.Downloads.SearchLive do
                   {result.title}
                 </a>
                 <span :if={!result.info_url} class="break-words">{result.title}</span>
+                <p :if={judged.reasons != []} class="result-rejected text-xs text-warning">
+                  Not by the Download Rules: {Enum.join(judged.reasons, "; ")}
+                </p>
               </td>
               <td class="whitespace-nowrap">
                 <span :if={label = Quality.label(result.quality)} class="badge badge-sm">
@@ -182,6 +191,13 @@ defmodule CantellaWeb.Downloads.SearchLive do
                 </span>
                 <span :if={result.quality.log} class="badge badge-ghost badge-sm">Log</span>
                 <span :if={result.quality.cue} class="badge badge-ghost badge-sm">Cue</span>
+                <span
+                  :if={judged.score != 0}
+                  class="badge badge-ghost badge-sm"
+                  title="Preferred words"
+                >
+                  {if judged.score > 0, do: "+"}{judged.score}
+                </span>
               </td>
               <td class="whitespace-nowrap">
                 {result.indexer}

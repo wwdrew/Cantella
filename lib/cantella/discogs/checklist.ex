@@ -65,6 +65,7 @@ defmodule Cantella.Discogs.Checklist do
            :ok <- learn_masters(artist_id) do
         discography |> Ecto.Changeset.change(refreshed_at: DateTime.utc_now()) |> Repo.update!()
         Cantella.Discogs.Completionist.queue_needed()
+        Cantella.Acquisition.Wanting.queue_apply(artist_id)
         Discogs.broadcast()
       end
     else

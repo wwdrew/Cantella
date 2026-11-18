@@ -66,11 +66,16 @@ defmodule Cantella.Acquisition.Prowlarr do
 
   @doc """
   Searches one indexer for an album (`%{artist, album}`) or words
-  (`%{query}`): `{:ok, [Result]}` or `{:error, message}`.
+  (`%{query}`), or reads its feed (`:feed`): `{:ok, [Result]}` or
+  `{:error, message}`.
   """
   def search(%{url: url, api_key: key}, indexer, terms) do
     params =
       case terms do
+        # The indexer's latest uploads, as Lidarr's RSS Sync reads them.
+        :feed ->
+          [t: "search"]
+
         %{artist: artist, album: album} when indexer.music_search ->
           [t: "music", artist: artist, album: album]
 

@@ -51,7 +51,9 @@ config :cantella, Oban,
        # How Cantella's downloads are going, while any are under way.
        {"* * * * *", Cantella.Acquisition.Worker, args: %{"task" => "refresh"}},
        # Prowlarr's indexers read again, and every Download Client checked.
-       {"41 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "check"}}
+       {"41 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "check"}},
+       # New uploads on the indexers' feeds, for anything Wanted (RSS Sync).
+       {"*/15 * * * *", Cantella.Acquisition.Worker, args: %{"task" => "rss_sync"}}
      ]}
   ]
 

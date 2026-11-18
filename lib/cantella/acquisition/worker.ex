@@ -6,7 +6,9 @@ defmodule Cantella.Acquisition.Worker do
   Download Client's health, hourly. A finished Download is imported in
   steps (#120): `"import"` checks it, `"continue_imports"` tags what a
   Scan has catalogued, and `"finish_import"` adds its cover and
-  ReplayGain.
+  ReplayGain. Wanted (#121): `"search_wanted"` searches for one entry,
+  `"rss_sync"` reads the indexers' feeds every 15 minutes, and
+  `"apply_wanted"` wants an Artist's entries as their setting says.
   """
   use Oban.Worker,
     queue: :acquisition,
@@ -38,6 +40,19 @@ defmodule Cantella.Acquisition.Worker do
       download -> Cantella.Acquisition.Import.finish(download)
     end
   end
+
+  def perform(%Oban.Job{args: %{"task" => "search_wanted", "wanted_id" => id}}) do
+    case Cantella.Repo.get(Cantella.Acquisition.Wanted, id) do
+      nil -> :ok
+      wanted -> Cantella.Acquisition.Wanting.search(wanted)
+    end
+  end
+
+  def perform(%Oban.Job{args: %{"task" => "rss_sync"}}),
+    do: Cantella.Acquisition.Wanting.rss_sync()
+
+  def perform(%Oban.Job{args: %{"task" => "apply_wanted", "artist_id" => id}}),
+    do: Cantella.Acquisition.Wanting.apply_mode(id)
 
   def perform(%Oban.Job{args: %{"task" => "check"}}) do
     Acquisition.sync_indexers()

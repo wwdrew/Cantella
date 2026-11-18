@@ -64,6 +64,9 @@ defmodule Cantella.Acquisition.Download do
 
     belongs_to :grabbed_by, Cantella.Accounts.User
     field :completed_at, :utc_datetime_usec
+    belongs_to :wanted, Cantella.Acquisition.Wanted
+    # Grabbed by Cantella itself, for its Wanted entry.
+    field :automatic, :boolean, default: false
 
     # Each audio file in it, as `Import` read it: `path`, `duration_ms`,
     # `tags`, `recording_id`, `acoustid_id`, `track` (its place in the

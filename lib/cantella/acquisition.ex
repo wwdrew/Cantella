@@ -255,12 +255,17 @@ defmodule Cantella.Acquisition do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       case prowlarr() do
         nil -> {:error, "Connect Prowlarr in Settings → Acquisition first."}
-        config -> {:ok, search_all(config, terms)}
+        _config -> {:ok, search_indexers(terms)}
       end
     end
   end
 
-  defp search_all(config, terms) do
+  @doc """
+  `search/2` without a User, for Wanted's automatic searches; `:feed`
+  reads each indexer's feed of new uploads instead.
+  """
+  def search_indexers(terms) do
+    config = prowlarr()
     now = DateTime.utc_now()
 
     indexers =
@@ -372,7 +377,7 @@ defmodule Cantella.Acquisition do
 
   defp target_fields,
     do:
-      ~w(artist_id target_source target_type target_id target_title edition_type edition_id edition_title)a
+      ~w(artist_id target_source target_type target_id target_title edition_type edition_id edition_title wanted_id automatic)a
 
   defp client_for(protocol) do
     from(c in DownloadClient, where: c.enabled, order_by: [c.priority, c.name])
