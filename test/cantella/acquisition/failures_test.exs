@@ -10,7 +10,12 @@ defmodule Cantella.Acquisition.FailuresTest do
   setup do
     stub_acquisition()
     editor = Cantella.AccountsFixtures.scope_fixture(:editor)
-    artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+
+    artist =
+      Repo.insert!(%Cantella.Catalogue.Artist{
+        name: "Shining",
+        name_key: "shining-#{System.unique_integer([:positive])}"
+      })
 
     wanted =
       Repo.insert!(%Wanted{

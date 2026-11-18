@@ -111,7 +111,12 @@ defmodule Cantella.Acquisition.WantedTest do
 
       assert mp3.qualities == ["mp3_320", "mp3_v0"]
 
-      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+      artist =
+        Repo.insert!(%Cantella.Catalogue.Artist{
+          name: "Shining",
+          name_key: "shining-#{System.unique_integer([:positive])}"
+        })
+
       :ok = Wanting.set_artist(scope, artist.id, %{"quality_profile_id" => mp3.id})
       assert Rules.profiles(artist.id).quality.id == mp3.id
       assert Rules.profiles(nil).quality.name == "Lossless"
@@ -132,7 +137,12 @@ defmodule Cantella.Acquisition.WantedTest do
       editor = AccountsFixtures.scope_fixture(:editor)
       connect_prowlarr(admin)
       qbittorrent_fixture()
-      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+
+      artist =
+        Repo.insert!(%Cantella.Catalogue.Artist{
+          name: "Shining",
+          name_key: "shining-#{System.unique_integer([:positive])}"
+        })
 
       %{editor: editor, artist: artist}
     end

@@ -419,6 +419,8 @@ defmodule Cantella.Discogs.Checklist do
 
         %{
           item: item,
+          # Every source's key for the album: its Master's and release groups'.
+          keys: m.keys,
           owned: owned,
           uncatalogued: uncatalogued,
           sources: m.sources,

@@ -33,6 +33,41 @@ defmodule Cantella.AcquisitionTest do
       assert :ok = Acquisition.set_prowlarr(scope, "http://prowlarr:9696/", "")
     end
 
+    test "connecting it, or adding a client, searches for what was Wanted before", %{scope: scope} do
+      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Overkill", name_key: "overkill"})
+
+      wanted =
+        Repo.insert!(%Cantella.Acquisition.Wanted{
+          artist_id: artist.id,
+          source: "discogs",
+          item_type: "master",
+          item_id: "106101",
+          title: "Feel the Fire"
+        })
+
+      connect_prowlarr(scope)
+
+      assert_enqueued(
+        worker: Cantella.Acquisition.Worker,
+        args: %{"task" => "search_wanted", "wanted_id" => wanted.id}
+      )
+
+      Repo.delete_all(Oban.Job)
+
+      {:ok, _} =
+        Acquisition.save_client(scope, %Cantella.Acquisition.DownloadClient{}, %{
+          "kind" => "sabnzbd",
+          "name" => "SAB",
+          "url" => "http://sab:8085",
+          "api_key" => "sab-key"
+        })
+
+      assert_enqueued(
+        worker: Cantella.Acquisition.Worker,
+        args: %{"task" => "search_wanted", "wanted_id" => wanted.id}
+      )
+    end
+
     test "only Admins connect it" do
       editor = AccountsFixtures.scope_fixture(:editor)
 
@@ -125,7 +160,12 @@ defmodule Cantella.AcquisitionTest do
   describe "grabbing" do
     setup %{scope: scope} do
       connect_prowlarr(scope)
-      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+
+      artist =
+        Repo.insert!(%Cantella.Catalogue.Artist{
+          name: "Shining",
+          name_key: "shining-#{System.unique_integer([:positive])}"
+        })
 
       {:ok, %{results: results}} =
         Acquisition.search(scope, %{artist: "Shining", album: "Blackjazz"})

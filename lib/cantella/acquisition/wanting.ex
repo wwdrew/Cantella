@@ -57,6 +57,16 @@ defmodule Cantella.Acquisition.Wanting do
     |> Map.new(&{{&1.item_type, &1.item_id, &1.edition_id}, &1})
   end
 
+  @doc """
+  The Wanted entry for a Discography entry, by any of its keys: an album
+  both sources list is one entry, and may have been Wanted as either.
+  """
+  def entry_wanted(wanted, entry, edition_id \\ nil) do
+    entry
+    |> Map.get(:keys, [{entry.item.item_type, entry.item.discogs_id}])
+    |> Enum.find_value(fn {type, id} -> wanted[{type, id, edition_id}] end)
+  end
+
   @doc "Wanted → Missing: everything Wanted not in the library yet."
   def missing(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
@@ -88,6 +98,18 @@ defmodule Cantella.Acquisition.Wanting do
   def queue_search(%Wanted{id: id}),
     do: Oban.insert(Worker.new(%{"task" => "search_wanted", "wanted_id" => id}))
 
+  @doc """
+  Searches for everything Wanted, missing or below its cutoff: when
+  Prowlarr is connected or a Download Client added, so what was Wanted
+  before there was anywhere to search, or anything to download with, is
+  looked for now.
+  """
+  def search_everything do
+    from(w in Wanted, where: is_nil(w.fulfilled_at))
+    |> Repo.all()
+    |> Enum.each(&queue_search/1)
+  end
+
   @doc "Searches for everything Wanted, as Lidarr's Search All Missing."
   def search_all(%Scope{} = scope) do
     with {:ok, wanted} <- missing(scope), :ok <- Authorization.authorize(scope, :edit_library) do
@@ -111,8 +133,8 @@ defmodule Cantella.Acquisition.Wanting do
         busy?(wanted) ->
           "Already being downloaded"
 
-        Acquisition.prowlarr() == nil ->
-          "Prowlarr isn't connected"
+        Acquisition.prowlarr() == nil and Cantella.Acquisition.Soulseek.client() == nil ->
+          "Nowhere to search: Prowlarr and slskd weren't connected"
 
         true ->
           %{results: results} =
@@ -396,12 +418,14 @@ defmodule Cantella.Acquisition.Wanting do
       kinds = Rules.profiles(artist_id).metadata
       kinds = if kinds, do: kinds.kinds, else: ~w(album ep)
 
+      entries = for {_kind, entries} <- sections, entry <- entries, do: entry
+
       missing =
         for {kind, entries} <- sections,
             kind && to_string(kind) in kinds,
             entry <- entries,
             entry.owned == [] and not entry.not_interested,
-            do: entry.item
+            do: entry
 
       chosen =
         case mode do
@@ -409,18 +433,19 @@ defmodule Cantella.Acquisition.Wanting do
             missing
 
           "future" ->
-            Enum.filter(missing, &new_since?(&1, setting.wanted_mode_at))
+            Enum.filter(missing, &new_since?(&1.item, setting.wanted_mode_at))
 
           "latest" ->
             missing
-            |> Enum.filter(& &1.year)
-            |> Enum.max_by(& &1.year, fn -> nil end)
+            |> Enum.filter(& &1.item.year)
+            |> Enum.max_by(& &1.item.year, fn -> nil end)
             |> List.wrap()
         end
 
       wanted = for_artist(artist_id)
+      merge_duplicates(entries, wanted)
 
-      for item <- chosen, not Map.has_key?(wanted, {item.item_type, item.discogs_id, nil}) do
+      for entry <- chosen, !entry_wanted(wanted, entry), item = entry.item do
         want(scope, %{
           artist_id: artist_id,
           source: if(item.item_type == "release-group", do: "musicbrainz", else: "discogs"),
@@ -433,6 +458,25 @@ defmodule Cantella.Acquisition.Wanting do
     end
 
     :ok
+  end
+
+  # An album Wanted under both sources' keys, as it was when one source's
+  # Discography arrived before the other's: the oldest is kept, and the
+  # others go unless they've been downloaded for.
+  defp merge_duplicates(entries, wanted) do
+    for entry <- entries,
+        [_keep | extra] <-
+          [
+            entry
+            |> Map.get(:keys, [])
+            |> Enum.map(fn {type, id} -> wanted[{type, id, nil}] end)
+            |> Enum.reject(&is_nil/1)
+            |> Enum.sort_by(& &1.inserted_at, DateTime)
+          ],
+        duplicate <- extra,
+        not Repo.exists?(from d in Download, where: d.wanted_id == ^duplicate.id) do
+      Repo.delete!(duplicate)
+    end
   end
 
   # Whether an entry first appeared in the Discography after `at`.
