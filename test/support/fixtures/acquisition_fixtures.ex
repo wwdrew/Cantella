@@ -135,7 +135,24 @@ defmodule Cantella.AcquisitionFixtures do
         )
       ])
     else
-      rss(conn, [])
+      if params["t"] == "search" and is_nil(params["q"]) do
+        # The tracker's feed of its latest uploads.
+        rss(conn, [
+          item(
+            "Leprous - Melodies of Atonement (2024) [FLAC]",
+            "http://prowlarr/1/download?id=f1",
+            seeders: 9,
+            size: 400_000_000
+          ),
+          item("Shining - Blackjazz (2010) [FLAC] log", "http://prowlarr/1/download?id=f2",
+            seeders: 2,
+            size: 310_000_000,
+            infohash: hash
+          )
+        ])
+      else
+        rss(conn, [])
+      end
     end
   end
 

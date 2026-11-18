@@ -1,0 +1,355 @@
+defmodule Cantella.Acquisition.Wanting do
+  @moduledoc """
+  Wanted (#121, decision 5), as Lidarr's monitoring. Wanting a
+  Discography entry, or one edition of it, searches every indexer for it
+  straight away and grabs the best result its Download Rules allow, with
+  no one asked: wanting it approved that. Indexers' feeds are read every
+  15 minutes for anything Wanted (Lidarr's RSS Sync). An entry stays
+  Wanted until an Import brings it into the library.
+
+  An Artist's `wanted_mode` wants their entries for them: all missing
+  ones the Metadata Profile counts, only those that appear from now on,
+  or only the latest.
+  """
+
+  import Ecto.Query
+
+  alias Cantella.{Authorization, Repo}
+  alias Cantella.Accounts.{Scope, User}
+  alias Cantella.Acquisition
+  alias Cantella.Acquisition.{ArtistSetting, Download, Rules, Wanted, Worker}
+  alias Cantella.Catalogue.Artist
+
+  ## Wanting
+
+  @doc """
+  Wants an entry: `%{artist_id, source, item_type, item_id, title, year,
+  edition_type, edition_id, edition_title}`, and searches for it.
+  Wanting it again is harmless; wanting a fulfilled one wants it again.
+  """
+  def want(%Scope{} = scope, attrs) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      wanted =
+        Repo.insert!(
+          struct(Wanted, Map.merge(attrs, %{added_by_id: scope.user.id, fulfilled_at: nil})),
+          on_conflict: {:replace, [:fulfilled_at, :title, :edition_title, :updated_at]},
+          conflict_target: [:artist_id, :item_type, :item_id, :edition_id],
+          returning: true
+        )
+
+      queue_search(wanted)
+      Acquisition.broadcast()
+      {:ok, wanted}
+    end
+  end
+
+  def unwant(%Scope{} = scope, wanted_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.delete_all(from w in Wanted, where: w.id == ^wanted_id)
+      Acquisition.broadcast()
+      :ok
+    end
+  end
+
+  @doc "An Artist's Wanted entries not yet fulfilled, by `{item_type, item_id, edition_id}`."
+  def for_artist(artist_id) do
+    Repo.all(from w in Wanted, where: w.artist_id == ^artist_id and is_nil(w.fulfilled_at))
+    |> Map.new(&{{&1.item_type, &1.item_id, &1.edition_id}, &1})
+  end
+
+  @doc "Wanted → Missing: everything Wanted not in the library yet."
+  def missing(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok,
+       Repo.all(
+         from w in Wanted,
+           join: a in assoc(w, :artist),
+           where: is_nil(w.fulfilled_at),
+           order_by: [a.name, asc_nulls_last: w.year, asc: w.title],
+           preload: [artist: a]
+       )}
+    end
+  end
+
+  @doc "Marks a Download's Wanted entry fulfilled, once it's imported."
+  def fulfil(%Download{wanted_id: nil}), do: :ok
+
+  def fulfil(%Download{wanted_id: id}) do
+    Repo.update_all(from(w in Wanted, where: w.id == ^id),
+      set: [fulfilled_at: DateTime.utc_now()]
+    )
+
+    :ok
+  end
+
+  ## Searching
+
+  def queue_search(%Wanted{id: id}),
+    do: Oban.insert(Worker.new(%{"task" => "search_wanted", "wanted_id" => id}))
+
+  @doc "Searches for everything Wanted, as Lidarr's Search All Missing."
+  def search_all(%Scope{} = scope) do
+    with {:ok, wanted} <- missing(scope), :ok <- Authorization.authorize(scope, :edit_library) do
+      Enum.each(wanted, &queue_search/1)
+      {:ok, length(wanted)}
+    end
+  end
+
+  @doc """
+  Searches every indexer for one Wanted entry and grabs the best result
+  its Download Rules allow, unless it's already being downloaded.
+  """
+  def search(%Wanted{} = wanted) do
+    wanted = Repo.preload(wanted, [:artist, :added_by])
+
+    outcome =
+      cond do
+        wanted.fulfilled_at ->
+          nil
+
+        busy?(wanted) ->
+          "Already being downloaded"
+
+        Acquisition.prowlarr() == nil ->
+          "Prowlarr isn't connected"
+
+        true ->
+          %{results: results} =
+            Acquisition.search_indexers(%{artist: wanted.artist.name, album: wanted.title})
+
+          grab_best(wanted, results)
+      end
+
+    if outcome do
+      wanted
+      |> Ecto.Changeset.change(searched_at: DateTime.utc_now(), last_result: outcome)
+      |> Repo.update!()
+
+      Acquisition.broadcast()
+    end
+
+    :ok
+  end
+
+  defp busy?(wanted) do
+    Repo.exists?(
+      from d in Download,
+        where:
+          d.wanted_id == ^wanted.id and d.status not in [:imported, :ignored, :failed, :removed]
+    )
+  end
+
+  defp grab_best(wanted, results) do
+    judged = Rules.judge(results, Rules.profiles(wanted.artist_id), wanted.edition_title)
+
+    case Enum.find(judged, & &1.ok) do
+      nil when results == [] ->
+        "Nothing found"
+
+      nil ->
+        "Found #{length(results)}, but none fits the Download Rules"
+
+      best ->
+        case scope(wanted) do
+          {:ok, scope} ->
+            target = wanted |> Wanted.target() |> Map.put(:automatic, true)
+
+            case Acquisition.grab(scope, best.result, target) do
+              {:ok, _download} -> "Grabbed “#{best.result.title}”"
+              {:error, message} when is_binary(message) -> message
+              {:error, _} -> "Couldn't grab it"
+            end
+
+          {:error, message} ->
+            message
+        end
+    end
+  end
+
+  # Automatic grabs are made as whoever wanted it.
+  defp scope(wanted) do
+    case wanted.added_by do
+      %User{} = user ->
+        scope = Scope.for_user(user)
+
+        if Authorization.can?(scope, :edit_library),
+          do: {:ok, scope},
+          else: {:error, "#{user.username}, who wanted it, can no longer change the library"}
+
+      nil ->
+        {:error, "Whoever wanted it is no longer a User"}
+    end
+  end
+
+  ## Feeds
+
+  @doc """
+  Reads every music indexer's feed of new uploads (Lidarr's RSS Sync)
+  and grabs, for each Wanted entry it has something for, the best result
+  the Download Rules allow.
+  """
+  def rss_sync do
+    with true <- Acquisition.prowlarr() != nil,
+         [_ | _] = wanted <-
+           Repo.all(
+             from(w in Wanted, where: is_nil(w.fulfilled_at), preload: [:artist, :added_by])
+           ) do
+      %{results: results} = Acquisition.search_indexers(:feed)
+
+      for entry <- wanted, not busy?(entry) do
+        case Enum.filter(results, &for?(&1, entry)) do
+          [] -> :ok
+          found -> grab_best(entry, found) |> record(entry)
+        end
+      end
+    end
+
+    :ok
+  end
+
+  defp record(outcome, wanted) do
+    if String.starts_with?(outcome, "Grabbed") do
+      wanted
+      |> Ecto.Changeset.change(
+        searched_at: DateTime.utc_now(),
+        last_result: outcome <> " from a feed"
+      )
+      |> Repo.update!()
+
+      Acquisition.broadcast()
+    end
+  end
+
+  # Whether a feed's result names a Wanted entry's artist and album.
+  defp for?(result, wanted) do
+    title = words(result.title)
+    contains?(title, words(wanted.artist.name)) and contains?(title, words(wanted.title))
+  end
+
+  defp words(text),
+    do:
+      " " <>
+        (text |> String.downcase() |> String.replace(~r/[^\p{L}\p{N}]+/u, " ") |> String.trim()) <>
+        " "
+
+  defp contains?(haystack, needle), do: needle != "  " and String.contains?(haystack, needle)
+
+  ## An Artist's settings
+
+  @doc "An Artist's acquisition settings, or the defaults."
+  def setting(artist_id),
+    do: Repo.get(ArtistSetting, artist_id) || %ArtistSetting{artist_id: artist_id}
+
+  @doc """
+  Saves an Artist's settings: `wanted_mode`, profiles and Import Storage
+  Root (each nil for the library's). Changing what's Wanted applies it
+  straight away.
+  """
+  def set_artist(%Scope{} = scope, artist_id, attrs) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Artist{} <- Repo.get(Artist, artist_id) || {:error, :not_found} do
+      setting = setting(artist_id)
+      attrs = Map.new(attrs, fn {k, v} -> {to_string(k), if(v == "", do: nil, else: v)} end)
+      mode = attrs["wanted_mode"] || setting.wanted_mode
+
+      if mode not in ArtistSetting.modes(), do: throw(:invalid)
+
+      changes =
+        %{
+          wanted_mode: mode,
+          quality_profile_id: Map.get(attrs, "quality_profile_id", setting.quality_profile_id),
+          release_profile_id: Map.get(attrs, "release_profile_id", setting.release_profile_id),
+          metadata_profile_id: Map.get(attrs, "metadata_profile_id", setting.metadata_profile_id),
+          import_storage_root_id:
+            Map.get(attrs, "import_storage_root_id", setting.import_storage_root_id)
+        }
+        |> Map.merge(
+          if mode != setting.wanted_mode,
+            do: %{wanted_mode_at: DateTime.utc_now(), set_by_id: scope.user.id},
+            else: %{}
+        )
+
+      setting
+      |> Ecto.Changeset.change(changes)
+      |> Repo.insert_or_update!()
+
+      if mode != setting.wanted_mode, do: apply_mode(artist_id)
+      Acquisition.broadcast()
+      :ok
+    end
+  catch
+    :invalid -> {:error, :invalid}
+  end
+
+  @doc "Queues `apply_mode/1` for an Artist whose entries are Wanted for them."
+  def queue_apply(artist_id) do
+    if Repo.exists?(
+         from s in ArtistSetting, where: s.artist_id == ^artist_id and s.wanted_mode != "none"
+       ),
+       do: Oban.insert(Worker.new(%{"task" => "apply_wanted", "artist_id" => artist_id}))
+
+    :ok
+  end
+
+  @doc """
+  Wants an Artist's Discography entries as their `wanted_mode` says:
+  missing ones of the kinds their Metadata Profile counts, and not ones
+  marked Not interested. Run when the mode is set and whenever their
+  Discography is fetched again, so `"future"` catches new releases.
+  """
+  def apply_mode(artist_id) do
+    with %ArtistSetting{wanted_mode: mode, set_by: %User{} = user} = setting when mode != "none" <-
+           ArtistSetting |> Repo.get(artist_id) |> Repo.preload(:set_by),
+         scope = Scope.for_user(user),
+         true <- Authorization.can?(scope, :edit_library),
+         %{sections: sections} <- Cantella.Discogs.Checklist.checklist(scope, artist_id) do
+      kinds = Rules.profiles(artist_id).metadata
+      kinds = if kinds, do: kinds.kinds, else: ~w(album ep)
+
+      missing =
+        for {kind, entries} <- sections,
+            kind && to_string(kind) in kinds,
+            entry <- entries,
+            entry.owned == [] and not entry.not_interested,
+            do: entry.item
+
+      chosen =
+        case mode do
+          "all" ->
+            missing
+
+          "future" ->
+            Enum.filter(missing, &new_since?(&1, setting.wanted_mode_at))
+
+          "latest" ->
+            missing
+            |> Enum.filter(& &1.year)
+            |> Enum.max_by(& &1.year, fn -> nil end)
+            |> List.wrap()
+        end
+
+      wanted = for_artist(artist_id)
+
+      for item <- chosen, not Map.has_key?(wanted, {item.item_type, item.discogs_id, nil}) do
+        want(scope, %{
+          artist_id: artist_id,
+          source: if(item.item_type == "release-group", do: "musicbrainz", else: "discogs"),
+          item_type: item.item_type,
+          item_id: item.discogs_id,
+          title: item.title,
+          year: item.year
+        })
+      end
+    end
+
+    :ok
+  end
+
+  # Whether an entry first appeared in the Discography after `at`.
+  defp new_since?(item, at) do
+    case Map.get(item, :inserted_at) do
+      %DateTime{} = seen -> DateTime.compare(seen, at) == :gt
+      _ -> false
+    end
+  end
+end

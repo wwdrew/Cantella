@@ -43,11 +43,16 @@ defmodule Cantella.Acquisition.Import do
 
   ## Settings
 
-  @doc "The Storage Root imports go into: the one set, else the first writable one by name."
-  def root do
+  @doc """
+  The Storage Root imports go into: the Artist's own (#121), else the
+  library's, else the first writable one by name.
+  """
+  def root(artist_id \\ nil) do
     roots = Repo.all(from r in StorageRoot, where: is_nil(r.detached_at), order_by: r.name)
+    own = artist_id && Repo.get(Cantella.Acquisition.ArtistSetting, artist_id)
 
-    Enum.find(roots, &(&1.id == Settings.get("import_storage_root_id"))) ||
+    (own && Enum.find(roots, &(&1.id == own.import_storage_root_id))) ||
+      Enum.find(roots, &(&1.id == Settings.get("import_storage_root_id"))) ||
       Enum.find(roots, &writable?/1)
   end
 
@@ -474,7 +479,7 @@ defmodule Cantella.Acquisition.Import do
   placed and the Download waits with the reason.
   """
   def place(%Download{} = download, mode) when mode in [:match, :as_is] do
-    with {:root, %StorageRoot{} = root} <- {:root, root()},
+    with {:root, %StorageRoot{} = root} <- {:root, root(download.artist_id)},
          {:ok, plan} <- plan(download, root, mode) do
       download = Repo.preload(download, :download_client, force: true)
 
@@ -842,7 +847,10 @@ defmodule Cantella.Acquisition.Import do
         replaygain(scope, id)
       end
 
-      set(download, status: :imported, imported_at: DateTime.utc_now(), release_id: release_id)
+      download =
+        set(download, status: :imported, imported_at: DateTime.utc_now(), release_id: release_id)
+
+      Cantella.Acquisition.Wanting.fulfil(download)
       Acquisition.broadcast()
       :ok
     end

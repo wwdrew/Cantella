@@ -5,6 +5,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   import CantellaWeb.DiscogsComponents
 
   alias Cantella.{Authorization, Catalogue, Discogs}
+  alias Cantella.Acquisition.{ArtistSetting, Rules, Wanting}
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
@@ -17,6 +18,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           Cantella.Catalogue.Grouping.subscribe()
           Discogs.subscribe()
           Cantella.MusicBrainz.subscribe()
+          Cantella.Acquisition.subscribe()
         end
 
         {:ok,
@@ -29,7 +31,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
              Cantella.Acquisition.configured?()
          )
          |> assign(result)
-         |> load_discogs()}
+         |> load_discogs()
+         |> load_acquisition()}
 
       {:error, _} ->
         {:ok,
@@ -56,7 +59,58 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     )
   end
 
+  # What of this Artist's is Wanted, and their own Download Rules (#121).
+  defp load_acquisition(%{assigns: %{can_search: false}} = socket),
+    do: assign(socket, wanted: %{}, acquisition: nil)
+
+  defp load_acquisition(socket) do
+    id = socket.assigns.artist.id
+    {:ok, roots} = Cantella.Library.list_storage_roots(socket.assigns.current_scope)
+
+    assign(socket,
+      wanted: Wanting.for_artist(id),
+      acquisition: %{
+        setting: Wanting.setting(id),
+        quality: Rules.list(:quality),
+        release: Rules.list(:release),
+        metadata: Rules.list(:metadata),
+        roots: Enum.filter(roots, &Cantella.Acquisition.Import.writable?/1)
+      }
+    )
+  end
+
   @impl true
+  def handle_event("acq-want", params, socket) do
+    attrs = %{
+      artist_id: socket.assigns.artist.id,
+      source: if(params["type"] == "release-group", do: "musicbrainz", else: "discogs"),
+      item_type: params["type"],
+      item_id: params["id"],
+      title: params["title"],
+      year: year(params["year"]),
+      edition_type: params["edition_type"],
+      edition_id: params["edition_id"],
+      edition_title: params["edition_title"]
+    }
+
+    {:ok, wanted} = Wanting.want(socket.assigns.current_scope, attrs)
+
+    {:noreply,
+     socket |> put_flash(:info, "Wanted: searching for #{wanted.title}.") |> load_acquisition()}
+  end
+
+  def handle_event("acq-unwant", %{"wanted" => id}, socket) do
+    :ok = Wanting.unwant(socket.assigns.current_scope, id)
+    {:noreply, socket |> put_flash(:info, "No longer Wanted.") |> load_acquisition()}
+  end
+
+  def handle_event("acq-setting", %{"acquisition" => attrs}, socket) do
+    case Wanting.set_artist(socket.assigns.current_scope, socket.assigns.artist.id, attrs) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Saved.") |> load_acquisition()}
+      _ -> {:noreply, put_flash(socket, :error, "That couldn't be saved.")}
+    end
+  end
+
   def handle_event("discogs-" <> _ = event, params, socket) do
     {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
@@ -65,6 +119,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   @impl true
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
+  def handle_info({:acquisition, :changed}, socket), do: {:noreply, load_acquisition(socket)}
 
   def handle_info({:release_groups, :changed}, socket) do
     case Catalogue.get_artist(socket.assigns.current_scope, socket.assigns.artist.id) do
@@ -144,12 +199,15 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         search={@discogs_search}
       />
 
+      <.artist_acquisition :if={@acquisition} acquisition={@acquisition} />
+
       <.discography
         :if={@checklist}
         checklist={@checklist}
         artist={@artist}
         can_edit={@can_edit}
         can_search={@can_search}
+        wanted={@wanted}
       />
 
       <.cover_grid :if={!@checklist and @releases != []} id="artist-releases">
@@ -169,4 +227,91 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     </Layouts.app>
     """
   end
+
+  defp year(text) do
+    case Integer.parse(to_string(text)) do
+      {year, ""} -> year
+      _ -> nil
+    end
+  end
+
+  attr :acquisition, :map, required: true
+
+  defp artist_acquisition(assigns) do
+    ~H"""
+    <.form
+      for={%{}}
+      as={:acquisition}
+      id="artist-acquisition"
+      phx-change="acq-setting"
+      class="mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-box border border-base-300 px-4 py-3 text-sm"
+    >
+      <label class="flex items-center gap-2">
+        Wanted
+        <select
+          name="acquisition[wanted_mode]"
+          id="acquisition-wanted-mode"
+          class="select select-xs w-auto"
+        >
+          {Phoenix.HTML.Form.options_for_select(
+            [
+              {"Only what you choose", "none"},
+              {"Every missing album", "all"},
+              {"New releases from now on", "future"},
+              {"The latest album", "latest"}
+            ],
+            @acquisition.setting.wanted_mode
+          )}
+        </select>
+      </label>
+      <label
+        :for={
+          {field, label, profiles} <- [
+            {:quality_profile_id, "Quality", @acquisition.quality},
+            {:release_profile_id, "Release", @acquisition.release},
+            {:metadata_profile_id, "Kinds", @acquisition.metadata}
+          ]
+        }
+        class="flex items-center gap-2"
+      >
+        {label}
+        <select
+          name={"acquisition[#{field}]"}
+          id={"acquisition-#{field}"}
+          class="select select-xs w-auto"
+        >
+          {Phoenix.HTML.Form.options_for_select(
+            [{"The library's", ""} | Enum.map(profiles, &{&1.name, &1.id})],
+            Map.get(@acquisition.setting, field) || ""
+          )}
+        </select>
+      </label>
+      <label class="flex items-center gap-2">
+        Import into
+        <select
+          name="acquisition[import_storage_root_id]"
+          id="acquisition-root"
+          class="select select-xs w-auto"
+        >
+          {Phoenix.HTML.Form.options_for_select(
+            [{"The library's", ""} | Enum.map(@acquisition.roots, &{&1.name, &1.id})],
+            @acquisition.setting.import_storage_root_id || ""
+          )}
+        </select>
+      </label>
+      <span :if={@acquisition.setting.wanted_mode != "none"} class="text-xs text-base-content/60">
+        {mode_note(@acquisition.setting)}
+      </span>
+    </.form>
+    """
+  end
+
+  defp mode_note(%ArtistSetting{wanted_mode: "all"}),
+    do: "Missing albums of the kinds counted are Wanted, now and as they're listed."
+
+  defp mode_note(%ArtistSetting{wanted_mode: "future"}),
+    do: "Albums listed from now on are Wanted."
+
+  defp mode_note(%ArtistSetting{wanted_mode: "latest"}),
+    do: "The latest album is Wanted while it's missing."
 end

@@ -264,4 +264,28 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       refute has_element?(view, "#manual-import")
     end
   end
+
+  describe "Download Rules (#121)" do
+    setup :log_in_admin
+
+    test "a new Quality Profile, and using it for the library", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/download-rules")
+      assert has_element?(view, "#profiles-quality", "Lossless")
+      assert has_element?(view, "#profiles-release", "prefers log (10), cue (5)")
+
+      view |> element("#new-quality") |> render_click()
+
+      view
+      |> form("#profile-form-quality",
+        profile: %{name: "Portable", qualities: ["mp3_v0", "mp3_320"], cutoff: "mp3_v0"}
+      )
+      |> render_submit()
+
+      profile = Repo.get_by!(Cantella.Acquisition.QualityProfile, name: "Portable")
+      assert has_element?(view, "#profile-#{profile.id}", "MP3 320, MP3 V0 · cutoff MP3 V0")
+
+      view |> element("#profile-#{profile.id} button", "Use for the library") |> render_click()
+      assert Cantella.Acquisition.Rules.profiles(nil).quality.id == profile.id
+    end
+  end
 end
