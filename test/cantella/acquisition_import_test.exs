@@ -468,4 +468,28 @@ defmodule Cantella.AcquisitionImportTest do
     assert_received {:removed, "t1", "remove=true"}
     assert_received {:removed, "t2", "remove=true"}
   end
+
+  test "a FLAC made from a low-bitrate MP3 is never imported without an Editor", %{
+    download: download,
+    folder: folder,
+    tmp_dir: tmp_dir
+  } do
+    mp3 = Path.join(tmp_dir, "lossy.mp3")
+    path = Path.join(folder, "01 Fisheye.flac")
+    run = &({_, 0} = System.cmd("ffmpeg", ~w(-v error -y) ++ &1, stderr_to_stdout: true))
+
+    run.(
+      ~w(-f lavfi -i anoisesrc=d=8:c=pink:r=44100:a=0.3 -ac 2 -c:a libmp3lame -b:a 128k) ++ [mp3]
+    )
+
+    run.(["-i", mp3, "-metadata", "title=track1", path])
+
+    finish_downloading()
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :waiting
+
+    assert "1 of 2 files look like they were made from lossy audio: their sound stops below 20 kHz, as MP3s at 128 kbps or so do." in download.problems
+  end
 end

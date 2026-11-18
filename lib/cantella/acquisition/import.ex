@@ -103,6 +103,7 @@ defmodule Cantella.Acquisition.Import do
 
       {:ok, files} ->
         {match, problems} = match(download, files, opts[:release])
+        problems = problems ++ fake_lossless(files)
 
         if problems == [] and match do
           download |> set(files: stored(files), match: match) |> place(:match)
@@ -116,6 +117,28 @@ defmodule Cantella.Acquisition.Import do
     download
     |> set(status: :waiting, problems: problems, files: stored(files), match: match)
     |> tap(fn _ -> Acquisition.broadcast() end)
+  end
+
+  # Lossless files that look made from lossy audio (#123): never imported
+  # without an Editor saying so.
+  defp fake_lossless(files) do
+    ffmpeg = Cantella.Conversion.ffmpeg_path()
+
+    suspects =
+      for file <- files,
+          file["format"] == "flac" or (file["format"] == "m4a" and file["bit_depth"]),
+          problem = Cantella.Acquisition.Spectrum.problem(ffmpeg, file["path"]),
+          do: problem
+
+    case suspects do
+      [] ->
+        []
+
+      [problem | _] ->
+        [
+          "#{length(suspects)} of #{length(files)} files look like they were made from lossy audio: their sound #{problem}."
+        ]
+    end
   end
 
   # What's kept of each file: not the releases its recording is on.
@@ -924,12 +947,18 @@ defmodule Cantella.Acquisition.Import do
     end
   end
 
-  @doc "Ignores a waiting Download: nothing is imported."
+  @doc """
+  Ignores a waiting Download: nothing is imported, and it's given up on
+  as a failed one is (#123): on the Blocklist, out of its client, and
+  searched for again when it was Wanted.
+  """
   def ignore(%Scope{} = scope, %Download{status: :waiting} = download) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
-      download = set(download, status: :ignored, decided_by_id: scope.user.id)
-      Acquisition.broadcast()
-      {:ok, download}
+      {:ok,
+       Cantella.Acquisition.Failures.fail(download, "Ignored by #{scope.user.username}",
+         status: :ignored,
+         user_id: scope.user.id
+       )}
     end
   end
 

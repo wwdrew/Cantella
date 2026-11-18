@@ -339,6 +339,7 @@ defmodule Cantella.AcquisitionFixtures do
     do: Req.Test.json(conn, %{"cantella" => %{"name" => "cantella", "savePath" => ""}})
 
   defp qbit(%{request_path: "/api/v2/torrents/add"} = conn), do: send_resp(conn, 200, "Ok.")
+  defp qbit(%{request_path: "/api/v2/torrents/delete"} = conn), do: send_resp(conn, 200, "")
 
   defp qbit(%{request_path: "/api/v2/torrents/info"} = conn), do: Req.Test.json(conn, [])
 

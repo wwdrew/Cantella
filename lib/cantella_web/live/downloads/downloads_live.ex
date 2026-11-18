@@ -5,7 +5,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
   reports them (asked again every few seconds while the page is open),
   and finished Downloads being imported or waiting for an Editor.
   History: what was imported, ignored, failed or removed. The Blocklist
-  comes with #123.
+  (#123): results never grabbed again, each with why, until taken off.
   """
   use CantellaWeb, :live_view
 
@@ -25,13 +25,29 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
     end
 
     {:ok,
-     assign(socket, page_title: "Downloads", configured: Acquisition.configured?(), tab: :queue)}
+     assign(socket,
+       page_title: "Downloads",
+       configured: Acquisition.configured?(),
+       tab: :queue,
+       blocklist: []
+     )}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    tab = if params["tab"] == "history", do: :history, else: :queue
+    tab =
+      case params["tab"] do
+        "history" -> :history
+        "blocklist" -> :blocklist
+        _ -> :queue
+      end
+
     {:noreply, socket |> assign(:tab, tab) |> load()}
+  end
+
+  defp load(%{assigns: %{tab: :blocklist}} = socket) do
+    {:ok, entries} = Cantella.Acquisition.Blocklist.list(socket.assigns.current_scope)
+    assign(socket, queue: [], blocklist: entries)
   end
 
   defp load(%{assigns: %{tab: :history}} = socket) do
@@ -63,6 +79,12 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
   def handle_async(:refresh, _result, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_event("unblock", %{"id" => id}, socket) do
+    :ok = Cantella.Acquisition.Blocklist.remove(socket.assigns.current_scope, id)
+    {:noreply, socket |> put_flash(:info, "Taken off the Blocklist.") |> load()}
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
@@ -73,10 +95,10 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
 
       <div role="tablist" class="tabs tabs-border mb-4">
         <.link
-          :for={{tab, label} <- [queue: "Queue", history: "History"]}
+          :for={{tab, label} <- [queue: "Queue", history: "History", blocklist: "Blocklist"]}
           id={"tab-#{tab}"}
           role="tab"
-          patch={if tab == :queue, do: ~p"/downloads", else: ~p"/downloads?tab=history"}
+          patch={if tab == :queue, do: ~p"/downloads", else: ~p"/downloads?tab=#{tab}"}
           class={["tab", @tab == tab && "tab-active"]}
         >
           {label}
@@ -107,6 +129,39 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
       >
         Nothing finished with yet.
       </p>
+
+      <div :if={@tab == :blocklist}>
+        <p :if={@blocklist == []} id="blocklist-empty" class="text-sm text-base-content/60">
+          Nothing's on the Blocklist. A download that fails, or an import you ignore, goes here
+          so it's never grabbed again.
+        </p>
+        <ul
+          :if={@blocklist != []}
+          id="blocklist"
+          class="divide-y divide-base-300 rounded-box border border-base-300"
+        >
+          <li
+            :for={entry <- @blocklist}
+            id={"blocked-#{entry.id}"}
+            class="flex flex-wrap items-center gap-3 px-4 py-3"
+          >
+            <div class="min-w-0 flex-1">
+              <p class="font-medium break-words">{entry.title}</p>
+              <p class="text-xs text-base-content/70">
+                {entry.reason} · {entry.indexer} · {Format.datetime(entry.inserted_at)}
+              </p>
+            </div>
+            <button
+              :if={Cantella.Authorization.can?(@current_scope, :edit_library)}
+              phx-click="unblock"
+              phx-value-id={entry.id}
+              class="btn btn-xs btn-ghost"
+            >
+              Take off
+            </button>
+          </li>
+        </ul>
+      </div>
 
       <ul
         :if={@queue != []}
