@@ -65,6 +65,18 @@ defmodule Cantella.AcquisitionFixtures do
     })
   end
 
+  @doc "A saved NZBGet, its downloads at /downloads mapped to `local`."
+  def nzbget_fixture(local \\ nil) do
+    Repo.insert!(%DownloadClient{
+      kind: "nzbget",
+      name: "NZBGet",
+      url: "http://nzbget:6789",
+      username: "nzbget",
+      password: "tegbzn6789",
+      path_mappings: mappings(local)
+    })
+  end
+
   def sabnzbd_fixture(local \\ nil) do
     Repo.insert!(%DownloadClient{
       kind: "sabnzbd",
@@ -312,6 +324,10 @@ defmodule Cantella.AcquisitionFixtures do
 
   def answer(%{host: "deluge"} = conn), do: deluge(conn, %{})
 
+  ## NZBGet
+
+  def answer(%{host: "nzbget"} = conn), do: nzbget(conn, [], [])
+
   ## SABnzbd
 
   def answer(%{host: "sab", query_params: %{"apikey" => "sab-key"} = params} = conn),
@@ -393,6 +409,39 @@ defmodule Cantella.AcquisitionFixtures do
         reply.(deluge_rpc(method, params, torrents, options))
     end
   end
+
+  @doc """
+  NZBGet's JSON-RPC, with `queue` (listgroups) and `history`. Each call
+  is sent to the test process as `{:nzbget, method, params}`.
+  """
+  def nzbget(conn, queue, history) do
+    {:ok, body, conn} = read_body(conn)
+    %{"method" => method, "params" => params} = Jason.decode!(body)
+    if test = Process.get(:nzbget_test), do: send(test, {:nzbget, method, params})
+
+    if get_req_header(conn, "authorization") == ["Basic " <> Base.encode64("nzbget:tegbzn6789")],
+      do:
+        Req.Test.json(conn, %{"version" => "1.1", "result" => nzbget_rpc(method, queue, history)}),
+      else: send_resp(conn, 401, "")
+  end
+
+  defp nzbget_rpc("version", _, _), do: "24.3"
+
+  defp nzbget_rpc("config", _, _),
+    do: [
+      %{"Name" => "MainDir", "Value" => "/data"},
+      %{"Name" => "DestDir", "Value" => "/downloads/completed"},
+      %{"Name" => "Category1.Name", "Value" => "Movies"},
+      %{"Name" => "Category1.DestDir", "Value" => ""},
+      %{"Name" => "Category2.Name", "Value" => "cantella"},
+      %{"Name" => "Category2.DestDir", "Value" => "/downloads/music"}
+    ]
+
+  defp nzbget_rpc("append", _, _), do: 42
+  defp nzbget_rpc("listgroups", queue, _), do: queue
+  defp nzbget_rpc("history", _, history), do: history
+  defp nzbget_rpc("status", _, _), do: %{"DownloadRate" => 1_000_000}
+  defp nzbget_rpc("editqueue", _, _), do: true
 
   defp deluge_rpc("web.connected", _, _, options), do: Keyword.get(options, :connected, true)
   defp deluge_rpc("web.get_hosts", _, _, _), do: [["host-1", "127.0.0.1", 58846, "localclient"]]
