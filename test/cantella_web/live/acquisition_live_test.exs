@@ -288,4 +288,53 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       assert Cantella.Acquisition.Rules.profiles(nil).quality.id == profile.id
     end
   end
+
+  describe "Soulseek (#131)" do
+    setup :log_in_admin
+
+    test "adding slskd, and its results in Manual search", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+      view |> element("#client-new-slskd") |> render_click()
+
+      view
+      |> form("#client-form",
+        download_client: %{name: "slskd", url: "http://slskd:5030", api_key: "slskd-key"}
+      )
+      |> render_submit()
+
+      client = Repo.get_by!(DownloadClient, kind: "slskd")
+      assert client.version == "0.22.5"
+      assert has_element?(view, "#client-#{client.id} .client-problem", "/slskd/downloads")
+      assert has_element?(view, "#soulseek-automatic")
+
+      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+
+      {:ok, search, _html} =
+        live(conn, ~p"/downloads/search?#{%{artist: artist.id, title: "Blackjazz"}}")
+
+      render_async(search)
+
+      assert has_element?(search, "tr[data-protocol=soulseek] .soulseek-user", "goodrips")
+      assert has_element?(search, "tr[data-protocol=soulseek]", "Free slot")
+
+      assert has_element?(
+               search,
+               "tr[data-protocol=soulseek] .soulseek-files",
+               "with Blackjazz.log"
+             )
+
+      # Without MusicBrainz or Discogs, its tracklist can't be checked.
+      assert has_element?(
+               search,
+               "tr[data-protocol=soulseek] .result-rejected",
+               "tracklist couldn't be checked"
+             )
+    end
+
+    test "the Preferred source", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/settings/download-rules")
+      view |> form("#preferred-source-form", %{source: "torrent"}) |> render_change()
+      assert Cantella.Acquisition.Rules.preferred_source() == "torrent"
+    end
+  end
 end

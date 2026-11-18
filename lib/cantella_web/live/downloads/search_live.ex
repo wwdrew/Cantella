@@ -55,9 +55,24 @@ defmodule CantellaWeb.Downloads.SearchLive do
     scope = socket.assigns.current_scope
     terms = %{artist: socket.assigns.artist.name, album: socket.assigns.target.target_title}
 
+    target = socket.assigns.target
+
     socket
     |> assign(results: nil, failed: [], error: nil)
-    |> start_async(:search, fn -> Acquisition.search(scope, terms) end)
+    |> start_async(:search, fn ->
+      case Acquisition.search(scope, terms) do
+        {:ok, %{results: results} = found} ->
+          # Soulseek folders are checked against the tracklist (#131).
+          tracklists =
+            if Enum.any?(results, & &1.soulseek),
+              do: Cantella.Acquisition.Tracklists.for_target(target)
+
+          {:ok, Map.put(found, :tracklists, tracklists)}
+
+        error ->
+          error
+      end
+    end)
   end
 
   @impl true
@@ -75,9 +90,17 @@ defmodule CantellaWeb.Downloads.SearchLive do
   end
 
   @impl true
-  def handle_async(:search, {:ok, {:ok, %{results: results, failed: failed}}}, socket) do
+  def handle_async(:search, {:ok, {:ok, %{results: results, failed: failed} = found}}, socket) do
     target = socket.assigns.target
-    judged = Rules.judge(results, Rules.profiles(target.artist_id), target.edition_title)
+
+    judged =
+      Rules.judge(
+        results,
+        Rules.profiles(target.artist_id),
+        target.edition_title,
+        found.tracklists
+      )
+
     {:noreply, assign(socket, results: judged, failed: failed, now: DateTime.utc_now())}
   end
 
@@ -141,8 +164,10 @@ defmodule CantellaWeb.Downloads.SearchLive do
         :for={{indexer, message} <- @failed}
         class="search-failed text-sm text-warning"
       >
-        <.icon name="hero-exclamation-triangle" class="size-4" /> {indexer.name} {message}, so it's
-        resting for a while.
+        <.icon name="hero-exclamation-triangle" class="size-4" /> {indexer.name} {message}{if indexer.name !=
+                                                                                                "Soulseek",
+                                                                                              do:
+                                                                                                ", so it's resting for a while"}.
       </p>
 
       <p :if={@results == [] and !@error} id="no-results" class="text-sm text-base-content/70">
@@ -155,7 +180,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
             <tr>
               <th>Title</th>
               <th>Quality</th>
-              <th>Indexer</th>
+              <th>From</th>
               <th class="text-right">Size</th>
               <th class="text-right">Peers</th>
               <th class="text-right">Age</th>
@@ -181,6 +206,12 @@ defmodule CantellaWeb.Downloads.SearchLive do
                   {result.title}
                 </a>
                 <span :if={!result.info_url} class="break-words">{result.title}</span>
+                <p :if={result.soulseek} class="soulseek-files text-xs text-base-content/60">
+                  {ngettext("1 audio file", "%{count} audio files", length(result.soulseek.files))}{if result.soulseek.others !=
+                                                                                                         [],
+                                                                                                       do:
+                                                                                                         ", with #{Enum.join(Enum.take(result.soulseek.others, 4), ", ")}"}
+                </p>
                 <p :if={judged.reasons != []} class="result-rejected text-xs text-warning">
                   Not by the Download Rules: {Enum.join(judged.reasons, "; ")}
                 </p>
@@ -200,15 +231,27 @@ defmodule CantellaWeb.Downloads.SearchLive do
                 </span>
               </td>
               <td class="whitespace-nowrap">
-                {result.indexer}
-                <span class="text-xs text-base-content/50">
-                  {if result.protocol == "torrent", do: "Torrent", else: "Usenet"}
-                </span>
+                <%= if result.soulseek do %>
+                  <span class="soulseek-user">{result.soulseek.username}</span>
+                  <span class="text-xs text-base-content/50">Soulseek</span>
+                <% else %>
+                  {result.indexer}
+                  <span class="text-xs text-base-content/50">
+                    {if result.protocol == "torrent", do: "Torrent", else: "Usenet"}
+                  </span>
+                <% end %>
               </td>
               <td class="whitespace-nowrap text-right tabular-nums">{Format.size(result.size)}</td>
-              <td class="text-right tabular-nums">
-                {if result.protocol == "torrent",
-                  do: "#{result.seeders || 0} / #{result.leechers || 0}"}
+              <td class="whitespace-nowrap text-right tabular-nums">
+                <%= cond do %>
+                  <% result.soulseek && result.soulseek.free_slot -> %>
+                    <span class="text-success">Free slot</span> · {speed(result.soulseek.speed)}
+                  <% result.soulseek -> %>
+                    {result.soulseek.queue} queued · {speed(result.soulseek.speed)}
+                  <% result.protocol == "torrent" -> %>
+                    {result.seeders || 0} / {result.leechers || 0}
+                  <% true -> %>
+                <% end %>
               </td>
               <td class="whitespace-nowrap text-right tabular-nums">{age(result, @now)}</td>
               <td class="text-right">
@@ -236,6 +279,9 @@ defmodule CantellaWeb.Downloads.SearchLive do
     </Layouts.app>
     """
   end
+
+  defp speed(bytes) when is_integer(bytes) and bytes > 0, do: "#{Format.size(bytes)}/s"
+  defp speed(_), do: "speed unknown"
 
   defp age(result, now) do
     case Result.age_days(result, now) do

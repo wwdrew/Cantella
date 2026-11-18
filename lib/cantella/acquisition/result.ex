@@ -21,7 +21,12 @@ defmodule Cantella.Acquisition.Result do
     :info_hash,
     :info_url,
     categories: [],
-    quality: nil
+    quality: nil,
+    # A Soulseek result (#131) is one user's folder: its username, the
+    # folder, its files (`%{filename, size, bit_depth, sample_rate,
+    # bit_rate, length}`, audio first) and the peer's free slot, queue
+    # length and upload speed.
+    soulseek: nil
   ]
 
   @doc "How many days old it is at `now`, or nil."

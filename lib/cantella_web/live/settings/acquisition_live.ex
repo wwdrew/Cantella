@@ -42,6 +42,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
           &Import.writable?/1
         ),
       remove_when_done: Import.remove_when_done?(),
+      soulseek_automatic: Acquisition.soulseek_automatic?(),
       now: DateTime.utc_now()
     )
   end
@@ -79,17 +80,27 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
     end
   end
 
+  def handle_event("soulseek-automatic", %{"on" => on}, socket) do
+    :ok = Acquisition.set_soulseek_automatic(socket.assigns.current_scope, on == "true")
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+  end
+
   def handle_event("import-remove", %{"on" => on}, socket) do
     :ok = Import.set_remove_when_done(socket.assigns.current_scope, on == "true")
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
   def handle_event("client-new", %{"kind" => kind}, socket)
-      when kind in ["qbittorrent", "sabnzbd"] do
+      when kind in ["qbittorrent", "sabnzbd", "slskd"] do
     client = %DownloadClient{
       kind: kind,
       name: DownloadClient.kind_name(kind),
-      url: if(kind == "qbittorrent", do: "http://localhost:8080", else: "http://localhost:8085")
+      url:
+        case kind do
+          "qbittorrent" -> "http://localhost:8080"
+          "sabnzbd" -> "http://localhost:8085"
+          "slskd" -> "http://localhost:5030"
+        end
     }
 
     {:noreply, edit(socket, client)}
@@ -322,6 +333,20 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
           </li>
         </ul>
 
+        <label
+          :if={Enum.any?(@clients, &(&1.kind == "slskd"))}
+          class="flex items-center gap-2 text-sm"
+        >
+          <input
+            type="checkbox"
+            id="soulseek-automatic"
+            class="toggle toggle-sm"
+            checked={@soulseek_automatic}
+            phx-click="soulseek-automatic"
+            phx-value-on={to_string(!@soulseek_automatic)}
+          /> Search Soulseek for Wanted albums too, not only in Manual search
+        </label>
+
         <.client_form :if={@editing} form={@form} client={@editing} />
       </section>
 
@@ -454,7 +479,10 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
             autocomplete="off"
           />
         <% end %>
-        <.input field={@form[:category]} label="Category" />
+        <.input
+          field={@form[:category]}
+          label={if @client.kind == "slskd", do: "Folder inside slskd's downloads", else: "Category"}
+        />
         <.input
           field={@form[:priority]}
           type="number"

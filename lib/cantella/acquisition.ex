@@ -14,6 +14,8 @@ defmodule Cantella.Acquisition do
   alias Cantella.{Authorization, Repo, Settings}
   alias Cantella.Accounts.Scope
 
+  alias Cantella.Acquisition.Soulseek
+
   alias Cantella.Acquisition.{
     Client,
     Download,
@@ -236,7 +238,8 @@ defmodule Cantella.Acquisition do
 
   @doc "Whether there's somewhere to search and something to download with."
   def configured? do
-    prowlarr() != nil and Repo.exists?(from c in DownloadClient, where: c.enabled)
+    (prowlarr() != nil and Repo.exists?(from c in DownloadClient, where: c.enabled)) or
+      Soulseek.client() != nil
   end
 
   ## Searching
@@ -245,69 +248,105 @@ defmodule Cantella.Acquisition do
   @backoff_minutes [5, 15, 30, 60, 180, 360, 720, 1440]
 
   @doc """
-  Searches every music indexer that isn't backed off, at once, for an
-  album (`%{artist, album}`) or words (`%{query}`). Returns `%{results,
-  failed}`: results best first (by the quality the title gives, then
-  seeders, then the indexer's priority; Download Rules come in #121), and `[{indexer, message}]` for
-  indexers that failed.
+  Searches every music indexer that isn't backed off, and Soulseek when
+  slskd is connected (#131), all at once, for an album (`%{artist,
+  album}`) or words (`%{query}`). Returns `%{results, failed}`: results
+  best first by the quality they give, and `[{source, message}]` for
+  each indexer (or Soulseek) that failed. Download Rules rank them for
+  grabbing (`Rules.judge/4`).
   """
   def search(%Scope{} = scope, terms) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
-      case prowlarr() do
-        nil -> {:error, "Connect Prowlarr in Settings → Acquisition first."}
-        _config -> {:ok, search_indexers(terms)}
-      end
+      if prowlarr() == nil and Soulseek.client() == nil,
+        do: {:error, "Connect Prowlarr or slskd in Settings → Acquisition first."},
+        else: {:ok, search_indexers(terms)}
     end
   end
 
   @doc """
-  `search/2` without a User, for Wanted's automatic searches; `:feed`
-  reads each indexer's feed of new uploads instead.
+  `search/2` without a User, for Wanted's automatic searches. `:feed`
+  reads each indexer's feed of new uploads instead (Soulseek has none).
+  Options: `automatic: true` asks Soulseek only when it's switched on for
+  automatic searches; `only: :soulseek` asks nothing else.
   """
-  def search_indexers(terms) do
+  def search_indexers(terms, opts \\ []) do
     config = prowlarr()
     now = DateTime.utc_now()
 
     indexers =
-      Enum.filter(
-        indexers(),
-        &(&1.enabled and Indexer.music?(&1) and not Indexer.backed_off?(&1, now))
-      )
+      if config && opts[:only] != :soulseek,
+        do:
+          Enum.filter(
+            indexers(),
+            &(&1.enabled and Indexer.music?(&1) and not Indexer.backed_off?(&1, now))
+          ),
+        else: []
+
+    soulseek =
+      with true <- terms != :feed,
+           true <- !opts[:automatic] or soulseek_automatic?(),
+           %DownloadClient{} = client <- Soulseek.client() do
+        [{:soulseek, client}]
+      else
+        _ -> []
+      end
+
+    sources = indexers ++ soulseek
 
     answers =
-      indexers
-      |> Task.async_stream(&{&1, Prowlarr.search(config, &1, terms)},
-        max_concurrency: 8,
-        timeout: 75_000,
+      sources
+      |> Task.async_stream(&{&1, ask(&1, config, terms)},
+        max_concurrency: 9,
+        timeout: :timer.minutes(10),
         on_timeout: :kill_task,
         ordered: true
       )
-      |> Enum.zip(indexers)
+      |> Enum.zip(sources)
       |> Enum.map(fn
-        {{:ok, answer}, _indexer} -> answer
-        {{:exit, _}, indexer} -> {indexer, {:error, "didn't answer in time"}}
+        {{:ok, answer}, _source} -> answer
+        {{:exit, _}, source} -> {source, {:error, "didn't answer in time"}}
       end)
 
-    for {indexer, answer} <- answers, do: record_search(indexer, answer)
+    for {%Indexer{} = indexer, answer} <- answers, do: record_search(indexer, answer)
     broadcast()
 
     results =
-      for {indexer, {:ok, results}} <- answers, result <- results do
-        %{
-          result
-          | indexer: indexer.name,
-            indexer_id: indexer.id,
-            indexer_priority: indexer.priority,
-            quality: Quality.parse(result.title)
-        }
+      for {source, {:ok, results}} <- answers, result <- results do
+        case source do
+          %Indexer{} = indexer ->
+            %{
+              result
+              | indexer: indexer.name,
+                indexer_id: indexer.id,
+                indexer_priority: indexer.priority,
+                quality: Quality.parse(result.title)
+            }
+
+          {:soulseek, _client} ->
+            result
+        end
       end
       |> Enum.uniq_by(&{&1.protocol, &1.info_hash || &1.guid})
-      |> Enum.sort_by(&{-Quality.rank(&1.quality), -(&1.seeders || 0), &1.indexer_priority})
+      |> Enum.sort_by(&{-Quality.rank(&1.quality), -(&1.seeders || 0), &1.indexer_priority || 25})
 
     %{
       results: results,
-      failed: for({indexer, {:error, message}} <- answers, do: {indexer, message})
+      failed: for({source, {:error, message}} <- answers, do: {source_name(source), message})
     }
+  end
+
+  defp ask(%Indexer{} = indexer, config, terms), do: Prowlarr.search(config, indexer, terms)
+  defp ask({:soulseek, client}, _config, terms), do: Soulseek.search(client, terms)
+
+  defp source_name(%Indexer{} = indexer), do: indexer
+  defp source_name({:soulseek, _}), do: %{name: "Soulseek"}
+
+  @doc "Whether Wanted's automatic searches ask Soulseek too (#131, decision 1). On unless switched off."
+  def soulseek_automatic?, do: Settings.get("soulseek_automatic", true) != false
+
+  def set_soulseek_automatic(%Scope{} = scope, on) when is_boolean(on) do
+    with :ok <- Authorization.authorize(scope, :manage_settings),
+         do: Settings.put("soulseek_automatic", on)
   end
 
   defp record_search(indexer, {:ok, _}) do
@@ -355,7 +394,8 @@ defmodule Cantella.Acquisition do
           client_ref: ref,
           title: result.title,
           protocol: result.protocol,
-          indexer: result.indexer,
+          indexer:
+            if(result.soulseek, do: "Soulseek: #{result.soulseek.username}", else: result.indexer),
           indexer_id: result.indexer_id,
           guid: result.guid,
           info_url: result.info_url,
@@ -386,17 +426,25 @@ defmodule Cantella.Acquisition do
     |> case do
       nil ->
         {:error,
-         "There's no Download Client for #{if protocol == "torrent", do: "torrents", else: "Usenet"}. Add one in Settings → Acquisition."}
+         "There's no Download Client for #{protocol_name(protocol)}. Add one in Settings → Acquisition."}
 
       client ->
         {:ok, client}
     end
   end
 
+  defp protocol_name("torrent"), do: "torrents"
+  defp protocol_name("usenet"), do: "Usenet"
+  defp protocol_name("soulseek"), do: "Soulseek"
+
   # A torrent's magnet link is enough when the indexer gives one with its
   # hash; otherwise the .torrent or .nzb comes through Prowlarr.
   defp payload(%{protocol: "torrent", magnet_url: "magnet:" <> _ = magnet}),
     do: {:ok, {:magnet, magnet}}
+
+  # A Soulseek folder is its user's files, asked for from them.
+  defp payload(%{soulseek: %{username: username, files: files}}),
+    do: {:ok, {:soulseek, %{username: username, files: files}}}
 
   defp payload(result) do
     case Prowlarr.fetch(result.download_url) do

@@ -8,6 +8,12 @@ defmodule Cantella.Acquisition.Rules do
   then seeders, then the indexer's priority; for one edition, a result
   naming its catalogue number ranks first among equals.
 
+  A Soulseek folder (#131) must also match the tracklist (decision 3).
+  Among results otherwise equal, the Preferred source comes first
+  (Soulseek unless set otherwise, decision 2), then each source's own
+  health: for Soulseek a free upload slot, a short queue and speed; for
+  torrents, seeders.
+
   Profiles are set for the library and can be overridden per Artist; the
   most specific wins.
   """
@@ -132,19 +138,39 @@ defmodule Cantella.Acquisition.Rules do
 
   ## Judging results
 
+  @sources ~w(soulseek torrent usenet)
+  def sources, do: @sources
+
+  @doc "The Preferred source among equal results: \"soulseek\" unless set."
+  def preferred_source, do: Settings.get("preferred_source", "soulseek")
+
+  def set_preferred_source(%Scope{} = scope, source) when source in @sources do
+    with :ok <- Authorization.authorize(scope, :manage_settings),
+         do: Settings.put("preferred_source", source)
+  end
+
   @doc """
   Each result judged against the profiles: `%{result, ok, reasons,
   rank}` best first, those that pass before those that don't. `edition`
-  is the wanted edition's title, or nil.
+  is the wanted edition's title, or nil; `tracklists` the target's (see
+  `Tracklists`), checked against Soulseek folders, or nil not to check.
   """
-  def judge(results, profiles, edition \\ nil) do
+  def judge(results, profiles, edition \\ nil, tracklists \\ nil) do
+    preferred = preferred_source()
+
     results
-    |> Enum.map(&judge_one(&1, profiles, edition))
+    |> Enum.map(&judge_one(&1, profiles, edition, tracklists, preferred))
     |> Enum.sort_by(&{not &1.ok, &1.rank})
   end
 
-  defp judge_one(result, %{quality: quality, release: release}, edition) do
+  defp judge_one(result, %{quality: quality, release: release}, edition, tracklists, source) do
     title = normal(result.title)
+    # A Soulseek folder's words include its other files', such as its log.
+    title =
+      if result.soulseek,
+        do: normal(Enum.join([result.title | result.soulseek.others], " ")),
+        else: title
+
     key = quality_key(result.quality || Quality.parse(result.title))
     accepted = (quality && quality.qualities) || @qualities
     ignored = release && Enum.find(release.ignored, &has?(title, &1))
@@ -154,7 +180,9 @@ defmodule Cantella.Acquisition.Rules do
         key not in accepted && "#{quality_name(key)} isn't in the #{quality.name} profile",
         release && release.required != [] && not Enum.any?(release.required, &has?(title, &1)) &&
           "has none of #{Enum.map_join(release.required, ", ", &"“#{&1}”")}",
-        ignored && "has “#{ignored}”"
+        ignored && "has “#{ignored}”",
+        result.soulseek && tracklists &&
+          Cantella.Acquisition.Tracklists.problem(result.soulseek, tracklists)
       ]
       |> Enum.filter(& &1)
 
@@ -176,10 +204,16 @@ defmodule Cantella.Acquisition.Rules do
       reasons: reasons,
       score: preferred,
       rank:
-        {position, -edition_bonus(title, edition), -preferred, -(result.seeders || 0),
+        {position, -edition_bonus(title, edition), -preferred,
+         if(result.protocol == source, do: 0, else: 1), health(result),
          result.indexer_priority || 25}
     }
   end
+
+  defp health(%{soulseek: %{free_slot: free, queue: queue, speed: speed}}),
+    do: {if(free, do: 0, else: 1), queue, -speed}
+
+  defp health(result), do: {0, 0, -(result.seeders || 0)}
 
   # Ranked up for naming the wanted edition's catalogue number.
   defp edition_bonus(_title, nil), do: 0
