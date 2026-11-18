@@ -217,6 +217,7 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :checklist, :map, required: true
   attr :artist, :any, required: true
   attr :can_edit, :boolean, default: false
+  attr :can_search, :boolean, default: false, doc: "offer Manual search on what's missing (#119)"
 
   @doc "A linked Artist's Discography: owned items with your covers, missing ones dimmed."
   def discography(assigns) do
@@ -337,13 +338,21 @@ defmodule CantellaWeb.DiscogsComponents do
                   {if entry.not_interested, do: "Undo", else: "Not interested"}
                 </button>
               </p>
+              <.link
+                :if={@can_search}
+                id={"search-#{entry.item.item_type}-#{entry.item.discogs_id}"}
+                navigate={search_path(@artist, entry.item)}
+                class="btn btn-xs btn-ghost mt-1"
+              >
+                <.icon name="hero-magnifying-glass" class="size-3" /> Manual search
+              </.link>
               <.your_discogs entry={entry} />
               <.album_completionist
                 :if={entry.item.item_type in ["master", "release-group"]}
                 entry={entry}
               />
             </div>
-            <.editions :if={entry.tracked} entry={entry} />
+            <.editions :if={entry.tracked} entry={entry} artist={@artist} can_search={@can_search} />
           <% end %>
         </.cover_grid>
       </section>
@@ -464,6 +473,8 @@ defmodule CantellaWeb.DiscogsComponents do
   end
 
   attr :entry, :map, required: true
+  attr :artist, :any, required: true
+  attr :can_search, :boolean, default: false
 
   # A tracked Master's versions: owned only through an exact link, the
   # rest missing.
@@ -535,13 +546,21 @@ defmodule CantellaWeb.DiscogsComponents do
               yours
             </.link>
             <span :if={row.not_interested and row.owned == []}>· Not interested</span>
+            <.link
+              :if={@can_search and row.owned == []}
+              id={"search-version-#{row.dom}"}
+              navigate={search_path(@artist, @entry.item, row.skip, version_line(row.version))}
+              class="link ml-auto"
+            >
+              Manual search
+            </.link>
             <button
               :if={row.owned == []}
               phx-click="discogs-not-interested"
               phx-value-type={elem(row.skip, 0)}
               phx-value-id={elem(row.skip, 1)}
               phx-value-skip={to_string(!row.not_interested)}
-              class="link ml-auto"
+              class={["link", !@can_search && "ml-auto"]}
             >
               {if row.not_interested, do: "Undo", else: "Not interested"}
             </button>
@@ -550,6 +569,29 @@ defmodule CantellaWeb.DiscogsComponents do
       </details>
     </div>
     """
+  end
+
+  # Manual search for a Discography entry, or one edition of it.
+  defp search_path(artist, item, edition \\ nil, edition_title \\ nil) do
+    params =
+      %{
+        "artist" => artist.id,
+        "source" => if(item.item_type == "release-group", do: "musicbrainz", else: "discogs"),
+        "type" => item.item_type,
+        "id" => item.discogs_id,
+        "title" => item.title
+      }
+      |> Map.merge(
+        case edition do
+          {type, id} ->
+            %{"edition_type" => type, "edition_id" => id, "edition_title" => edition_title}
+
+          nil ->
+            %{}
+        end
+      )
+
+    ~p"/downloads/search?#{params}"
   end
 
   defp version_line(version) do

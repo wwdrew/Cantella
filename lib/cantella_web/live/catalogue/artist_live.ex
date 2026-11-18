@@ -23,6 +23,11 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          socket
          |> assign(:page_title, result.artist.name)
          |> assign(:can_edit, Authorization.can?(socket.assigns.current_scope, :edit_library))
+         |> assign(
+           :can_search,
+           Authorization.can?(socket.assigns.current_scope, :edit_library) and
+             Cantella.Acquisition.configured?()
+         )
          |> assign(result)
          |> load_discogs()}
 
@@ -139,7 +144,13 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         search={@discogs_search}
       />
 
-      <.discography :if={@checklist} checklist={@checklist} artist={@artist} can_edit={@can_edit} />
+      <.discography
+        :if={@checklist}
+        checklist={@checklist}
+        artist={@artist}
+        can_edit={@can_edit}
+        can_search={@can_search}
+      />
 
       <.cover_grid :if={!@checklist and @releases != []} id="artist-releases">
         <.release_group_card

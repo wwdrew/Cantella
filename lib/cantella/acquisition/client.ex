@@ -1,0 +1,40 @@
+defmodule Cantella.Acquisition.Client do
+  @moduledoc """
+  What Cantella asks of every kind of Download Client (#119, decision 2),
+  as Lidarr does: check it, add a download under Cantella's category, and
+  list that category's downloads.
+  """
+
+  alias Cantella.Acquisition.DownloadClient
+
+  @typedoc "One download as the client reports it."
+  @type item :: %{
+          ref: String.t(),
+          status: :queued | :downloading | :paused | :completed | :failed,
+          progress: float,
+          size: integer | nil,
+          size_left: integer | nil,
+          eta_seconds: integer | nil,
+          client_status: String.t(),
+          path: String.t() | nil,
+          error: String.t() | nil
+        }
+
+  @doc """
+  Its version and the folder it downloads Cantella's category into, as
+  it reports it; `problems` are things to fix that don't stop it working.
+  """
+  @callback check(DownloadClient.t()) ::
+              {:ok,
+               %{version: String.t(), download_dir: String.t() | nil, problems: [String.t()]}}
+              | {:error, String.t()}
+
+  @callback add(DownloadClient.t(), {:file, binary} | {:magnet, String.t()}, String.t()) ::
+              {:ok, String.t()} | {:error, String.t()}
+
+  @callback items(DownloadClient.t()) :: {:ok, [item]} | {:error, String.t()}
+
+  @doc "The module for a kind of client."
+  def module("qbittorrent"), do: Cantella.Acquisition.Clients.QBittorrent
+  def module("sabnzbd"), do: Cantella.Acquisition.Clients.Sabnzbd
+end

@@ -67,6 +67,8 @@ defmodule Cantella.MixProject do
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       {:oban, "~> 2.20"},
+      # Torznab and Newznab answers from indexers; never expands DTD entities.
+      {:saxy, "~> 1.6"},
       {:bcrypt_elixir, "~> 3.0"}
     ]
   end

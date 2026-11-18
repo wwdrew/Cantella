@@ -1,0 +1,500 @@
+defmodule Cantella.Acquisition do
+  @moduledoc """
+  Finding and downloading music (#118), the way Lidarr does it. Prowlarr
+  is only for searching: its indexers are searched one by one through its
+  Torznab and Newznab endpoints. Cantella talks to each Download Client
+  itself, adding downloads under its own category and watching them, so
+  it knows when one finishes and where its files are (#119).
+
+  Changes are broadcast on the `"acquisition"` topic.
+  """
+
+  import Ecto.Query
+
+  alias Cantella.{Authorization, Repo, Settings}
+  alias Cantella.Accounts.Scope
+
+  alias Cantella.Acquisition.{
+    Client,
+    Download,
+    DownloadClient,
+    Indexer,
+    Prowlarr,
+    Quality,
+    Worker
+  }
+
+  @topic "acquisition"
+
+  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
+  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:acquisition, :changed})
+
+  ## Prowlarr
+
+  @doc "Prowlarr's URL and API key, or nil when it isn't set up."
+  def prowlarr do
+    case {Settings.get("prowlarr_url"), Settings.get("prowlarr_api_key")} do
+      {url, key} when is_binary(url) and is_binary(key) -> %{url: url, api_key: key}
+      _ -> nil
+    end
+  end
+
+  @doc "How the last check of Prowlarr went: `%{version, checked_at, error}`, or nil."
+  def prowlarr_status do
+    case Settings.get("prowlarr_status") do
+      %{} = status ->
+        %{
+          version: status["version"],
+          error: status["error"],
+          checked_at: status["checked_at"] && parse_time(status["checked_at"])
+        }
+
+      nil ->
+        nil
+    end
+  end
+
+  defp parse_time(text) do
+    {:ok, at, _} = DateTime.from_iso8601(text)
+    at
+  end
+
+  @doc """
+  Connects Prowlarr: checks the URL and key work, then saves them and
+  reads its indexers. A blank key keeps the saved one.
+  """
+  def set_prowlarr(%Scope{} = scope, url, api_key) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      url = url |> to_string() |> String.trim() |> String.trim_trailing("/")
+
+      key =
+        if api_key in [nil, ""], do: Settings.get("prowlarr_api_key"), else: String.trim(api_key)
+
+      cond do
+        not Regex.match?(~r{^https?://[^/\s]+}, url) ->
+          {:error, "Give Prowlarr's address, starting with http:// or https://."}
+
+        key in [nil, ""] ->
+          {:error, "Give Prowlarr's API key, from its Settings → General."}
+
+        true ->
+          case Prowlarr.version(%{url: url, api_key: key}) do
+            {:ok, _version} ->
+              Settings.put("prowlarr_url", url)
+              Settings.put("prowlarr_api_key", key)
+              sync_indexers()
+
+            {:error, message} ->
+              {:error, "Prowlarr #{message}."}
+          end
+      end
+    end
+  end
+
+  @doc "Disconnects Prowlarr, forgetting its indexers."
+  def remove_prowlarr(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      Enum.each(~w(prowlarr_url prowlarr_api_key prowlarr_status), &Settings.put(&1, nil))
+      Repo.delete_all(Indexer)
+      broadcast()
+      :ok
+    end
+  end
+
+  @doc """
+  Reads Prowlarr's indexers again, keeping Cantella's backing off of each.
+  Indexers Prowlarr no longer has are forgotten.
+  """
+  def sync_indexers do
+    case prowlarr() do
+      nil ->
+        :ok
+
+      config ->
+        now = DateTime.utc_now()
+
+        result =
+          with {:ok, version} <- Prowlarr.version(config),
+               {:ok, indexers} <- Prowlarr.indexers(config) do
+            for indexer <- indexers do
+              attrs = Map.drop(indexer, [:disabled_till])
+
+              Repo.insert!(
+                struct(Indexer, Map.put(attrs, :seen_at, now)),
+                on_conflict:
+                  {:replace,
+                   [
+                     :name,
+                     :protocol,
+                     :priority,
+                     :enabled,
+                     :music_search,
+                     :categories,
+                     :seen_at,
+                     :updated_at
+                   ]},
+                conflict_target: :prowlarr_id
+              )
+            end
+
+            Repo.delete_all(from i in Indexer, where: i.seen_at < ^now)
+            {:ok, version}
+          end
+
+        status =
+          case result do
+            {:ok, version} -> %{"version" => version, "error" => nil}
+            {:error, message} -> %{"version" => nil, "error" => "Prowlarr #{message}."}
+          end
+
+        Settings.put("prowlarr_status", Map.put(status, "checked_at", DateTime.to_iso8601(now)))
+        broadcast()
+
+        case result do
+          {:ok, _} -> :ok
+          {:error, message} -> {:error, "Prowlarr #{message}."}
+        end
+    end
+  end
+
+  @doc "Prowlarr's indexers, by priority as Prowlarr orders them."
+  def indexers, do: Repo.all(from i in Indexer, order_by: [i.priority, i.name])
+
+  ## Download Clients
+
+  def list_clients, do: Repo.all(from c in DownloadClient, order_by: [c.priority, c.name])
+
+  def get_client!(id), do: Repo.get!(DownloadClient, id)
+
+  def change_client(client \\ %DownloadClient{}, attrs \\ %{}),
+    do: DownloadClient.changeset(client, attrs)
+
+  @doc "Saves a Download Client, then checks it."
+  def save_client(%Scope{} = scope, %DownloadClient{} = client, attrs) do
+    with :ok <- Authorization.authorize(scope, :manage_settings),
+         {:ok, client} <- client |> DownloadClient.changeset(attrs) |> Repo.insert_or_update() do
+      {:ok, check_client(client)}
+    end
+  end
+
+  def delete_client(%Scope{} = scope, %DownloadClient{} = client) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      Repo.delete!(client)
+      broadcast()
+      :ok
+    end
+  end
+
+  @doc """
+  Checks a Download Client, as Lidarr's health check does: that it
+  answers, and that Cantella can see the folder it downloads into,
+  through its Remote Path Mappings. Saves and returns what was found.
+  """
+  def check_client(%DownloadClient{} = client) do
+    {version, problems} =
+      case Client.module(client.kind).check(client) do
+        {:ok, %{version: version, download_dir: dir, problems: problems}} ->
+          {version, problems ++ folder_problems(client, dir)}
+
+        {:error, message} ->
+          {nil, [message <> "."]}
+      end
+
+    client
+    |> Ecto.Changeset.change(
+      version: version || client.version,
+      problems: problems,
+      checked_at: DateTime.utc_now()
+    )
+    |> Repo.update!()
+    |> tap(fn _ -> broadcast() end)
+  end
+
+  defp folder_problems(_client, nil), do: []
+
+  defp folder_problems(client, dir) do
+    local = DownloadClient.local_path(client, dir)
+
+    cond do
+      File.dir?(local) ->
+        []
+
+      local == dir ->
+        [
+          "#{DownloadClient.kind_name(client.kind)} downloads into #{dir}, which Cantella can't see. If it's mounted somewhere else here, add a Remote Path Mapping from #{dir} to that folder."
+        ]
+
+      true ->
+        [
+          "#{DownloadClient.kind_name(client.kind)} downloads into #{dir}, which maps to #{local}, but Cantella can't see that folder."
+        ]
+    end
+  end
+
+  @doc "Checks every Download Client."
+  def check_clients, do: Enum.each(list_clients(), &check_client/1)
+
+  @doc "Whether there's somewhere to search and something to download with."
+  def configured? do
+    prowlarr() != nil and Repo.exists?(from c in DownloadClient, where: c.enabled)
+  end
+
+  ## Searching
+
+  # Lidarr's escalating back-off for an indexer that keeps failing.
+  @backoff_minutes [5, 15, 30, 60, 180, 360, 720, 1440]
+
+  @doc """
+  Searches every music indexer that isn't backed off, at once, for an
+  album (`%{artist, album}`) or words (`%{query}`). Returns `%{results,
+  failed}`: results best first (by the quality the title gives, then
+  seeders, then the indexer's priority; Download Rules come in #121), and `[{indexer, message}]` for
+  indexers that failed.
+  """
+  def search(%Scope{} = scope, terms) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      case prowlarr() do
+        nil -> {:error, "Connect Prowlarr in Settings → Acquisition first."}
+        config -> {:ok, search_all(config, terms)}
+      end
+    end
+  end
+
+  defp search_all(config, terms) do
+    now = DateTime.utc_now()
+
+    indexers =
+      Enum.filter(
+        indexers(),
+        &(&1.enabled and Indexer.music?(&1) and not Indexer.backed_off?(&1, now))
+      )
+
+    answers =
+      indexers
+      |> Task.async_stream(&{&1, Prowlarr.search(config, &1, terms)},
+        max_concurrency: 8,
+        timeout: 75_000,
+        on_timeout: :kill_task,
+        ordered: true
+      )
+      |> Enum.zip(indexers)
+      |> Enum.map(fn
+        {{:ok, answer}, _indexer} -> answer
+        {{:exit, _}, indexer} -> {indexer, {:error, "didn't answer in time"}}
+      end)
+
+    for {indexer, answer} <- answers, do: record_search(indexer, answer)
+    broadcast()
+
+    results =
+      for {indexer, {:ok, results}} <- answers, result <- results do
+        %{
+          result
+          | indexer: indexer.name,
+            indexer_id: indexer.id,
+            indexer_priority: indexer.priority,
+            quality: Quality.parse(result.title)
+        }
+      end
+      |> Enum.uniq_by(&{&1.protocol, &1.info_hash || &1.guid})
+      |> Enum.sort_by(&{-Quality.rank(&1.quality), -(&1.seeders || 0), &1.indexer_priority})
+
+    %{
+      results: results,
+      failed: for({indexer, {:error, message}} <- answers, do: {indexer, message})
+    }
+  end
+
+  defp record_search(indexer, {:ok, _}) do
+    if indexer.failures > 0 do
+      indexer
+      |> Ecto.Changeset.change(
+        failures: 0,
+        failing_since: nil,
+        backoff_until: nil,
+        last_error: nil
+      )
+      |> Repo.update!()
+    end
+  end
+
+  defp record_search(indexer, {:error, message}) do
+    now = DateTime.utc_now()
+    minutes = Enum.at(@backoff_minutes, indexer.failures, List.last(@backoff_minutes))
+
+    indexer
+    |> Ecto.Changeset.change(
+      failures: indexer.failures + 1,
+      failing_since: indexer.failing_since || now,
+      backoff_until: DateTime.add(now, minutes * 60),
+      last_error: message
+    )
+    |> Repo.update!()
+  end
+
+  ## Grabbing
+
+  @doc """
+  Sends a result to the first enabled Download Client for its protocol,
+  under Cantella's category, and starts watching it. `target` is what it
+  was grabbed for (see `Download`), or `%{}`.
+  """
+  def grab(%Scope{} = scope, %Cantella.Acquisition.Result{} = result, target \\ %{}) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, client} <- client_for(result.protocol),
+         {:ok, payload} <- payload(result),
+         {:ok, ref} <- Client.module(client.kind).add(client, payload, result.title) do
+      download =
+        %Download{
+          download_client_id: client.id,
+          client_ref: ref,
+          title: result.title,
+          protocol: result.protocol,
+          indexer: result.indexer,
+          indexer_id: result.indexer_id,
+          guid: result.guid,
+          info_url: result.info_url,
+          size: result.size,
+          status: :queued,
+          grabbed_by_id: scope.user.id
+        }
+        |> struct(Map.take(target, target_fields()))
+        |> Repo.insert!(
+          on_conflict: {:replace, [:status, :error, :progress, :updated_at]},
+          conflict_target: [:download_client_id, :client_ref]
+        )
+
+      broadcast()
+      queue_refresh()
+      {:ok, download}
+    end
+  end
+
+  defp target_fields,
+    do:
+      ~w(artist_id target_source target_type target_id target_title edition_type edition_id edition_title)a
+
+  defp client_for(protocol) do
+    from(c in DownloadClient, where: c.enabled, order_by: [c.priority, c.name])
+    |> Repo.all()
+    |> Enum.find(&(DownloadClient.protocol(&1.kind) == protocol))
+    |> case do
+      nil ->
+        {:error,
+         "There's no Download Client for #{if protocol == "torrent", do: "torrents", else: "Usenet"}. Add one in Settings → Acquisition."}
+
+      client ->
+        {:ok, client}
+    end
+  end
+
+  # A torrent's magnet link is enough when the indexer gives one with its
+  # hash; otherwise the .torrent or .nzb comes through Prowlarr.
+  defp payload(%{protocol: "torrent", magnet_url: "magnet:" <> _ = magnet}),
+    do: {:ok, {:magnet, magnet}}
+
+  defp payload(result) do
+    case Prowlarr.fetch(result.download_url) do
+      {:ok, payload} -> {:ok, payload}
+      {:error, message} -> {:error, "The download from #{result.indexer} #{message}."}
+    end
+  end
+
+  ## Watching
+
+  def queue_refresh, do: Oban.insert(Worker.new(%{"task" => "refresh"}))
+
+  @doc """
+  Asks each Download Client about Cantella's downloads in it, and updates
+  them: progress, time left, finished (with where its files are) or
+  failed. A download the client no longer has is marked removed.
+  """
+  def refresh do
+    active = Download.active()
+
+    downloads =
+      Repo.all(
+        from d in Download,
+          where: d.status in ^active and not is_nil(d.download_client_id),
+          preload: :download_client
+      )
+
+    downloads
+    |> Enum.group_by(& &1.download_client)
+    |> Enum.each(fn {client, downloads} ->
+      case Client.module(client.kind).items(client) do
+        {:ok, items} ->
+          by_ref = Map.new(items, &{&1.ref, &1})
+          Enum.each(downloads, &update_download(&1, client, by_ref[&1.client_ref]))
+
+        {:error, _message} ->
+          # The client's health check says why; try again next time.
+          :ok
+      end
+    end)
+
+    if downloads != [], do: broadcast()
+    :ok
+  end
+
+  # A client can take a moment to list a download it was just given, so
+  # one it has never listed is only given up on after a few minutes.
+  @listing_grace 5 * 60
+
+  defp update_download(download, client, nil) do
+    if download.client_status != nil or
+         DateTime.diff(DateTime.utc_now(), download.inserted_at) > @listing_grace,
+       do: removed(download, client),
+       else: download
+  end
+
+  defp update_download(download, client, item) do
+    completed = item.status == :completed
+
+    download
+    |> Ecto.Changeset.change(
+      status: item.status,
+      progress: item.progress,
+      size: item.size || download.size,
+      size_left: item.size_left,
+      eta_seconds: item.eta_seconds,
+      client_status: item.client_status,
+      error: item.error,
+      remote_path: item.path || download.remote_path,
+      local_path: DownloadClient.local_path(client, item.path) || download.local_path,
+      completed_at: if(completed, do: download.completed_at || DateTime.utc_now())
+    )
+    |> Repo.update!()
+  end
+
+  defp removed(download, client) do
+    download
+    |> Ecto.Changeset.change(
+      status: :removed,
+      error: "#{DownloadClient.kind_name(client.kind)} doesn't have it any more."
+    )
+    |> Repo.update!()
+  end
+
+  @doc "Whether anything is being downloaded, so the queue is worth asking about."
+  def watching?, do: Repo.exists?(from d in Download, where: d.status in ^Download.active())
+
+  @doc "The Queue: everything not yet imported or removed, newest first."
+  def queue(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok,
+       Repo.all(
+         from d in Download,
+           where: d.status != :removed,
+           order_by: [desc: d.inserted_at],
+           preload: [:download_client, :artist, :grabbed_by]
+       )}
+    end
+  end
+
+  @doc "Counts for the Overview's Downloads panel."
+  def counts do
+    Repo.all(from d in Download, group_by: d.status, select: {d.status, count()})
+    |> Map.new()
+  end
+end
