@@ -93,6 +93,23 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
         <:subtitle>What Cantella is downloading, as each Download Client reports it.</:subtitle>
       </.header>
 
+      <.form
+        :if={Cantella.Authorization.can?(@current_scope, :edit_library)}
+        for={%{}}
+        id="free-search"
+        action={~p"/downloads/search"}
+        method="get"
+        class="mb-4 flex items-center gap-2"
+      >
+        <input
+          type="search"
+          name="q"
+          placeholder="Search the indexers and Soulseek for anything"
+          class="input input-sm w-96"
+        />
+        <button class="btn btn-sm">Search</button>
+      </.form>
+
       <div role="tablist" class="tabs tabs-border mb-4">
         <.link
           :for={{tab, label} <- [queue: "Queue", history: "History", blocklist: "Blocklist"]}

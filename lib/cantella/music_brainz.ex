@@ -353,6 +353,17 @@ defmodule Cantella.MusicBrainz do
     link |> Ecto.Changeset.change(details: details) |> Repo.update!()
   end
 
+  @doc "Links an Artist an Editor added from a MusicBrainz search (#122)."
+  def link_added_artist(%Scope{} = scope, artist_id, mbid, name) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      link = insert_link!("artist", artist_id, mbid, name, :linked, :added, scope.user.id)
+      Discographies.queue(artist_id)
+      Discographies.queue_cross_link(artist_id, @source)
+      broadcast()
+      {:ok, link}
+    end
+  end
+
   @doc false
   # Links an Artist through Discogs's side, unless it's linked or this
   # artist was turned down.

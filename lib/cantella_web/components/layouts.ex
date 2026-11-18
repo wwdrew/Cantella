@@ -203,7 +203,7 @@ defmodule CantellaWeb.Layouts do
             id="nav-wanted"
             icon="hero-star"
             navigate={~p"/wanted"}
-            active={@view == CantellaWeb.WantedLive}
+            active={@view in [CantellaWeb.WantedLive, CantellaWeb.AddArtistLive]}
           >
             Wanted
           </.nav_item>
