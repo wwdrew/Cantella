@@ -147,4 +147,43 @@ defmodule Cantella.MergedDiscographyTest do
     drain()
     refute MusicBrainz.linked("artist", artist().id)
   end
+
+  test "an album Wanted before the other source's Discography arrived stays Wanted once", %{
+    tmp_dir: dir
+  } do
+    # MusicBrainz's Discography first, and every missing album Wanted.
+    connect_musicbrainz()
+    stub_musicbrainz()
+    scan!(dir, @albums)
+    editor = scope_fixture(:editor)
+    :ok = Cantella.Acquisition.Wanting.set_artist(editor, artist().id, %{"wanted_mode" => "all"})
+    before = Repo.all(Cantella.Acquisition.Wanted)
+    assert before != []
+
+    # Then Discogs': albums both list become one entry under the Master.
+    connect_discogs()
+    stub_discogs()
+    MusicBrainz.Discographies.queue_cross_link(artist().id, "musicbrainz")
+    drain()
+    :ok = Cantella.Acquisition.Wanting.apply_mode(artist().id)
+
+    titles =
+      Cantella.Acquisition.Wanted
+      |> Repo.all()
+      |> Enum.map(&Cantella.Catalogue.key(&1.title))
+
+    assert titles == Enum.uniq(titles)
+
+    # Each merged entry shows as Wanted, whichever key it was Wanted under.
+    wanted = Cantella.Acquisition.Wanting.for_artist(artist().id)
+    list = Checklist.checklist(editor, artist().id)
+
+    for entry <- entries(list),
+        Enum.any?(
+          before,
+          &(Cantella.Catalogue.key(&1.title) == Cantella.Catalogue.key(entry.item.title))
+        ) do
+      assert Cantella.Acquisition.Wanting.entry_wanted(wanted, entry), entry.item.title
+    end
+  end
 end

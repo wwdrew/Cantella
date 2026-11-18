@@ -102,7 +102,13 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       admin = Cantella.AccountsFixtures.scope_fixture(:admin)
       connect_prowlarr(admin)
       qbittorrent_fixture(System.tmp_dir!())
-      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+
+      artist =
+        Repo.insert!(%Cantella.Catalogue.Artist{
+          name: "Shining",
+          name_key: "shining-#{System.unique_integer([:positive])}"
+        })
+
       %{artist: artist}
     end
 
@@ -307,7 +313,11 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       assert has_element?(view, "#client-#{client.id} .client-problem", "/slskd/downloads")
       assert has_element?(view, "#soulseek-automatic")
 
-      artist = Repo.insert!(%Cantella.Catalogue.Artist{name: "Shining", name_key: "shining"})
+      artist =
+        Repo.insert!(%Cantella.Catalogue.Artist{
+          name: "Shining",
+          name_key: "shining-#{System.unique_integer([:positive])}"
+        })
 
       {:ok, search, _html} =
         live(conn, ~p"/downloads/search?#{%{artist: artist.id, title: "Blackjazz"}}")

@@ -343,7 +343,7 @@ defmodule CantellaWeb.DiscogsComponents do
                 <.want_button
                   id={"want-#{entry.item.item_type}-#{entry.item.discogs_id}"}
                   item={entry.item}
-                  wanted={@wanted[{entry.item.item_type, entry.item.discogs_id, nil}]}
+                  wanted={Cantella.Acquisition.Wanting.entry_wanted(@wanted, entry)}
                 />
                 <.link
                   id={"search-#{entry.item.item_type}-#{entry.item.discogs_id}"}
@@ -566,7 +566,7 @@ defmodule CantellaWeb.DiscogsComponents do
               item={@entry.item}
               edition={row.skip}
               edition_title={version_line(row.version)}
-              wanted={@wanted[{@entry.item.item_type, @entry.item.discogs_id, elem(row.skip, 1)}]}
+              wanted={Cantella.Acquisition.Wanting.entry_wanted(@wanted, @entry, elem(row.skip, 1))}
               class="ml-auto"
             />
             <.link
