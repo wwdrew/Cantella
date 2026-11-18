@@ -71,9 +71,9 @@ defmodule CantellaWeb.Downloads.DownloadLive do
   def handle_event("ignore", _params, socket),
     do: work(socket, &Import.ignore(&1, &2), "Ignored: nothing is imported.")
 
-  def handle_event("recheck", %{"release" => release}, socket) do
-    release = if String.trim(release) == "", do: nil, else: release
-    work(socket, &Import.recheck(&1, &2, release), "Checked again.")
+  def handle_event("recheck", params, socket) do
+    release = if String.trim(params["release"] || "") == "", do: nil, else: params["release"]
+    work(socket, &Import.recheck(&1, &2, release), "Checking it again.")
   end
 
   defp work(socket, fun, message) do
@@ -143,6 +143,23 @@ defmodule CantellaWeb.Downloads.DownloadLive do
       </p>
       <p :if={@download.local_path} class="font-mono text-xs text-base-content/60">
         {@download.local_path}
+      </p>
+      <p
+        :if={@download.status == :checking}
+        id="download-checking"
+        class="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/70"
+      >
+        Checking reads every file, fingerprints it and looks it up, in the background.
+        <button
+          :if={@can_edit}
+          id="check-again-stuck"
+          phx-click="recheck"
+          disabled={@working}
+          class="btn btn-xs"
+        >
+          Check again
+        </button>
+        <span :if={@can_edit}>if it's been stuck here.</span>
       </p>
 
       <section

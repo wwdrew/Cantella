@@ -4,7 +4,8 @@ defmodule Cantella.Acquisition.Worker do
   Clients how Cantella's downloads are going, every minute while any are
   under way; `"check"` reads Prowlarr's indexers again and checks every
   Download Client's health, hourly. A finished Download is imported in
-  steps (#120): `"import"` checks it, `"continue_imports"` tags what a
+  steps (#120): `"import"` checks it (or checks it again, against an
+  Editor's release when given), `"continue_imports"` tags what a
   Scan has catalogued, and `"finish_import"` adds its cover and
   ReplayGain. Wanted (#121): `"search_wanted"` searches for one entry,
   `"rss_sync"` reads the indexers' feeds every 15 minutes, and
@@ -24,10 +25,13 @@ defmodule Cantella.Acquisition.Worker do
     if Acquisition.watching?(), do: Acquisition.refresh(), else: :ok
   end
 
-  def perform(%Oban.Job{args: %{"task" => "import", "download_id" => id}}) do
+  def perform(%Oban.Job{args: %{"task" => "import", "download_id" => id} = args}) do
     case Cantella.Repo.get(Cantella.Acquisition.Download, id) do
-      %{status: :completed} = download -> Cantella.Acquisition.Import.check(download)
-      _ -> :ok
+      %{status: status} = download when status in [:completed, :checking] ->
+        Cantella.Acquisition.Import.check(download, release: args["release"])
+
+      _ ->
+        :ok
     end
 
     :ok
