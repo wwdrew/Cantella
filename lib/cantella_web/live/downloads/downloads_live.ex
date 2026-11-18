@@ -129,10 +129,10 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
           navigate={~p"/settings/acquisition"}
           class="link"
         >
-          connect Prowlarr and a Download Client
+          connect Prowlarr (or add an indexer) and a Download Client
         </.link>
         <span :if={!Cantella.Authorization.can?(@current_scope, :manage_settings)}>
-          an Admin can connect Prowlarr and a Download Client
+          an Admin can connect Prowlarr (or add an indexer) and a Download Client
         </span>.
       </p>
 

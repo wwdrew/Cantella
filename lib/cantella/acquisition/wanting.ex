@@ -133,8 +133,8 @@ defmodule Cantella.Acquisition.Wanting do
         busy?(wanted) ->
           "Already being downloaded"
 
-        Acquisition.prowlarr() == nil and Cantella.Acquisition.Soulseek.client() == nil ->
-          "Nowhere to search: Prowlarr and slskd weren't connected"
+        not Acquisition.indexers?() and Cantella.Acquisition.Soulseek.client() == nil ->
+          "Nowhere to search: no indexers, and slskd wasn't connected"
 
         true ->
           %{results: results} =
@@ -301,7 +301,7 @@ defmodule Cantella.Acquisition.Wanting do
   the Download Rules allow.
   """
   def rss_sync do
-    with true <- Acquisition.prowlarr() != nil,
+    with true <- Acquisition.indexers?(),
          [_ | _] = wanted <-
            Repo.all(
              from(w in Wanted, where: is_nil(w.fulfilled_at), preload: [:artist, :added_by])

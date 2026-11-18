@@ -1,11 +1,106 @@
 defmodule Cantella.Acquisition.Torznab do
   @moduledoc """
-  Reads Torznab and Newznab search answers, the RSS indexers and
-  Prowlarr return: one `Result` per item, with the `torznab:attr` or
+  Torznab and Newznab, the APIs indexers and Prowlarr answer searches
+  with: searching one, reading what it can do (`caps`), and reading its
+  answers, one `Result` per item, with the `torznab:attr` or
   `newznab:attr` values (seeders, size, categories, info hash).
   """
 
-  alias Cantella.Acquisition.Result
+  alias Cantella.Acquisition.{HTTP, Result}
+
+  # Torznab's Audio, Audio/MP3 and Audio/Lossless.
+  @categories [3000, 3010, 3040]
+
+  @doc """
+  Searches an indexer's API at `endpoint` for an album (`%{artist,
+  album}`) or words (`%{query}`), or reads its feed (`:feed`):
+  `{:ok, [Result]}` or `{:error, message}`.
+  """
+  def search(endpoint, key, indexer, terms) do
+    params =
+      case terms do
+        # The indexer's latest uploads, as Lidarr's RSS Sync reads them.
+        :feed ->
+          [t: "search"]
+
+        %{artist: artist, album: album} when indexer.music_search ->
+          [t: "music", artist: artist, album: album]
+
+        %{artist: artist, album: album} ->
+          [t: "search", q: "#{artist} #{album}"]
+
+        %{query: query} ->
+          [t: "search", q: query]
+      end
+
+    case HTTP.request(
+           url: endpoint,
+           params: params ++ [cat: Enum.join(@categories, ","), extended: 1, apikey: key],
+           decode_body: false,
+           receive_timeout: 60_000
+         ) do
+      {:ok, %Req.Response{status: 200, body: body}} ->
+        parse(body, indexer.protocol)
+
+      {:ok, %Req.Response{status: 429}} ->
+        {:error, "is limiting how often it's searched"}
+
+      {:ok, %Req.Response{body: body} = response} ->
+        case parse(to_string(body), indexer.protocol) do
+          {:error, message} when is_binary(body) and body != "" -> {:error, message}
+          _ -> {:error, HTTP.reason(response)}
+        end
+
+      {:error, exception} ->
+        {:error, HTTP.reason(exception)}
+    end
+  end
+
+  @doc """
+  What an indexer's API at `endpoint` can do, as its `t=caps` answer
+  says: `{:ok, %{music_search, categories}}` or `{:error, message}`.
+  `music_search` is whether it searches by artist and album.
+  """
+  def caps(endpoint, key) do
+    case HTTP.request(url: endpoint, params: [t: "caps", apikey: key], decode_body: false) do
+      {:ok, %Req.Response{status: 200, body: body}} ->
+        case Saxy.SimpleForm.parse_string(body) do
+          {:ok, {"caps", _, children}} ->
+            {:ok, %{music_search: music_search?(children), categories: caps_categories(children)}}
+
+          {:ok, {"error", attrs, _}} ->
+            {:error, attr(attrs, "description") || "answered error #{attr(attrs, "code")}"}
+
+          _ ->
+            {:error, "didn't answer as a Torznab or Newznab indexer does"}
+        end
+
+      {:ok, response} ->
+        {:error, HTTP.reason(response)}
+
+      {:error, exception} ->
+        {:error, HTTP.reason(exception)}
+    end
+  end
+
+  defp music_search?(children) do
+    supported =
+      for {"searching", _, kinds} <- children,
+          {name, attrs, _} <- kinds,
+          name in ["music-search", "audio-search"],
+          attr(attrs, "available") == "yes",
+          do: String.split(attr(attrs, "supportedParams") || "", ",", trim: true)
+
+    Enum.any?(supported, &("artist" in &1 and "album" in &1))
+  end
+
+  defp caps_categories(children) do
+    for {"categories", _, categories} <- children,
+        {"category", attrs, subcats} <- categories,
+        id <- [attr(attrs, "id") | for({"subcat", sub, _} <- subcats, do: attr(sub, "id"))],
+        n = integer(id),
+        do: n
+  end
 
   @doc """
   `{:ok, [Result]}`, or `{:error, message}` for an indexer's error answer
