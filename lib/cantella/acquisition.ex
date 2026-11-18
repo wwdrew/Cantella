@@ -82,9 +82,15 @@ defmodule Cantella.Acquisition do
         true ->
           case Prowlarr.version(%{url: url, api_key: key}) do
             {:ok, _version} ->
+              newly = prowlarr() == nil
               Settings.put("prowlarr_url", url)
               Settings.put("prowlarr_api_key", key)
-              sync_indexers()
+
+              with :ok <- sync_indexers() do
+                # What was Wanted before there was anywhere to search.
+                if newly, do: Cantella.Acquisition.Wanting.search_everything()
+                :ok
+              end
 
             {:error, message} ->
               {:error, "Prowlarr #{message}."}
@@ -174,8 +180,10 @@ defmodule Cantella.Acquisition do
   @doc "Saves a Download Client, then checks it."
   def save_client(%Scope{} = scope, %DownloadClient{} = client, attrs) do
     with :ok <- Authorization.authorize(scope, :manage_settings),
-         {:ok, client} <- client |> DownloadClient.changeset(attrs) |> Repo.insert_or_update() do
-      {:ok, check_client(client)}
+         {:ok, saved} <- client |> DownloadClient.changeset(attrs) |> Repo.insert_or_update() do
+      # A new client: what was Wanted can be downloaded now.
+      if is_nil(client.id), do: Cantella.Acquisition.Wanting.search_everything()
+      {:ok, check_client(saved)}
     end
   end
 
