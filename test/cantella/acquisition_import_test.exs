@@ -1,0 +1,404 @@
+defmodule Cantella.AcquisitionImportTest do
+  # MusicBrainz's contact and AcoustID's key are app-wide config.
+  use Cantella.DataCase, async: false
+  use Oban.Testing, repo: Cantella.Repo
+
+  import Cantella.AcquisitionFixtures
+  import Cantella.AudioFixtures
+
+  alias Cantella.{Acquisition, Library, Repo}
+  alias Cantella.Acquisition.{Download, Import}
+  alias Cantella.Library.AudioFile
+  alias Cantella.Tagging.TagChange
+
+  @moduletag :tmp_dir
+
+  @release "11111111-2222-3333-4444-555555555555"
+  @group "cd5183e5-d9b2-44f2-8a66-63a20c08614c"
+  @fisheye "aaaaaaaa-0000-0000-0000-000000000001"
+  @madness "aaaaaaaa-0000-0000-0000-000000000002"
+
+  setup %{tmp_dir: tmp_dir} do
+    Cantella.MusicBrainzFixtures.connect_musicbrainz()
+    Cantella.AcoustIDFixtures.connect_acoustid()
+    stub_acquisition()
+    Req.Test.stub(Cantella.Artwork.Client, &Plug.Conn.send_resp(&1, 404, ""))
+
+    # AcoustID knows "01" and "02" by their sound; "03" it doesn't.
+    Req.Test.stub(Cantella.AcoustID.Client, fn conn ->
+      {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+      results =
+        case URI.decode_query(body)["fingerprint"] do
+          "01" -> [result(@fisheye, "acoustid-1")]
+          "02" -> [result(@madness, "acoustid-2")]
+          _ -> []
+        end
+
+      Req.Test.json(conn, %{"status" => "ok", "results" => results})
+    end)
+
+    Req.Test.stub(Cantella.MusicBrainz.Client, fn
+      %{request_path: "/ws/2/release/" <> @release} = conn -> Req.Test.json(conn, release())
+      conn -> conn |> Plug.Conn.put_status(404) |> Req.Test.json(%{})
+    end)
+
+    admin = Cantella.AccountsFixtures.scope_fixture(:admin)
+    editor = Cantella.AccountsFixtures.scope_fixture(:editor)
+    music = Path.join(tmp_dir, "music")
+    downloads = Path.join(tmp_dir, "downloads")
+    File.mkdir_p!(music)
+    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: music})
+
+    folder = Path.join(downloads, "Shining - Blackjazz (2010) [FLAC]")
+
+    # Tagged badly, as downloads often are.
+    for {name, title} <- [{"01 Fisheye.flac", "track1"}, {"02 The Madness.flac", "track2"}] do
+      audio_file!(Path.join(folder, name),
+        tags: %{artist: "shining", album: "blackjazz [flac]", title: title},
+        seconds: 1
+      )
+    end
+
+    File.write!(Path.join(folder, "Shining - Blackjazz.log"), "Exact Audio Copy V1.0")
+    File.write!(Path.join(folder, "torrent.nfo"), "ignored")
+
+    qbit = qbittorrent_fixture(downloads)
+
+    download =
+      Repo.insert!(%Download{
+        download_client_id: qbit.id,
+        client_ref: "bbb",
+        title: "Shining - Blackjazz (2010) [FLAC]",
+        protocol: "torrent",
+        status: :downloading,
+        target_source: "discogs",
+        target_type: "master",
+        target_id: "227594",
+        target_title: "Blackjazz",
+        grabbed_by_id: editor.user.id
+      })
+
+    %{
+      root: root,
+      admin: admin,
+      editor: editor,
+      folder: folder,
+      music: music,
+      download: download,
+      qbit: qbit
+    }
+  end
+
+  defp result(recording, acoustid) do
+    %{
+      "id" => Cantella.AcoustIDFixtures.uuid(acoustid),
+      "score" => 0.98,
+      "recordings" => [
+        %{
+          "id" => recording,
+          "releases" => [
+            %{
+              "id" => @release,
+              "mediums" => [%{"position" => 1, "tracks" => [%{"position" => 1}]}]
+            }
+          ]
+        }
+      ]
+    }
+  end
+
+  defp release(tracks \\ default_tracks()) do
+    %{
+      "id" => @release,
+      "title" => "Blackjazz",
+      "date" => "2010-01-18",
+      "country" => "NO",
+      "barcode" => "7090014381281",
+      "artist-credit" => [
+        %{"name" => "Shining", "artist" => %{"id" => "shining-mbid", "name" => "Shining"}}
+      ],
+      "release-group" => %{
+        "id" => @group,
+        "title" => "Blackjazz",
+        "first-release-date" => "2010-01-18"
+      },
+      "label-info" => [
+        %{"catalog-number" => "INDIE045CD", "label" => %{"name" => "Indie Recordings"}}
+      ],
+      "media" => [%{"format" => "CD", "position" => 1, "tracks" => tracks}]
+    }
+  end
+
+  defp default_tracks do
+    [
+      %{
+        "position" => 1,
+        "title" => "Fisheye",
+        "length" => 1000,
+        "recording" => %{"id" => @fisheye}
+      },
+      %{
+        "position" => 2,
+        "title" => "The Madness and the Damage Done",
+        "length" => 1000,
+        "recording" => %{"id" => @madness}
+      }
+    ]
+  end
+
+  # qBittorrent reports it finished, seeding from the download folder.
+  defp finish_downloading(state \\ "uploading") do
+    stub_acquisition(fn
+      %{host: "qbit", request_path: "/api/v2/torrents/info"} = conn ->
+        if Plug.Conn.get_req_header(conn, "cookie") == ["SID=qbit-session"] do
+          Req.Test.json(conn, [
+            %{
+              "hash" => "bbb",
+              "state" => state,
+              "progress" => 1,
+              "size" => 100,
+              "amount_left" => 0,
+              "eta" => 8_640_000,
+              "content_path" => "/downloads/Shining - Blackjazz (2010) [FLAC]"
+            }
+          ])
+        end
+
+      _ ->
+        nil
+    end)
+
+    :ok = Acquisition.refresh()
+  end
+
+  # Everything an import sets off, as the queues would run it.
+  defp run_import do
+    for _round <- 1..4,
+        queue <- [:acquisition, :scans, :inspect, :catalogue, :tags, :catalogue, :acquisition] do
+      Oban.drain_queue(queue: queue, with_scheduled: true, with_safety: false)
+    end
+  end
+
+  test "a sure match is copied in, named, tagged from MusicBrainz, and the download is left as it was",
+       %{download: download, folder: folder, music: music, root: root} do
+    before = File.read!(Path.join(folder, "01 Fisheye.flac"))
+    finish_downloading()
+
+    assert_enqueued(
+      worker: Cantella.Acquisition.Worker,
+      args: %{"task" => "import", "download_id" => download.id}
+    )
+
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :imported, inspect(download.problems)
+    assert download.storage_root_id == root.id
+    assert download.match["release_id"] == @release
+
+    album = Path.join([music, "Shining", "Blackjazz"])
+
+    assert File.ls!(album) |> Enum.sort() == [
+             "01 Fisheye.flac",
+             "02 The Madness and the Damage Done.flac",
+             "Shining - Blackjazz.log"
+           ]
+
+    # The torrent's own files are untouched, so it keeps seeding.
+    assert File.read!(Path.join(folder, "01 Fisheye.flac")) == before
+
+    file = Repo.get_by!(AudioFile, relative_path: "Shining/Blackjazz/01 Fisheye.flac")
+    values = Cantella.Tagging.tag_values(file)
+    assert values.album == "Blackjazz"
+    assert values.title == "Fisheye"
+    assert values.catalog_number == "INDIE045CD"
+    assert values.release_mbid == @release
+    assert values.recording_mbid == @fisheye
+    assert values.track == {1, 2}
+
+    # Its Baseline is the file as it downloaded; the tagging is one
+    # Tag Change, which can be undone.
+    change = Repo.get!(TagChange, download.tag_change_id)
+    assert {change.kind, change.status} == {:import, :completed}
+    baseline = Cantella.TagSnapshots.get_baseline(file)
+    assert baseline.file_hash == :crypto.hash(:sha256, before)
+
+    release = Repo.get!(Cantella.Catalogue.Release, download.release_id)
+    assert release.title == "Blackjazz"
+  end
+
+  test "once qBittorrent stops it after seeding, it's taken out with its files", %{
+    download: download
+  } do
+    finish_downloading()
+    run_import()
+    test = self()
+
+    stub_acquisition(fn
+      %{host: "qbit", request_path: "/api/v2/torrents/info"} = conn ->
+        Req.Test.json(conn, [%{"hash" => "bbb", "state" => "stoppedUP", "progress" => 1}])
+
+      %{host: "qbit", request_path: "/api/v2/torrents/delete"} = conn ->
+        {:ok, body, _conn} = Plug.Conn.read_body(conn)
+        send(test, {:deleted, URI.decode_query(body)})
+        Plug.Conn.send_resp(conn, 200, "")
+
+      _ ->
+        nil
+    end)
+
+    :ok = Acquisition.refresh()
+    assert_received {:deleted, %{"hashes" => "bbb", "deleteFiles" => "true"}}
+    assert Repo.reload!(download).cleared_at
+  end
+
+  test "a missing track waits for an Editor, who can import it with the edition or as it is", %{
+    download: download,
+    editor: editor,
+    music: music
+  } do
+    three =
+      default_tracks() ++
+        [
+          %{
+            "position" => 3,
+            "title" => "Exit Sun",
+            "length" => 1000,
+            "recording" => %{"id" => "aaaaaaaa-0000-0000-0000-000000000003"}
+          }
+        ]
+
+    Req.Test.stub(Cantella.MusicBrainz.Client, fn conn -> Req.Test.json(conn, release(three)) end)
+    finish_downloading()
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :waiting
+
+    assert download.problems == [
+             "It has 2 audio files; this edition has 3 tracks.",
+             "Track 3, “Exit Sun”, isn't in it."
+           ]
+
+    assert Acquisition.waiting() == ["Shining - Blackjazz (2010) [FLAC]"]
+    refute File.exists?(Path.join(music, "Shining"))
+
+    {:ok, _} = Import.accept(editor, download)
+    run_import()
+
+    assert %{status: :imported, decided_by_id: decided} = Repo.reload!(download)
+    assert decided == editor.user.id
+    assert File.exists?(Path.join([music, "Shining", "Blackjazz", "01 Fisheye.flac"]))
+  end
+
+  test "as it is, it's named from its own tags and not tagged", %{
+    download: download,
+    editor: editor,
+    music: music
+  } do
+    Cantella.MusicBrainzFixtures.connect_musicbrainz()
+    Application.delete_env(:cantella, :musicbrainz_contact)
+    finish_downloading()
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :waiting
+
+    assert download.problems == [
+             "MusicBrainz isn't connected, so the files can't be matched to an edition."
+           ]
+
+    {:ok, _} = Import.as_is(editor, download)
+    run_import()
+
+    download = Repo.reload!(download)
+    assert {download.status, download.tag_change_id} == {:imported, nil}
+
+    assert File.ls!(Path.join([music, "shining", "blackjazz [flac]"])) |> Enum.sort() == [
+             "Shining - Blackjazz.log",
+             "track1.flac",
+             "track2.flac"
+           ]
+  end
+
+  test "nothing is overwritten", %{download: download, music: music} do
+    File.mkdir_p!(Path.join([music, "Shining", "Blackjazz"]))
+    File.write!(Path.join([music, "Shining", "Blackjazz", "01 Fisheye.flac"]), "mine")
+    finish_downloading()
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :waiting
+    assert [problem] = download.problems
+    assert problem =~ "Shining/Blackjazz/01 Fisheye.flac is already in Music"
+    assert File.read!(Path.join([music, "Shining", "Blackjazz", "01 Fisheye.flac"])) == "mine"
+  end
+
+  test "Cantella can't see the files without a Remote Path Mapping", %{
+    download: download,
+    qbit: qbit,
+    editor: editor
+  } do
+    qbit |> Ecto.Changeset.change(path_mappings: []) |> Repo.update!()
+    finish_downloading()
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :waiting
+    assert [problem] = download.problems
+    assert problem =~ "Cantella can't see /downloads/Shining - Blackjazz (2010) [FLAC]"
+
+    {:ok, _} = Import.ignore(editor, download)
+    assert {:ok, [%{status: :ignored}]} = Acquisition.history(editor)
+  end
+
+  test "a Usenet download is moved in, and cleared from SABnzbd's history", %{
+    download: download,
+    folder: folder,
+    music: music,
+    tmp_dir: tmp_dir
+  } do
+    sab = sabnzbd_fixture(Path.join(tmp_dir, "downloads"))
+    test = self()
+
+    download =
+      download
+      |> Ecto.Changeset.change(
+        download_client_id: sab.id,
+        client_ref: "SABnzbd_nzo_1",
+        protocol: "usenet"
+      )
+      |> Repo.update!()
+
+    stub_acquisition(fn
+      %{host: "sab", query_params: %{"mode" => "history", "name" => "delete"} = params} = conn ->
+        send(test, {:cleared, params["value"]})
+        Req.Test.json(conn, %{"status" => true})
+
+      %{host: "sab", query_params: %{"mode" => "history"}} = conn ->
+        Req.Test.json(conn, %{
+          "history" => %{
+            "slots" => [
+              %{
+                "nzo_id" => "SABnzbd_nzo_1",
+                "status" => "Completed",
+                "storage" => "/downloads/Shining - Blackjazz (2010) [FLAC]"
+              }
+            ]
+          }
+        })
+
+      _ ->
+        nil
+    end)
+
+    :ok = Acquisition.refresh()
+    run_import()
+
+    assert Repo.reload!(download).status == :imported
+    assert File.exists?(Path.join([music, "Shining", "Blackjazz", "01 Fisheye.flac"]))
+    refute File.exists?(Path.join(folder, "01 Fisheye.flac"))
+    assert_received {:cleared, "SABnzbd_nzo_1"}
+  end
+end

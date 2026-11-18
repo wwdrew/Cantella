@@ -75,5 +75,8 @@ config :cantella, :rip_databases,
 
 config :cantella, :artwork, req_options: [plug: {Req.Test, Cantella.Artwork.Client}, retry: false]
 
-# Prowlarr and the Download Clients answer from one Req.Test stub, by host.
-config :cantella, :acquisition, req_options: [plug: {Req.Test, Cantella.Acquisition}]
+# Prowlarr and the Download Clients answer from one Req.Test stub, by
+# host; downloaded files are fingerprinted by name.
+config :cantella, :acquisition,
+  req_options: [plug: {Req.Test, Cantella.Acquisition}],
+  fingerprinter: Cantella.FakeImportFingerprinter

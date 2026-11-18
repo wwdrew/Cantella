@@ -287,6 +287,7 @@ defmodule CantellaWeb.TaggingComponents do
   defp kind_label(:artwork), do: "Artwork"
   defp kind_label(:copy_update), do: "Copy update"
   defp kind_label(:replaygain), do: "ReplayGain"
+  defp kind_label(:import), do: "Import"
 
   defp kind_class(:outside_edit), do: "badge-info badge-soft"
   defp kind_class(kind) when kind in [:undo, :revert, :restore], do: "badge-secondary badge-soft"

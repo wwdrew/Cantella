@@ -34,6 +34,9 @@ defmodule Cantella.Acquisition.Client do
 
   @callback items(DownloadClient.t()) :: {:ok, [item]} | {:error, String.t()}
 
+  @doc "Takes a download out of the client, with its files: Cantella has its own copy."
+  @callback remove(DownloadClient.t(), String.t()) :: :ok | {:error, String.t()}
+
   @doc "The module for a kind of client."
   def module("qbittorrent"), do: Cantella.Acquisition.Clients.QBittorrent
   def module("sabnzbd"), do: Cantella.Acquisition.Clients.Sabnzbd
