@@ -28,17 +28,25 @@ defmodule CantellaWeb.CatalogueComponents do
   end
 
   attr :sources, :list, required: true
+  attr :class, :any, default: "absolute top-1.5 right-1.5"
+  attr :columns, :boolean, default: false, doc: "keep each source's place, as in a list"
 
-  # Which catalogues it's linked to (#169): a record for Discogs, "MB" for
-  # MusicBrainz, at the cover's top right.
-  defp source_marks(assigns) do
+  @doc """
+  Which catalogues something is linked to (#169): a record for Discogs,
+  "MB" for MusicBrainz. At a cover's top right unless placed otherwise.
+  """
+  def source_marks(assigns) do
     ~H"""
-    <ul :if={@sources != []} class="source-marks absolute top-1.5 right-1.5 flex gap-1">
+    <ul :if={@sources != [] or @columns} class={["source-marks flex gap-1", @class]}>
       <li
-        :for={source <- @sources}
-        data-source={source}
-        title={"Linked to #{Cantella.Editions.source_name(source)}"}
-        class="grid size-5 place-items-center rounded-full bg-black/55 text-white shadow ring-1 ring-white/25 backdrop-blur-md"
+        :for={source <- if(@columns, do: ~w(discogs musicbrainz), else: @sources)}
+        data-source={source in @sources && source}
+        aria-hidden={source not in @sources && "true"}
+        title={source in @sources && "Linked to #{Cantella.Editions.source_name(source)}"}
+        class={[
+          "grid size-5 place-items-center rounded-full bg-black/55 text-white shadow ring-1 ring-white/25 backdrop-blur-md",
+          source not in @sources && "invisible"
+        ]}
       >
         <svg :if={source == "discogs"} viewBox="0 0 20 20" class="size-3.5" aria-hidden="true">
           <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" />
