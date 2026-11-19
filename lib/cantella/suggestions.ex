@@ -559,6 +559,55 @@ defmodule Cantella.Suggestions do
         do: {field, value}
   end
 
+  @doc """
+  Where the values accepting `wanted` would take came from, for Tag
+  History's provenance: `%{field => [source]}`, a Track's own fields keyed
+  `"<track_id>:<field>"`.
+  """
+  def accepted(%Release{} = release, wanted) do
+    suggestions = Map.new(for_release(release), &{&1.field, &1})
+
+    track_changes =
+      if Enum.any?(wanted, &match?({:track, _, _}, &1)) or
+           Enum.any?(wanted, &match?({:track, _, _, _}, &1)),
+         do:
+           release
+           |> tracks_for_release()
+           |> Enum.flat_map(& &1.changes)
+           |> Map.new(&{&1.key, &1}),
+         else: %{}
+
+    Enum.reduce(wanted, %{}, fn want, acc ->
+      case with_source(want) do
+        @track_ids ->
+          if suggestions[@track_ids],
+            do:
+              Map.merge(acc, %{"recording_mbid" => ["acoustid"], "acoustid_id" => ["acoustid"]}),
+            else: acc
+
+        {:track, id, field, source} ->
+          case track_changes["track:#{id}:#{field}"] do
+            nil -> acc
+            change -> Map.put(acc, "#{id}:#{field}", sources_of(change, source))
+          end
+
+        {field, source} ->
+          put_sources(acc, field, suggestions[field], source)
+
+        field ->
+          put_sources(acc, field, suggestions[field], nil)
+      end
+    end)
+  end
+
+  defp put_sources(acc, _field, nil, _source), do: acc
+
+  defp put_sources(acc, field, suggestion, source),
+    do: Map.put(acc, to_string(field), sources_of(suggestion, source))
+
+  defp sources_of(_suggestion, source) when is_binary(source), do: [source]
+  defp sources_of(%{sources: sources}, nil), do: sources
+
   defp value(%{kind: :conflict, options: options}, source),
     do: Enum.find_value(options, &(source in &1.sources && &1.value))
 

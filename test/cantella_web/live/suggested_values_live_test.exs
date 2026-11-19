@@ -83,6 +83,15 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
       refute has_element?(page, "#suggested-label")
       assert has_element?(page, "#edition-label", "Indie Recordings")
+
+      assert has_element?(
+               page,
+               ~s(#release-value-label[data-provenance="accepted"]),
+               "Discogs · accepted by"
+             )
+
+      change = Repo.get_by!(Cantella.Tagging.TagChange, release_id: cd.id)
+      assert change.details["accepted"]["label"] == ["discogs"]
     end
 
     test "empty fields sources agree on are filled from the Metadata page", %{conn: conn, cd: cd} do
