@@ -236,6 +236,13 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
       view |> element("#albums-family-lossy") |> render_click()
       assert_patch(view, ~p"/releases?family=lossy")
       assert titles(view) == ["Low"]
+      assert has_element?(view, ~s(#albums-family-lossy[aria-pressed="true"][title*="show all"]))
+      assert has_element?(view, ~s(#albums-family-lossless.opacity-40))
+
+      # Clicking it again shows them all.
+      view |> element("#albums-family-lossy") |> render_click()
+      assert_patch(view, ~p"/releases")
+      assert titles(view) == ["Low", "Spawn The Album"]
     end
 
     test "sorts by title either way, and shows a list", %{conn: conn} do

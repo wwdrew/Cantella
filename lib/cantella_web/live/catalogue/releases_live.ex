@@ -280,13 +280,23 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
           patch={
             albums_path(@opts, @view, family: if(@opts[:family] == family, do: nil, else: family))
           }
-          class={[
-            "btn btn-xs gap-1.5 rounded-full",
-            if(@opts[:family] == family, do: "btn-active", else: "btn-ghost")
-          ]}
+          aria-pressed={to_string(@opts[:family] == family)}
+          title={if @opts[:family] == family, do: "Showing only #{label}: click to show all"}
+          class={
+            [
+              "btn btn-xs gap-1.5 rounded-full transition",
+              cond do
+                @opts[:family] == family -> "btn-active ring-1 ring-base-content/30"
+                # Another is on: these step back, still a click away.
+                @opts[:family] -> "btn-ghost opacity-40 hover:opacity-100"
+                true -> "btn-ghost"
+              end
+            ]
+          }
         >
           <span class={["size-2 rounded-full", family_bg(family)]} /> {label}
           <span class="tabular-nums text-muted">{compact(@families[family])}</span>
+          <.icon :if={@opts[:family] == family} name="hero-x-mark-mini" class="-mr-1 size-3.5" />
         </.link>
 
         <div :if={length(@roots) > 1} class="dropdown dropdown-end">
@@ -323,7 +333,11 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
             class={["btn btn-sm gap-1", if(@selecting, do: "btn-active", else: "btn-ghost")]}
           >
             <.icon name="hero-check-circle" class="size-4" />
-            {if @selecting, do: "Done", else: "Select"}
+            <%!-- Both words share one cell, so the button keeps its width. --%>
+            <span class="grid">
+              <span class={["col-start-1 row-start-1", !@selecting && "invisible"]}>Done</span>
+              <span class={["col-start-1 row-start-1", @selecting && "invisible"]}>Select</span>
+            </span>
           </button>
           <div class="join">
             <.link
