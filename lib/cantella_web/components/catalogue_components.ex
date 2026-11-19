@@ -64,7 +64,12 @@ defmodule CantellaWeb.CatalogueComponents do
   def release_card(assigns) do
     ~H"""
     <.link navigate={~p"/releases/#{@release.id}"} class="group block min-w-0">
-      <.cover hash={@release.artwork_hash} alt={@release.title} file_types={@release.file_types} />
+      <.cover
+        hash={@release.artwork_hash}
+        alt={@release.title}
+        file_types={@release.file_types}
+        class="cover-lift"
+      />
       <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@release.title}</p>
       <p class="truncate text-xs text-muted">
         <span :if={@show_artist}>{artist_name(@release.artist)}</span>
@@ -114,7 +119,7 @@ defmodule CantellaWeb.CatalogueComponents do
         aria-controls={"#{@id}-editions"}
       >
         <div class="relative">
-          <.cover hash={@hash} alt={@first.title} file_types={@types} />
+          <.cover hash={@hash} alt={@first.title} file_types={@types} class="cover-lift" />
           <span class="badge badge-sm badge-neutral absolute left-1.5 top-1.5">
             {length(@entry.releases)} editions
           </span>

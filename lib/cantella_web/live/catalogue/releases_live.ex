@@ -1,17 +1,45 @@
 defmodule CantellaWeb.Catalogue.ReleasesLive do
+  @moduledoc """
+  Albums (#169): everything you hold, as BookOrbit lays out its library.
+  Editions of an album share one cover. A toolbar searches, sorts, and
+  narrows by format family or library; an A–Z rail jumps by the sort; more
+  load as you scroll. From Metadata → Completeness it lists the Releases
+  missing a field, or whose files hold it differently.
+  """
   use CantellaWeb, :live_view
 
   import CantellaWeb.CatalogueComponents
 
-  alias Cantella.Catalogue
+  alias Cantella.{Catalogue, Library}
   alias Cantella.Catalogue.Completeness
+  alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
+
+  # How many more load each time the end of the grid comes into view.
+  @step 48
+
+  @sorts [artist: "Artist", title: "Title", year: "Year", added: "Recently added"]
+  @families [lossless: "Lossless", hires: "Hi-res", lossy: "Lossy"]
 
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Cantella.Catalogue.Grouping.subscribe()
-    {:ok, assign(socket, page_title: "Releases", selecting: false, selected: MapSet.new())}
+    scope = socket.assigns.current_scope
+    {:ok, roots} = Library.list_storage_roots(scope)
+    {:ok, families} = Catalogue.album_families(scope)
+    {:ok, totals} = Catalogue.album_totals(scope)
+
+    {:ok,
+     assign(socket,
+       page_title: "Albums",
+       selecting: false,
+       selected: MapSet.new(),
+       roots: roots,
+       families: families,
+       totals: totals,
+       limit: @step
+     )}
   end
 
   @impl true
@@ -27,12 +55,32 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
           nil
       end)
 
-    {:noreply, socket |> assign(:filter, filter) |> load(page_param(params))}
+    opts = [
+      q: params["q"],
+      sort: pick(params["sort"], Keyword.keys(@sorts), :artist),
+      dir: pick(params["dir"], [:asc, :desc], :asc),
+      family: pick(params["family"], Keyword.keys(@families), nil),
+      root: Enum.find_value(socket.assigns.roots, &(&1.id == params["root"] && &1.id))
+    ]
+
+    {:noreply,
+     socket
+     |> assign(
+       filter: filter,
+       opts: opts,
+       view: if(params["view"] == "list", do: :list, else: :grid),
+       limit: @step
+     )
+     |> load()}
   end
 
+  defp pick(nil, _allowed, default), do: default
+
+  defp pick(value, allowed, default),
+    do: Enum.find(allowed, default, &(Atom.to_string(&1) == value))
+
   @impl true
-  def handle_info({:release_groups, :changed}, socket),
-    do: {:noreply, load(socket, socket.assigns.page)}
+  def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
 
   @impl true
   def handle_event("select-mode", _params, socket),
@@ -51,17 +99,63 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     {:noreply, assign(socket, :selected, selected)}
   end
 
-  defp load(%{assigns: %{filter: {which, field}}} = socket, page) do
-    scope = socket.assigns.current_scope
-    {:ok, ids} = Completeness.release_ids(scope, which, field)
-    {:ok, result} = Catalogue.list_releases(scope, page: page, ids: ids)
-    socket |> assign(result) |> assign(:releases, result.total)
+  def handle_event("search", %{"q" => q}, socket),
+    do:
+      {:noreply,
+       push_patch(socket, to: albums_path(socket.assigns.opts, socket.assigns.view, q: q))}
+
+  def handle_event("more", _params, %{assigns: %{total: total, limit: limit}} = socket)
+      when limit < total,
+      do: {:noreply, socket |> assign(:limit, limit + @step) |> load()}
+
+  def handle_event("more", _params, socket), do: {:noreply, socket}
+
+  # Loads as far as the letter, then scrolls to it.
+  def handle_event("jump", %{"letter" => letter}, socket) do
+    {:ok, before} =
+      Catalogue.albums_before(socket.assigns.current_scope, socket.assigns.opts, letter)
+
+    socket =
+      if before + @step > socket.assigns.limit,
+        do: socket |> assign(:limit, before + @step) |> load(),
+        else: socket
+
+    {:noreply, push_event(socket, "scroll-to", %{id: "letter-#{letter}"})}
   end
 
-  defp load(socket, page) do
-    {:ok, result} = Catalogue.list_release_groups(socket.assigns.current_scope, page: page)
-    {:ok, %{releases: releases}} = Catalogue.stats(socket.assigns.current_scope)
-    socket |> assign(result) |> assign(:releases, releases)
+  defp load(%{assigns: %{filter: {which, field}}} = socket) do
+    scope = socket.assigns.current_scope
+    {:ok, ids} = Completeness.release_ids(scope, which, field)
+    {:ok, result} = Catalogue.list_releases(scope, page: 1, per_page: 500, ids: ids)
+    assign(socket, entries: result.entries, total: result.total, letters: [])
+  end
+
+  defp load(socket) do
+    {:ok, result} =
+      Catalogue.browse_albums(
+        socket.assigns.current_scope,
+        Keyword.put(socket.assigns.opts, :limit, socket.assigns.limit)
+      )
+
+    assign(socket, entries: result.entries, total: result.total, letters: result.letters)
+  end
+
+  # This page's address with some options changed, dropping the defaults.
+  defp albums_path(opts, view, changes) do
+    opts = Keyword.merge(opts, changes)
+
+    params =
+      [
+        q: opts[:q],
+        sort: opts[:sort] != :artist && opts[:sort],
+        dir: opts[:dir] != :asc && opts[:dir],
+        family: opts[:family],
+        root: opts[:root],
+        view: Keyword.get(changes, :view, view) == :list && :list
+      ]
+      |> Enum.reject(fn {_key, value} -> value in [nil, false, ""] end)
+
+    ~p"/releases?#{params}"
   end
 
   defp filter_title({:missing, "musicbrainz"}), do: "Releases with no MusicBrainz release"
@@ -77,34 +171,40 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     do: "Releases whose files differ on #{Cantella.Tagging.label(String.to_existing_atom(field))}"
 
   @impl true
-  def render(assigns) do
+  def render(%{filter: {_which, _field}} = assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header :if={@filter}>
+      <.header eyebrow="Albums" icon="hero-funnel">
         {filter_title(@filter)}
-        <:subtitle>{ngettext("1 Release", "%{count} Releases", @releases)}</:subtitle>
+        <:meta>{ngettext("1 Release", "%{count} Releases", @total)}</:meta>
         <:actions>
           <.link navigate={~p"/metadata"} class="btn btn-ghost btn-sm">Back to Metadata</.link>
           <.link id="releases-clear-filter" patch={~p"/releases"} class="btn btn-ghost btn-sm">
-            All Releases
+            All albums
           </.link>
         </:actions>
       </.header>
 
-      <.cover_grid :if={@filter} id="filtered-releases">
+      <.cover_grid id="filtered-releases">
         <.release_card :for={release <- @entries} release={release} />
       </.cover_grid>
+    </Layouts.app>
+    """
+  end
 
-      <.pagination
-        :if={@filter}
-        page={@page}
-        total_pages={@total_pages}
-        path={&~p"/releases?#{[{elem(@filter, 0), elem(@filter, 1)}, page: &1]}"}
-      />
+  def render(assigns) do
+    assigns = assign(assigns, sorts: @sorts, family_names: @families)
 
-      <.header :if={!@filter} eyebrow="Browse" icon="hero-rectangle-stack">
-        Releases
-        <:subtitle>{ngettext("1 Release", "%{count} Releases", @releases)}</:subtitle>
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Browse" icon="hero-rectangle-stack">
+        Albums
+        <:meta>
+          {ngettext("1 album", "%{count} albums", @total)}
+          <span :if={@totals.size > 0}>
+            · {Format.size(@totals.size)} · {Format.playing_time(@totals.duration_ms)}
+          </span>
+        </:meta>
         <:actions :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}>
           <.link
             :if={@selecting and MapSet.size(@selected) > 0}
@@ -114,42 +214,292 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
           >
             Convert {ngettext("1 Release", "%{count} Releases", MapSet.size(@selected))}…
           </.link>
-          <button id="releases-select" phx-click="select-mode" class="btn btn-sm btn-ghost">
-            {if @selecting, do: "Done", else: "Select"}
-          </button>
         </:actions>
       </.header>
 
-      <p :if={!@filter and @total == 0} id="releases-empty" class="text-sm text-subtle">
-        No Releases yet. They're built from your files' tags after each Scan.
-      </p>
-
-      <.cover_grid :if={!@filter} id="releases">
-        <div :for={entry <- @entries} class="min-w-0">
-          <label
-            :if={@selecting}
-            class="mb-1 flex cursor-pointer items-center gap-2 text-xs text-subtle"
-          >
+      <div
+        id="albums-toolbar"
+        class="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-base-300 bg-base-200/85 p-2 shadow-lg backdrop-blur"
+      >
+        <form id="albums-search" phx-change="search" phx-submit="search" class="min-w-56 flex-1">
+          <label class="input input-sm w-full border-base-300 bg-base-100/60">
+            <.icon name="hero-magnifying-glass" class="size-4 opacity-60" />
             <input
-              type="checkbox"
-              id={"select-#{hd(entry.releases).id}"}
-              class="checkbox checkbox-xs"
-              phx-click="select"
-              phx-value-ids={Enum.map_join(entry.releases, ",", & &1.id)}
-              checked={Enum.all?(entry.releases, &MapSet.member?(@selected, &1.id))}
-            /> Select
+              type="search"
+              name="q"
+              value={@opts[:q]}
+              placeholder="Search albums and artists"
+              phx-debounce="250"
+              class="grow"
+              autocomplete="off"
+            />
           </label>
-          <.release_group_card entry={entry} />
-        </div>
-      </.cover_grid>
+        </form>
 
-      <.pagination
-        :if={!@filter}
-        page={@page}
-        total_pages={@total_pages}
-        path={&~p"/releases?#{[page: &1]}"}
-      />
+        <div class="dropdown dropdown-end">
+          <div tabindex="0" role="button" id="albums-sort" class="btn btn-sm btn-ghost gap-1">
+            <.icon name="hero-arrows-up-down" class="size-4" /> {@sorts[@opts[:sort]]}
+            <.icon name="hero-chevron-down-mini" class="size-4" />
+          </div>
+          <ul
+            tabindex="0"
+            class="dropdown-content menu z-30 mt-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+          >
+            <li :for={{sort, label} <- @sorts}>
+              <.link
+                id={"albums-sort-#{sort}"}
+                patch={albums_path(@opts, @view, sort: sort)}
+                class={@opts[:sort] == sort && "menu-active"}
+              >
+                {label}
+              </.link>
+            </li>
+          </ul>
+        </div>
+        <.link
+          id="albums-dir"
+          patch={albums_path(@opts, @view, dir: flip(@opts[:dir]))}
+          class="btn btn-sm btn-ghost btn-square"
+          title={if @opts[:dir] == :asc, do: "Ascending", else: "Descending"}
+        >
+          <.icon
+            name={if @opts[:dir] == :asc, do: "hero-arrow-up", else: "hero-arrow-down"}
+            class="size-4"
+          />
+        </.link>
+
+        <div class="hidden h-6 w-px bg-base-300 sm:block" />
+
+        <span class="hidden text-xs font-semibold uppercase tracking-wider text-faint md:inline">
+          Format
+        </span>
+        <.link
+          :for={{family, label} <- @family_names}
+          :if={@families[family] > 0}
+          id={"albums-family-#{family}"}
+          patch={
+            albums_path(@opts, @view, family: if(@opts[:family] == family, do: nil, else: family))
+          }
+          class={[
+            "btn btn-xs gap-1.5 rounded-full",
+            if(@opts[:family] == family, do: "btn-active", else: "btn-ghost")
+          ]}
+        >
+          <span class={["size-2 rounded-full", family_bg(family)]} /> {label}
+          <span class="tabular-nums text-muted">{compact(@families[family])}</span>
+        </.link>
+
+        <div :if={length(@roots) > 1} class="dropdown dropdown-end">
+          <div tabindex="0" role="button" id="albums-root" class="btn btn-sm btn-ghost gap-1">
+            <.icon name="hero-server-stack" class="size-4" />
+            {root_name(@roots, @opts[:root])}
+            <.icon name="hero-chevron-down-mini" class="size-4" />
+          </div>
+          <ul
+            tabindex="0"
+            class="dropdown-content menu z-30 mt-2 w-56 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+          >
+            <li>
+              <.link patch={albums_path(@opts, @view, root: nil)}>
+                All libraries
+              </.link>
+            </li>
+            <li :for={root <- @roots}>
+              <.link
+                id={"albums-root-#{root.id}"}
+                patch={albums_path(@opts, @view, root: root.id)}
+              >
+                {root.name}
+              </.link>
+            </li>
+          </ul>
+        </div>
+
+        <div class="ml-auto flex items-center gap-1">
+          <button
+            :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}
+            id="releases-select"
+            phx-click="select-mode"
+            class={["btn btn-sm gap-1", if(@selecting, do: "btn-active", else: "btn-ghost")]}
+          >
+            <.icon name="hero-check-circle" class="size-4" />
+            {if @selecting, do: "Done", else: "Select"}
+          </button>
+          <div class="join">
+            <.link
+              id="albums-view-grid"
+              patch={albums_path(@opts, @view, view: :grid)}
+              class={["btn btn-sm join-item btn-square", @view == :grid && "btn-active"]}
+              title="Grid"
+            >
+              <.icon name="hero-squares-2x2" class="size-4" />
+            </.link>
+            <.link
+              id="albums-view-list"
+              patch={albums_path(@opts, @view, view: :list)}
+              class={["btn btn-sm join-item btn-square", @view == :list && "btn-active"]}
+              title="List"
+            >
+              <.icon name="hero-list-bullet" class="size-4" />
+            </.link>
+          </div>
+        </div>
+      </div>
+
+      <.empty :if={@total == 0 and !filtering?(@opts)} id="releases-empty">
+        No albums yet. They're built from your files' tags after each Scan.
+      </.empty>
+      <.empty :if={@total == 0 and filtering?(@opts)} id="albums-none">
+        No albums match. <.link patch={~p"/releases"} class="link">Show them all</.link>
+      </.empty>
+
+      <div class="flex gap-4">
+        <div class="min-w-0 flex-1">
+          <div
+            :if={@view == :grid}
+            id="releases"
+            class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-7"
+          >
+            <div
+              :for={{entry, i} <- Enum.with_index(@entries)}
+              id={letter_anchor(@entries, i)}
+              class="animate-rise min-w-0 scroll-mt-24"
+              style={"--i: #{rem(i, 24)}"}
+            >
+              <.select_box :if={@selecting} entry={entry} selected={@selected} />
+              <.release_group_card entry={entry} />
+            </div>
+          </div>
+
+          <ul :if={@view == :list} id="releases" class="row-list">
+            <li
+              :for={{entry, i} <- Enum.with_index(@entries)}
+              id={letter_anchor(@entries, i)}
+              class="flex items-center gap-3 px-3 py-2 scroll-mt-24"
+            >
+              <.select_box :if={@selecting} entry={entry} selected={@selected} />
+              <.album_row entry={entry} />
+            </li>
+          </ul>
+
+          <div
+            :if={length(@entries) < @total}
+            id="albums-more"
+            phx-viewport-bottom="more"
+            class="py-8 text-center text-sm text-muted"
+          >
+            <span class="loading loading-dots loading-sm" />
+          </div>
+        </div>
+
+        <nav
+          :if={@letters != []}
+          id="albums-rail"
+          phx-hook=".ScrollTo"
+          aria-label="Jump to a letter"
+          class="sticky top-24 hidden h-fit flex-col items-center gap-0.5 rounded-full border border-base-300 bg-base-200/70 px-1 py-2 text-[11px] font-semibold text-muted md:flex"
+        >
+          <button
+            :for={letter <- @letters}
+            type="button"
+            phx-click="jump"
+            phx-value-letter={letter}
+            class="grid size-5 place-items-center rounded-full hover:bg-primary hover:text-primary-content"
+          >
+            {letter}
+          </button>
+        </nav>
+      </div>
     </Layouts.app>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".ScrollTo">
+      export default {
+        mounted() {
+          this.handleEvent("scroll-to", ({id}) =>
+            requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({behavior: "smooth", block: "start"})))
+        }
+      }
+    </script>
     """
   end
+
+  attr :entry, :map, required: true
+  attr :selected, :any, required: true
+
+  defp select_box(assigns) do
+    ~H"""
+    <label class="mb-1 flex cursor-pointer items-center gap-2 text-xs text-subtle">
+      <input
+        type="checkbox"
+        id={"select-#{hd(@entry.releases).id}"}
+        class="checkbox checkbox-xs"
+        phx-click="select"
+        phx-value-ids={Enum.map_join(@entry.releases, ",", & &1.id)}
+        checked={Enum.all?(@entry.releases, &MapSet.member?(@selected, &1.id))}
+      /> Select
+    </label>
+    """
+  end
+
+  attr :entry, :map, required: true
+
+  # One album as a line of the list view.
+  defp album_row(assigns) do
+    assigns = assign(assigns, :first, hd(assigns.entry.releases))
+
+    ~H"""
+    <.link navigate={~p"/releases/#{@first.id}"} class="flex min-w-0 flex-1 items-center gap-3">
+      <.cover hash={@first.artwork_hash} alt={@first.title} class="size-12 shrink-0" />
+      <div class="min-w-0 flex-1">
+        <p class="truncate font-medium">{@first.title}</p>
+        <p class="truncate text-xs text-muted">
+          {@first.artist && @first.artist.name}
+          <span :if={@first.year}>· {@first.year}</span>
+        </p>
+      </div>
+      <span :if={length(@entry.releases) > 1} class="badge badge-sm badge-ghost">
+        {length(@entry.releases)} editions
+      </span>
+      <span class="hidden gap-1 sm:flex">
+        <span
+          :for={type <- @entry.releases |> Enum.flat_map(& &1.file_types) |> Enum.uniq()}
+          class="badge badge-sm badge-ghost"
+        >
+          {Format.file_type(type)}
+        </span>
+      </span>
+    </.link>
+    """
+  end
+
+  # The first album of each letter carries its anchor, for the rail.
+  defp letter_anchor(entries, i) do
+    entry = Enum.at(entries, i)
+    previous = i > 0 && Enum.at(entries, i - 1)
+
+    cond do
+      is_nil(entry.letter) -> nil
+      previous && previous.letter == entry.letter -> nil
+      true -> "letter-#{entry.letter}"
+    end
+  end
+
+  defp filtering?(opts), do: opts[:q] not in [nil, ""] or opts[:family] or opts[:root]
+
+  defp flip(:asc), do: :desc
+  defp flip(:desc), do: :asc
+
+  defp family_bg(:lossless), do: "bg-(--color-lossless)"
+  defp family_bg(:hires), do: "bg-(--color-hires)"
+  defp family_bg(:lossy), do: "bg-(--color-lossy)"
+
+  defp root_name(_roots, nil), do: "All libraries"
+
+  defp root_name(roots, id),
+    do: Enum.find_value(roots, "All libraries", &(&1.id == id && &1.name))
+
+  defp compact(n) when n >= 1000,
+    do: "#{:erlang.float_to_binary(n / 1000, decimals: 1) |> String.trim_trailing(".0")}K"
+
+  defp compact(n), do: "#{n}"
 end

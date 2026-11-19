@@ -149,7 +149,7 @@ defmodule CantellaWeb.MetadataLiveTest do
       assert has_element?(releases, "#filtered-releases", spawn.title)
 
       {:ok, releases, _html} = live(conn, ~p"/releases?missing=nonsense")
-      assert has_element?(releases, "h1", "Releases")
+      assert has_element?(releases, "h1", "Albums")
       refute has_element?(releases, "#filtered-releases")
     end
   end
