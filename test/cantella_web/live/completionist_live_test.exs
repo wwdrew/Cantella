@@ -67,8 +67,8 @@ defmodule CantellaWeb.CompletionistLiveTest do
       page |> element("#version-3308196 button", "Not interested") |> render_click()
       assert has_element?(page, "#edition-score-227594", "1 of 2 editions")
 
-      {:ok, artists, _html} = live(conn, ~p"/artists")
-      assert has_element?(artists, "#score-#{shining.id}", "editions")
+      # The editions are counted beside the Discography's own score.
+      assert has_element?(page, "#discography-editions", "editions")
     end
 
     test "turns it on for one album only", %{conn: conn, shining: shining} do

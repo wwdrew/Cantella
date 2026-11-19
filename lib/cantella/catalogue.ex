@@ -1136,6 +1136,153 @@ defmodule Cantella.Catalogue do
   end
 
   @doc """
+  The Artists screen (#169): everyone in the library, `%{entries, total,
+  letters}`. Each entry is `%{artist, releases, artwork_hash, added_at,
+  letter}`: how many Releases are theirs, their latest cover, and when
+  their newest arrived. `letters` are `[{letter, count}]` across every
+  match, by name. Options:
+
+    * `:q` - matches the name
+    * `:sort` - `:name` (default), `:albums` (most first) or `:added` (newest first)
+    * `:filter` - `:many` (2 or more Releases), `:recent` (one added this week) or `:unlinked` (on neither Discogs nor MusicBrainz)
+    * `:limit` - how many to return, from the first
+  """
+  def browse_artists(%Scope{} = scope, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      query =
+        from(a in Artist,
+          as: :a,
+          where:
+            exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
+              exists(from t in Track, where: t.artist_id == parent_as(:a).id)
+        )
+        |> artist_search(opts[:q])
+        |> artist_filter(opts[:filter])
+
+      sort = opts[:sort] || :name
+
+      letters =
+        if sort == :name,
+          do:
+            Repo.all(
+              from a in query,
+                group_by: fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name),
+                select: {fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name), count()}
+            )
+            |> Enum.group_by(fn {l, _} -> if l =~ ~r/^[A-Z]$/, do: l, else: "#" end, &elem(&1, 1))
+            |> Enum.map(fn {l, counts} -> {l, Enum.sum(counts)} end)
+            |> Enum.sort_by(fn {l, _} -> if l == "#", do: "", else: l end),
+          else: []
+
+      entries =
+        Repo.all(
+          from a in query,
+            order_by: ^artist_order(sort),
+            limit: ^Keyword.get(opts, :limit, 60),
+            select: %{
+              artist: a,
+              releases:
+                subquery(
+                  from r in Release, where: r.artist_id == parent_as(:a).id, select: count()
+                ),
+              artwork_hash:
+                subquery(
+                  from r in Release,
+                    where: r.artist_id == parent_as(:a).id and not is_nil(r.artwork_hash),
+                    order_by: [desc: r.year],
+                    limit: 1,
+                    select: r.artwork_hash
+                ),
+              added_at:
+                subquery(
+                  from r in Release,
+                    where: r.artist_id == parent_as(:a).id,
+                    select: max(r.inserted_at)
+                )
+            }
+        )
+        |> Enum.map(
+          &Map.put(&1, :letter, sort == :name && letter(&1.artist.sort_name || &1.artist.name))
+        )
+
+      {:ok, %{entries: entries, total: Repo.aggregate(query, :count), letters: letters}}
+    end
+  end
+
+  @doc "How many Artists sort before `letter` by name, with these options, for the A–Z rail."
+  def artists_before(%Scope{} = scope, opts, letter) do
+    with :ok <- Authorization.authorize(scope, :view_library),
+         {:ok, %{letters: letters}} <- browse_artists(scope, Keyword.put(opts, :limit, 0)) do
+      {:ok, letters |> Enum.take_while(fn {l, _} -> l != letter end) |> Enum.sum_by(&elem(&1, 1))}
+    end
+  end
+
+  defp artist_search(query, q) when q in [nil, ""], do: query
+
+  defp artist_search(query, q) do
+    like = "%" <> String.replace(q, ~w(\\ % _), &("\\" <> &1)) <> "%"
+    where(query, [a], ilike(a.name, ^like) or ilike(a.sort_name, ^like))
+  end
+
+  defp artist_filter(query, :many),
+    do:
+      where(
+        query,
+        [a],
+        subquery(from r in Release, where: r.artist_id == parent_as(:a).id, select: count()) >= 2
+      )
+
+  defp artist_filter(query, :recent) do
+    week = DateTime.add(DateTime.utc_now(), -7, :day)
+
+    where(
+      query,
+      [a],
+      exists(from r in Release, where: r.artist_id == parent_as(:a).id and r.inserted_at >= ^week)
+    )
+  end
+
+  defp artist_filter(query, :unlinked),
+    do:
+      where(
+        query,
+        [a],
+        not exists(
+          from l in Cantella.ExternalLink,
+            where:
+              l.subject_type == "artist" and l.subject_id == parent_as(:a).id and
+                l.status == :linked and l.source in ["discogs", "musicbrainz"]
+        )
+      )
+
+  defp artist_filter(query, _all), do: query
+
+  defp artist_order(:albums),
+    do: [
+      desc:
+        dynamic(
+          [a],
+          subquery(from r in Release, where: r.artist_id == parent_as(:a).id, select: count())
+        ),
+      asc: dynamic([a], fragment("lower(coalesce(?, ?))", a.sort_name, a.name))
+    ]
+
+  defp artist_order(:added),
+    do: [
+      desc_nulls_last:
+        dynamic(
+          [a],
+          subquery(
+            from r in Release, where: r.artist_id == parent_as(:a).id, select: max(r.inserted_at)
+          )
+        ),
+      asc: dynamic([a], fragment("lower(coalesce(?, ?))", a.sort_name, a.name))
+    ]
+
+  defp artist_order(_name),
+    do: [asc: dynamic([a], fragment("lower(coalesce(?, ?))", a.sort_name, a.name))]
+
+  @doc """
   An Artist with their Releases (as album artist), and the other Releases
   they appear on, such as compilations.
   """

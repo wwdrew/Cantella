@@ -606,12 +606,13 @@ defmodule CantellaWeb.OverviewLive do
               navigate={~p"/artists/#{artist.id}"}
               class="group w-36 shrink-0 snap-start text-center"
             >
-              <.ring percent={percent_of(score.owned, score.total)} size="size-28">
-                <span class="grid size-20 place-items-center rounded-full bg-base-300 text-2xl font-semibold uppercase text-subtle transition-colors group-hover:bg-primary/20 group-hover:text-primary">
-                  {initials(artist.name)}
-                </span>
-              </.ring>
-              <p class="mt-2 truncate text-sm font-medium">{artist.name}</p>
+              <.artist_portrait
+                name={artist.name}
+                score={score}
+                class="mx-auto size-24"
+                text="text-3xl"
+              />
+              <p class="mt-3 truncate text-sm font-medium">{artist.name}</p>
               <p class="text-xs text-muted">
                 {score.owned} of {score.total} albums
               </p>
@@ -820,14 +821,6 @@ defmodule CantellaWeb.OverviewLive do
   defp bar_height(n, weeks) do
     most = weeks |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end)
     if most == 0, do: 4, else: max(4, round(n / most * 100))
-  end
-
-  defp initials(name) do
-    name
-    |> String.split(~r/\s+/, trim: true)
-    |> Enum.reject(&(&1 in ["The", "the", "&"]))
-    |> Enum.take(2)
-    |> Enum.map_join(&String.first/1)
   end
 
   defp downloading(nil), do: 0

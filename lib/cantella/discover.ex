@@ -129,10 +129,9 @@ defmodule Cantella.Discover do
               Repo.all(from a in Artist, where: a.id in subquery(held()), order_by: a.name),
             list = Checklist.checklist(scope, artist.id),
             list != nil,
-            albums = for({:album, entries} <- list.sections, e <- entries, do: e),
-            counted = Enum.reject(albums, &(&1.not_interested and &1.owned == [])),
-            counted != [] do
-          %{artist: artist, owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
+            score = album_score(list),
+            score.total > 0 do
+          Map.put(score, :artist, artist)
         end
 
       {:ok,
@@ -145,6 +144,31 @@ defmodule Cantella.Discover do
            |> Enum.sort_by(&(-&1.owned / &1.total))
        }}
     end
+  end
+
+  @doc """
+  Each artist's studio albums held of those their Discography lists:
+  `%{artist_id => %{owned, total}}`, for those with a Discography.
+  """
+  def album_scores(%Scope{} = scope, artist_ids) do
+    for id <- artist_ids,
+        list = Checklist.checklist(scope, id),
+        list != nil,
+        score = album_score(list),
+        score.total > 0,
+        into: %{},
+        do: {id, score}
+  end
+
+  @doc "A checklist's studio albums: `%{owned, total}`."
+  def album_score(list) do
+    counted =
+      for {:album, entries} <- list.sections,
+          e <- entries,
+          not (e.not_interested and e.owned == []),
+          do: e
+
+    %{owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
   end
 
   defp missing(list, wanted) do

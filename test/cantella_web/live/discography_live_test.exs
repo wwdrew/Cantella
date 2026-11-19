@@ -52,7 +52,8 @@ defmodule CantellaWeb.DiscographyLiveTest do
       shining: shining
     } do
       {:ok, artists, _html} = live(conn, ~p"/artists")
-      assert has_element?(artists, "#score-#{shining.id}", "1 of 7 on Discogs")
+      # Studio albums: Blackjazz held, of One One One, Animal and it.
+      assert has_element?(artists, "#score-#{shining.id}", "1 of 3")
 
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
       assert has_element?(page, "#discography-score", "1 of 7")
@@ -66,7 +67,8 @@ defmodule CantellaWeb.DiscographyLiveTest do
 
       assert has_element?(page, "#discography-live", "Live Blackjazz")
       refute has_element?(page, "#discography", "Live In Oslo")
-      refute has_element?(page, "#artist-releases")
+      # Your own albums are under their own tab, beside the Discography.
+      assert has_element?(page, "#artist-albums #artist-releases")
 
       # Two Animals on Discogs, so it waits for an Editor.
       animal = Repo.get_by!(Release, title: "Animal")
