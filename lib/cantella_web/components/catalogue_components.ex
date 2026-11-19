@@ -6,6 +6,7 @@ defmodule CantellaWeb.CatalogueComponents do
   attr :alt, :string, required: true
   attr :class, :string, default: nil
   attr :file_types, :list, default: [], doc: "a Release's file types, shown as badges"
+  attr :linked, :list, default: [], doc: "the sources it's linked to, marked top right"
 
   def cover(assigns) do
     ~H"""
@@ -21,7 +22,43 @@ defmodule CantellaWeb.CatalogueComponents do
         <.icon name="hero-musical-note" class="size-1/3" />
       </div>
       <.file_type_badges types={@file_types} />
+      <.source_marks sources={@linked} />
     </div>
+    """
+  end
+
+  attr :sources, :list, required: true
+
+  # Which catalogues it's linked to (#169): a record for Discogs, "MB" for
+  # MusicBrainz, at the cover's top right.
+  defp source_marks(assigns) do
+    ~H"""
+    <ul :if={@sources != []} class="source-marks absolute top-1.5 right-1.5 flex gap-1">
+      <li
+        :for={source <- @sources}
+        data-source={source}
+        title={"Linked to #{Cantella.Editions.source_name(source)}"}
+        class="grid size-5 place-items-center rounded-full bg-black/55 text-white shadow ring-1 ring-white/25 backdrop-blur-md"
+      >
+        <svg :if={source == "discogs"} viewBox="0 0 20 20" class="size-3.5" aria-hidden="true">
+          <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <circle
+            cx="10"
+            cy="10"
+            r="5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            opacity=".6"
+          />
+          <circle cx="10" cy="10" r="1.6" fill="currentColor" />
+        </svg>
+        <span :if={source == "musicbrainz"} class="text-[8px] font-bold leading-none tracking-tight">
+          MB
+        </span>
+        <span class="sr-only">{Cantella.Editions.source_name(source)}</span>
+      </li>
+    </ul>
     """
   end
 
@@ -145,6 +182,7 @@ defmodule CantellaWeb.CatalogueComponents do
         hash={@release.artwork_hash}
         alt={@release.title}
         file_types={@release.file_types}
+        linked={@release.linked}
         class="cover-lift"
       />
       <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@release.title}</p>
@@ -196,7 +234,13 @@ defmodule CantellaWeb.CatalogueComponents do
         aria-controls={"#{@id}-editions"}
       >
         <div class="relative">
-          <.cover hash={@hash} alt={@first.title} file_types={@types} class="cover-lift" />
+          <.cover
+            hash={@hash}
+            alt={@first.title}
+            file_types={@types}
+            linked={@entry.releases |> Enum.flat_map(& &1.linked) |> Enum.uniq() |> Enum.sort()}
+            class="cover-lift"
+          />
           <span class="badge badge-sm badge-neutral absolute left-1.5 top-1.5">
             {length(@entry.releases)} editions
           </span>
