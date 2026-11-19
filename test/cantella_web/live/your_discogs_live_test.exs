@@ -181,6 +181,64 @@ defmodule CantellaWeb.YourDiscogsLiveTest do
       refute has_element?(release, "#your-discogs-note")
     end
 
+    test "the Discography shows what's on your shelf, in colour, by how you own it", %{
+      conn: conn,
+      scope: scope
+    } do
+      # Blackjazz on CD (and as files), an Animal on tape only.
+      stub_discogs(fn
+        %Plug.Conn{request_path: "/users/drew/collection/folders/0/releases"} = conn ->
+          Req.Test.json(conn, %{
+            "pagination" => %{"page" => 1, "pages" => 1},
+            "releases" => [
+              %{
+                "basic_information" => %{
+                  "id" => 2_131_338,
+                  "master_id" => 227_594,
+                  "title" => "Blackjazz",
+                  "formats" => [%{"name" => "CD", "qty" => "1"}]
+                },
+                "folder_id" => 1
+              },
+              %{
+                "basic_information" => %{
+                  "id" => 5011,
+                  "master_id" => 501,
+                  "title" => "Animal",
+                  "formats" => [%{"name" => "Cassette", "qty" => "1"}]
+                },
+                "folder_id" => 1
+              }
+            ]
+          })
+
+        conn ->
+          answer(conn)
+      end)
+
+      :ok = Collection.set_username(scope, "drew")
+      drain()
+
+      shining = Repo.get_by!(Cantella.Catalogue.Artist, name: "Shining")
+      {:ok, artist, _html} = live(conn, ~p"/artists/#{shining.id}")
+
+      # Not in the library, but on the shelf: in colour, with a tape.
+      one = "#item-master-501[data-missing][data-collected]"
+      assert has_element?(artist, one)
+      assert has_element?(artist, ~s(#{one} .media-icons li[data-media="tape"]))
+      refute has_element?(artist, "#{one} img.grayscale")
+
+      # In the library and on CD.
+      assert has_element?(
+               artist,
+               ~s(#item-master-227594[data-owned] .media-icons li[data-media="cd"])
+             )
+
+      # Counted as owned, said how.
+      # Blackjazz and One One One as files, Animal on tape.
+      assert has_element?(artist, "#discography-collected", "2 as files, 1 in your collection")
+    end
+
     test "an Uncatalogued Release never counts", %{conn: conn, scope: scope} do
       editor = Cantella.AccountsFixtures.scope_fixture(:editor)
 

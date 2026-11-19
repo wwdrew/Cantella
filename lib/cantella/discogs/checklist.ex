@@ -494,6 +494,8 @@ defmodule Cantella.Discogs.Checklist do
       completionist: Completionist.setting(settings, :artist, artist_id),
       score: %{
         owned: Enum.count(counted, &(&1.owned != [])),
+        # Not in the library, but on your shelf: in your Discogs collection.
+        collected: Enum.count(counted, &(&1.owned == [] and collected?(&1))),
         total: length(counted),
         editions: editions
       }
@@ -729,6 +731,9 @@ defmodule Cantella.Discogs.Checklist do
   end
 
   # The User's own Discogs collection and wantlist items of an album (#26).
+  @doc "Whether an entry is in the User's Discogs collection: a CD, record or tape they own."
+  def collected?(entry), do: get_in(entry, [:discogs_lists, :collection]) not in [nil, []]
+
   defp discogs_lists(shelf, keys) do
     items = keys |> Enum.flat_map(&Map.get(shelf, &1, [])) |> Enum.uniq_by(& &1.id)
 

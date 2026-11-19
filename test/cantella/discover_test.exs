@@ -136,7 +136,7 @@ defmodule Cantella.DiscoverTest do
     } do
       {:ok, [gap]} = Discover.gaps(editor)
       assert gap.artist.id == shining.id
-      assert gap.score == %{owned: 1, total: 7, editions: nil}
+      assert gap.score == %{owned: 1, collected: 0, total: 7, editions: nil}
 
       titles = Enum.map(gap.entries, & &1.item.title)
       assert "One One One" in titles

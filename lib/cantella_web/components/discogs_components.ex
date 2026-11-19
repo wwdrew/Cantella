@@ -2,7 +2,7 @@ defmodule CantellaWeb.DiscogsComponents do
   @moduledoc "External Links to Discogs, as artist and release pages show them."
   use CantellaWeb, :html
 
-  import CantellaWeb.CatalogueComponents, only: [cover_grid: 1, release_card: 1]
+  import CantellaWeb.CatalogueComponents, only: [cover_grid: 1, release_card: 1, media_icons: 1]
 
   alias Cantella.Discogs
   alias Cantella.Discogs.{Checklist, Collection, Completionist}
@@ -226,7 +226,10 @@ defmodule CantellaWeb.DiscogsComponents do
     <section id="discography" class="space-y-6">
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-subtle">
         <span id="discography-score" class="font-semibold text-base-content">
-          {@checklist.score.owned} of {@checklist.score.total}
+          {@checklist.score.owned + Map.get(@checklist.score, :collected, 0)} of {@checklist.score.total}
+        </span>
+        <span :if={Map.get(@checklist.score, :collected, 0) > 0} id="discography-collected">
+          ({@checklist.score.owned} as files, {@checklist.score.collected} in your collection)
         </span>
         <span id="discography-sources">
           on {Enum.map_join(@checklist.sources, " and ", &Cantella.Editions.source_name/1)}
@@ -271,7 +274,10 @@ defmodule CantellaWeb.DiscogsComponents do
               id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}"}
               data-owned
             >
-              <.release_card release={hd(entry.owned)} show_artist={false} />
+              <div class="relative">
+                <.release_card release={hd(entry.owned)} show_artist={false} />
+                <.media_icons media={collected_media(entry)} class="absolute top-1.5 left-1.5" />
+              </div>
               <.your_discogs entry={entry} />
               <.album_completionist
                 :if={entry.item.item_type in ["master", "release-group"]}
@@ -282,6 +288,7 @@ defmodule CantellaWeb.DiscogsComponents do
               :if={entry.owned == []}
               id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}"}
               data-missing
+              data-collected={Cantella.Discogs.Checklist.collected?(entry)}
               class={["min-w-0", entry.not_interested && "opacity-40"]}
             >
               <a
@@ -289,15 +296,27 @@ defmodule CantellaWeb.DiscogsComponents do
                 target="_blank"
                 rel="noopener"
                 class="group block"
-                title="Not in your library."
+                title={
+                  if Cantella.Discogs.Checklist.collected?(entry),
+                    do: "On your shelf, not in your library.",
+                    else: "Not in your library."
+                }
               >
-                <div class="aspect-square overflow-hidden rounded-box bg-base-200">
+                <div class="relative aspect-square overflow-hidden rounded-box bg-base-200">
+                  <%!-- On your shelf: in colour, marked with how you own it. --%>
+                  <.media_icons
+                    media={collected_media(entry)}
+                    class="absolute top-1.5 left-1.5 z-10"
+                  />
                   <img
                     :if={entry.item.thumb}
                     src={entry.item.thumb}
                     alt={entry.item.title}
                     referrerpolicy="no-referrer"
-                    class="size-full object-cover opacity-40 grayscale"
+                    class={[
+                      "size-full object-cover",
+                      !Cantella.Discogs.Checklist.collected?(entry) && "opacity-40 grayscale"
+                    ]}
                   />
                   <div
                     :if={!entry.item.thumb}
@@ -433,6 +452,15 @@ defmodule CantellaWeb.DiscogsComponents do
       </select>
     </form>
     """
+  end
+
+  # The kinds of media the User owns an entry on, from their Discogs collection.
+  defp collected_media(entry) do
+    entry
+    |> Map.get(:discogs_lists, %{collection: []})
+    |> Map.get(:collection, [])
+    |> Enum.flat_map(&Collection.media/1)
+    |> Enum.uniq()
   end
 
   attr :entry, :map, required: true
