@@ -98,6 +98,9 @@
 @custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
 @custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
 
+/* The sidebar folded to its icons (#169). */
+@custom-variant collapsed (&:where([data-sidebar=collapsed] *));
+
 /* Use the data attribute for dark mode  */
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
 
@@ -109,9 +112,29 @@
 /* Each format family's colour (#169): lossless, lossy, and lossless above
    CD quality. Format badges and the format mix use them. */
 :root {
+  /* Behind the floating sidebar and page: darker than either. */
+  --color-canvas: oklch(11.5% 0.005 265);
+  /* How much room the floating sidebar takes, folded or not. */
+  --sidebar-room: 17.5rem;
   --color-lossless: oklch(72% 0.16 152);
   --color-lossy: oklch(76% 0.15 70);
   --color-hires: oklch(68% 0.18 300);
+}
+
+:root[data-sidebar=collapsed] {
+  --sidebar-room: 5.75rem;
+}
+[data-theme=light] {
+  --color-canvas: var(--color-base-300);
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme=dark]) {
+    --color-canvas: var(--color-base-300);
+  }
+}
+
+@utility bg-canvas {
+  background-color: var(--color-canvas);
 }
 
 /* The soft light behind the top of each page, from the accent. */

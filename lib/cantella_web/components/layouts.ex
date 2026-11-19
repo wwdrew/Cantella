@@ -46,31 +46,37 @@ defmodule CantellaWeb.Layouts do
     <div class="drawer lg:drawer-open">
       <input id="nav-drawer" type="checkbox" class="drawer-toggle" />
 
-      <div class="drawer-content relative isolate flex min-h-screen flex-col">
-        <div class="page-glow" aria-hidden="true" />
+      <div class="drawer-content flex min-h-screen flex-col lg:py-3 lg:pr-3">
+        <div class="relative isolate flex flex-1 flex-col overflow-hidden bg-base-100 lg:rounded-2xl lg:border lg:border-base-300">
+          <div class="page-glow" aria-hidden="true" />
 
-        <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-base-300 bg-base-200/90 px-4 py-2 backdrop-blur lg:hidden">
-          <label for="nav-drawer" class="btn btn-ghost btn-sm btn-square" aria-label="Open navigation">
-            <.icon name="hero-bars-3" class="size-5" />
-          </label>
-          <span class="font-semibold tracking-tight">Cantella</span>
-        </header>
+          <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-base-300 bg-base-200/90 px-4 py-2 backdrop-blur lg:hidden">
+            <label
+              for="nav-drawer"
+              class="btn btn-ghost btn-sm btn-square"
+              aria-label="Open navigation"
+            >
+              <.icon name="hero-bars-3" class="size-5" />
+            </label>
+            <span class="font-semibold tracking-tight">Cantella</span>
+          </header>
 
-        <main class={["flex-1 px-4 py-6 sm:px-6 lg:px-8", @socket && "pb-24"]}>
-          <div class="mx-auto max-w-7xl space-y-4">
-            <%= if settings?(@view) do %>
-              <div class="grid gap-6 lg:grid-cols-[13rem_1fr]">
-                <.settings_nav current_scope={@current_scope} view={@view} />
-                <div class="min-w-0 space-y-4">{render_slot(@inner_block)}</div>
-              </div>
-            <% else %>
-              {render_slot(@inner_block)}
-            <% end %>
-          </div>
-        </main>
+          <main class={["flex-1 px-4 py-6 sm:px-6 lg:px-8", @socket && "pb-24"]}>
+            <div class="mx-auto max-w-7xl space-y-4">
+              <%= if settings?(@view) do %>
+                <div class="grid gap-6 lg:grid-cols-[13rem_1fr]">
+                  <.settings_nav current_scope={@current_scope} view={@view} />
+                  <div class="min-w-0 space-y-4">{render_slot(@inner_block)}</div>
+                </div>
+              <% else %>
+                {render_slot(@inner_block)}
+              <% end %>
+            </div>
+          </main>
+        </div>
       </div>
 
-      <div class="drawer-side z-50">
+      <div class="drawer-side z-50 lg:overflow-visible">
         <label for="nav-drawer" class="drawer-overlay" aria-label="Close navigation"></label>
         <.sidebar current_scope={@current_scope} view={@view} socket={@socket} nav={@nav} />
       </div>
@@ -109,18 +115,37 @@ defmodule CantellaWeb.Layouts do
     ~H"""
     <aside
       id="sidebar"
-      class="flex min-h-full w-64 flex-col gap-5 border-r border-base-300 bg-base-200 px-3 py-4"
+      class={[
+        "flex min-h-full w-64 flex-col gap-5 bg-base-200 px-3 py-4 transition-[width] duration-200",
+        "lg:sticky lg:top-3 lg:m-3 lg:h-[calc(100dvh-1.5rem)] lg:min-h-0 lg:overflow-y-auto lg:rounded-2xl lg:border lg:border-base-300 lg:shadow-xl",
+        "lg:collapsed:w-[4.25rem] lg:collapsed:px-2"
+      ]}
     >
-      <.link navigate={~p"/"} class="flex items-center gap-3 px-2">
-        <span class="grid size-9 place-items-center rounded-xl bg-primary text-primary-content shadow-[0_0_24px_-4px_var(--color-primary)]">
-          <.icon name="hero-musical-note" class="size-5" />
-        </span>
-        <span class="text-lg font-semibold tracking-tight">Cantella</span>
-      </.link>
+      <div class="flex items-center gap-2 lg:collapsed:flex-col">
+        <.link navigate={~p"/"} class="flex min-w-0 flex-1 items-center gap-3 px-1">
+          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-content shadow-[0_0_24px_-4px_var(--color-primary)]">
+            <.icon name="hero-musical-note" class="size-5" />
+          </span>
+          <span class="truncate text-lg font-semibold tracking-tight lg:collapsed:hidden">
+            Cantella
+          </span>
+        </.link>
+        <button
+          id="sidebar-toggle"
+          type="button"
+          phx-click={JS.dispatch("cantella:toggle-sidebar")}
+          class="btn btn-ghost btn-sm btn-square hidden text-muted lg:inline-flex"
+          aria-label="Fold the sidebar"
+          title="Fold or unfold the sidebar"
+        >
+          <.icon name="hero-chevron-double-left" class="size-4 collapsed:rotate-180" />
+        </button>
+      </div>
 
       <nav :if={@current_scope} class="flex flex-1 flex-col gap-5 text-sm">
         <ul class="space-y-0.5">
           <.nav_item
+            label="Search"
             id="nav-search"
             icon="hero-magnifying-glass"
             navigate={~p"/search"}
@@ -130,6 +155,7 @@ defmodule CantellaWeb.Layouts do
             <:badge><kbd class="kbd kbd-xs">⌘K</kbd></:badge>
           </.nav_item>
           <.nav_item
+            label="Overview"
             id="nav-overview"
             icon="hero-squares-2x2"
             navigate={~p"/"}
@@ -141,6 +167,7 @@ defmodule CantellaWeb.Layouts do
 
         <.nav_section :if={can?(@current_scope, :view_library)} id="browse" title="Browse">
           <.nav_item
+            label="Artists"
             id="nav-artists"
             icon="hero-user-group"
             navigate={~p"/artists"}
@@ -150,6 +177,7 @@ defmodule CantellaWeb.Layouts do
             Artists
           </.nav_item>
           <.nav_item
+            label="Albums"
             id="nav-releases"
             icon="hero-rectangle-stack"
             navigate={~p"/releases"}
@@ -159,6 +187,7 @@ defmodule CantellaWeb.Layouts do
             Albums
           </.nav_item>
           <.nav_item
+            label="Your Discogs"
             id="nav-your-discogs"
             icon="hero-circle-stack"
             navigate={~p"/your-discogs"}
@@ -171,6 +200,7 @@ defmodule CantellaWeb.Layouts do
 
         <.nav_section :if={can?(@current_scope, :view_library)} id="discover" title="Discover">
           <.nav_item
+            label="Discover"
             id="nav-discover"
             icon="hero-sparkles"
             navigate={~p"/discover"}
@@ -186,6 +216,7 @@ defmodule CantellaWeb.Layouts do
             </:badge>
           </.nav_item>
           <.nav_item
+            label="Wanted"
             id="nav-wanted"
             icon="hero-star"
             navigate={~p"/wanted"}
@@ -195,6 +226,7 @@ defmodule CantellaWeb.Layouts do
             Wanted
           </.nav_item>
           <.nav_item
+            label="Downloads"
             id="nav-downloads"
             icon="hero-arrow-down-tray"
             navigate={~p"/downloads"}
@@ -213,6 +245,7 @@ defmodule CantellaWeb.Layouts do
 
         <.nav_section :if={can?(@current_scope, :view_library)} id="manage" title="Manage">
           <.nav_item
+            label="Metadata"
             id="nav-metadata"
             icon="hero-tag"
             navigate={~p"/metadata"}
@@ -221,6 +254,7 @@ defmodule CantellaWeb.Layouts do
             Metadata
           </.nav_item>
           <.nav_item
+            label="Organisation"
             id="nav-organisation"
             icon="hero-folder"
             navigate={~p"/organisation"}
@@ -238,6 +272,7 @@ defmodule CantellaWeb.Layouts do
             Organisation
           </.nav_item>
           <.nav_item
+            label="Tag History"
             id="nav-tag-history"
             icon="hero-clock"
             navigate={~p"/tags/history"}
@@ -246,6 +281,7 @@ defmodule CantellaWeb.Layouts do
             Tag History
           </.nav_item>
           <.nav_item
+            label="Activity & Jobs"
             id="nav-activity"
             icon="hero-queue-list"
             navigate={~p"/activity"}
@@ -258,7 +294,7 @@ defmodule CantellaWeb.Layouts do
 
       <div
         :if={@current_scope}
-        class="flex items-center gap-2 border-t border-base-300 px-1 pt-3"
+        class="flex items-center gap-2 border-t border-base-300 px-1 pt-3 lg:collapsed:flex-col"
       >
         <div class="dropdown dropdown-top">
           <div
@@ -296,7 +332,7 @@ defmodule CantellaWeb.Layouts do
         >
           <.icon name="hero-cog-6-tooth" class="size-5" />
         </.link>
-        <div class="ml-auto"><.theme_toggle /></div>
+        <div class="ml-auto lg:collapsed:hidden"><.theme_toggle /></div>
       </div>
     </aside>
     """
@@ -312,6 +348,7 @@ defmodule CantellaWeb.Layouts do
       <p class="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-faint">Settings</p>
       <ul class="space-y-0.5">
         <.nav_item
+          label="You"
           id="nav-your-settings"
           icon="hero-user-circle"
           navigate={~p"/settings/you"}
@@ -321,6 +358,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
+          label="Integrations"
           id="nav-integrations"
           icon="hero-puzzle-piece"
           navigate={~p"/settings/integrations"}
@@ -330,6 +368,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_storage_roots)}
+          label="Storage Roots"
           id="nav-storage-roots"
           icon="hero-server-stack"
           navigate={~p"/settings/storage-roots"}
@@ -339,6 +378,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
+          label="Acquisition"
           id="nav-acquisition"
           icon="hero-cloud-arrow-down"
           navigate={~p"/settings/acquisition"}
@@ -348,6 +388,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
+          label="Download Rules"
           id="nav-download-rules"
           icon="hero-adjustments-horizontal"
           navigate={~p"/settings/download-rules"}
@@ -357,6 +398,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
+          label="Conversion"
           id="nav-conversion"
           icon="hero-arrow-path-rounded-square"
           navigate={~p"/settings/conversion"}
@@ -366,6 +408,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
+          label="Rip verification"
           id="nav-rips"
           icon="hero-check-badge"
           navigate={~p"/settings/rips"}
@@ -375,6 +418,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
+          label="ReplayGain"
           id="nav-replaygain"
           icon="hero-speaker-wave"
           navigate={~p"/settings/replaygain"}
@@ -384,6 +428,7 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_users)}
+          label="Users"
           id="nav-users"
           icon="hero-users"
           navigate={~p"/admin/users"}
@@ -404,11 +449,14 @@ defmodule CantellaWeb.Layouts do
   defp nav_section(assigns) do
     ~H"""
     <details id={"nav-section-#{@id}"} class="group" open phx-hook=".NavSection">
-      <summary class="flex cursor-pointer list-none items-center justify-between px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-faint hover:text-muted [&::-webkit-details-marker]:hidden">
-        {@title}
+      <summary class={[
+        "flex cursor-pointer list-none items-center justify-between px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-faint hover:text-muted [&::-webkit-details-marker]:hidden",
+        "lg:collapsed:pointer-events-none lg:collapsed:mx-2 lg:collapsed:mb-2 lg:collapsed:h-px lg:collapsed:overflow-hidden lg:collapsed:bg-base-300 lg:collapsed:p-0"
+      ]}>
+        <span class="lg:collapsed:hidden">{@title}</span>
         <.icon
           name="hero-chevron-down-mini"
-          class="size-4 transition-transform group-[:not([open])]:-rotate-90"
+          class="size-4 transition-transform group-[:not([open])]:-rotate-90 lg:collapsed:hidden"
         />
       </summary>
       <ul class="space-y-0.5">{render_slot(@inner_block)}</ul>
@@ -432,6 +480,7 @@ defmodule CantellaWeb.Layouts do
 
   attr :id, :string, default: nil
   attr :icon, :string, required: true
+  attr :label, :string, default: nil, doc: "the tooltip, for when the sidebar is folded"
   attr :navigate, :string, required: true
   attr :active, :boolean, default: false
   attr :count, :integer, default: nil, doc: "shown at the item's end, when above 0"
@@ -445,8 +494,9 @@ defmodule CantellaWeb.Layouts do
         id={@id}
         navigate={@navigate}
         aria-current={@active && "page"}
+        title={@label}
         class={[
-          "relative flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors",
+          "relative flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors lg:collapsed:justify-center",
           if(@active,
             do:
               "bg-primary/10 font-medium text-primary before:absolute before:inset-y-1.5 before:-left-3 before:w-0.5 before:rounded-full before:bg-primary",
@@ -455,11 +505,11 @@ defmodule CantellaWeb.Layouts do
         ]}
       >
         <.icon name={@icon} class="size-5 shrink-0" />
-        <span class="flex-1 truncate">{render_slot(@inner_block)}</span>
-        <span :if={(@count || 0) > 0} class="text-xs tabular-nums text-muted">
+        <span class="flex-1 truncate lg:collapsed:sr-only">{render_slot(@inner_block)}</span>
+        <span :if={(@count || 0) > 0} class="text-xs tabular-nums text-muted lg:collapsed:hidden">
           {compact(@count)}
         </span>
-        {render_slot(@badge)}
+        <span :if={@badge != []} class="lg:collapsed:hidden">{render_slot(@badge)}</span>
       </.link>
     </li>
     """
