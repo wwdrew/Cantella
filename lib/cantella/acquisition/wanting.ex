@@ -82,6 +82,45 @@ defmodule Cantella.Acquisition.Wanting do
     end
   end
 
+  @doc """
+  What's on its way, for the Overview (#169): the Wanted entries not yet
+  held, newest first, each with its cover from Discogs when it has one and
+  the Download under way for it, if any: `[%{wanted, thumb, download}]`.
+  """
+  def coming(%Scope{} = scope, limit) do
+    with {:ok, missing} <- missing(scope) do
+      wanted = missing |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime}) |> Enum.take(limit)
+      ids = Enum.map(wanted, & &1.id)
+
+      downloads =
+        Repo.all(
+          from d in Download,
+            where: d.wanted_id in ^ids and d.status in ^Download.active(),
+            order_by: [desc: d.inserted_at]
+        )
+        |> Enum.group_by(& &1.wanted_id)
+
+      keys = for w <- wanted, w.item_type in ["master", "release"], do: w.item_id
+
+      thumbs =
+        Repo.all(
+          from i in Cantella.Discogs.Item,
+            where: i.discogs_id in ^keys and not is_nil(i.thumb),
+            select: {{i.item_type, i.discogs_id}, i.thumb}
+        )
+        |> Map.new()
+
+      {:ok,
+       for w <- wanted do
+         %{
+           wanted: w,
+           thumb: thumbs[{w.item_type, w.item_id}],
+           download: List.first(downloads[w.id] || [])
+         }
+       end}
+    end
+  end
+
   @doc "Marks a Download's Wanted entry fulfilled, once it's imported."
   def fulfil(%Download{wanted_id: nil}), do: :ok
 

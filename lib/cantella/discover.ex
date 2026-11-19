@@ -115,6 +115,38 @@ defmodule Cantella.Discover do
     end
   end
 
+  @doc """
+  How complete the library is in studio albums, across every Discography
+  of an artist you hold: `%{owned, total, artists}`, where `artists` is
+  `[%{artist, owned, total}]` for each artist missing some, nearest to
+  complete first. Singles, live albums and compilations would swamp it.
+  Albums marked Not interested aren't counted unless held.
+  """
+  def completeness(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      artists =
+        for artist <-
+              Repo.all(from a in Artist, where: a.id in subquery(held()), order_by: a.name),
+            list = Checklist.checklist(scope, artist.id),
+            list != nil,
+            albums = for({:album, entries} <- list.sections, e <- entries, do: e),
+            counted = Enum.reject(albums, &(&1.not_interested and &1.owned == [])),
+            counted != [] do
+          %{artist: artist, owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
+        end
+
+      {:ok,
+       %{
+         owned: Enum.sum_by(artists, & &1.owned),
+         total: Enum.sum_by(artists, & &1.total),
+         artists:
+           artists
+           |> Enum.filter(&(&1.owned > 0 and &1.owned < &1.total))
+           |> Enum.sort_by(&(-&1.owned / &1.total))
+       }}
+    end
+  end
+
   defp missing(list, wanted) do
     for {_kind, entries} <- list.sections,
         e <- entries,

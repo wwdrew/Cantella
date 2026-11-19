@@ -813,6 +813,33 @@ defmodule Cantella.Catalogue do
     end
   end
 
+  @doc """
+  How many Releases came into the library each week, for the last `weeks`
+  weeks, oldest first: `[{week_start_date, count}]`.
+  """
+  def added_per_week(%Scope{} = scope, weeks) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      this_week = Date.beginning_of_week(Date.utc_today())
+      first = Date.add(this_week, -7 * (weeks - 1))
+
+      counts =
+        Repo.all(
+          from r in Release,
+            where: r.inserted_at >= ^DateTime.new!(first, ~T[00:00:00]),
+            group_by: fragment("date_trunc('week', ?)::date", r.inserted_at),
+            select: {fragment("date_trunc('week', ?)::date", r.inserted_at), count(r.id)}
+        )
+        |> Map.new()
+
+      {:ok,
+       for(
+         i <- 0..(weeks - 1),
+         week = Date.add(first, 7 * i),
+         do: {week, Map.get(counts, week, 0)}
+       )}
+    end
+  end
+
   @doc "A Release with its Tracks in order, each with its artist, Recording and Audio Files."
   def get_release(%Scope{} = scope, id) do
     with :ok <- Authorization.authorize(scope, :view_library),
