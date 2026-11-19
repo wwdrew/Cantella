@@ -239,6 +239,36 @@ defmodule CantellaWeb.YourDiscogsLiveTest do
       assert has_element?(artist, "#discography-collected", "2 as files, 1 in your collection")
     end
 
+    test "a version's own page: its details, tracks and your copies", %{conn: conn, scope: scope} do
+      :ok = Collection.set_username(scope, "drew")
+      drain()
+
+      shining = Repo.get_by!(Cantella.Catalogue.Artist, name: "Shining")
+
+      {:ok, page, _html} =
+        live(conn, ~p"/artists/#{shining.id}/albums/master/227594/versions/discogs/2131338")
+
+      assert has_element?(page, "#version-hero h1", "Blackjazz")
+
+      assert has_element?(
+               page,
+               "#version-hero img[src='https://i.discogs.com/blackjazz-front.jpeg']"
+             )
+
+      assert has_element?(page, "#version-details", "Indie Recordings INDIE045CD")
+      assert has_element?(page, "#version-details", "7 090014 381281")
+      # Headings aren't tracks.
+      assert has_element?(page, "#version-tracks li", "Exit Sun")
+      refute has_element?(page, "#version-tracks li", "Bonus")
+      assert has_element?(page, "#version-collected", "On your shelf")
+      assert has_element?(page, "#version-copies", "Shelf")
+
+      assert has_element?(
+               page,
+               ~s(#source-discogs[data-linked][href="https://www.discogs.com/release/2131338"])
+             )
+    end
+
     test "an Uncatalogued Release never counts", %{conn: conn, scope: scope} do
       editor = Cantella.AccountsFixtures.scope_fixture(:editor)
 

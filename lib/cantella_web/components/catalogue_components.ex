@@ -103,6 +103,92 @@ defmodule CantellaWeb.CatalogueComponents do
     end
   end
 
+  attr :discogs, :string, default: nil, doc: "its Discogs page, when linked"
+  attr :musicbrainz, :string, default: nil, doc: "its MusicBrainz page, when linked"
+  attr :class, :any, default: nil
+
+  @doc """
+  Where something's linked (#169): Discogs and MusicBrainz as icons, in
+  colour with a tick when linked (opening its page there), greyed out when
+  not.
+  """
+  def source_icons(assigns) do
+    ~H"""
+    <div class={["source-icons flex items-center gap-2", @class]}>
+      <.source_icon
+        id="source-discogs"
+        name="Discogs"
+        url={@discogs}
+        class="bg-neutral-900 text-white ring-white/20"
+      >
+        <svg viewBox="0 0 20 20" class="size-6" aria-hidden="true">
+          <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <circle
+            cx="10"
+            cy="10"
+            r="5.2"
+            fill="none"
+            stroke="currentColor"
+            stroke-width=".9"
+            opacity=".6"
+          />
+          <circle cx="10" cy="10" r="1.8" fill="currentColor" />
+        </svg>
+      </.source_icon>
+      <.source_icon
+        id="source-musicbrainz"
+        name="MusicBrainz"
+        url={@musicbrainz}
+        class="bg-linear-to-br from-[#ba478f] to-[#eb743b] text-white ring-white/20"
+      >
+        <span class="text-[11px] font-black tracking-tight">MB</span>
+      </.source_icon>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :name, :string, required: true
+  attr :url, :string, default: nil
+  attr :class, :any, required: true
+  slot :inner_block, required: true
+
+  defp source_icon(assigns) do
+    ~H"""
+    <a
+      :if={@url}
+      id={@id}
+      href={@url}
+      target="_blank"
+      rel="noopener"
+      data-linked
+      title={"Linked to #{@name}: open it there"}
+      class={[
+        "relative grid size-10 place-items-center rounded-full shadow-lg ring-1 transition hover:scale-105",
+        @class
+      ]}
+    >
+      {render_slot(@inner_block)}
+      <span class="absolute -right-0.5 -bottom-0.5 grid size-4 place-items-center rounded-full bg-success text-success-content ring-2 ring-base-200">
+        <.icon name="hero-check-micro" class="size-3" />
+      </span>
+      <span class="sr-only">Linked to {@name}</span>
+    </a>
+    <span
+      :if={!@url}
+      id={@id}
+      title={"Not linked to #{@name}"}
+      class={[
+        "relative grid size-10 place-items-center rounded-full opacity-35 ring-1 grayscale",
+        @class
+      ]}
+    >
+      {render_slot(@inner_block)}
+      <span class="sr-only">Not linked to {@name}</span>
+    </span>
+    """
+  end
+
   attr :media, :list,
     required: true,
     doc: "Discogs format names: \"CD\", \"Vinyl\", \"Cassette\"…"

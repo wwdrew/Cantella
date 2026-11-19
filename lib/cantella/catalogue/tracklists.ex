@@ -8,7 +8,7 @@ defmodule Cantella.Catalogue.Tracklists do
 
   import Ecto.Query
 
-  alias Cantella.{Discogs, MusicBrainz, Repo}
+  alias Cantella.{MusicBrainz, Repo}
 
   defmodule Tracklist do
     @moduledoc false
@@ -77,23 +77,8 @@ defmodule Cantella.Catalogue.Tracklists do
   end
 
   defp discogs(release_id) do
-    if Discogs.configured?() do
-      with {:ok, release} <- Discogs.get("/releases/#{release_id}") do
-        tracks =
-          for %{"title" => title} = track <- release["tracklist"] || [],
-              track["type_"] in [nil, "track"] do
-            %{
-              "disc" => disc(track["position"]),
-              "position" => track["position"],
-              "title" => title,
-              "length_ms" => duration(track["duration"])
-            }
-          end
-
-        {:ok, tracks}
-      end
-    else
-      {:error, :not_configured}
+    with {:ok, data} <- Cantella.Catalogue.ReleaseDetails.discogs(release_id) do
+      {:ok, Cantella.Catalogue.ReleaseDetails.version("discogs", data).tracks}
     end
   end
 
@@ -129,27 +114,4 @@ defmodule Cantella.Catalogue.Tracklists do
       {:error, :not_configured}
     end
   end
-
-  # Discogs positions name the side or disc: "A1", "B2", "1-3", "CD2-4".
-  defp disc(position) when is_binary(position) do
-    cond do
-      match = Regex.run(~r/^(?:CD|DVD)?(\d+)[-.]\d+/i, position) ->
-        String.to_integer(Enum.at(match, 1))
-
-      true ->
-        1
-    end
-  end
-
-  defp disc(_), do: 1
-
-  defp duration(text) when is_binary(text) do
-    case text |> String.split(":") |> Enum.map(&Integer.parse/1) do
-      [{m, ""}, {s, ""}] -> (m * 60 + s) * 1000
-      [{h, ""}, {m, ""}, {s, ""}] -> ((h * 60 + m) * 60 + s) * 1000
-      _ -> nil
-    end
-  end
-
-  defp duration(_), do: nil
 end

@@ -569,7 +569,13 @@ defmodule CantellaWeb.DiscogsComponents do
               name={if row.owned != [], do: "hero-check-circle", else: "hero-minus-circle"}
               class={["size-4", row.owned != [] && "text-success"]}
             />
-            <span>{version_line(row.version)}</span>
+            <.link
+              navigate={version_page(@artist, @entry, row)}
+              id={"version-#{row.dom}-page"}
+              class="hover:underline"
+            >
+              {version_line(row.version)}
+            </.link>
             <a
               href={row.url}
               target="_blank"
@@ -716,6 +722,17 @@ defmodule CantellaWeb.DiscogsComponents do
   defp kind_heading(:compilation), do: "Compilations"
   defp kind_heading(:other), do: "Other"
   defp kind_heading(nil), do: "Not sorted yet"
+
+  # A version's own page, under its album's.
+  defp version_page(artist, entry, row) do
+    {source, id} =
+      case row.dom do
+        "mb-" <> mbid -> {"musicbrainz", mbid}
+        discogs_id -> {"discogs", discogs_id}
+      end
+
+    ~p"/artists/#{artist.id}/albums/#{entry.item.item_type}/#{entry.item.discogs_id}/versions/#{source}/#{id}"
+  end
 
   @doc "An item's page on Discogs or MusicBrainz."
   def item_url(%{item_type: "master", discogs_id: id}),
