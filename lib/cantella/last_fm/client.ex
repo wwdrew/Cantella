@@ -7,9 +7,11 @@ defmodule Cantella.LastFm.Client do
 
   @version Mix.Project.config()[:version]
 
-  # Last.fm's error codes: a bad or suspended key, and the ones that pass.
-  @refused [10, 26]
+  # Last.fm's error codes: an artist it doesn't know, and the ones that
+  # mean try later. Any other is a refusal: a bad, suspended, or (from
+  # December 2026) non-Pro key.
   @not_found [6]
+  @later [8, 11, 16, 29]
 
   @spec similar(String.t(), keyword) :: {:ok, list} | {:error, :refused | :unavailable}
   def similar(key, artist) do
@@ -28,11 +30,17 @@ defmodule Cantella.LastFm.Client do
     |> Keyword.merge(Application.fetch_env!(:cantella, :lastfm)[:req_options])
     |> Req.request()
     |> case do
-      {:ok, %Req.Response{body: %{"error" => code}}} when code in @refused ->
-        {:error, :refused}
-
       {:ok, %Req.Response{body: %{"error" => code}}} when code in @not_found ->
         {:ok, []}
+
+      {:ok, %Req.Response{body: %{"error" => code}}} when code in @later ->
+        {:error, :unavailable}
+
+      {:ok, %Req.Response{body: %{"error" => _code}}} ->
+        {:error, :refused}
+
+      {:ok, %Req.Response{status: status}} when status in [401, 403] ->
+        {:error, :refused}
 
       {:ok, %Req.Response{status: 200, body: %{"similarartists" => %{"artist" => found}}}} ->
         {:ok, List.wrap(found)}

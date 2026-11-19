@@ -2,9 +2,9 @@ defmodule Cantella.Discover.Related do
   @moduledoc """
   Related artists (#156): each library artist's band members, the groups
   they're in, their aliases, subgroups and collaborators, from Discogs and
-  MusicBrainz, and similar artists from ListenBrainz and Last.fm. Last.fm
-  is asked during the MusicBrainz refresh, by MusicBrainz ID, or during
-  the Discogs refresh, by name, for artists not on MusicBrainz. Fetched with each
+  MusicBrainz, and similar artists from the sources in `Similar`. Similar
+  artists are asked for during the MusicBrainz refresh, or during the
+  Discogs refresh for artists not on MusicBrainz. Fetched with each
   artist's Discography refresh, and kept in the database so Discover
   reads them at once.
   """
@@ -13,7 +13,7 @@ defmodule Cantella.Discover.Related do
 
   alias Cantella.{Discogs, MusicBrainz, Repo}
   alias Cantella.Catalogue.Artist
-  alias Cantella.Discover.RelatedArtist
+  alias Cantella.Discover.{RelatedArtist, Similar}
 
   # The first fetch for artists whose lists came before related artists did.
   @priority 5
@@ -36,7 +36,7 @@ defmodule Cantella.Discover.Related do
         store(artist_id, "discogs", rows)
 
         if !MusicBrainz.linked("artist", artist_id),
-          do: similar_lastfm(artist_id, name: artist_name(artist_id))
+          do: Similar.fetch(artist_id, %{mbid: nil, name: artist_name(artist_id), links: %{}})
 
         fetched!(Discogs.Discography, artist_id)
 
@@ -63,7 +63,7 @@ defmodule Cantella.Discover.Related do
 
   @doc "Fetches an Artist's related artists from MusicBrainz, as part of its refresh."
   def fetch_musicbrainz(artist_id, mbid) do
-    case MusicBrainz.get("/artist/#{mbid}", inc: "artist-rels") do
+    case MusicBrainz.get("/artist/#{mbid}", inc: "artist-rels+url-rels") do
       {:ok, found} ->
         rows =
           for %{"type" => type, "artist" => %{"name" => name} = other} = relation <-
@@ -72,8 +72,13 @@ defmodule Cantella.Discover.Related do
               do: %{relation: kind, name: name, discogs_id: nil, mbid: other["id"]}
 
         store(artist_id, "musicbrainz", rows)
-        similar_listenbrainz(artist_id, mbid)
-        similar_lastfm(artist_id, mbid: mbid)
+
+        Similar.fetch(artist_id, %{
+          mbid: mbid,
+          name: artist_name(artist_id),
+          links: Similar.links(found["relations"] || [])
+        })
+
         fetched!(MusicBrainz.Discography, artist_id)
 
       {:error, :not_found} ->
@@ -82,32 +87,6 @@ defmodule Cantella.Discover.Related do
 
       error ->
         error
-    end
-  end
-
-  # Similar artists are extra: when ListenBrainz isn't answering, the
-  # ones from last time stay, and the refresh goes on.
-  defp similar_listenbrainz(artist_id, mbid) do
-    if Cantella.ListenBrainz.enabled?() do
-      with {:ok, similar} <- Cantella.ListenBrainz.similar(mbid) do
-        rows =
-          for s <- similar,
-              do: %{relation: "similar", name: s.name, discogs_id: nil, mbid: s.mbid}
-
-        store(artist_id, "listenbrainz", rows)
-      end
-    end
-  end
-
-  defp similar_lastfm(artist_id, artist) do
-    if Cantella.LastFm.configured?() do
-      with {:ok, similar} <- Cantella.LastFm.similar(artist) do
-        rows =
-          for s <- similar,
-              do: %{relation: "similar", name: s.name, discogs_id: nil, mbid: s.mbid}
-
-        store(artist_id, "lastfm", rows)
-      end
     end
   end
 

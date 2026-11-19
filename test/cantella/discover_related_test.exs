@@ -7,6 +7,7 @@ defmodule Cantella.DiscoverRelatedTest do
   import Cantella.DiscogsFixtures
   import Cantella.MusicBrainzFixtures
   import Cantella.LastFmFixtures
+  import Cantella.DeezerFixtures
 
   alias Cantella.{Discover, Library}
   alias Cantella.Catalogue.Artist
@@ -19,6 +20,8 @@ defmodule Cantella.DiscoverRelatedTest do
     stub_discogs()
     connect_musicbrainz()
     stub_musicbrainz()
+    # Each source has its own tests below.
+    Cantella.Settings.put("deezer_enabled", false)
     admin = scope_fixture(:admin)
 
     {:ok, root} =
@@ -184,6 +187,18 @@ defmodule Cantella.DiscoverRelatedTest do
       assert "Motorpsycho" in Enum.map(related(editor, :similar), &elem(&1, 0))
     end
 
+    test "an error it doesn't explain is a refusal; a busy one isn't", %{shining: shining} do
+      stub_lastfm(&Req.Test.json(&1, %{"error" => 29, "message" => "Rate limit exceeded"}))
+      :ok = Related.fetch(shining.id, "musicbrainz")
+      refute Cantella.LastFm.status().refused
+      assert Cantella.LastFm.status().failing_since
+
+      # As a key without Pro may be answered from December 2026.
+      stub_lastfm(&(&1 |> Plug.Conn.put_status(403) |> Req.Test.json(%{"error" => 99})))
+      :ok = Related.fetch(shining.id, "musicbrainz")
+      assert Cantella.LastFm.status().refused
+    end
+
     test "a refused key is flagged for Admins, and Last.fm isn't asked again", %{
       shining: shining
     } do
@@ -200,6 +215,61 @@ defmodule Cantella.DiscoverRelatedTest do
       # A restart forgets it: the key may have changed.
       :ok = Cantella.LastFm.connect()
       refute Cantella.LastFm.status().refused
+    end
+  end
+
+  describe "Deezer" do
+    setup do
+      Cantella.Settings.put("deezer_enabled", true)
+    end
+
+    test "found through MusicBrainz's link, its related artists are similar ones", %{
+      editor: editor,
+      shining: shining
+    } do
+      me = self()
+
+      stub_deezer(fn conn ->
+        send(me, {:deezer, conn.request_path})
+        Cantella.DeezerFixtures.answer(conn)
+      end)
+
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      assert_received {:deezer, "/artist/1001/related"}
+      refute_received {:deezer, "/search/artist"}
+
+      assert {"Elephant9", 1, [{"similar", "Shining", ["deezer"]}]} in related(editor, :similar)
+
+      assert {"Jaga Jazzist", 1, [{"similar", "Shining", ["deezer", "listenbrainz"]}]} in related(
+               editor,
+               :similar
+             )
+
+      assert Cantella.Deezer.status().last_ok_at
+    end
+
+    test "without a link, found by an exact name match", %{editor: editor, shining: shining} do
+      Repo.delete_all(
+        from l in Cantella.ExternalLink,
+          where: l.subject_type == "artist" and l.source == "musicbrainz"
+      )
+
+      :ok = Related.fetch(shining.id, "discogs")
+      assert "Elephant9" in Enum.map(related(editor, :similar), &elem(&1, 0))
+    end
+
+    test "turned off, it isn't asked and its artists aren't shown", %{
+      editor: editor,
+      shining: shining
+    } do
+      :ok = Related.fetch(shining.id, "musicbrainz")
+      assert {:error, :unauthorized} = Cantella.Deezer.set_enabled(editor, false)
+      :ok = Cantella.Deezer.set_enabled(scope_fixture(:admin), false)
+      refute "Elephant9" in Enum.map(related(editor, :similar), &elem(&1, 0))
+
+      stub_deezer(fn _conn -> flunk("Deezer was asked") end)
+      :ok = Related.fetch(shining.id, "musicbrainz")
     end
   end
 end

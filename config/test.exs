@@ -67,6 +67,9 @@ config :cantella, :musicbrainz,
 config :cantella, :listenbrainz,
   req_options: [plug: {Req.Test, Cantella.ListenBrainz.Client}, retry: false]
 
+# And Deezer's.
+config :cantella, :deezer, req_options: [plug: {Req.Test, Cantella.Deezer.Client}, retry: false]
+
 # And Last.fm's.
 config :cantella, :lastfm, req_options: [plug: {Req.Test, Cantella.LastFm.Client}, retry: false]
 
