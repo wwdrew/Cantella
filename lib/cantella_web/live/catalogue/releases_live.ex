@@ -363,11 +363,11 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
             <div
               :for={{entry, i} <- Enum.with_index(@entries)}
               id={letter_anchor(@entries, i)}
-              class="animate-rise min-w-0 scroll-mt-24"
+              class="animate-rise relative min-w-0 scroll-mt-24"
               style={"--i: #{rem(i, 24)}"}
             >
-              <.select_box :if={@selecting} entry={entry} selected={@selected} />
               <.release_group_card entry={entry} />
+              <.select_box :if={@selecting} entry={entry} selected={@selected} />
             </div>
           </div>
 
@@ -375,10 +375,10 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
             <li
               :for={{entry, i} <- Enum.with_index(@entries)}
               id={letter_anchor(@entries, i)}
-              class="flex items-center gap-3 px-3 py-2 scroll-mt-24"
+              class="relative flex items-center gap-3 px-3 py-2 scroll-mt-24"
             >
-              <.select_box :if={@selecting} entry={entry} selected={@selected} />
               <.album_row entry={entry} />
+              <.select_box :if={@selecting} entry={entry} selected={@selected} list />
             </li>
           </ul>
 
@@ -425,19 +425,47 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   attr :entry, :map, required: true
   attr :selected, :any, required: true
+  attr :list, :boolean, default: false
 
+  # While selecting, a layer over the whole album: a click selects it rather
+  # than opening it, and a selected one is tinted, ringed and ticked. It
+  # sits over the card, so nothing moves when selecting starts.
   defp select_box(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :on,
+        Enum.all?(assigns.entry.releases, &MapSet.member?(assigns.selected, &1.id))
+      )
+
     ~H"""
-    <label class="mb-1 flex cursor-pointer items-center gap-2 text-xs text-subtle">
-      <input
-        type="checkbox"
-        id={"select-#{hd(@entry.releases).id}"}
-        class="checkbox checkbox-xs"
-        phx-click="select"
-        phx-value-ids={Enum.map_join(@entry.releases, ",", & &1.id)}
-        checked={Enum.all?(@entry.releases, &MapSet.member?(@selected, &1.id))}
-      /> Select
-    </label>
+    <button
+      type="button"
+      id={"select-#{hd(@entry.releases).id}"}
+      phx-click="select"
+      phx-value-ids={Enum.map_join(@entry.releases, ",", & &1.id)}
+      aria-pressed={to_string(@on)}
+      aria-label={"Select #{hd(@entry.releases).title}"}
+      class={[
+        "group/select absolute z-10 cursor-pointer rounded-box text-left transition",
+        if(@list, do: "inset-0", else: "-inset-1.5"),
+        if(@on,
+          do: "bg-primary/15 ring-2 ring-primary",
+          else: "hover:bg-base-content/5 hover:ring-1 hover:ring-base-content/20"
+        )
+      ]}
+    >
+      <span class={[
+        "absolute grid size-6 place-items-center rounded-full border-2 shadow-md transition",
+        if(@list, do: "left-2 top-1/2 -translate-y-1/2", else: "left-3.5 top-3.5"),
+        if(@on,
+          do: "border-primary bg-primary text-primary-content",
+          else: "border-white/80 bg-black/40 text-transparent group-hover/select:text-white/70"
+        )
+      ]}>
+        <.icon name="hero-check-mini" class="size-4" />
+      </span>
+    </button>
     """
   end
 

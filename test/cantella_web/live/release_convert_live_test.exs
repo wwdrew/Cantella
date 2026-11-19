@@ -83,8 +83,16 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
 
       for title <- ["Blackjazz", "Grindstone"] do
         id = Repo.get_by!(Release, title: title).id
+        # A click selects the album, laid over it, rather than opening it.
         list |> element("#select-#{id}") |> render_click()
+        assert has_element?(list, ~s(#select-#{id}[aria-pressed="true"]))
       end
+
+      # And again unselects it.
+      blackjazz = Repo.get_by!(Release, title: "Blackjazz").id
+      list |> element("#select-#{blackjazz}") |> render_click()
+      assert has_element?(list, ~s(#select-#{blackjazz}[aria-pressed="false"]))
+      list |> element("#select-#{blackjazz}") |> render_click()
 
       {:ok, convert, _html} =
         list
