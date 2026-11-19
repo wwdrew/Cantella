@@ -263,6 +263,24 @@ defmodule CantellaWeb.AttentionComponents do
     """
   end
 
+  attr :gaps, :list, required: true, doc: "from Suggestions.gaps/1"
+
+  def fill_empty(assigns) do
+    assigns = assign(assigns, :fields, assigns.gaps |> Enum.map(&length(&1.gaps)) |> Enum.sum())
+
+    ~H"""
+    <.attention
+      :if={@fields > 0}
+      id="attention-fill-empty"
+      icon="hero-sparkles"
+      count={@fields}
+      title="Fill empty fields where sources agree"
+      detail={"#{ngettext("1 empty field", "%{count} empty fields", @fields)} on #{ngettext("1 Release", "%{count} Releases", length(@gaps))} that every linked source agrees on. You choose which before anything is written."}
+      navigate={~p"/metadata/fill"}
+    />
+    """
+  end
+
   attr :hinted, :map, required: true, doc: "from Uncatalogued.hinted/1"
 
   def uncatalogued_hints(assigns) do

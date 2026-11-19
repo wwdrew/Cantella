@@ -99,6 +99,7 @@ defmodule CantellaWeb.MetadataLive do
         >
           <h3 class="mb-1 font-semibold">From sources</h3>
           <ul class="divide-y divide-base-200">
+            <.fill_empty gaps={Cantella.Suggestions.gaps(@suggestions.values)} />
             <.suggested_values suggestions={@suggestions} />
             <.discogs_editions discogs={@discogs} />
             <.musicbrainz_editions musicbrainz={@musicbrainz} />
