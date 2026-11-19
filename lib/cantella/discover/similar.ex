@@ -1,13 +1,14 @@
 defmodule Cantella.Discover.Similar do
   @moduledoc """
   Similar artists (#156, #162), from every source switched on: ListenBrainz,
-  Last.fm and Deezer. Each is asked during an artist's refresh with what's
+  Last.fm, Deezer and TIDAL. Each is asked during an artist's refresh with what's
   known of it: its MusicBrainz ID, its name, and its pages on streaming
   services as MusicBrainz links them. Similar artists are extra: a source
   that isn't answering keeps last time's, and the refresh goes on.
   """
 
-  alias Cantella.{Deezer, LastFm, ListenBrainz}
+  alias Cantella.{Authorization, Deezer, LastFm, ListenBrainz, Settings, Tidal}
+  alias Cantella.Accounts.Scope
 
   # Each source: whether it's on, and how to ask it, or nil when it can't be.
   defp sources do
@@ -17,8 +18,23 @@ defmodule Cantella.Discover.Similar do
       {"lastfm", LastFm.configured?(),
        fn a -> LastFm.similar(if a.mbid, do: [mbid: a.mbid], else: [name: a.name]) end},
       {"deezer", Deezer.enabled?(),
-       fn a -> Deezer.similar(%{name: a.name, id: a.links[:deezer]}) end}
+       fn a -> Deezer.similar(%{name: a.name, id: a.links[:deezer]}) end},
+      {"tidal", Tidal.configured?(),
+       fn a -> a.links[:tidal] && Tidal.similar(a.links[:tidal]) end}
     ]
+  end
+
+  @doc "The country whose catalogue TIDAL and Apple Music are asked in, as a code (\"US\")."
+  def country, do: Settings.get("catalogue_country", "US")
+
+  @doc "Sets the catalogue country, from a two-letter code."
+  def set_country(%Scope{} = scope, code) do
+    code = code |> to_string() |> String.trim() |> String.upcase()
+
+    with :ok <- Authorization.authorize(scope, :manage_settings),
+         true <- Regex.match?(~r/^[A-Z]{2}$/, code) || {:error, :invalid} do
+      Settings.put("catalogue_country", code)
+    end
   end
 
   @doc "The sources switched on, by name."

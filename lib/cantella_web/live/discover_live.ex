@@ -295,7 +295,7 @@ defmodule CantellaWeb.DiscoverLive do
     <p :if={@related == []} id="related-empty" class="text-sm text-base-content/60">
       No related artists yet. They're found as each artist's Discography is refreshed: band
       members, the groups they're in, aliases and collaborators from Discogs and MusicBrainz,
-      and similar artists from ListenBrainz, Last.fm and Deezer.
+      and similar artists from ListenBrainz, Last.fm, Deezer and TIDAL.
     </p>
     <ul
       :if={@related not in [nil, []]}
@@ -354,6 +354,7 @@ defmodule CantellaWeb.DiscoverLive do
   defp source_name("listenbrainz"), do: "ListenBrainz"
   defp source_name("lastfm"), do: "Last.fm"
   defp source_name("deezer"), do: "Deezer"
+  defp source_name("tidal"), do: "TIDAL"
 
   attr :id, :string, required: true
   attr :artist, :map, required: true
