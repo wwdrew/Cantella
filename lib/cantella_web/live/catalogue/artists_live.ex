@@ -26,7 +26,13 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Artists", discogs_waiting: waiting, limit: @step, scores: %{})}
+     |> assign(
+       page_title: "Artists",
+       discogs_waiting: waiting,
+       limit: @step,
+       scores: %{},
+       can_edit: Cantella.Authorization.can?(socket.assigns.current_scope, :edit_library)
+     )}
   end
 
   @impl true
@@ -82,6 +88,10 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
     do:
       {:noreply,
        push_patch(socket, to: artists_path(socket.assigns.opts, socket.assigns.view, q: q))}
+
+  # Renaming writes tags, so it opens on the preview of what changes.
+  def handle_event("rename", %{"artist" => id, "name" => name}, socket),
+    do: {:noreply, push_navigate(socket, to: ~p"/artists/#{id}/edit?#{[name: name]}")}
 
   def handle_event("more", _params, %{assigns: %{total: total, limit: limit}} = socket)
       when limit < total,
@@ -257,32 +267,45 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
             </div>
 
             <div :if={@view == :grid} class="flex flex-wrap gap-x-4 gap-y-6">
-              <.link
+              <div
                 :for={{entry, i} <- Enum.with_index(entries)}
                 id={"artist-#{entry.artist.id}"}
-                navigate={~p"/artists/#{entry.artist.id}"}
-                class="animate-rise group flex w-32 flex-col items-center text-center sm:w-36"
+                class="animate-rise group/artist relative w-32 sm:w-36"
                 style={"--i: #{rem(i, 24)}"}
               >
-                <.artist_portrait
-                  name={entry.artist.name}
-                  hash={entry.artwork_hash}
-                  score={@scores[entry.artist.id]}
-                  count={entry.releases}
-                  class="size-24 sm:size-28"
+                <.link
+                  navigate={~p"/artists/#{entry.artist.id}"}
+                  class="group flex flex-col items-center text-center"
+                >
+                  <.artist_portrait
+                    name={entry.artist.name}
+                    hash={entry.artwork_hash}
+                    score={@scores[entry.artist.id]}
+                    count={entry.releases}
+                    class="size-24 sm:size-28"
+                  />
+                  <p class="mt-3 line-clamp-2 text-sm font-medium group-hover:underline">
+                    {entry.artist.name}
+                  </p>
+                  <.artist_line entry={entry} score={@scores[entry.artist.id]} />
+                </.link>
+                <.artist_menu
+                  :if={@can_edit}
+                  artist={entry.artist}
+                  class="absolute top-0 right-1 opacity-0 group-hover/artist:opacity-100 focus-within:opacity-100"
                 />
-                <p class="mt-3 line-clamp-2 text-sm font-medium group-hover:underline">
-                  {entry.artist.name}
-                </p>
-                <.artist_line entry={entry} score={@scores[entry.artist.id]} />
-              </.link>
+              </div>
             </div>
 
             <ul :if={@view == :list} class="row-list">
-              <li :for={entry <- entries} id={"artist-#{entry.artist.id}"}>
+              <li
+                :for={entry <- entries}
+                id={"artist-#{entry.artist.id}"}
+                class="group/artist flex items-center pr-2 hover:bg-base-200/60"
+              >
                 <.link
                   navigate={~p"/artists/#{entry.artist.id}"}
-                  class="flex items-center gap-3 px-3 py-2 hover:bg-base-200/60"
+                  class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2"
                 >
                   <.artist_portrait
                     name={entry.artist.name}
@@ -293,6 +316,11 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
                   <span class="min-w-0 flex-1 truncate font-medium">{entry.artist.name}</span>
                   <.artist_line entry={entry} score={@scores[entry.artist.id]} />
                 </.link>
+                <.artist_menu
+                  :if={@can_edit}
+                  artist={entry.artist}
+                  class="opacity-0 group-hover/artist:opacity-100 focus-within:opacity-100"
+                />
               </li>
             </ul>
           </section>
@@ -335,6 +363,70 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
         }
       }
     </script>
+    """
+  end
+
+  attr :artist, :map, required: true
+  attr :class, :any, default: nil
+
+  # An artist's quick actions, from a button that shows on hover or focus.
+  defp artist_menu(assigns) do
+    ~H"""
+    <div class={["dropdown dropdown-end z-20 transition-opacity", @class]}>
+      <div
+        tabindex="0"
+        role="button"
+        id={"artist-menu-#{@artist.id}"}
+        class="btn btn-circle btn-xs border-base-300 bg-base-200/90 shadow-md backdrop-blur hover:border-primary"
+        aria-label={"Actions for #{@artist.name}"}
+      >
+        <.icon name="hero-ellipsis-horizontal" class="size-4" />
+      </div>
+      <div
+        tabindex="0"
+        class="dropdown-content z-30 mt-1 w-64 rounded-box border border-base-300 bg-base-200 p-2 text-left shadow-xl"
+      >
+        <p class="truncate px-2 pt-1 pb-2 text-xs font-semibold text-muted">{@artist.name}</p>
+        <form
+          id={"artist-rename-#{@artist.id}"}
+          phx-submit="rename"
+          class="flex items-center gap-1 px-1 pb-2"
+        >
+          <input type="hidden" name="artist" value={@artist.id} />
+          <input
+            type="text"
+            name="name"
+            value={@artist.name}
+            aria-label="New name"
+            class="input input-xs min-w-0 flex-1"
+            autocomplete="off"
+          />
+          <button class="btn btn-xs btn-primary" title="Preview the rename">Rename</button>
+        </form>
+        <ul class="menu menu-sm w-full p-0">
+          <li>
+            <.link navigate={~p"/artists/#{@artist.id}/split"} id={"artist-split-#{@artist.id}"}>
+              <.icon name="hero-scissors" class="size-4" /> Split artist…
+            </.link>
+          </li>
+          <li>
+            <.link navigate={~p"/artists/#{@artist.id}/revert"}>
+              <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
+            </.link>
+          </li>
+          <li>
+            <.link navigate={~p"/artists/#{@artist.id}?tab=discography"}>
+              <.icon name="hero-queue-list" class="size-4" /> Discography
+            </.link>
+          </li>
+          <li>
+            <.link navigate={~p"/artists/#{@artist.id}?tab=related"}>
+              <.icon name="hero-sparkles" class="size-4" /> Related artists
+            </.link>
+          </li>
+        </ul>
+      </div>
+    </div>
     """
   end
 

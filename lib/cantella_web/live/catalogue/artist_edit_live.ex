@@ -1,7 +1,8 @@
 defmodule CantellaWeb.Catalogue.ArtistEditLive do
   @moduledoc """
   Renaming an Artist everywhere it's credited (ADR-0009): the new name,
-  then a preview of every file it reaches, then approval.
+  then a preview of every file it reaches, then approval. Given `?name=`
+  (from an artist's menu on the Artists screen), it opens on the preview.
   """
   use CantellaWeb, :live_view
 
@@ -14,13 +15,15 @@ defmodule CantellaWeb.Catalogue.ArtistEditLive do
   on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
 
   @impl true
-  def mount(%{"id" => id}, _session, socket) do
+  def mount(%{"id" => id} = params, _session, socket) do
     case Catalogue.get_artist(socket.assigns.current_scope, id) do
       {:ok, %{artist: artist}} ->
-        {:ok,
-         socket
-         |> assign(:page_title, "Rename #{artist.name}")
-         |> assign(artist: artist, name: artist.name, plan: nil)}
+        socket =
+          socket
+          |> assign(:page_title, "Rename #{artist.name}")
+          |> assign(artist: artist, name: artist.name, plan: nil)
+
+        {:ok, preview_given(socket, params["name"])}
 
       {:error, _} ->
         {:ok,
@@ -29,6 +32,15 @@ defmodule CantellaWeb.Catalogue.ArtistEditLive do
          |> push_navigate(to: ~p"/artists")}
     end
   end
+
+  defp preview_given(socket, name) when is_binary(name) and name != "" do
+    case ArtistEdit.plan(socket.assigns.current_scope, socket.assigns.artist, name) do
+      {:ok, plan} -> assign(socket, name: name, plan: plan)
+      {:error, :unchanged} -> socket
+    end
+  end
+
+  defp preview_given(socket, _name), do: socket
 
   @impl true
   def handle_event("preview", %{"name" => name}, socket) do
