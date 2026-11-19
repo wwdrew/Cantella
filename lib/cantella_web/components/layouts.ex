@@ -116,7 +116,7 @@ defmodule CantellaWeb.Layouts do
 
       <div class="drawer-side z-50">
         <label for="nav-drawer" class="drawer-overlay" aria-label="Close navigation"></label>
-        <.sidebar current_scope={@current_scope} view={@view} />
+        <.sidebar current_scope={@current_scope} view={@view} socket={@socket} />
       </div>
     </div>
 
@@ -129,6 +129,7 @@ defmodule CantellaWeb.Layouts do
 
   attr :current_scope, :map, required: true
   attr :view, :atom, required: true
+  attr :socket, :any, required: true
 
   # Spec §10. Sections that aren't built yet are shown, disabled, so the
   # shape of the app is visible from the start.
@@ -194,7 +195,22 @@ defmodule CantellaWeb.Layouts do
           >
             Your Discogs
           </.nav_item>
-          <.nav_item icon="hero-sparkles">Discover</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-discover"
+            icon="hero-sparkles"
+            navigate={~p"/discover"}
+            active={@view == CantellaWeb.DiscoverLive}
+          >
+            Discover
+            <:badge :if={@socket}>
+              {live_render(@socket, CantellaWeb.DiscoverCountLive,
+                id: "discover-count-live",
+                sticky: true,
+                container: {:span, class: "ml-auto"}
+              )}
+            </:badge>
+          </.nav_item>
         </.nav_section>
 
         <.nav_section title="Management">
@@ -376,6 +392,7 @@ defmodule CantellaWeb.Layouts do
   attr :navigate, :string, default: nil, doc: "omit for a section that isn't built yet"
   attr :active, :boolean, default: false
   slot :inner_block, required: true
+  slot :badge, doc: "shown at the item's end"
 
   defp nav_item(%{navigate: nil} = assigns) do
     ~H"""
@@ -406,7 +423,7 @@ defmodule CantellaWeb.Layouts do
           )
         ]}
       >
-        <.icon name={@icon} class="size-5" /> {render_slot(@inner_block)}
+        <.icon name={@icon} class="size-5" /> {render_slot(@inner_block)} {render_slot(@badge)}
       </.link>
     </li>
     """

@@ -271,8 +271,9 @@ defmodule Cantella.Discogs.Checklist do
       `nil` for items not sorted yet; each entry is `%{item, owned,
       uncatalogued, not_interested, sources, only}`, `uncatalogued` being
       the Uncatalogued Releases of it (shown, not counted), `owned` the Releases that
-      own it, `sources` the lists holding it, and `only` the one source
-      holding it when both lists are there
+      own it, `sources` the lists holding it, `only` the one source
+      holding it when both lists are there, and `appeared_at` when it
+      newly appeared in the lists, or nil when it was there from the start
     * `unmatched` - the Artist's Releases matching no item
     * `score` - `%{owned, total}`
 
@@ -326,6 +327,7 @@ defmodule Cantella.Discogs.Checklist do
     masters = for i <- items, i.item_type == "master", into: MapSet.new(), do: i.discogs_id
     linked = for g <- groups, g.discogs_master_id, into: MapSet.new(), do: g.discogs_master_id
     same = &{Discogs.name_key(&1.title), &1.year}
+    first = %{discogs: first_seen(items), musicbrainz: first_seen(groups)}
 
     unlinked_masters =
       items
@@ -356,7 +358,9 @@ defmodule Cantella.Discogs.Checklist do
           item: %{item | kind: item.kind || Enum.find_value(linked, & &1.kind)},
           keys: [key(item) | Enum.map(linked, &{"release-group", &1.mbid})],
           titles: [item.title | Enum.map(linked, & &1.title)],
-          sources: if(linked == [], do: ["discogs"], else: ["discogs", "musicbrainz"])
+          sources: if(linked == [], do: ["discogs"], else: ["discogs", "musicbrainz"]),
+          appeared_at:
+            appeared([{item, first.discogs} | Enum.map(linked, &{&1, first.musicbrainz})])
         }
       end
 
@@ -369,11 +373,13 @@ defmodule Cantella.Discogs.Checklist do
             title: group.title,
             year: group.year,
             kind: group.kind,
-            official: true
+            official: true,
+            inserted_at: group.inserted_at
           },
           keys: [{"release-group", group.mbid}],
           titles: [group.title],
-          sources: ["musicbrainz"]
+          sources: ["musicbrainz"],
+          appeared_at: appeared([{group, first.musicbrainz}])
         }
       end
 
@@ -381,6 +387,18 @@ defmodule Cantella.Discogs.Checklist do
     |> Enum.with_index()
     |> Enum.sort_by(fn {e, i} -> {is_nil(e.item.year), e.item.year, e.item.title, i} end)
     |> Enum.map(&elem(&1, 0))
+  end
+
+  # When a list was first fetched: every item stored then shares the time.
+  defp first_seen([]), do: nil
+  defp first_seen(items), do: items |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime)
+
+  # When an album newly appeared (#156): every list's item of it arrived
+  # at a refresh after that list's first fetch. An album some list had
+  # from the start isn't new, whenever the others gained it.
+  defp appeared(items) do
+    if Enum.all?(items, fn {item, first} -> DateTime.compare(item.inserted_at, first) == :gt end),
+      do: items |> Enum.map(&elem(&1, 0).inserted_at) |> Enum.min(DateTime)
   end
 
   defp build(scope, artist_id, releases, discogs, musicbrainz) do
@@ -421,6 +439,7 @@ defmodule Cantella.Discogs.Checklist do
           item: item,
           # Every source's key for the album: its Master's and release groups'.
           keys: m.keys,
+          appeared_at: m.appeared_at,
           owned: owned,
           uncatalogued: uncatalogued,
           sources: m.sources,

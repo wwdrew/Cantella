@@ -25,6 +25,10 @@ _Avoid_: Master, album (when meaning a specific edition)
 **Discography**:
 Every Release Group an artist has published, as listed by the outside sources (Discogs, MusicBrainz), whether or not the library holds it. An album both sources list is one entry.
 
+**New album**:
+An album that newly appeared in an artist's Discography: one a refresh found that the lists didn't have before, such as a new Shining album the week Discogs lists it. Shown in Discover until a User Wants it, marks it Not interested, or marks it Seen; each User's Seen are their own. An album some list had from the first fetch is never new.
+_Avoid_: Recent release, latest
+
 **External Link**:
 An Artist, Release Group or Release's entry in an outside source, such as Shining's page on Discogs. It records where it came from: the tags, a confirmed Candidate, added by hand, matched from its Edition details, or linked through the other source. An unlinked one is remembered, so it's never linked again without someone choosing it.
 _Avoid_: Match, mapping

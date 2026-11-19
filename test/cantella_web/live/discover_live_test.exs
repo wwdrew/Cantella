@@ -1,0 +1,121 @@
+defmodule CantellaWeb.DiscoverLiveTest do
+  # The token is app-wide config, so these run apart from async tests.
+  use CantellaWeb.ConnCase, async: false
+
+  import Ecto.Query
+  import Phoenix.LiveViewTest
+  import Cantella.AudioFixtures
+  import Cantella.DiscogsFixtures
+
+  alias Cantella.{Library, Repo}
+  alias Cantella.Acquisition.Wanted
+  alias Cantella.Discogs.Item
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    connect_discogs()
+    stub_discogs()
+    admin = Cantella.AccountsFixtures.scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    for n <- [1, 2] do
+      audio_file!(Path.join([dir, "blackjazz", "#{n}.flac"]),
+        tags: %{
+          artist: "Shining",
+          album_artist: "Shining",
+          album: "Blackjazz",
+          discogs: "2131338",
+          title: "T#{n}",
+          track: n
+        },
+        seconds: n / 10
+      )
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+    Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
+
+    # As if the list was first fetched yesterday, and a refresh since found these.
+    Repo.update_all(Item, set: [inserted_at: DateTime.add(DateTime.utc_now(), -1, :day)])
+
+    Repo.update_all(from(i in Item, where: i.title in ["One One One", "Live Blackjazz"]),
+      set: [inserted_at: DateTime.utc_now()]
+    )
+
+    one = Repo.get_by!(Item, title: "One One One")
+    live = Repo.get_by!(Item, title: "Live Blackjazz")
+
+    %{
+      one: "#new-#{one.item_type}-#{one.discogs_id}",
+      live: "#new-#{live.item_type}-#{live.discogs_id}"
+    }
+  end
+
+  defp count(view) do
+    view |> find_live_child("discover-count-live") |> render()
+  end
+
+  describe "as an Editor" do
+    setup :log_in_editor
+
+    test "lists what newly appeared, with the count on the menu", %{conn: conn, one: one} do
+      {:ok, view, _html} = live(conn, ~p"/discover")
+
+      assert has_element?(view, "#nav-discover[aria-current=page]")
+      assert has_element?(view, "#tab-new", "2")
+      assert has_element?(view, one, "One One One")
+      refute has_element?(view, "#new-master-227594")
+      assert count(view) =~ "2"
+    end
+
+    test "Want and Seen take an album out of New", %{
+      conn: conn,
+      one: one,
+      live: live
+    } do
+      {:ok, view, _html} = live(conn, ~p"/discover")
+
+      view |> element("#{one} button", "Want") |> render_click()
+      assert render(view) =~ "Wanted: searching for One One One."
+      refute has_element?(view, one)
+      assert Repo.get_by(Wanted, title: "One One One")
+
+      view |> element("#{live} button", "Seen") |> render_click()
+      refute has_element?(view, live)
+      assert has_element?(view, "#new-empty")
+      refute has_element?(view, "#see-all")
+    end
+
+    test "Mark all seen clears New", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/discover")
+      view |> element("#see-all") |> render_click()
+      assert has_element?(view, "#new-empty")
+    end
+
+    test "Not interested hides it", %{conn: conn, live: live} do
+      {:ok, view, _html} = live(conn, ~p"/discover")
+      view |> element("#{live} button", "Not interested") |> render_click()
+      refute has_element?(view, live)
+    end
+  end
+
+  describe "as a Viewer" do
+    setup :log_in_viewer
+
+    test "sees New without the buttons", %{conn: conn, one: one} do
+      {:ok, view, _html} = live(conn, ~p"/discover")
+      assert has_element?(view, one)
+      refute has_element?(view, "#{one} button")
+      refute has_element?(view, "#see-all")
+    end
+  end
+end
