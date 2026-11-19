@@ -1,0 +1,131 @@
+defmodule Cantella.DiscoverTest do
+  # The token is app-wide config, so these run apart from async tests.
+  use Cantella.DataCase, async: false
+
+  import Cantella.AccountsFixtures
+  import Cantella.AudioFixtures
+  import Cantella.DiscogsFixtures
+
+  alias Cantella.{Discover, Library}
+  alias Cantella.Acquisition.Wanting
+  alias Cantella.Catalogue.Artist
+  alias Cantella.Discogs.{Checklist, Item}
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    connect_discogs()
+    admin = scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    for n <- [1, 2] do
+      audio_file!(Path.join([dir, "blackjazz", "#{n}.flac"]),
+        tags: %{
+          artist: "Shining",
+          album_artist: "Shining",
+          album: "Blackjazz",
+          discogs: "2131338",
+          title: "T#{n}",
+          track: n
+        },
+        seconds: n / 10
+      )
+    end
+
+    stub_discogs(&answer/1)
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+    Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
+
+    %{editor: scope_fixture(:editor), shining: Repo.get_by!(Artist, name: "Shining")}
+  end
+
+  # As if the list was first fetched yesterday, and a refresh since found these.
+  defp appeared!(titles) do
+    yesterday = DateTime.add(DateTime.utc_now(), -1, :day)
+    Repo.update_all(Item, set: [inserted_at: yesterday])
+
+    Repo.update_all(from(i in Item, where: i.title in ^titles),
+      set: [inserted_at: DateTime.utc_now()]
+    )
+  end
+
+  defp new_titles(scope) do
+    {:ok, found} = Discover.new(scope)
+
+    for %{artist: artist, entries: entries} <- found,
+        do: {artist.name, Enum.map(entries, & &1.item.title)}
+  end
+
+  test "what the first fetch found isn't new, nor is it after another refresh", %{
+    editor: editor,
+    shining: shining
+  } do
+    assert new_titles(editor) == []
+
+    Checklist.refresh(shining.id)
+    assert new_titles(editor) == []
+    assert Discover.new_count(editor) == 0
+  end
+
+  test "an album a refresh found is new, until it's held", %{editor: editor} do
+    appeared!(["One One One", "Blackjazz"])
+
+    # Blackjazz is held, so it isn't news.
+    assert new_titles(editor) == [{"Shining", ["One One One"]}]
+    assert Discover.new_count(editor) == 1
+  end
+
+  test "Seen takes it out of New for that User only", %{editor: editor} do
+    appeared!(["One One One", "Animal"])
+    {:ok, [%{entries: entries}]} = Discover.new(editor)
+    one = Enum.find(entries, &(&1.item.title == "One One One"))
+
+    :ok = Discover.see(editor, one.keys)
+    assert [{"Shining", titles}] = new_titles(editor)
+    refute "One One One" in titles
+
+    other = scope_fixture(:editor)
+    assert [{"Shining", others}] = new_titles(other)
+    assert "One One One" in others
+
+    assert {:error, :unauthorized} = Discover.see(scope_fixture(:viewer), one.keys)
+  end
+
+  test "Mark all seen clears New", %{editor: editor} do
+    appeared!(["One One One", "Animal"])
+    :ok = Discover.see_all(editor)
+    assert new_titles(editor) == []
+  end
+
+  test "Wanting it or marking it Not interested takes it out of New", %{
+    editor: editor,
+    shining: shining
+  } do
+    appeared!(["One One One", "Live Blackjazz"])
+    {:ok, [%{entries: entries}]} = Discover.new(editor)
+    [one, live] = Enum.sort_by(entries, & &1.item.title, :desc)
+
+    {:ok, _} =
+      Wanting.want(editor, %{
+        artist_id: shining.id,
+        source: "discogs",
+        item_type: one.item.item_type,
+        item_id: one.item.discogs_id,
+        title: one.item.title,
+        year: one.item.year
+      })
+
+    :ok = Checklist.not_interested(editor, {live.item.item_type, live.item.discogs_id}, true)
+
+    assert new_titles(editor) == []
+  end
+end
