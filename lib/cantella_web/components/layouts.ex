@@ -222,7 +222,15 @@ defmodule CantellaWeb.Layouts do
           >
             Downloads
           </.nav_item>
-          <.nav_item icon="hero-tag">Metadata</.nav_item>
+          <.nav_item
+            :if={can?(@current_scope, :view_library)}
+            id="nav-metadata"
+            icon="hero-tag"
+            navigate={~p"/metadata"}
+            active={@view == CantellaWeb.MetadataLive}
+          >
+            Metadata
+          </.nav_item>
           <.nav_item
             :if={can?(@current_scope, :view_library)}
             id="nav-organisation"

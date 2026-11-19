@@ -166,6 +166,25 @@ defmodule Cantella.Catalogue.Uncatalogued do
 
   def hint(_release), do: nil
 
+  @doc """
+  Every Release with a hint, for the Metadata page's count: `%{count,
+  examples}`, by title. Works through each unmarked Release, so it's slow
+  on a big library; load it asynchronously.
+  """
+  def hinted(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      releases =
+        Repo.all(
+          from r in Release,
+            where: is_nil(r.uncatalogued_kind) and not r.uncatalogued_hint_dismissed,
+            order_by: r.title
+        )
+        |> Enum.filter(&hint/1)
+
+      {:ok, %{count: length(releases), examples: Enum.take(releases, 3)}}
+    end
+  end
+
   # Every connected source has finished looking and has nothing: no
   # candidates, every candidate rejected, or the search dismissed.
   defp found_nowhere?(release) do
