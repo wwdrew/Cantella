@@ -2,8 +2,9 @@ defmodule Cantella.Discover.Related do
   @moduledoc """
   Related artists (#156): each library artist's band members, the groups
   they're in, their aliases, subgroups and collaborators, from Discogs and
-  MusicBrainz. Fetched with each artist's Discography refresh, and kept
-  in the database so Discover reads them at once.
+  MusicBrainz, and similar artists from ListenBrainz. Fetched with each
+  artist's Discography refresh, and kept in the database so Discover
+  reads them at once.
   """
 
   import Ecto.Query
@@ -65,6 +66,7 @@ defmodule Cantella.Discover.Related do
               do: %{relation: kind, name: name, discogs_id: nil, mbid: other["id"]}
 
         store(artist_id, "musicbrainz", rows)
+        similar_listenbrainz(artist_id, mbid)
         fetched!(MusicBrainz.Discography, artist_id)
 
       {:error, :not_found} ->
@@ -73,6 +75,20 @@ defmodule Cantella.Discover.Related do
 
       error ->
         error
+    end
+  end
+
+  # Similar artists are extra: when ListenBrainz isn't answering, the
+  # ones from last time stay, and the refresh goes on.
+  defp similar_listenbrainz(artist_id, mbid) do
+    if Cantella.ListenBrainz.enabled?() do
+      with {:ok, similar} <- Cantella.ListenBrainz.similar(mbid) do
+        rows =
+          for s <- similar,
+              do: %{relation: "similar", name: s.name, discogs_id: nil, mbid: s.mbid}
+
+        store(artist_id, "listenbrainz", rows)
+      end
     end
   end
 

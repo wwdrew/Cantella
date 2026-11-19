@@ -69,12 +69,47 @@ defmodule Cantella.DiscoverRelatedTest do
 
   test "a refresh finds each source's related artists, each listed once", %{editor: editor} do
     assert related(editor) == [
-             {"Ihsahn", 1, [{"collaborator", "Shining", ["musicbrainz"]}]},
+             {"Ihsahn", 1,
+              [
+                {"collaborator", "Shining", ["musicbrainz"]},
+                {"similar", "Shining", ["listenbrainz"]}
+              ]},
+             {"Jaga Jazzist", 1, [{"similar", "Shining", ["listenbrainz"]}]},
              {"Jørgen Munkeby", 1, [{"member", "Shining", ["discogs", "musicbrainz"]}]},
              {"Torstein Lofthus", 1, [{"member", "Shining", ["discogs"]}]}
            ]
 
-    assert related(editor, :similar) == []
+    assert Enum.map(related(editor, :similar), &elem(&1, 0)) == ["Ihsahn", "Jaga Jazzist"]
+
+    assert Enum.map(related(editor, :relationships), &elem(&1, 0)) ==
+             ["Ihsahn", "Jørgen Munkeby", "Torstein Lofthus"]
+  end
+
+  describe "ListenBrainz" do
+    test "turned off, its similar artists aren't shown", %{editor: editor} do
+      assert {:error, :unauthorized} = Cantella.ListenBrainz.set_enabled(editor, false)
+
+      :ok = Cantella.ListenBrainz.set_enabled(scope_fixture(:admin), false)
+      assert related(editor, :similar) == []
+      refute Cantella.ListenBrainz.status().enabled
+    end
+
+    test "turned off, it isn't asked", %{shining: shining} do
+      :ok = Cantella.ListenBrainz.set_enabled(scope_fixture(:admin), false)
+      stub_listenbrainz(fn _conn -> flunk("ListenBrainz was asked") end)
+      :ok = Related.fetch(shining.id, "musicbrainz")
+    end
+
+    test "not answering, the similar artists from last time stay", %{
+      editor: editor,
+      shining: shining
+    } do
+      stub_listenbrainz(&Plug.Conn.send_resp(&1, 503, ""))
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      assert Enum.map(related(editor, :similar), &elem(&1, 0)) == ["Ihsahn", "Jaga Jazzist"]
+      assert Cantella.ListenBrainz.status().failing_since
+    end
   end
 
   test "those more of your artists point to come first", %{editor: editor} do
@@ -114,6 +149,6 @@ defmodule Cantella.DiscoverRelatedTest do
     :ok = Related.queue_due("musicbrainz")
     drain()
 
-    assert length(related(editor)) == 3
+    assert length(related(editor)) == 4
   end
 end

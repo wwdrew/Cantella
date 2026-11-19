@@ -22,8 +22,42 @@ defmodule Cantella.MusicBrainzFixtures do
     on_exit(fn -> Application.delete_env(:cantella, :musicbrainz_contact) end)
   end
 
-  @doc "Answers MusicBrainz requests with `fun`, or the default answers below."
-  def stub_musicbrainz(fun \\ &answer/1), do: Req.Test.stub(Cantella.MusicBrainz.Client, fun)
+  @doc """
+  Answers MusicBrainz requests with `fun`, or the default answers below.
+  ListenBrainz, asked during MusicBrainz refreshes, gets its default answers.
+  """
+  def stub_musicbrainz(fun \\ &answer/1) do
+    Req.Test.stub(Cantella.ListenBrainz.Client, &listenbrainz/1)
+    Req.Test.stub(Cantella.MusicBrainz.Client, fun)
+  end
+
+  @doc "Answers ListenBrainz's similar artists with `fun`."
+  def stub_listenbrainz(fun), do: Req.Test.stub(Cantella.ListenBrainz.Client, fun)
+
+  @doc false
+  def listenbrainz(conn) do
+    conn = Plug.Conn.fetch_query_params(conn)
+
+    case conn.query_params["artist_mbids"] do
+      @shining ->
+        Req.Test.json(conn, [
+          %{"artist_mbid" => @shining, "name" => "Shining", "score" => 9000},
+          %{
+            "artist_mbid" => "6c1d2ea7-0000-4000-8000-000000000456",
+            "name" => "Ihsahn",
+            "score" => 800
+          },
+          %{
+            "artist_mbid" => "6c1d2ea7-0000-4000-8000-000000000789",
+            "name" => "Jaga Jazzist",
+            "score" => 500
+          }
+        ])
+
+      _ ->
+        conn |> Plug.Conn.put_status(400) |> Req.Test.json(%{"error" => "unknown"})
+    end
+  end
 
   defp credit, do: [%{"name" => "Shining", "artist" => %{"id" => @shining, "name" => "Shining"}}]
 
