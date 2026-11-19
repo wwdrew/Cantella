@@ -18,7 +18,13 @@ defmodule Cantella.DiscogsFixtures do
   @artists %{
     "272635" => %{
       "name" => "Shining (2)",
-      "profile" => "[a=Jørgen Munkeby]'s Norwegian jazz/metal band from Oslo. [a123]"
+      "profile" => "[a=Jørgen Munkeby]'s Norwegian jazz/metal band from Oslo. [a123]",
+      "members" => [
+        %{"id" => 123, "name" => "Jørgen Munkeby", "active" => true},
+        %{"id" => 124, "name" => "Torstein Lofthus", "active" => true}
+      ],
+      "groups" => [],
+      "aliases" => []
     },
     "517" => %{
       "name" => "Shining",

@@ -128,6 +128,30 @@ defmodule CantellaWeb.DiscoverLiveTest do
     end
   end
 
+  describe "Related, as an Editor" do
+    setup :log_in_editor
+
+    test "lists related artists with why, to Want or dismiss", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=related")
+      assert has_element?(view, "#related li", "Jørgen Munkeby")
+      assert has_element?(view, "#related .related-reasons", "Member of Shining (Discogs)")
+
+      assert has_element?(
+               view,
+               ~s|#related a[href="/wanted/add?name=J%C3%B8rgen+Munkeby"]|,
+               "Want"
+             )
+
+      view
+      |> element("#related li:first-child button", "Not interested")
+      |> render_click()
+
+      assert render(view) =~ "be suggested again"
+      refute has_element?(view, "#related li", "Jørgen Munkeby")
+      assert has_element?(view, "#related li", "Torstein Lofthus")
+    end
+  end
+
   describe "as a Viewer" do
     setup :log_in_viewer
 

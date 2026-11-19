@@ -134,6 +134,9 @@ defmodule Cantella.MusicBrainz do
 
   def perform(%{"task" => "discography", "artist_id" => id}), do: Discographies.refresh(id)
 
+  def perform(%{"task" => "related", "artist_id" => id}),
+    do: Cantella.Discover.Related.fetch(id, "musicbrainz")
+
   def perform(%{"task" => "cross_link", "artist_id" => id, "from" => from}),
     do: Discographies.cross_link(id, from)
 
@@ -143,6 +146,7 @@ defmodule Cantella.MusicBrainz do
   def perform(%{"task" => "refresh_due"}) do
     if configured?() and migrated?() do
       Discographies.queue_due()
+      Cantella.Discover.Related.queue_due("musicbrainz")
       Cantella.Discogs.Completionist.queue_needed()
     end
 

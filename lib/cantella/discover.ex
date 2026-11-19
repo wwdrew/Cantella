@@ -2,13 +2,16 @@ defmodule Cantella.Discover do
   @moduledoc """
   Discover (#156): music you don't have, from your own library.
 
-  Gaps is every artist you hold missing something from their
-  Discography, closest to complete first.
-
   New is an inbox of albums that newly appeared in the Discography lists
   of artists you hold: anything a refresh found that the lists didn't
   have before. Each stays until the User Wants it, marks it Not
   interested, or marks it Seen; each User's Seen are their own.
+
+  Gaps is every artist you hold missing something from their
+  Discography, closest to complete first.
+
+  Related is artists not in the library that the sources relate to
+  yours, those more of yours point to first.
   """
 
   import Ecto.Query
@@ -18,7 +21,7 @@ defmodule Cantella.Discover do
   alias Cantella.Acquisition.Wanting
   alias Cantella.Catalogue.{Artist, Release}
   alias Cantella.Discogs.Checklist
-  alias Cantella.Discover.Seen
+  alias Cantella.Discover.{DismissedArtist, RelatedArtist, Seen}
 
   @topic "discover"
 
@@ -117,6 +120,109 @@ defmodule Cantella.Discover do
         e <- entries,
         e.owned == [] and e.uncatalogued == [] and not e.not_interested,
         do: Map.put(e, :wanted, Wanting.entry_wanted(wanted, e) != nil)
+  end
+
+  ## Related
+
+  @doc """
+  Artists not in the library that sources relate to yours, each once:
+  `[%{key, name, discogs_id, mbid, reasons, count}]`, where `reasons` is
+  `[%{relation, artist, sources}]` and `count` how many of your artists
+  point to it, highest first. `show` narrows to `:relationships` or
+  `:similar`. Leaves out artists this User isn't interested in.
+  """
+  def related(%Scope{} = scope, show \\ :all) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {names, ids} = in_library()
+      dismissed = dismissed(scope)
+
+      rows =
+        Repo.all(
+          from r in RelatedArtist,
+            join: a in assoc(r, :artist),
+            where: ^shown(show),
+            preload: [artist: a]
+        )
+
+      found =
+        rows
+        |> Enum.reject(&(MapSet.member?(ids, &1.discogs_id) or MapSet.member?(ids, &1.mbid)))
+        |> Enum.group_by(&Discogs.name_key(&1.name))
+        |> Enum.reject(fn {key, _} ->
+          MapSet.member?(names, key) or MapSet.member?(dismissed, key)
+        end)
+        |> Enum.map(fn {key, rows} ->
+          %{
+            key: key,
+            name:
+              rows
+              |> Enum.map(&strip(&1.name))
+              |> Enum.frequencies()
+              |> Enum.max_by(&elem(&1, 1))
+              |> elem(0),
+            discogs_id: Enum.find_value(rows, & &1.discogs_id),
+            mbid: Enum.find_value(rows, & &1.mbid),
+            reasons: reasons(rows),
+            count: rows |> Enum.uniq_by(& &1.artist_id) |> length()
+          }
+        end)
+
+      {:ok, Enum.sort_by(found, &{-&1.count, &1.key})}
+    end
+  end
+
+  defp shown(:relationships), do: dynamic([r], r.relation != "similar")
+  defp shown(:similar), do: dynamic([r], r.relation == "similar")
+  defp shown(_all), do: dynamic(true)
+
+  defp reasons(rows) do
+    rows
+    |> Enum.group_by(&{&1.relation, &1.artist.id})
+    |> Enum.map(fn {{relation, _id}, rows} ->
+      %{
+        relation: relation,
+        artist: hd(rows).artist,
+        sources: rows |> Enum.map(& &1.source) |> Enum.uniq() |> Enum.sort()
+      }
+    end)
+    |> Enum.sort_by(&{&1.relation == "similar", &1.artist.name})
+  end
+
+  # Discogs tells apart artists of the same name with "(2)": not part of it.
+  defp strip(name), do: String.replace(name, ~r/\s*\(\d+\)$/, "")
+
+  # The library's artists, by name and by their Discogs and MusicBrainz ids.
+  defp in_library do
+    names = Repo.all(from a in Artist, select: a.name) |> MapSet.new(&Discogs.name_key/1)
+
+    ids =
+      Repo.all(
+        from l in Cantella.ExternalLink,
+          where: l.subject_type == "artist" and l.status == :linked,
+          where: l.source in ["discogs", "musicbrainz"],
+          select: l.external_id
+      )
+      |> MapSet.new()
+
+    {names, ids}
+  end
+
+  defp dismissed(%Scope{user: user}) do
+    Repo.all(from d in DismissedArtist, where: d.user_id == ^user.id, select: d.name_key)
+    |> MapSet.new()
+  end
+
+  @doc "Marks an artist Not interested: it leaves Related, from every source."
+  def dismiss_artist(%Scope{} = scope, name) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.insert!(
+        %DismissedArtist{user_id: scope.user.id, name_key: Discogs.name_key(name), name: name},
+        on_conflict: :nothing,
+        conflict_target: [:user_id, :name_key]
+      )
+
+      broadcast()
+    end
   end
 
   defp held, do: from(r in Release, where: not is_nil(r.artist_id), select: r.artist_id)

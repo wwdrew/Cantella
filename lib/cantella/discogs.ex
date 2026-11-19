@@ -200,9 +200,13 @@ defmodule Cantella.Discogs do
   def perform(%{"task" => "discography", "artist_id" => id}), do: Checklist.refresh(id)
   def perform(%{"task" => "collection", "user_id" => id}), do: Collection.refresh(id)
 
+  def perform(%{"task" => "related", "artist_id" => id}),
+    do: Cantella.Discover.Related.fetch(id, "discogs")
+
   def perform(%{"task" => "refresh_due"}) do
     if configured?() and migrated?() do
       Checklist.queue_due()
+      Cantella.Discover.Related.queue_due("discogs")
       Cantella.Discogs.Completionist.queue_needed()
       Collection.queue_due()
     end
