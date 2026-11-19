@@ -60,6 +60,14 @@ defmodule CantellaWeb.MusicBrainzLiveTest do
       {:ok, overview, _html} = live(conn, ~p"/")
       assert has_element?(overview, "#attention-musicbrainz-editions", "Animal, Grindstone")
 
+      {:ok, metadata, _html} = live(conn, ~p"/metadata")
+
+      assert has_element?(
+               metadata,
+               "#review-from-sources #attention-musicbrainz-editions",
+               "Animal, Grindstone"
+             )
+
       {:ok, page, _html} =
         overview
         |> element("#attention-musicbrainz-editions a")

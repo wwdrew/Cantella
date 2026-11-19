@@ -7,6 +7,7 @@ defmodule CantellaWeb.OverviewLive do
 
   alias Cantella.{Activity, Authorization, Catalogue, Library}
   import CantellaWeb.CatalogueComponents
+  import CantellaWeb.AttentionComponents
 
   alias CantellaWeb.Format
 
@@ -198,36 +199,9 @@ defmodule CantellaWeb.OverviewLive do
               navigate={~p"/library/files?filter=misplaced"}
               files={@overview.examples.misplaced}
             />
-            <.attention
-              :if={@tagging.conflicts.count > 0}
-              id="attention-tag-conflicts"
-              icon="hero-exclamation-circle"
-              count={@tagging.conflicts.count}
-              title="Tag conflicts"
-              detail="Changed outside Cantella while a tag change was waiting. Choose which to keep."
-              navigate={false}
-              files={@tagging.conflicts.examples}
-            />
-            <.attention
-              :if={@tagging.ready.count > 0}
-              id="attention-ready-to-write"
-              icon="hero-pencil-square"
-              count={@tagging.ready.count}
-              title="Ready to write"
-              detail="These files can take their waiting tag changes now. Write or discard them."
-              navigate={false}
-              files={@tagging.ready.examples}
-            />
-            <.attention
-              :if={@tagging.unwritten.count > 0}
-              id="attention-unwritten"
-              icon="hero-pencil-square"
-              count={@tagging.unwritten.count}
-              title="Unsaved tag changes"
-              detail="Edits Cantella couldn't write to these files yet. The catalogue shows them; the files don't."
-              navigate={false}
-              files={@tagging.unwritten.examples}
-            />
+            <.tag_conflicts tagging={@tagging} />
+            <.ready_to_write tagging={@tagging} />
+            <.unwritten tagging={@tagging} />
             <.attention
               :if={@renames.count > 0}
               id="attention-interrupted-renames"
@@ -241,42 +215,10 @@ defmodule CantellaWeb.OverviewLive do
                   else: ~p"/renames"
               }
             />
-            <.attention
-              :if={@discogs.candidates.count > 0}
-              id="attention-discogs-candidates"
-              icon="hero-user-group"
-              count={@discogs.candidates.count}
-              title="Artists to link to Discogs"
-              detail={"Candidates wait for you to choose: #{names(@discogs.candidates)}."}
-              navigate={~p"/artists/discogs"}
-            />
-            <.attention
-              :if={@discogs.editions.count > 0}
-              id="attention-discogs-editions"
-              icon="hero-queue-list"
-              count={@discogs.editions.count}
-              title="Editions to find on Discogs"
-              detail={"Cantella wasn't sure which Discogs release these are: #{Enum.map_join(@discogs.editions.examples, ", ", & &1.title)}."}
-              navigate={~p"/releases/discogs"}
-            />
-            <.attention
-              :if={@musicbrainz.editions.count > 0}
-              id="attention-musicbrainz-editions"
-              icon="hero-queue-list"
-              count={@musicbrainz.editions.count}
-              title="Editions to find on MusicBrainz"
-              detail={"Cantella wasn't sure which MusicBrainz release these are: #{Enum.map_join(@musicbrainz.editions.examples, ", ", & &1.title)}."}
-              navigate={~p"/releases/musicbrainz"}
-            />
-            <.attention
-              :if={@suggestions.values != [] or @suggestions.grouping != []}
-              id="attention-suggested-values"
-              icon="hero-light-bulb"
-              count={length(@suggestions.values) + length(@suggestions.grouping)}
-              title="Suggested values"
-              detail={suggestions_detail(@suggestions)}
-              navigate={~p"/releases/suggestions"}
-            />
+            <.discogs_candidates discogs={@discogs} />
+            <.discogs_editions discogs={@discogs} />
+            <.musicbrainz_editions musicbrainz={@musicbrainz} />
+            <.suggested_values suggestions={@suggestions} />
             <.attention
               :if={@artwork.count > 0}
               id="attention-artwork"
@@ -367,60 +309,12 @@ defmodule CantellaWeb.OverviewLive do
               detail="Their originals' tags, cover or audio changed since they were made."
               navigate={~p"/conversions/copies"}
             />
-            <.attention
-              :if={@discogs.conflicts.count > 0}
-              id="attention-discogs-conflicts"
-              icon="hero-link"
-              count={@discogs.conflicts.count}
-              title="Discogs link conflicts"
-              detail="Tags name a different Discogs entry from the one linked."
-              navigate={subject_path(hd(@discogs.conflicts.examples))}
-            />
-            <.attention
-              :if={@musicbrainz.conflicts.count > 0}
-              id="attention-musicbrainz-conflicts"
-              icon="hero-link"
-              count={@musicbrainz.conflicts.count}
-              title="MusicBrainz link conflicts"
-              detail="Tags name a different MusicBrainz release from the one linked."
-              navigate={subject_path(hd(@musicbrainz.conflicts.examples))}
-            />
-            <.attention
-              :if={@grouping != []}
-              id="attention-grouping"
-              icon="hero-square-2-stack"
-              count={length(@grouping)}
-              title="Editions to sort out"
-              detail={"Tags and choices disagree about which albums these are: #{grouping_titles(@grouping)}."}
-              navigate={~p"/releases/#{elem(hd(@grouping).releases, 0).id}"}
-            />
-            <.attention
-              :if={@discogs.failing}
-              id="attention-discogs-failing"
-              icon="hero-signal-slash"
-              count={1}
-              title="Discogs connection failing"
-              detail="Discogs refused the token or hasn't answered for over an hour."
-              navigate={~p"/settings/integrations"}
-            />
-            <.attention
-              :if={@musicbrainz.failing}
-              id="attention-musicbrainz-failing"
-              icon="hero-signal-slash"
-              count={1}
-              title="MusicBrainz connection failing"
-              detail="MusicBrainz hasn't answered for over an hour."
-              navigate={~p"/settings/integrations"}
-            />
-            <.attention
-              :if={@acoustid.failing}
-              id="attention-acoustid-failing"
-              icon="hero-signal-slash"
-              count={1}
-              title="AcoustID connection failing"
-              detail="AcoustID refused the key or hasn't answered for over an hour."
-              navigate={~p"/settings/integrations"}
-            />
+            <.discogs_conflicts discogs={@discogs} />
+            <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
+            <.grouping grouping={@grouping} />
+            <.discogs_failing discogs={@discogs} />
+            <.musicbrainz_failing musicbrainz={@musicbrainz} />
+            <.acoustid_failing acoustid={@acoustid} />
             <.attention
               :if={@overview.no_snapshot > 0}
               id="attention-no-snapshot"
@@ -606,53 +500,6 @@ defmodule CantellaWeb.OverviewLive do
     """
   end
 
-  attr :id, :string, required: true
-  attr :icon, :string, required: true
-  attr :count, :integer, required: true
-  attr :title, :string, required: true
-  attr :detail, :string, required: true
-  attr :navigate, :any, required: true, doc: "where to see them all, or false"
-  attr :files, :list, default: [], doc: "a few of the Audio Files, linked directly"
-
-  defp attention(assigns) do
-    ~H"""
-    <li id={@id} class="py-2.5">
-      <.link :if={@navigate} navigate={@navigate} class="group flex items-center gap-3">
-        <.attention_row {assigns} />
-      </.link>
-      <div :if={!@navigate} class="flex items-center gap-3">
-        <.attention_row {assigns} />
-      </div>
-      <ul :if={@files != []} class="mt-1.5 ml-8 space-y-0.5 text-xs">
-        <li :for={file <- @files}>
-          <.link
-            navigate={~p"/library/files/#{file.id}"}
-            id={"#{@id}-file-#{file.id}"}
-            class="block truncate text-base-content/70 hover:text-base-content hover:underline"
-            title={"#{file.storage_root.name}: #{file.relative_path}"}
-          >
-            {file.relative_path}
-          </.link>
-        </li>
-        <li :if={@count > length(@files)} class="text-base-content/50">
-          and {@count - length(@files)} more
-        </li>
-      </ul>
-    </li>
-    """
-  end
-
-  defp attention_row(assigns) do
-    ~H"""
-    <.icon name={@icon} class="size-5 shrink-0 text-warning" />
-    <div class="min-w-0">
-      <p class="font-medium group-hover:underline">{@title}</p>
-      <p class="text-xs text-base-content/60">{@detail}</p>
-    </div>
-    <span class="ml-auto text-lg font-semibold tabular-nums">{@count}</span>
-    """
-  end
-
   attr :scan, :any, required: true
 
   defp scan_icon(%{scan: %{status: status}} = assigns) when status in [:queued, :running] do
@@ -709,33 +556,6 @@ defmodule CantellaWeb.OverviewLive do
       length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
       length(assigns.upgrades) + length(assigns.recycle_waiting)
   end
-
-  defp suggestions_detail(%{values: values, grouping: grouping}) do
-    [
-      values != [] &&
-        "Details to add or check for #{Enum.map_join(Enum.take(values, 3), ", ", & &1.release.title)}",
-      grouping != [] && ngettext("1 pair to group", "%{count} pairs to group", length(grouping))
-    ]
-    |> Enum.filter(& &1)
-    |> Enum.join("; ")
-    |> Kernel.<>(".")
-  end
-
-  defp grouping_titles(disagreements) do
-    disagreements
-    |> Enum.flat_map(fn %{releases: {a, b}} -> [a.title, b.title] end)
-    |> Enum.uniq()
-    |> Enum.take(4)
-    |> Enum.join(", ")
-  end
-
-  defp names(%{count: count, examples: examples}) do
-    names = Enum.map_join(examples, ", ", & &1.name)
-    if count > length(examples), do: "#{names} and #{count - length(examples)} more", else: names
-  end
-
-  defp subject_path(%{subject_type: "artist", subject_id: id}), do: ~p"/artists/#{id}"
-  defp subject_path(%{subject_type: "release", subject_id: id}), do: ~p"/releases/#{id}"
 
   defp percent(_part, 0), do: "0%"
   defp percent(part, whole), do: "#{round(part / whole * 100)}%"

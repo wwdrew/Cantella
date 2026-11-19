@@ -1,0 +1,308 @@
+defmodule CantellaWeb.AttentionComponents do
+  @moduledoc """
+  Rows of Needs attention: a count, what it is, and where to deal with it.
+  Shared by the Overview and the Metadata page (#150).
+  """
+  use CantellaWeb, :html
+
+  attr :id, :string, required: true
+  attr :icon, :string, required: true
+  attr :count, :integer, required: true
+  attr :title, :string, required: true
+  attr :detail, :string, required: true
+  attr :navigate, :any, required: true, doc: "where to see them all, or false"
+  attr :files, :list, default: [], doc: "a few of the Audio Files, linked directly"
+
+  def attention(assigns) do
+    ~H"""
+    <li id={@id} class="py-2.5">
+      <.link :if={@navigate} navigate={@navigate} class="group flex items-center gap-3">
+        <.attention_row {assigns} />
+      </.link>
+      <div :if={!@navigate} class="flex items-center gap-3">
+        <.attention_row {assigns} />
+      </div>
+      <ul :if={@files != []} class="mt-1.5 ml-8 space-y-0.5 text-xs">
+        <li :for={file <- @files}>
+          <.link
+            navigate={~p"/library/files/#{file.id}"}
+            id={"#{@id}-file-#{file.id}"}
+            class="block truncate text-base-content/70 hover:text-base-content hover:underline"
+            title={"#{file.storage_root.name}: #{file.relative_path}"}
+          >
+            {file.relative_path}
+          </.link>
+        </li>
+        <li :if={@count > length(@files)} class="text-base-content/50">
+          and {@count - length(@files)} more
+        </li>
+      </ul>
+    </li>
+    """
+  end
+
+  defp attention_row(assigns) do
+    ~H"""
+    <.icon name={@icon} class="size-5 shrink-0 text-warning" />
+    <div class="min-w-0">
+      <p class="font-medium group-hover:underline">{@title}</p>
+      <p class="text-xs text-base-content/60">{@detail}</p>
+    </div>
+    <span class="ml-auto text-lg font-semibold tabular-nums">{@count}</span>
+    """
+  end
+
+  attr :tagging, :any, required: true
+
+  def tag_conflicts(assigns) do
+    ~H"""
+    <.attention
+      :if={@tagging.conflicts.count > 0}
+      id="attention-tag-conflicts"
+      icon="hero-exclamation-circle"
+      count={@tagging.conflicts.count}
+      title="Tag conflicts"
+      detail="Changed outside Cantella while a tag change was waiting. Choose which to keep."
+      navigate={false}
+      files={@tagging.conflicts.examples}
+    />
+    """
+  end
+
+  attr :tagging, :any, required: true
+
+  def ready_to_write(assigns) do
+    ~H"""
+    <.attention
+      :if={@tagging.ready.count > 0}
+      id="attention-ready-to-write"
+      icon="hero-pencil-square"
+      count={@tagging.ready.count}
+      title="Ready to write"
+      detail="These files can take their waiting tag changes now. Write or discard them."
+      navigate={false}
+      files={@tagging.ready.examples}
+    />
+    """
+  end
+
+  attr :tagging, :any, required: true
+
+  def unwritten(assigns) do
+    ~H"""
+    <.attention
+      :if={@tagging.unwritten.count > 0}
+      id="attention-unwritten"
+      icon="hero-pencil-square"
+      count={@tagging.unwritten.count}
+      title="Unsaved tag changes"
+      detail="Edits Cantella couldn't write to these files yet. The catalogue shows them; the files don't."
+      navigate={false}
+      files={@tagging.unwritten.examples}
+    />
+    """
+  end
+
+  attr :discogs, :any, required: true
+
+  def discogs_candidates(assigns) do
+    ~H"""
+    <.attention
+      :if={@discogs.candidates.count > 0}
+      id="attention-discogs-candidates"
+      icon="hero-user-group"
+      count={@discogs.candidates.count}
+      title="Artists to link to Discogs"
+      detail={"Candidates wait for you to choose: #{names(@discogs.candidates)}."}
+      navigate={~p"/artists/discogs"}
+    />
+    """
+  end
+
+  attr :discogs, :any, required: true
+
+  def discogs_editions(assigns) do
+    ~H"""
+    <.attention
+      :if={@discogs.editions.count > 0}
+      id="attention-discogs-editions"
+      icon="hero-queue-list"
+      count={@discogs.editions.count}
+      title="Editions to find on Discogs"
+      detail={"Cantella wasn't sure which Discogs release these are: #{Enum.map_join(@discogs.editions.examples, ", ", & &1.title)}."}
+      navigate={~p"/releases/discogs"}
+    />
+    """
+  end
+
+  attr :musicbrainz, :any, required: true
+
+  def musicbrainz_editions(assigns) do
+    ~H"""
+    <.attention
+      :if={@musicbrainz.editions.count > 0}
+      id="attention-musicbrainz-editions"
+      icon="hero-queue-list"
+      count={@musicbrainz.editions.count}
+      title="Editions to find on MusicBrainz"
+      detail={"Cantella wasn't sure which MusicBrainz release these are: #{Enum.map_join(@musicbrainz.editions.examples, ", ", & &1.title)}."}
+      navigate={~p"/releases/musicbrainz"}
+    />
+    """
+  end
+
+  attr :suggestions, :any, required: true
+
+  def suggested_values(assigns) do
+    ~H"""
+    <.attention
+      :if={@suggestions.values != [] or @suggestions.grouping != []}
+      id="attention-suggested-values"
+      icon="hero-light-bulb"
+      count={length(@suggestions.values) + length(@suggestions.grouping)}
+      title="Suggested values"
+      detail={suggestions_detail(@suggestions)}
+      navigate={~p"/releases/suggestions"}
+    />
+    """
+  end
+
+  attr :discogs, :any, required: true
+
+  def discogs_conflicts(assigns) do
+    ~H"""
+    <.attention
+      :if={@discogs.conflicts.count > 0}
+      id="attention-discogs-conflicts"
+      icon="hero-link"
+      count={@discogs.conflicts.count}
+      title="Discogs link conflicts"
+      detail="Tags name a different Discogs entry from the one linked."
+      navigate={subject_path(hd(@discogs.conflicts.examples))}
+    />
+    """
+  end
+
+  attr :musicbrainz, :any, required: true
+
+  def musicbrainz_conflicts(assigns) do
+    ~H"""
+    <.attention
+      :if={@musicbrainz.conflicts.count > 0}
+      id="attention-musicbrainz-conflicts"
+      icon="hero-link"
+      count={@musicbrainz.conflicts.count}
+      title="MusicBrainz link conflicts"
+      detail="Tags name a different MusicBrainz release from the one linked."
+      navigate={subject_path(hd(@musicbrainz.conflicts.examples))}
+    />
+    """
+  end
+
+  attr :grouping, :any, required: true
+
+  def grouping(assigns) do
+    ~H"""
+    <.attention
+      :if={@grouping != []}
+      id="attention-grouping"
+      icon="hero-square-2-stack"
+      count={length(@grouping)}
+      title="Editions to sort out"
+      detail={"Tags and choices disagree about which albums these are: #{grouping_titles(@grouping)}."}
+      navigate={~p"/releases/#{elem(hd(@grouping).releases, 0).id}"}
+    />
+    """
+  end
+
+  attr :discogs, :any, required: true
+
+  def discogs_failing(assigns) do
+    ~H"""
+    <.attention
+      :if={@discogs.failing}
+      id="attention-discogs-failing"
+      icon="hero-signal-slash"
+      count={1}
+      title="Discogs connection failing"
+      detail="Discogs refused the token or hasn't answered for over an hour."
+      navigate={~p"/settings/integrations"}
+    />
+    """
+  end
+
+  attr :musicbrainz, :any, required: true
+
+  def musicbrainz_failing(assigns) do
+    ~H"""
+    <.attention
+      :if={@musicbrainz.failing}
+      id="attention-musicbrainz-failing"
+      icon="hero-signal-slash"
+      count={1}
+      title="MusicBrainz connection failing"
+      detail="MusicBrainz hasn't answered for over an hour."
+      navigate={~p"/settings/integrations"}
+    />
+    """
+  end
+
+  attr :acoustid, :any, required: true
+
+  def acoustid_failing(assigns) do
+    ~H"""
+    <.attention
+      :if={@acoustid.failing}
+      id="attention-acoustid-failing"
+      icon="hero-signal-slash"
+      count={1}
+      title="AcoustID connection failing"
+      detail="AcoustID refused the key or hasn't answered for over an hour."
+      navigate={~p"/settings/integrations"}
+    />
+    """
+  end
+
+  attr :hinted, :map, required: true, doc: "from Uncatalogued.hinted/1"
+
+  def uncatalogued_hints(assigns) do
+    ~H"""
+    <.attention
+      :if={@hinted.count > 0}
+      id="attention-uncatalogued-hints"
+      icon="hero-question-mark-circle"
+      count={@hinted.count}
+      title="Possibly uncatalogued"
+      detail={"No catalogue may ever list these: #{Enum.map_join(@hinted.examples, ", ", & &1.title)}. Mark them, or dismiss the hint, on each Release."}
+      navigate={~p"/releases/#{hd(@hinted.examples).id}"}
+    />
+    """
+  end
+
+  defp suggestions_detail(%{values: values, grouping: grouping}) do
+    [
+      values != [] &&
+        "Details to add or check for #{Enum.map_join(Enum.take(values, 3), ", ", & &1.release.title)}",
+      grouping != [] && ngettext("1 pair to group", "%{count} pairs to group", length(grouping))
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join("; ")
+    |> Kernel.<>(".")
+  end
+
+  defp grouping_titles(disagreements) do
+    disagreements
+    |> Enum.flat_map(fn %{releases: {a, b}} -> [a.title, b.title] end)
+    |> Enum.uniq()
+    |> Enum.take(4)
+    |> Enum.join(", ")
+  end
+
+  defp names(%{count: count, examples: examples}) do
+    names = Enum.map_join(examples, ", ", & &1.name)
+    if count > length(examples), do: "#{names} and #{count - length(examples)} more", else: names
+  end
+
+  defp subject_path(%{subject_type: "artist", subject_id: id}), do: ~p"/artists/#{id}"
+  defp subject_path(%{subject_type: "release", subject_id: id}), do: ~p"/releases/#{id}"
+end
