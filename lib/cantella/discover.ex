@@ -67,6 +67,7 @@ defmodule Cantella.Discover do
 
   defp new?(entry, seen, wanted) do
     entry.appeared_at != nil and entry.owned == [] and entry.uncatalogued == [] and
+      not Checklist.collected?(entry) and
       not entry.not_interested and !Wanting.entry_wanted(wanted, entry) and
       not Enum.any?(entry.keys, &MapSet.member?(seen, &1))
   end
@@ -168,13 +169,18 @@ defmodule Cantella.Discover do
           not (e.not_interested and e.owned == []),
           do: e
 
-    %{owned: Enum.count(counted, &(&1.owned != [])), total: length(counted)}
+    %{
+      owned: Enum.count(counted, &(&1.owned != [] or Checklist.collected?(&1))),
+      total: length(counted)
+    }
   end
 
   defp missing(list, wanted) do
     for {_kind, entries} <- list.sections,
         e <- entries,
         e.owned == [] and e.uncatalogued == [] and not e.not_interested,
+        # On your shelf already: not a gap.
+        not Checklist.collected?(e),
         do: Map.put(e, :wanted, Wanting.entry_wanted(wanted, e) != nil)
   end
 

@@ -84,7 +84,7 @@ defmodule Cantella.MergedDiscographyTest do
              entry(list, "Blackjazz Live at the Heavy Water Plant")
 
     assert %{kind: :live} = entry(list, "Live Blackjazz").item
-    assert list.score == %{owned: 2, total: 5, editions: nil}
+    assert list.score == %{owned: 2, collected: 0, total: 5, editions: nil}
   end
 
   test "with both, an album both list is one entry, and the others say which list has them", %{
