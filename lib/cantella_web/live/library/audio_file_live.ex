@@ -5,6 +5,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
   alias Cantella.Library.FileType
   alias CantellaWeb.Format
   import CantellaWeb.TaggingComponents
+  import CantellaWeb.ProvenanceComponents
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
@@ -57,7 +58,25 @@ defmodule CantellaWeb.Library.AudioFileLive do
     |> assign(:unwritten, Cantella.Tagging.unwritten(audio_file_id: file.id))
     |> assign(:baseline, TagSnapshots.get_baseline(file))
     |> assign(:versions, versions)
+    |> assign(:value_rows, value_rows(file))
     |> assign_facts(file)
+  end
+
+  # The Track's own fields, and where each came from (#150).
+  defp value_rows(%{track_id: nil}), do: []
+
+  defp value_rows(file) do
+    values = Cantella.Tagging.file_values(file)
+    provenance = Cantella.Tagging.Provenance.for_files([file.id])[file.id] || %{}
+
+    for field <- [:title, :artist, :track, :disc, :recording_mbid, :acoustid_id] do
+      %{
+        field: field,
+        value: Cantella.Tagging.shown(field, values[field]),
+        mixed: false,
+        entry: provenance[to_string(field)]
+      }
+    end
   end
 
   defp assign_facts(socket, file) do
@@ -459,6 +478,11 @@ defmodule CantellaWeb.Library.AudioFileLive do
         >
           Not taken yet. It's taken when the file's details are read.
         </p>
+      </section>
+
+      <section :if={@value_rows != []} id="values" class="rounded-lg border border-base-300 p-4">
+        <h2 class="mb-1 font-semibold">Track values</h2>
+        <.values_table id="file-value" rows={@value_rows} />
       </section>
 
       <section id="tags" class="rounded-lg border border-base-300 p-4">

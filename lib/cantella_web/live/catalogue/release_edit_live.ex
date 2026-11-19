@@ -46,7 +46,8 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
       {:noreply, put_flash(socket, :error, "Those suggestions no longer apply.")}
     else
       {:ok, plan} = Tagging.plan(scope, editor.release, %{release: edits, tracks: tracks})
-      {:noreply, assign(socket, :plan, plan)}
+      accepted = Cantella.Suggestions.accepted(editor.release, wanted)
+      {:noreply, assign(socket, plan: plan, accepted: accepted)}
     end
   end
 
@@ -67,14 +68,20 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
     params = %{"release" => release, "tracks" => tracks}
     edits = edits(editor, params, socket.assigns.forced)
     {:ok, plan} = Tagging.plan(scope, editor.release, edits)
-    {:noreply, socket |> assign(:params, params) |> assign(:plan, plan)}
+    # Edited by hand: no longer just the suggestions accepted.
+    {:noreply, socket |> assign(:params, params) |> assign(plan: plan, accepted: %{})}
   end
 
   def handle_event("back", _params, socket), do: {:noreply, assign(socket, :plan, nil)}
 
   def handle_event("write", _params, socket) do
     %{current_scope: scope, editor: editor, plan: plan} = socket.assigns
-    {:ok, _change} = Tagging.create_change(scope, editor.release, plan)
+    accepted = socket.assigns[:accepted] || %{}
+
+    {:ok, _change} =
+      Tagging.create_change(scope, editor.release, plan,
+        details: if(accepted == %{}, do: %{}, else: %{"accepted" => accepted})
+      )
 
     message =
       case {plan.files, plan.unwritable} do

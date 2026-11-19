@@ -25,7 +25,6 @@ defmodule Cantella.Catalogue do
     Artist,
     Artwork,
     CatalogueWorker,
-    FieldProvenance,
     Grouping,
     Recording,
     Release,
@@ -247,7 +246,7 @@ defmodule Cantella.Catalogue do
       Repo.transact(fn ->
         lock_catalogue!()
         artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
-        {track, recording, provenance} = place(file, fields, artist)
+        {track, recording} = place(file, fields, artist)
 
         file =
           file
@@ -258,7 +257,6 @@ defmodule Cantella.Catalogue do
           )
           |> Repo.update!()
 
-        record_provenance!(file, provenance)
         {:ok, file}
       end)
 
@@ -268,7 +266,7 @@ defmodule Cantella.Catalogue do
   # Files without an album tag get a Recording but no Track or Release.
   defp place(file, %{album: nil} = fields, artist) do
     recording = recording!(fields, artist, file, own_recording(file))
-    {nil, recording, recording_provenance(recording)}
+    {nil, recording}
   end
 
   defp place(file, fields, artist) do
@@ -276,7 +274,7 @@ defmodule Cantella.Catalogue do
 
     case better_copy_track(file, fields, album_artist) do
       # A better Copy of this Track decides its values; this file joins it.
-      %Track{} = track -> {track, Repo.get!(Recording, track.recording_id), []}
+      %Track{} = track -> {track, Repo.get!(Recording, track.recording_id)}
       nil -> place_values(file, fields, artist, album_artist)
     end
   end
@@ -325,19 +323,7 @@ defmodule Cantella.Catalogue do
         Map.put(attrs, :recording_id, recording.id)
       )
 
-    provenance =
-      artist_provenance(album_artist) ++
-        [
-          {"release", release.id, "title", release.title},
-          {"release", release.id, "date", release.date},
-          {"release", release.id, "compilation", to_string(release.compilation)},
-          {"release", release.id, "musicbrainz_id", release.musicbrainz_id},
-          {"track", track.id, "title", track.title},
-          {"track", track.id, "disc_number", to_string(track.disc_number)},
-          {"track", track.id, "track_number", track.track_number && to_string(track.track_number)}
-        ] ++ recording_provenance(recording)
-
-    {track, recording, provenance ++ artist_provenance(artist)}
+    {track, recording}
   end
 
   ## Artists
@@ -684,70 +670,6 @@ defmodule Cantella.Catalogue do
     end
   end
 
-  ## Provenance
-
-  defp artist_provenance(nil), do: []
-
-  defp artist_provenance(artist) do
-    [
-      {"artist", artist.id, "name", artist.name},
-      {"artist", artist.id, "sort_name", artist.sort_name},
-      {"artist", artist.id, "musicbrainz_id", artist.musicbrainz_id}
-    ]
-  end
-
-  defp recording_provenance(recording) do
-    [
-      {"recording", recording.id, "title", recording.title},
-      {"recording", recording.id, "length_ms",
-       recording.length_ms && to_string(recording.length_ms)},
-      {"recording", recording.id, "musicbrainz_id", recording.musicbrainz_id}
-    ]
-  end
-
-  # Every value here was imported from this file's tags. The previous value
-  # is kept when it changes.
-  defp record_provenance!(file, entries) do
-    now = DateTime.utc_now(:second)
-
-    rows =
-      for {type, id, field, value} <- Enum.uniq(entries), value != nil do
-        %{
-          id: Ecto.UUID.generate(),
-          subject_type: type,
-          subject_id: id,
-          field: field,
-          source: "imported",
-          audio_file_id: file.id,
-          value: value,
-          inserted_at: now,
-          updated_at: now
-        }
-      end
-
-    Repo.insert_all(FieldProvenance, rows,
-      conflict_target: [:subject_type, :subject_id, :field],
-      on_conflict:
-        from(p in FieldProvenance,
-          update: [
-            set: [
-              previous_value:
-                fragment(
-                  "CASE WHEN ? IS DISTINCT FROM EXCLUDED.value THEN ? ELSE ? END",
-                  p.value,
-                  p.value,
-                  p.previous_value
-                ),
-              value: fragment("EXCLUDED.value"),
-              source: fragment("EXCLUDED.source"),
-              audio_file_id: fragment("EXCLUDED.audio_file_id"),
-              updated_at: fragment("EXCLUDED.updated_at")
-            ]
-          ]
-        )
-    )
-  end
-
   ## Cleaning up
 
   @doc false
@@ -782,21 +704,6 @@ defmodule Cantella.Catalogue do
             not exists(from t in Track, where: t.artist_id == parent_as(:a).id) and
             not exists(from r in Recording, where: r.artist_id == parent_as(:a).id)
     )
-
-    for {type, schema} <- [
-          {"artist", Artist},
-          {"release", Release},
-          {"recording", Recording},
-          {"track", Track}
-        ] do
-      Repo.delete_all(
-        from p in FieldProvenance,
-          as: :p,
-          where:
-            p.subject_type == ^type and
-              not exists(from s in schema, where: s.id == parent_as(:p).subject_id)
-      )
-    end
 
     Cantella.Discogs.remove_orphans!()
     Cantella.MusicBrainz.remove_orphans!()

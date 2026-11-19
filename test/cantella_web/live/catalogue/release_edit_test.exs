@@ -49,10 +49,12 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
     test "edits, previews and writes a Release, and the page follows live", %{
       conn: conn,
       root: root,
-      release: release
+      release: release,
+      user: user
     } do
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(page, "#edit-tags")
+      assert has_element?(page, ~s(#release-value-date[data-provenance="tags"]), "2010")
 
       {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
 
@@ -79,6 +81,21 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
 
       assert has_element?(page, ~s(#tag-change-status[data-status="completed"]), "3 files")
       assert has_element?(page, "#release-artist", "Shining")
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+
+      assert has_element?(
+               page,
+               ~s(#release-value-genre[data-provenance="edited"]),
+               "Edited by #{user.username}"
+             )
+
+      assert has_element?(page, ~s(#release-value-genre a[title="Was empty"]))
+      assert has_element?(page, ~s(#release-value-date[data-provenance="tags"]))
+
+      file = Repo.get_by!(Cantella.Library.AudioFile, relative_path: "Blackjazz/02.flac")
+      {:ok, file_page, _html} = live(conn, ~p"/library/files/#{file.id}")
+      assert has_element?(file_page, ~s(#file-value-title[data-provenance="tags"]), "T2")
 
       {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "Blackjazz/02.flac"))
       assert tags["ALBUMARTIST"] == ["Shining"]

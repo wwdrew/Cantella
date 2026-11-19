@@ -84,3 +84,6 @@ config :cantella, :acquisition,
   soulseek_interval_ms: 0,
   soulseek_poll_ms: 0,
   soulseek_search_seconds: 1
+
+# The Activity drawer's finished lines stay until a test removes them.
+config :cantella, CantellaWeb.ActivityLive, linger_ms: 600_000

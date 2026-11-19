@@ -11,6 +11,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   import CantellaWeb.UncataloguedComponents
   import CantellaWeb.RipComponents
   import CantellaWeb.ReplayGainComponents
+  import CantellaWeb.ProvenanceComponents
 
   alias Cantella.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
   alias Cantella.Catalogue.{Grouping, Uncatalogued}
@@ -241,6 +242,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> assign(:copies, Catalogue.copies(release))
     |> assign(:discs, Enum.group_by(release.tracks, & &1.disc_number) |> Enum.sort())
     |> assign(:change, recent(Tagging.latest_change(release.id)))
+    |> assign(:value_rows, value_rows(release))
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
@@ -253,6 +255,27 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> assign(:uncatalogued_hint, Uncatalogued.hint(release))
     |> assign(:uncatalogued_editing, false)
     |> load_upgrade()
+  end
+
+  # Each field as the files hold it, and where it came from (#150).
+  defp value_rows(release) do
+    values = Tagging.release_values(release)
+
+    provenance =
+      for(track <- release.tracks, file <- track.audio_files, !file.missing_since, do: file.id)
+      |> Tagging.Provenance.for_files()
+      |> Tagging.Provenance.latest()
+
+    for field <- Tagging.release_fields() ++ Tagging.id_fields() do
+      %{value: value, variants: variants} = values[field]
+
+      %{
+        field: field,
+        value: Tagging.shown(field, value),
+        mixed: length(variants) > 1,
+        entry: provenance[to_string(field)]
+      }
+    end
   end
 
   # Held below its cutoff (#124), and whether an upgrade is Wanted.
@@ -692,6 +715,13 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
             </span>
           </li>
         </ol>
+      </section>
+
+      <section :if={@release.tracks != []} id="release-values" class="space-y-1">
+        <h2 class="pt-2 text-sm font-semibold text-base-content/70">Values</h2>
+        <div class="rounded-box border border-base-300 px-4 py-1">
+          <.values_table id="release-value" rows={@value_rows} />
+        </div>
       </section>
 
       <.replaygain

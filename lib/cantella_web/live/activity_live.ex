@@ -14,8 +14,9 @@ defmodule CantellaWeb.ActivityLive do
 
   # Job events can come many times a second; the drawer redraws at most this often.
   @reload_ms 300
-  # How long a finished line stays, full, before it fades out.
-  @linger_ms 2_000
+  # How long a finished line stays, full, before it fades out. Tests wait
+  # far longer, so a slow machine never drops a line mid-test.
+  @linger_ms Application.compile_env(:cantella, [__MODULE__, :linger_ms], 2_000)
 
   @impl true
   def mount(_params, _session, socket) do

@@ -144,6 +144,14 @@ defmodule Cantella.Tagging do
     end
   end
 
+  @doc """
+  A Release's field values as its files hold them: `field => %{value,
+  variants}`, with more than one variant meaning the files differ. The
+  Release must have its Tracks and their Audio Files loaded.
+  """
+  def release_values(%Release{} = release),
+    do: field_values(present_files(release), @release_fields ++ @id_fields)
+
   # field => %{value: best Copy's value, variants: [{value, [files]}]}
   defp field_values(files, fields) do
     best = best_first(files)
