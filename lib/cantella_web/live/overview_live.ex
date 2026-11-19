@@ -49,6 +49,14 @@ defmodule CantellaWeb.OverviewLive do
   def handle_info({:replaygain, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acquisition, :changed}, socket), do: {:noreply, load(socket)}
+
+  def handle_info(:load_slow, socket) do
+    scope = socket.assigns.current_scope
+    {:ok, completeness} = Cantella.Discover.completeness(scope)
+    {:ok, new} = Cantella.Discover.new(scope)
+    {:noreply, assign(socket, completeness: completeness, new: new)}
+  end
+
   def handle_info(_progress, socket), do: {:noreply, socket}
 
   defp load(socket) do
@@ -125,23 +133,12 @@ defmodule CantellaWeb.OverviewLive do
     end
   end
 
-  # Slower to work out, as each goes through every artist's Discography.
+  # Slower to work out, as each goes through every artist's Discography:
+  # done once connected, in this process, so the page shows at once and a
+  # click never lands mid-query.
   defp load_async(socket) do
-    scope = socket.assigns.current_scope
-
-    if socket.assigns.overview do
-      socket
-      |> assign_async(:completeness, fn ->
-        {:ok, score} = Cantella.Discover.completeness(scope)
-        {:ok, %{completeness: score}}
-      end)
-      |> assign_async(:new, fn ->
-        {:ok, new} = Cantella.Discover.new(scope)
-        {:ok, %{new: new}}
-      end)
-    else
-      socket
-    end
+    if connected?(socket) and socket.assigns.overview, do: send(self(), :load_slow)
+    assign(socket, completeness: nil, new: nil)
   end
 
   @impl true
@@ -235,11 +232,8 @@ defmodule CantellaWeb.OverviewLive do
           </.widget>
 
           <.widget id="widget-completeness" icon="hero-chart-pie" title="Completeness" i={2}>
-            <.async_result :let={score} assign={@completeness}>
-              <:loading><div class="skeleton mx-auto size-28 rounded-full" /></:loading>
-              <:failed>
-                <p class="text-sm text-muted">Couldn't be worked out.</p>
-              </:failed>
+            <div :if={!@completeness} class="skeleton mx-auto size-28 rounded-full" />
+            <div :if={score = @completeness}>
               <.ring percent={percent_of(score.owned, score.total)}>
                 <span class="text-2xl font-semibold tabular-nums">
                   {percent_of(score.owned, score.total)}%
@@ -254,7 +248,7 @@ defmodule CantellaWeb.OverviewLive do
               >
                 See the gaps →
               </.link>
-            </.async_result>
+            </div>
           </.widget>
 
           <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={3}>
@@ -539,9 +533,8 @@ defmodule CantellaWeb.OverviewLive do
           </div>
         </.cover_row>
 
-        <.async_result :let={new} assign={@new}>
+        <%= if (new = @new) && new != [] do %>
           <.cover_row
-            :if={new != []}
             id="new-for-you"
             icon="hero-gift"
             title="New for you"
@@ -559,7 +552,7 @@ defmodule CantellaWeb.OverviewLive do
               <p class="truncate text-xs text-muted">{artist.name}</p>
             </.link>
           </.cover_row>
-        </.async_result>
+        <% end %>
 
         <.cover_row
           :if={@coming != [] or downloading(@downloads) > 0}
@@ -599,9 +592,8 @@ defmodule CantellaWeb.OverviewLive do
           </.link>
         </.cover_row>
 
-        <.async_result :let={score} assign={@completeness}>
+        <%= if (score = @completeness) && score.artists != [] do %>
           <.cover_row
-            :if={score.artists != []}
             id="closest-to-complete"
             icon="hero-chart-pie"
             title="Closest to complete"
@@ -625,7 +617,7 @@ defmodule CantellaWeb.OverviewLive do
               </p>
             </.link>
           </.cover_row>
-        </.async_result>
+        <% end %>
       </div>
     </Layouts.app>
 
