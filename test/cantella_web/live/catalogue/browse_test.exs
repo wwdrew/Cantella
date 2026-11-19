@@ -245,6 +245,23 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
       assert titles(view) == ["Low", "Spawn The Album"]
     end
 
+    test "each cover marks the catalogues it's linked to", %{conn: conn, low: low} do
+      Repo.insert!(%Cantella.ExternalLink{
+        subject_type: "release",
+        subject_id: low.id,
+        source: "discogs",
+        external_id: "1",
+        status: :linked,
+        origin: :confirmed
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/releases")
+      card = ~s(#releases a[href="/releases/#{low.id}"])
+      assert has_element?(view, ~s(#{card} .source-marks li[data-source="discogs"]))
+      refute has_element?(view, ~s(#{card} .source-marks li[data-source="musicbrainz"]))
+      refute has_element?(view, ".source-marks li[data-source='musicbrainz']")
+    end
+
     test "sorts by title either way, and shows a list", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/releases?sort=title&dir=desc")
       assert titles(view) == ["Spawn The Album", "Low"]
