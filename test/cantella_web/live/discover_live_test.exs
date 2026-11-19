@@ -16,6 +16,8 @@ defmodule CantellaWeb.DiscoverLiveTest do
   setup %{tmp_dir: dir} do
     connect_discogs()
     stub_discogs()
+    # Deezer's similar artists have their own tests.
+    Cantella.Settings.put("deezer_enabled", false)
     admin = Cantella.AccountsFixtures.scope_fixture(:admin)
 
     {:ok, root} =
