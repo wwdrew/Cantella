@@ -27,13 +27,13 @@ defmodule CantellaWeb.AttentionComponents do
           <.link
             navigate={~p"/library/files/#{file.id}"}
             id={"#{@id}-file-#{file.id}"}
-            class="block truncate text-base-content/70 hover:text-base-content hover:underline"
+            class="block truncate text-subtle hover:text-base-content hover:underline"
             title={"#{file.storage_root.name}: #{file.relative_path}"}
           >
             {file.relative_path}
           </.link>
         </li>
-        <li :if={@count > length(@files)} class="text-base-content/50">
+        <li :if={@count > length(@files)} class="text-faint">
           and {@count - length(@files)} more
         </li>
       </ul>
@@ -46,7 +46,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.icon name={@icon} class="size-5 shrink-0 text-warning" />
     <div class="min-w-0">
       <p class="font-medium group-hover:underline">{@title}</p>
-      <p class="text-xs text-base-content/60">{@detail}</p>
+      <p class="text-xs text-muted">{@detail}</p>
     </div>
     <span class="ml-auto text-lg font-semibold tabular-nums">{@count}</span>
     """

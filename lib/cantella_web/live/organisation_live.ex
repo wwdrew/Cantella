@@ -88,7 +88,7 @@ defmodule CantellaWeb.OrganisationLive do
 
       <section id="library-pattern" class="space-y-3">
         <h2 class="font-semibold">Naming Pattern</h2>
-        <p class="text-sm text-base-content/70">
+        <p class="text-sm text-subtle">
           Written in MusicBrainz Picard's naming syntax, so a script from Picard works here. Use <code>%albumartist%</code>, <code>%album%</code>, <code>%date%</code>, <code>%discnumber%</code>, <code>%tracknumber%</code>,
           <code>%title%</code>
           and
@@ -126,7 +126,7 @@ defmodule CantellaWeb.OrganisationLive do
       <section :if={@roots != []} id="root-patterns" class="mt-8 space-y-4">
         <div>
           <h2 class="font-semibold">Storage Roots</h2>
-          <p class="text-sm text-base-content/70">
+          <p class="text-sm text-subtle">
             A Storage Root can name its files its own way, say a flat folder for your phone. Leave
             it blank to use the library's pattern.
           </p>
@@ -134,10 +134,10 @@ defmodule CantellaWeb.OrganisationLive do
         <div
           :for={root <- @roots}
           id={"root-#{root.id}"}
-          class="space-y-2 rounded-box border border-base-300 p-4"
+          class="space-y-2 panel"
         >
           <h3 class="font-medium">
-            {root.name} <span class="font-mono text-xs text-base-content/60">{root.path}</span>
+            {root.name} <span class="font-mono text-xs text-muted">{root.path}</span>
           </h3>
           <.form
             for={%{}}
@@ -183,12 +183,12 @@ defmodule CantellaWeb.OrganisationLive do
       <p :if={@error} class="text-error">
         <.icon name="hero-exclamation-circle" class="size-4" /> {@error}
       </p>
-      <p :if={!@error and @samples == []} class="text-base-content/60">
+      <p :if={!@error and @samples == []} class="text-muted">
         Add some music to see examples.
       </p>
       <ul :if={!@error and @samples != []} class="space-y-1">
         <li :for={{sample, result} <- Naming.preview(@pattern, @samples)} class="font-mono text-xs">
-          <span class="text-base-content/50">{sample.file.relative_path}</span>
+          <span class="text-faint">{sample.file.relative_path}</span>
           <br />→ <span :if={match?({:ok, _}, result)}>{elem(result, 1)}</span>
           <span :if={match?({:error, _}, result)} class="text-error">{elem(result, 1)}</span>
         </li>

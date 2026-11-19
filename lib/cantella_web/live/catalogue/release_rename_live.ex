@@ -65,7 +65,7 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.link
         navigate={~p"/releases/#{@release.id}"}
-        class="text-sm text-base-content/70 hover:underline"
+        class="text-sm text-subtle hover:underline"
       >
         ← {@release.title}
       </.link>
@@ -90,7 +90,7 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameLive do
           placeholder={@library}
           class="textarea w-full font-mono text-sm"
         >{@pattern}</textarea>
-        <p class="text-xs text-base-content/60">
+        <p class="text-xs text-muted">
           Leave it blank to use the patterns set in <.link navigate={~p"/organisation"} class="link">Organisation</.link>.
         </p>
         <p :if={@error} id="rename-error" class="text-sm text-error">

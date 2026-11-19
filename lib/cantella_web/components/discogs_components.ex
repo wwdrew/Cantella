@@ -18,7 +18,7 @@ defmodule CantellaWeb.DiscogsComponents do
         <.icon name="hero-arrow-top-right-on-square" class="size-4" />
         {@link.name || "Discogs #{@link.subject_type} #{@link.external_id}"} on Discogs
       </a>
-      <span id="discogs-link-origin" class="text-xs text-base-content/60">{origin(@link)}</span>
+      <span id="discogs-link-origin" class="text-xs text-muted">{origin(@link)}</span>
       <button
         :if={@can_edit}
         id="discogs-unlink"
@@ -90,11 +90,11 @@ defmodule CantellaWeb.DiscogsComponents do
   @doc "An Artist's Candidates to choose from, with Search again and paste a link."
   def candidate_picker(assigns) do
     ~H"""
-    <section id={@id} class="space-y-3 rounded-box border border-base-300 p-4">
+    <section id={@id} class="space-y-3 panel">
       <h2 :if={@title} class="text-sm font-semibold">Which {@artist.name} is this on Discogs?</h2>
       <h2 :if={!@title} class="font-semibold">
         <.link navigate={~p"/artists/#{@artist.id}"} class="hover:underline">{@artist.name}</.link>
-        <span class="text-xs font-normal text-base-content/60">
+        <span class="text-xs font-normal text-muted">
           · {ngettext("1 Release", "%{count} Releases", @release_count)}
         </span>
       </h2>
@@ -102,7 +102,7 @@ defmodule CantellaWeb.DiscogsComponents do
       <p
         :if={is_nil(@search) or is_nil(@search.searched_at)}
         id={"#{@id}-searching"}
-        class="text-sm text-base-content/60"
+        class="text-sm text-muted"
       >
         <span class="loading loading-spinner loading-xs" /> Looking on Discogs…
       </p>
@@ -111,7 +111,7 @@ defmodule CantellaWeb.DiscogsComponents do
         <p
           :if={@search.candidates == [] or @search.dismissed_at}
           id={"#{@id}-none"}
-          class="text-sm text-base-content/60"
+          class="text-sm text-muted"
         >
           {if @search.dismissed_at,
             do: "None of the suggestions were right.",
@@ -142,7 +142,7 @@ defmodule CantellaWeb.DiscogsComponents do
                 >
                   {candidate.name}
                 </a>
-                <span class="text-xs text-base-content/70">
+                <span class="text-xs text-subtle">
                   · {candidate.overlap} of your {ngettext(
                     "1 Release",
                     "%{count} Releases",
@@ -159,7 +159,7 @@ defmodule CantellaWeb.DiscogsComponents do
                   do: "You unlinked this before.",
                   else: "You chose None of these for this before."}
               </p>
-              <p :if={candidate.profile} class="line-clamp-2 text-xs text-base-content/60">
+              <p :if={candidate.profile} class="line-clamp-2 text-xs text-muted">
                 {candidate.profile}
               </p>
             </div>
@@ -183,7 +183,7 @@ defmodule CantellaWeb.DiscogsComponents do
       <details open={!@collapse_tools} class="group">
         <summary
           :if={@collapse_tools}
-          class="cursor-pointer text-xs text-base-content/60 hover:text-base-content"
+          class="cursor-pointer text-xs text-muted hover:text-base-content"
         >
           Search again or paste a link
         </summary>
@@ -224,7 +224,7 @@ defmodule CantellaWeb.DiscogsComponents do
   def discography(assigns) do
     ~H"""
     <section id="discography" class="space-y-6">
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-base-content/70">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-subtle">
         <span id="discography-score" class="font-semibold text-base-content">
           {@checklist.score.owned} of {@checklist.score.total}
         </span>
@@ -306,11 +306,11 @@ defmodule CantellaWeb.DiscogsComponents do
                     <.icon name="hero-musical-note" class="size-10" />
                   </div>
                 </div>
-                <p class="mt-2 truncate text-sm text-base-content/70 group-hover:underline">
+                <p class="mt-2 truncate text-sm text-subtle group-hover:underline">
                   {entry.item.title}
                 </p>
               </a>
-              <p class="flex items-center gap-1 text-xs text-base-content/50">
+              <p class="flex items-center gap-1 text-xs text-faint">
                 <span :if={entry.item.year}>{entry.item.year}</span>
                 <span
                   :if={entry.only}
@@ -372,10 +372,10 @@ defmodule CantellaWeb.DiscogsComponents do
 
       <section :if={@checklist.unmatched != []} id="discography-unmatched" class="space-y-2">
         <h2 class="font-semibold">Your Releases not matched</h2>
-        <p class="text-xs text-base-content/60">
+        <p class="text-xs text-muted">
           These don't match exactly one item in the Discography by title.
         </p>
-        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul class="row-list">
           <li
             :for={release <- @checklist.unmatched}
             id={"unmatched-#{release.id}"}
@@ -383,7 +383,7 @@ defmodule CantellaWeb.DiscogsComponents do
           >
             <.link navigate={~p"/releases/#{release.id}"} class="flex-1 hover:underline">
               {release.title}
-              <span :if={release.year} class="text-xs text-base-content/60">· {release.year}</span>
+              <span :if={release.year} class="text-xs text-muted">· {release.year}</span>
             </.link>
             <form :if={@can_edit} phx-submit="discogs-match" class="join">
               <input type="hidden" name="release" value={release.id} />
@@ -425,7 +425,7 @@ defmodule CantellaWeb.DiscogsComponents do
     <form id={@id} phx-change="discogs-completionist" class="flex items-center gap-1 text-xs">
       <input type="hidden" name="level" value={@level} />
       <input type="hidden" name="subject" value={@subject} />
-      <label for={"#{@id}-value"} class="text-base-content/60">{@label}</label>
+      <label for={"#{@id}-value"} class="text-muted">{@label}</label>
       <select id={"#{@id}-value"} name="value" class="select select-xs">
         <option value="inherit" selected={@value == :inherit}>Inherit</option>
         <option value="on" selected={@value == :on}>On</option>
@@ -499,7 +499,7 @@ defmodule CantellaWeb.DiscogsComponents do
       class="col-span-2 space-y-1 text-xs sm:col-span-3 md:col-span-4 xl:col-span-6"
       data-tracked={@entry.tracked}
     >
-      <p :if={@entry.tracked and is_nil(@entry.versions)} class="text-base-content/60">
+      <p :if={@entry.tracked and is_nil(@entry.versions)} class="text-muted">
         <span class="loading loading-spinner loading-xs" /> Fetching its editions…
       </p>
       <details :if={@entry.versions} open class="rounded-box border border-base-300 px-3 py-2">
@@ -512,7 +512,7 @@ defmodule CantellaWeb.DiscogsComponents do
         <p
           :for={release <- Map.get(@entry, :uncatalogued, [])}
           id={"uncatalogued-#{release.id}"}
-          class="mt-1 text-base-content/70"
+          class="mt-1 text-subtle"
         >
           <.link navigate={~p"/releases/#{release.id}"} class="link">{release.title}</.link>
           is yours too: {Cantella.Catalogue.Uncatalogued.label(release.uncatalogued_kind)
@@ -533,7 +533,7 @@ defmodule CantellaWeb.DiscogsComponents do
             data-owned={row.owned != []}
             class={[
               "flex flex-wrap items-center gap-2 py-1",
-              row.owned == [] && "text-base-content/60",
+              row.owned == [] && "text-muted",
               row.not_interested && row.owned == [] && "opacity-40"
             ]}
           >

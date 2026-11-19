@@ -108,7 +108,7 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
             Enum.all?(@sections, fn {s, _, _} -> Map.get(@by_state, s, []) == [] end)
         }
         id="copies-fine"
-        class="text-sm text-base-content/60"
+        class="text-sm text-muted"
       >
         Every Copy is up to date.
       </p>
@@ -116,7 +116,7 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
       <section :if={@replaygain != []} id="copies-replaygain" class="mt-6 space-y-2">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="font-semibold">ReplayGain missing or out of date</h2>
-          <span class="tabular-nums text-sm text-base-content/60">{length(@replaygain)}</span>
+          <span class="tabular-nums text-sm text-muted">{length(@replaygain)}</span>
           <button
             :if={@can_edit}
             id="copies-replaygain-all"
@@ -126,7 +126,7 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
             Write ReplayGain
           </button>
         </div>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           Copies made before ReplayGain was measured, or whose own ReplayGain differs from what was
           measured on them. Writing is a Tag Change you can undo.
         </p>
@@ -139,7 +139,7 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
             <.link navigate={~p"/releases/#{set.release_id}"} class="hover:underline">
               {set.release.title}
             </.link>
-            <span class="text-xs text-base-content/60">in {set.storage_root.name}</span>
+            <span class="text-xs text-muted">in {set.storage_root.name}</span>
             <span class="text-xs">
               {CantellaWeb.ReplayGainComponents.status_text(set.status)}
             </span>
@@ -163,7 +163,7 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
       >
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="font-semibold">{title}</h2>
-          <span class="tabular-nums text-sm text-base-content/60">{length(@by_state[state])}</span>
+          <span class="tabular-nums text-sm text-muted">{length(@by_state[state])}</span>
           <button
             :if={@can_edit and state == :tags}
             id="copies-update-all"
@@ -182,7 +182,7 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
             Convert again
           </button>
         </div>
-        <p class="text-sm text-base-content/60">{explanation}</p>
+        <p class="text-sm text-muted">{explanation}</p>
         <ul class="divide-y divide-base-300 text-sm">
           <li
             :for={item <- @by_state[state]}
@@ -195,7 +195,7 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
             >
               {item.copy.storage_root.name}: {item.copy.relative_path}
             </.link>
-            <span :if={item.original} class="text-xs text-base-content/60">
+            <span :if={item.original} class="text-xs text-muted">
               from
               <.link navigate={~p"/library/files/#{item.original.id}"} class="hover:underline">
                 {item.original.relative_path}

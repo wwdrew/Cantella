@@ -141,13 +141,13 @@ defmodule CantellaWeb.Downloads.DownloadLive do
           · its Tag Change
         </.link>
       </p>
-      <p :if={@download.local_path} class="font-mono text-xs text-base-content/60">
+      <p :if={@download.local_path} class="font-mono text-xs text-muted">
         {@download.local_path}
       </p>
       <p
         :if={@download.status == :checking}
         id="download-checking"
-        class="mt-2 flex flex-wrap items-center gap-2 text-xs text-base-content/70"
+        class="mt-2 flex flex-wrap items-center gap-2 text-xs text-subtle"
       >
         Checking reads every file, fingerprints it and looks it up, in the background.
         <button
@@ -187,7 +187,7 @@ defmodule CantellaWeb.Downloads.DownloadLive do
           )}, alongside the {Cantella.Acquisition.Rules.quality_name(@download.upgrade_from)} it was
           held as. The older files are kept as Copies: Cantella never removes them by itself.
         </p>
-        <ul :if={@lossy_left != []} class="font-mono text-xs text-base-content/70">
+        <ul :if={@lossy_left != []} class="font-mono text-xs text-subtle">
           <li :for={file <- @lossy_left}>{file.storage_root.name}: {file.relative_path}</li>
         </ul>
         <div :if={@can_edit} class="flex flex-wrap items-center gap-2">
@@ -209,7 +209,7 @@ defmodule CantellaWeb.Downloads.DownloadLive do
           >
             Keep both
           </button>
-          <span :if={is_nil(@recycle_bin) and @lossy_left != []} class="text-xs text-base-content/60">
+          <span :if={is_nil(@recycle_bin) and @lossy_left != []} class="text-xs text-muted">
             Set a Recycle Bin in <.link navigate={~p"/recycle-bin"} class="link">Recycle Bin</.link>
             to remove them.
           </span>
@@ -219,7 +219,7 @@ defmodule CantellaWeb.Downloads.DownloadLive do
       <section
         :if={@can_edit and @download.status == :waiting}
         id="manual-import"
-        class="mt-4 space-y-3 rounded-box border border-base-300 p-4"
+        class="mt-4 space-y-3 panel"
       >
         <h2 class="font-semibold">Manual Import</h2>
         <div class="flex flex-wrap gap-2">
@@ -285,7 +285,7 @@ defmodule CantellaWeb.Downloads.DownloadLive do
           <button class="btn btn-sm" disabled={@working}>
             <span :if={@working} class="loading loading-spinner loading-xs" /> Check again
           </button>
-          <span class="text-xs text-base-content/60">
+          <span class="text-xs text-muted">
             against that release, or as before
           </span>
         </.form>
@@ -294,7 +294,7 @@ defmodule CantellaWeb.Downloads.DownloadLive do
       <section :if={@download.files != []} id="download-files" class="mt-6 overflow-x-auto">
         <h2 class="mb-2 font-semibold">
           Files
-          <span :if={@download.match} class="font-normal text-base-content/70">
+          <span :if={@download.match} class="font-normal text-subtle">
             beside
             <a
               href={"https://musicbrainz.org/release/#{@download.match["release_id"]}"}
@@ -327,7 +327,7 @@ defmodule CantellaWeb.Downloads.DownloadLive do
                 <span :if={file["recording_id"]} class="text-success">
                   <.icon name="hero-check" class="size-4" /> by its sound
                 </span>
-                <span :if={!file["recording_id"]} class="text-base-content/50">Not by its sound</span>
+                <span :if={!file["recording_id"]} class="text-faint">Not by its sound</span>
               </td>
               <%= if @download.match do %>
                 <% track = Enum.find(@download.match["tracks"], &(&1["file"] == i)) %>

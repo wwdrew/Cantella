@@ -74,7 +74,7 @@ defmodule CantellaWeb.Catalogue.ConversionLive do
       <.link
         :if={match?([_], @runs) and @first.release}
         navigate={~p"/releases/#{@first.release.id}"}
-        class="text-sm text-base-content/70 hover:underline"
+        class="text-sm text-subtle hover:underline"
       >
         ← {@first.release.title}
       </.link>
@@ -115,7 +115,7 @@ defmodule CantellaWeb.Catalogue.ConversionLive do
           <.link :if={run.release} navigate={~p"/releases/#{run.release.id}"} class="hover:underline">
             {run.release.title}
           </.link>
-          <span class="text-sm font-normal text-base-content/60">
+          <span class="text-sm font-normal text-muted">
             · {status_text(run.status)}
             <span :if={run.finished_at}>· {Format.datetime(run.finished_at)}</span>
           </span>
@@ -143,7 +143,7 @@ defmodule CantellaWeb.Catalogue.ConversionLive do
               ]}
             />
             <span class="font-mono text-xs">{file.relative_path}</span>
-            <span :if={file.action == :copy} class="text-xs text-base-content/60">
+            <span :if={file.action == :copy} class="text-xs text-muted">
               copied as it is
             </span>
             <span :if={file.error} class="w-full text-xs text-error">{file.error}</span>

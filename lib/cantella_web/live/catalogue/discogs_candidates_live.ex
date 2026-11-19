@@ -42,10 +42,10 @@ defmodule CantellaWeb.Catalogue.DiscogsCandidatesLive do
         </:subtitle>
       </.header>
 
-      <p :if={@waiting == []} id="discogs-candidates-empty" class="text-sm text-base-content/60">
+      <.empty :if={@waiting == []} id="discogs-candidates-empty">
         No Artists are waiting to be linked.
         <.link navigate={~p"/artists"} class="link">Back to Artists</.link>
-      </p>
+      </.empty>
 
       <div id="discogs-waiting" class="space-y-4">
         <.candidate_picker

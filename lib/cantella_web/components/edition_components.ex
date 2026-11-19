@@ -16,7 +16,7 @@ defmodule CantellaWeb.EditionComponents do
   """
   def edition_picker(assigns) do
     ~H"""
-    <section id={@id} class="space-y-3 rounded-box border border-base-300 p-4">
+    <section id={@id} class="space-y-3 panel">
       <h2 :if={@title} class="text-sm font-semibold">
         Which edition is this on {Editions.source_name(@source)}?
       </h2>
@@ -24,7 +24,7 @@ defmodule CantellaWeb.EditionComponents do
         <.link navigate={~p"/releases/#{@release.id}"} class="hover:underline">
           {@release.title}
         </.link>
-        <span class="text-xs font-normal text-base-content/60">
+        <span class="text-xs font-normal text-muted">
           · {(@release.artist && @release.artist.name) || "Unknown artist"} · {CantellaWeb.CatalogueComponents.edition_line(
             @release
           )}
@@ -34,7 +34,7 @@ defmodule CantellaWeb.EditionComponents do
       <p
         :if={@search && is_nil(@search.searched_at)}
         id={"#{@id}-searching"}
-        class="text-sm text-base-content/60"
+        class="text-sm text-muted"
       >
         <span class="loading loading-spinner loading-xs" />
         Looking on {Editions.source_name(@source)}…
@@ -43,7 +43,7 @@ defmodule CantellaWeb.EditionComponents do
       <p
         :if={@search && @search.searched_at && (@search.candidates == [] or @search.dismissed_at)}
         id={"#{@id}-none"}
-        class="text-sm text-base-content/60"
+        class="text-sm text-muted"
       >
         {if @search.dismissed_at,
           do: "None of the suggestions were right.",
@@ -77,7 +77,7 @@ defmodule CantellaWeb.EditionComponents do
               >
                 {candidate.title}
               </a>
-              <span class="text-xs text-base-content/70">· {candidate_line(candidate)}</span>
+              <span class="text-xs text-subtle">· {candidate_line(candidate)}</span>
             </p>
             <p class="flex flex-wrap gap-1 pt-0.5">
               <span

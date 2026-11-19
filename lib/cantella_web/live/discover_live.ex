@@ -166,40 +166,21 @@ defmodule CantellaWeb.DiscoverLive do
         </:actions>
       </.header>
 
-      <div role="tablist" class="tabs tabs-border mb-4">
-        <.link
-          id="tab-new"
-          role="tab"
-          patch={~p"/discover"}
-          class={["tab gap-2", @tab == :new && "tab-active"]}
-        >
-          New <span :if={@new_count > 0} class="badge badge-sm badge-primary">{@new_count}</span>
-        </.link>
-        <.link
-          id="tab-gaps"
-          role="tab"
-          patch={~p"/discover?tab=gaps"}
-          class={["tab", @tab == :gaps && "tab-active"]}
-        >
-          Gaps
-        </.link>
-        <.link
-          id="tab-related"
-          role="tab"
-          patch={~p"/discover?tab=related"}
-          class={["tab", @tab == :related && "tab-active"]}
-        >
+      <.tabs>
+        <:tab id="tab-new" patch={~p"/discover"} active={@tab == :new} count={@new_count}>New</:tab>
+        <:tab id="tab-gaps" patch={~p"/discover?tab=gaps"} active={@tab == :gaps}>Gaps</:tab>
+        <:tab id="tab-related" patch={~p"/discover?tab=related"} active={@tab == :related}>
           Related
-        </.link>
-      </div>
+        </:tab>
+      </.tabs>
 
       <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
       <.related :if={@tab == :related} related={@related} show={@show} can_edit={@can_edit} />
 
-      <p :if={@tab == :new and @new == []} id="new-empty" class="text-sm text-base-content/60">
+      <.empty :if={@tab == :new and @new == []} id="new-empty">
         Nothing new. When a refresh finds an album your artists' Discogs or MusicBrainz lists
         didn't have before, it's listed here.
-      </p>
+      </.empty>
 
       <div :if={@tab == :new and @new != []} id="new" class="space-y-4">
         <section
@@ -235,13 +216,13 @@ defmodule CantellaWeb.DiscoverLive do
 
   defp gaps(assigns) do
     ~H"""
-    <p :if={@gaps == nil} id="gaps-loading" class="text-sm text-base-content/60">
+    <p :if={@gaps == nil} id="gaps-loading" class="text-sm text-muted">
       Working through every artist's Discography…
     </p>
-    <p :if={@gaps == []} id="gaps-empty" class="text-sm text-base-content/60">
+    <.empty :if={@gaps == []} id="gaps-empty">
       No gaps: you hold everything your artists' Discographies list, or have marked it
       Not interested.
-    </p>
+    </.empty>
     <div :if={@gaps not in [nil, []]} id="gaps" class="space-y-4">
       <section
         :for={%{artist: artist, score: score, entries: entries} <- @gaps}
@@ -252,7 +233,7 @@ defmodule CantellaWeb.DiscoverLive do
           <.link navigate={~p"/artists/#{artist.id}"} class="font-medium hover:underline">
             {artist.name}
           </.link>
-          <span class="gaps-score text-sm text-base-content/60">
+          <span class="gaps-score text-sm text-muted">
             {score.owned} of {score.total}
           </span>
         </h2>
@@ -292,15 +273,15 @@ defmodule CantellaWeb.DiscoverLive do
         {label}
       </.link>
     </div>
-    <p :if={@related == []} id="related-empty" class="text-sm text-base-content/60">
+    <.empty :if={@related == []} id="related-empty">
       No related artists yet. They're found as each artist's Discography is refreshed: band
       members, the groups they're in, aliases and collaborators from Discogs and MusicBrainz,
       and similar artists from ListenBrainz, Last.fm, Deezer, TIDAL and Apple Music.
-    </p>
+    </.empty>
     <ul
       :if={@related not in [nil, []]}
       id="related"
-      class="divide-y divide-base-300 rounded-box border border-base-300"
+      class="row-list"
     >
       <li
         :for={artist <- @related}
@@ -309,7 +290,7 @@ defmodule CantellaWeb.DiscoverLive do
       >
         <div class="min-w-0 flex-1">
           <p class="font-medium">{artist.name}</p>
-          <p class="related-reasons text-xs text-base-content/60">
+          <p class="related-reasons text-xs text-muted">
             {Enum.map_join(artist.reasons, " · ", &reason/1)}
           </p>
         </div>
@@ -378,7 +359,7 @@ defmodule CantellaWeb.DiscoverLive do
       </div>
       <div class="min-w-0 flex-1">
         <p class="font-medium">{@entry.item.title}</p>
-        <p class="text-xs text-base-content/60">
+        <p class="text-xs text-muted">
           {[kind_name(@entry.item.kind), @entry.item.year]
           |> Enum.filter(& &1)
           |> Enum.join(" · ")}

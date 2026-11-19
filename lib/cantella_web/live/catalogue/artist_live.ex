@@ -331,7 +331,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           )}
         </select>
       </label>
-      <span :if={@acquisition.setting.wanted_mode != "none"} class="text-xs text-base-content/60">
+      <span :if={@acquisition.setting.wanted_mode != "none"} class="text-xs text-muted">
         {mode_note(@acquisition.setting)}
       </span>
     </.form>

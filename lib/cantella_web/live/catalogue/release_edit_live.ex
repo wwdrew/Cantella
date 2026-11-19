@@ -226,7 +226,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.link
         navigate={~p"/releases/#{@editor.release.id}"}
-        class="text-sm text-base-content/70 hover:underline"
+        class="text-sm text-subtle hover:underline"
       >
         ← {@editor.release.title}
       </.link>
@@ -316,19 +316,18 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
         <details
           :if={@editor.other_tags != []}
           id="other-tags"
-          class="rounded-box border border-base-300 p-4"
+          class="panel"
         >
           <summary class="cursor-pointer font-semibold">
-            Other tags
-            <span class="font-normal text-base-content/60">· kept exactly as they are</span>
+            Other tags <span class="font-normal text-muted">· kept exactly as they are</span>
           </summary>
           <dl class="mt-3 grid gap-x-6 gap-y-1 text-sm sm:grid-cols-[12rem_1fr]">
             <%= for tag <- @editor.other_tags do %>
-              <dt class="truncate font-mono text-xs text-base-content/70">{tag.key}</dt>
+              <dt class="truncate font-mono text-xs text-subtle">{tag.key}</dt>
               <dd class="min-w-0">
                 <p :for={value <- tag.values} class="truncate" title={value.value}>
                   {value.value}
-                  <span :if={length(tag.values) > 1} class="text-xs text-base-content/50">
+                  <span :if={length(tag.values) > 1} class="text-xs text-faint">
                     · {ngettext("1 file", "%{count} files", value.files)}
                   </span>
                 </p>
@@ -435,7 +434,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
       Mixed:
       <span :for={{value, files} <- @info.variants} class="mr-2">
         {Tagging.shown(@field, value) || "(none)"}
-        <span class="text-base-content/60">· {file_types(files)}</span>
+        <span class="text-muted">· {file_types(files)}</span>
       </span>
       <button
         :if={!@forced}

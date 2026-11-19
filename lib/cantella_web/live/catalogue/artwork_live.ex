@@ -119,7 +119,7 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
         phx-submit="min-size"
         class="flex items-center gap-2 text-sm"
       >
-        <label for="artwork-min-size-input" class="text-base-content/70">
+        <label for="artwork-min-size-input" class="text-subtle">
           Small means under
         </label>
         <input
@@ -139,7 +139,7 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
         phx-submit="embed-sizes"
         class="flex flex-wrap items-center gap-2 text-sm"
       >
-        <span class="text-base-content/70">Embedded covers at most</span>
+        <span class="text-subtle">Embedded covers at most</span>
         <label :for={{codec, label} <- codecs()} class="flex items-center gap-1">
           <input
             type="number"
@@ -149,9 +149,9 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
             max="10000"
             class="input input-xs w-20"
           />
-          <span class="text-base-content/70">{label}</span>
+          <span class="text-subtle">{label}</span>
         </label>
-        <span class="text-base-content/70">px</span>
+        <span class="text-subtle">px</span>
         <button class="btn btn-xs">Save</button>
       </form>
 
@@ -161,7 +161,7 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
         phx-submit="image-types"
         class="flex flex-wrap items-center gap-3 text-sm"
       >
-        <span class="text-base-content/70">Images for the folder:</span>
+        <span class="text-subtle">Images for the folder:</span>
         <label :for={type <- Artwork.image_types_offered()} class="flex items-center gap-1">
           <input
             type="checkbox"
@@ -176,10 +176,10 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
         <button class="btn btn-xs">Save</button>
       </form>
 
-      <p :if={@rows == []} id="artwork-empty" class="text-sm text-base-content/60">
+      <.empty :if={@rows == []} id="artwork-empty">
         {if @rule, do: "Nothing here.", else: "Every Release's art looks right."}
         <.link navigate={~p"/releases"} class="link">Back to Releases</.link>
-      </p>
+      </.empty>
 
       <div :if={Enum.any?(@rows, &(one_answer?(&1) and not &1.kept))} class="flex items-center gap-2">
         <button id="artwork-select-all" phx-click="artwork-select-all" class="btn btn-xs btn-ghost">

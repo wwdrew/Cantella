@@ -39,9 +39,9 @@ defmodule CantellaWeb.MetadataFillLive do
         </:actions>
       </.header>
 
-      <p :if={@fillable == []} id="fill-empty" class="text-sm text-base-content/60">
+      <.empty :if={@fillable == []} id="fill-empty">
         No empty fields that sources agree on.
-      </p>
+      </.empty>
 
       <form
         :if={@fillable != []}
@@ -50,7 +50,7 @@ defmodule CantellaWeb.MetadataFillLive do
         phx-submit="fill"
         class="space-y-4"
       >
-        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul class="row-list">
           <li
             :for={%{release: release, gaps: gaps} <- @fillable}
             id={"fill-#{release.id}"}
@@ -59,7 +59,7 @@ defmodule CantellaWeb.MetadataFillLive do
             <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
               {release.title}
             </.link>
-            <span class="text-sm text-base-content/60">
+            <span class="text-sm text-muted">
               · {release.artist && release.artist.name}
             </span>
             <ul class="mt-1 space-y-1 text-sm">
@@ -72,12 +72,12 @@ defmodule CantellaWeb.MetadataFillLive do
                     checked={MapSet.member?(@chosen, key(release.id, gap.field))}
                     class="checkbox checkbox-sm mt-0.5"
                   />
-                  <span class="w-36 shrink-0 capitalize text-base-content/70">
+                  <span class="w-36 shrink-0 capitalize text-subtle">
                     {label(gap.field)}
                   </span>
                   <span class="min-w-0 flex-1">
                     {gap.theirs}
-                    <span class="text-xs text-base-content/60">
+                    <span class="text-xs text-muted">
                       · {Enum.map_join(gap.sources, " and ", &Suggestions.source_name/1)}
                     </span>
                   </span>
@@ -91,7 +91,7 @@ defmodule CantellaWeb.MetadataFillLive do
           <.button id="fill-write" class="btn btn-primary" disabled={@releases == 0}>
             {ngettext("Write to 1 Release", "Write to %{count} Releases", @releases)}
           </.button>
-          <span class="text-sm text-base-content/60">
+          <span class="text-sm text-muted">
             {ngettext("1 field chosen", "%{count} fields chosen", MapSet.size(@chosen))}
           </span>
         </div>

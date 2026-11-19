@@ -59,7 +59,7 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
         </:actions>
       </.header>
 
-      <p :if={@rows == []} id="replaygain-fine" class="text-sm text-base-content/60">
+      <p :if={@rows == []} id="replaygain-fine" class="text-sm text-muted">
         Every measured Release's ReplayGain is up to date.
       </p>
 
@@ -72,7 +72,7 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
           <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
             {release.title}
           </.link>
-          <span :if={release.artist} class="text-base-content/60">by {release.artist.name}</span>
+          <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
           <span :for={status <- statuses} class="badge badge-sm badge-warning badge-soft">
             {CantellaWeb.ReplayGainComponents.status_text(status)}
           </span>

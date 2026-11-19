@@ -112,7 +112,7 @@ defmodule CantellaWeb.AddArtistLive do
             @mode
           )}
         </select>
-        <span class="text-base-content/60">of the kinds the Metadata Profile counts</span>
+        <span class="text-muted">of the kinds the Metadata Profile counts</span>
       </form>
 
       <div :if={@found} class="mt-6 grid gap-6 md:grid-cols-2">
@@ -121,12 +121,12 @@ defmodule CantellaWeb.AddArtistLive do
           id={"found-#{source}"}
         >
           <h2 class="mb-2 font-semibold">{title}</h2>
-          <p :if={@found[source] == []} class="text-sm text-base-content/60">
+          <p :if={@found[source] == []} class="text-sm text-muted">
             Nothing found{if source == :discogs,
               do: ", or Discogs isn't connected",
               else: ", or MusicBrainz isn't connected"}.
           </p>
-          <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+          <ul class="row-list">
             <li
               :for={entry <- @found[source]}
               id={"found-#{source}-#{entry.id}"}
@@ -141,7 +141,7 @@ defmodule CantellaWeb.AddArtistLive do
               />
               <div class="min-w-0 flex-1">
                 <p class="font-medium">{entry.name}</p>
-                <p :if={entry.detail} class="truncate text-xs text-base-content/60">{entry.detail}</p>
+                <p :if={entry.detail} class="truncate text-xs text-muted">{entry.detail}</p>
               </div>
               <.link
                 :if={entry.artist_id}

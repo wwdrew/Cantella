@@ -319,7 +319,7 @@ defmodule CantellaWeb.CoreComponents do
         <h1 class="text-lg font-semibold leading-8">
           {render_slot(@inner_block)}
         </h1>
-        <p :if={@subtitle != []} class="text-sm text-base-content/70">
+        <p :if={@subtitle != []} class="text-sm text-subtle">
           {render_slot(@subtitle)}
         </p>
       </div>
@@ -415,6 +415,100 @@ defmodule CantellaWeb.CoreComponents do
         </div>
       </li>
     </ul>
+    """
+  end
+
+  @doc """
+  A page's tabs, each a patch link: `?tab=` pages, as Wanted and Discover.
+
+      <.tabs>
+        <:tab id="tab-new" patch={~p"/discover"} active={@tab == :new} count={@count}>New</:tab>
+      </.tabs>
+  """
+  attr :class, :any, default: "mb-4"
+
+  slot :tab, required: true do
+    attr :id, :string, required: true
+    attr :patch, :string, required: true
+    attr :active, :boolean
+    attr :count, :integer, doc: "shown as a badge when above 0"
+  end
+
+  def tabs(assigns) do
+    ~H"""
+    <div role="tablist" class={["tabs tabs-border", @class]}>
+      <.link
+        :for={tab <- @tab}
+        id={tab.id}
+        role="tab"
+        patch={tab.patch}
+        class={["tab gap-2", tab[:active] && "tab-active"]}
+      >
+        {render_slot(tab)}
+        <span :if={(tab[:count] || 0) > 0} class="badge badge-sm badge-primary">{tab.count}</span>
+      </.link>
+    </div>
+    """
+  end
+
+  @doc """
+  A bordered section of a page, with an optional title and actions.
+
+      <.panel id="tidal" title="TIDAL">…</.panel>
+  """
+  attr :id, :string, default: nil
+  attr :title, :string, default: nil
+  attr :class, :any, default: "space-y-2"
+  attr :rest, :global
+  slot :inner_block, required: true
+  slot :actions
+
+  def panel(assigns) do
+    ~H"""
+    <section id={@id} class={["panel", @class]} {@rest}>
+      <div :if={@title || @actions != []} class="flex items-center justify-between gap-3">
+        <h2 :if={@title} class="font-semibold">{@title}</h2>
+        <div :if={@actions != []} class="flex gap-1">{render_slot(@actions)}</div>
+      </div>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  @doc """
+  Label-and-value pairs. A fact with `:if` false is left out.
+
+      <.facts>
+        <:fact label="Last answer" id="tidal-last-answer">{…}</:fact>
+      </.facts>
+  """
+  attr :class, :any, default: nil
+
+  slot :fact, required: true do
+    attr :label, :string, required: true
+    attr :id, :string
+    attr :class, :any
+  end
+
+  def facts(assigns) do
+    ~H"""
+    <dl class={["facts", @class]}>
+      <%= for fact <- @fact do %>
+        <dt class="text-muted">{fact.label}</dt>
+        <dd id={fact[:id]} class={fact[:class]}>{render_slot(fact)}</dd>
+      <% end %>
+    </dl>
+    """
+  end
+
+  @doc "What a page or section says when it has nothing to show."
+  attr :id, :string, required: true
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def empty(assigns) do
+    ~H"""
+    <p id={@id} class={["text-sm text-muted", @class]}>{render_slot(@inner_block)}</p>
     """
   end
 

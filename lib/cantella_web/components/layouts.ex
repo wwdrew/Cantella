@@ -145,7 +145,7 @@ defmodule CantellaWeb.Layouts do
         </span>
         <span>
           <span class="block font-semibold leading-tight tracking-tight">Cantella</span>
-          <span class="block text-xs text-base-content/60">Music management</span>
+          <span class="block text-xs text-muted">Music management</span>
         </span>
       </.link>
 
@@ -379,7 +379,7 @@ defmodule CantellaWeb.Layouts do
   defp nav_section(assigns) do
     ~H"""
     <div class={@class}>
-      <p class="px-2 pb-1 text-xs font-medium uppercase tracking-wider text-base-content/50">
+      <p class="px-2 pb-1 text-xs font-medium uppercase tracking-wider text-faint">
         {@title}
       </p>
       <ul class="space-y-0.5">{render_slot(@inner_block)}</ul>
@@ -445,7 +445,7 @@ defmodule CantellaWeb.Layouts do
           <.icon name="hero-musical-note" class="size-5 text-primary" /> Cantella
         </div>
         <h1 class="text-lg font-semibold">{@title}</h1>
-        <p :if={@subtitle} class="mt-1 text-sm text-base-content/70">{@subtitle}</p>
+        <p :if={@subtitle} class="mt-1 text-sm text-subtle">{@subtitle}</p>
         <div class="mt-6">{render_slot(@inner_block)}</div>
       </div>
     </main>

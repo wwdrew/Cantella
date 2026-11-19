@@ -37,7 +37,7 @@ defmodule CantellaWeb.ActivityLive do
     >
       <div class="mx-auto max-w-5xl px-4 sm:px-6">
         <div :if={@open?} id="activity-panel" class="border-b border-base-200">
-          <p :if={@order == []} class="py-2 text-sm text-base-content/60">Nothing running.</p>
+          <p :if={@order == []} class="py-2 text-sm text-muted">Nothing running.</p>
           <ul id="activity-lines" class="max-h-[40vh] divide-y divide-base-200 overflow-y-auto">
             <.line
               :for={id <- @order}
@@ -78,14 +78,14 @@ defmodule CantellaWeb.ActivityLive do
             <.icon
               :if={@unfinished == 0}
               name="hero-check-circle"
-              class="size-4 text-base-content/50"
+              class="size-4 text-faint"
             />
             <span id="activity-summary" data-busy={to_string(@unfinished > 0)}>
               {summary(@unfinished)}
             </span>
             <.icon name={if @open?, do: "hero-chevron-down", else: "hero-chevron-up"} class="size-4" />
           </button>
-          <.link navigate={~p"/activity"} class="text-xs text-base-content/60 hover:underline">
+          <.link navigate={~p"/activity"} class="text-xs text-muted hover:underline">
             Activity & Jobs
           </.link>
         </div>
@@ -124,7 +124,7 @@ defmodule CantellaWeb.ActivityLive do
         value={elem(bar(@line, @finished?), 0)}
         max={elem(bar(@line, @finished?), 1)}
       />
-      <span class="w-40 text-right text-xs tabular-nums text-base-content/70">
+      <span class="w-40 text-right text-xs tabular-nums text-subtle">
         {count_text(@line, @finished?)}
         <span :if={@line.failed > 0} class="text-error">· {@line.failed} failed</span>
       </span>

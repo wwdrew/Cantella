@@ -62,7 +62,7 @@ defmodule CantellaWeb.CatalogueComponents do
     <.link navigate={~p"/releases/#{@release.id}"} class="group block min-w-0">
       <.cover hash={@release.artwork_hash} alt={@release.title} file_types={@release.file_types} />
       <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@release.title}</p>
-      <p class="truncate text-xs text-base-content/60">
+      <p class="truncate text-xs text-muted">
         <span :if={@show_artist}>{artist_name(@release.artist)}</span>
         <span :if={@show_artist && @release.year}>·</span>
         <span :if={@release.year}>{@release.year}</span>
@@ -116,7 +116,7 @@ defmodule CantellaWeb.CatalogueComponents do
           </span>
         </div>
         <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@first.title}</p>
-        <p class="truncate text-xs text-base-content/60">
+        <p class="truncate text-xs text-muted">
           <span :if={@show_artist}>{artist_name(@first.artist)}</span>
           <span :if={@show_artist && @first.year}>·</span>
           <span :if={@first.year}>{@first.year}</span>
@@ -129,7 +129,7 @@ defmodule CantellaWeb.CatalogueComponents do
             class="block rounded-box border border-base-300 px-2 py-1 hover:bg-base-200"
           >
             <span class="block truncate font-medium">{edition_line(release)}</span>
-            <span :if={release.file_types != []} class="block truncate text-base-content/60">
+            <span :if={release.file_types != []} class="block truncate text-muted">
               {Enum.map_join(release.file_types, ", ", &CantellaWeb.Format.file_type/1)}
             </span>
           </.link>
@@ -175,7 +175,7 @@ defmodule CantellaWeb.CatalogueComponents do
       <.link :if={@page > 1} id="prev-page" patch={@path.(@page - 1)} class="btn btn-sm">
         Previous
       </.link>
-      <span class="mx-auto text-base-content/70">Page {@page} of {@total_pages}</span>
+      <span class="mx-auto text-subtle">Page {@page} of {@total_pages}</span>
       <.link :if={@page < @total_pages} id="next-page" patch={@path.(@page + 1)} class="btn btn-sm">
         Next
       </.link>

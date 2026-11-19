@@ -443,7 +443,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           class="w-48 shrink-0 shadow-lg sm:w-56"
         />
         <div class="min-w-0 space-y-1">
-          <p class="text-xs font-medium uppercase tracking-wider text-base-content/60">
+          <p class="text-xs font-medium uppercase tracking-wider text-muted">
             {if @release.compilation, do: "Compilation", else: "Release"}
           </p>
           <h1 class="text-2xl font-semibold leading-tight sm:text-3xl">{@release.title}</h1>
@@ -457,15 +457,15 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
               {@release.artist.name}
             </.link>
             <span :if={!@release.artist}>Unknown artist</span>
-            <span :if={@release.date} class="text-base-content/60">· {@release.date}</span>
+            <span :if={@release.date} class="text-muted">· {@release.date}</span>
           </p>
-          <p class="text-sm text-base-content/60">
+          <p class="text-sm text-muted">
             {ngettext("1 track", "%{count} tracks", length(@release.tracks))}
             <span :if={length(@discs) > 1}>· {length(@discs)} discs</span>
             · {Format.duration(total_length(@release.tracks))}
           </p>
           <.edition_details release={@release} />
-          <p :if={@upgrade} id="release-upgrade" class="text-sm text-base-content/70">
+          <p :if={@upgrade} id="release-upgrade" class="text-sm text-subtle">
             Held as {Cantella.Acquisition.Rules.quality_name(@upgrade.held)}, below the cutoff ({Cantella.Acquisition.Rules.quality_name(
               @upgrade.cutoff
             )}). <span :if={@upgrade.wanted} class="text-primary">An upgrade is Wanted.</span>
@@ -481,7 +481,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           <p
             :if={@collection_edition or @collection_others != []}
             id="your-discogs-note"
-            class="text-sm text-base-content/70"
+            class="text-sm text-subtle"
           >
             <.icon name="hero-circle-stack" class="size-4 align-text-bottom" />
             <.link navigate={~p"/your-discogs"} class="hover:underline">
@@ -569,7 +569,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       <p
         :if={!@discogs_link && @discogs_unlinked}
         id="discogs-unlinked-note"
-        class="text-sm text-base-content/60"
+        class="text-sm text-muted"
       >
         <.icon name="hero-link-slash" class="size-4" />
         Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
@@ -647,7 +647,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         can_edit={Authorization.can?(@current_scope, :edit_library)}
       />
 
-      <p :if={@mismatched > 0} id="naming-note" class="text-sm text-base-content/60">
+      <p :if={@mismatched > 0} id="naming-note" class="text-sm text-muted">
         <.icon name="hero-document-text" class="size-4" />
         {ngettext(
           "1 file name doesn't match your Naming Pattern",
@@ -676,26 +676,26 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           ]}
         >
           <span class="font-semibold">{Format.file_type(copy.type)}</span>
-          <span class="text-base-content/70">
+          <span class="text-subtle">
             · {copy.tracks} of {length(@release.tracks)} tracks
           </span>
-          <span class="font-mono text-base-content/60" title={Enum.join(copy.folders, "\n")}>
+          <span class="font-mono text-muted" title={Enum.join(copy.folders, "\n")}>
             · {hd(copy.folders)}<span :if={length(copy.folders) > 1}> +{length(copy.folders) - 1}</span>
           </span>
         </li>
       </ul>
 
       <section :for={{disc, tracks} <- @discs} id={"disc-#{disc}"} class="space-y-1">
-        <h2 :if={length(@discs) > 1} class="pt-2 text-sm font-semibold text-base-content/70">
+        <h2 :if={length(@discs) > 1} class="pt-2 text-sm font-semibold text-subtle">
           Disc {disc}
         </h2>
-        <ol class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ol class="row-list">
           <li
             :for={track <- tracks}
             id={"track-#{track.id}"}
             class="relative flex items-center gap-3 px-3 py-2 text-sm hover:bg-base-200/60 sm:px-4"
           >
-            <span class="w-6 shrink-0 text-right tabular-nums text-base-content/50">
+            <span class="w-6 shrink-0 text-right tabular-nums text-faint">
               {track.track_number}
             </span>
             <div class="min-w-0 flex-1">
@@ -709,7 +709,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
               <p :if={track.audio_files == []} class="truncate">{track.title}</p>
               <p
                 :if={track.artist && track.artist_id != @release.artist_id}
-                class="truncate text-xs text-base-content/60"
+                class="truncate text-xs text-muted"
               >
                 <.link
                   navigate={~p"/artists/#{track.artist.id}"}
@@ -739,7 +739,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
                 {Format.file_type(FileType.of(file))}
               </.link>
             </span>
-            <span class="w-12 shrink-0 text-right tabular-nums text-base-content/60">
+            <span class="w-12 shrink-0 text-right tabular-nums text-muted">
               {Format.duration(track.recording.length_ms)}
             </span>
           </li>
@@ -748,7 +748,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
       <section :if={@release.tracks != []} id="release-values" class="space-y-1">
         <div class="flex items-center gap-2 pt-2">
-          <h2 class="text-sm font-semibold text-base-content/70">Values</h2>
+          <h2 class="text-sm font-semibold text-subtle">Values</h2>
           <span :if={Enum.all?(@value_rows, & &1.lock)} id="release-locked" class="badge badge-sm">
             <.icon name="hero-lock-closed" class="size-3" /> Locked
           </span>
@@ -812,7 +812,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     ~H"""
     <dl :if={@details != []} id="edition-details" class="flex flex-wrap gap-x-4 text-sm">
       <div :for={{field, label, value} <- @details} id={"edition-#{field}"} class="flex gap-1">
-        <dt class="text-base-content/60">{label}</dt>
+        <dt class="text-muted">{label}</dt>
         <dd class="font-medium">{value}</dd>
       </div>
     </dl>
@@ -863,7 +863,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
             <.link navigate={~p"/releases/#{edition.id}"} class="hover:underline">
               {edition.title}
             </.link>
-            <span class="text-base-content/60">· {edition_line(edition)}</span>
+            <span class="text-muted">· {edition_line(edition)}</span>
           </li>
         </ul>
         <button
@@ -884,7 +884,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         phx-submit="same-album"
         class="flex items-center gap-2 text-sm"
       >
-        <label for="same-album-other" class="text-base-content/70">Same album as</label>
+        <label for="same-album-other" class="text-subtle">Same album as</label>
         <select id="same-album-other" name="other" class="select select-sm">
           <option value="">Choose a Release…</option>
           <option :for={choice <- @choices} value={choice.id}>

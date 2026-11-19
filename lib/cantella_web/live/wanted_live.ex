@@ -98,39 +98,30 @@ defmodule CantellaWeb.WantedLive do
         </:actions>
       </.header>
 
-      <div role="tablist" class="tabs tabs-border mb-4">
-        <.link
+      <.tabs>
+        <:tab
           :for={{tab, label} <- [missing: "Missing", cutoff: "Cutoff Unmet"]}
           id={"tab-#{tab}"}
-          role="tab"
           patch={if tab == :missing, do: ~p"/wanted", else: ~p"/wanted?tab=cutoff"}
-          class={["tab", @tab == tab && "tab-active"]}
+          active={@tab == tab}
         >
           {label}
-        </.link>
-      </div>
+        </:tab>
+      </.tabs>
 
-      <p
-        :if={@wanted == [] and @tab == :missing}
-        id="wanted-empty"
-        class="text-sm text-base-content/60"
-      >
+      <.empty :if={@wanted == [] and @tab == :missing} id="wanted-empty">
         Nothing's Wanted. Want an album from its artist's Discography, or have an artist's albums
         Wanted for you on their page.
-      </p>
-      <p
-        :if={@wanted == [] and @tab == :cutoff}
-        id="cutoff-empty"
-        class="text-sm text-base-content/60"
-      >
+      </.empty>
+      <.empty :if={@wanted == [] and @tab == :cutoff} id="cutoff-empty">
         Everything Wanted is held at its cutoff. An album you have below it can be Wanted for an
         upgrade from its page.
-      </p>
+      </.empty>
 
       <ul
         :if={@wanted != []}
         id="wanted"
-        class="divide-y divide-base-300 rounded-box border border-base-300"
+        class="row-list"
       >
         <li
           :for={wanted <- @wanted}
@@ -141,17 +132,17 @@ defmodule CantellaWeb.WantedLive do
             <p>
               <.link
                 navigate={~p"/artists/#{wanted.artist.id}"}
-                class="text-base-content/70 hover:underline"
+                class="text-subtle hover:underline"
               >
                 {wanted.artist.name}
               </.link>
               – <span class="font-medium">{wanted.title}</span>
-              <span :if={wanted.year} class="text-base-content/60">({wanted.year})</span>
+              <span :if={wanted.year} class="text-muted">({wanted.year})</span>
             </p>
-            <p :if={wanted.edition_title} class="text-xs text-base-content/70">
+            <p :if={wanted.edition_title} class="text-xs text-subtle">
               This edition: {wanted.edition_title}
             </p>
-            <p :if={wanted.release_id} class="wanted-held text-xs text-base-content/70">
+            <p :if={wanted.release_id} class="wanted-held text-xs text-subtle">
               Held as <.link
                 :if={wanted.release}
                 navigate={~p"/releases/#{wanted.release_id}"}
@@ -160,7 +151,7 @@ defmodule CantellaWeb.WantedLive do
                 {Cantella.Acquisition.Rules.quality_name(wanted.held_quality || "unknown")}
               </.link>, below the cutoff, so something better is still looked for
             </p>
-            <p class="wanted-result text-xs text-base-content/60">
+            <p class="wanted-result text-xs text-muted">
               <%= if wanted.searched_at do %>
                 {wanted.last_result} · {Format.datetime(wanted.searched_at)}
               <% else %>
