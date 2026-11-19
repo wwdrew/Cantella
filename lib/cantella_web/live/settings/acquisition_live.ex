@@ -510,8 +510,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         <.client_form :if={@editing} form={@form} client={@editing} />
       </section>
 
-      <section id="failures" class="mt-6 space-y-3 panel">
-        <h2 class="font-semibold">When downloads fail</h2>
+      <.panel id="failures" title="When downloads fail" class="mt-6 space-y-3">
         <p class="text-sm text-muted">
           A download that fails goes on the Blocklist and out of its client, and if it's Wanted, the
           next-best result is tried. Soulseek files that fail are asked for again up to 3 times
@@ -548,10 +547,9 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
           </label>
           <div><button class="btn btn-sm">Save</button></div>
         </.form>
-      </section>
+      </.panel>
 
-      <section id="import" class="mt-6 space-y-3 panel">
-        <h2 class="font-semibold">Importing</h2>
+      <.panel id="import" title="Importing" class="mt-6 space-y-3">
         <p class="text-sm text-muted">
           A finished download is checked against what it was grabbed for. A sure match is copied
           (torrents, which keep seeding) or moved (Usenet, Soulseek) into the library for its kind of
@@ -591,7 +589,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
           /> Take downloads out of their client once imported: Usenet straight away, torrents once
           they've reached the client's seeding goal and it has stopped them
         </label>
-      </section>
+      </.panel>
     </Layouts.app>
     """
   end

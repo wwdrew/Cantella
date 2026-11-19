@@ -668,6 +668,15 @@ defmodule CantellaWeb.DiscogsComponents do
     |> Enum.join(" · ")
   end
 
+  @doc "One item's kind, as Discover shows it: \"Album\", \"EP\"; nil when not sorted yet."
+  def kind_name(:album), do: "Album"
+  def kind_name(:ep), do: "EP"
+  def kind_name(:single), do: "Single"
+  def kind_name(:live), do: "Live"
+  def kind_name(:compilation), do: "Compilation"
+  def kind_name(:other), do: "Other"
+  def kind_name(nil), do: nil
+
   defp kind_heading(:album), do: "Albums"
   defp kind_heading(:ep), do: "EPs"
   defp kind_heading(:single), do: "Singles"
