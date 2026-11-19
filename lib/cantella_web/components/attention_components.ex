@@ -281,6 +281,22 @@ defmodule CantellaWeb.AttentionComponents do
     """
   end
 
+  attr :locked, :map, required: true, doc: "from Locks.attention/0"
+
+  def locked_changed(assigns) do
+    ~H"""
+    <.attention
+      :if={@locked.count > 0}
+      id="attention-locked-changed"
+      icon="hero-lock-closed"
+      count={@locked.count}
+      title="Locked field changed"
+      detail={"Another tool changed a field you locked, on #{Enum.map_join(@locked.examples, ", ", & &1.title)}. Put it back, or keep the new value."}
+      navigate={~p"/releases/#{hd(@locked.examples).id}"}
+    />
+    """
+  end
+
   attr :hinted, :map, required: true, doc: "from Uncatalogued.hinted/1"
 
   def uncatalogued_hints(assigns) do

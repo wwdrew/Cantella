@@ -47,6 +47,7 @@ defmodule CantellaWeb.MetadataLive do
 
     assign(socket,
       tagging: Cantella.Tagging.attention(),
+      locked: Cantella.Tagging.Locks.attention(),
       discogs: Cantella.Discogs.attention(scope),
       musicbrainz: Cantella.MusicBrainz.attention(scope),
       acoustid: Cantella.AcoustID.attention(scope),
@@ -125,6 +126,7 @@ defmodule CantellaWeb.MetadataLive do
             <.tag_conflicts tagging={@tagging} />
             <.ready_to_write tagging={@tagging} />
             <.unwritten tagging={@tagging} />
+            <.locked_changed locked={@locked} />
           </ul>
         </div>
       </section>
@@ -199,7 +201,8 @@ defmodule CantellaWeb.MetadataLive do
       mb.conflicts.count + length(s.values) + length(s.grouping) + length(g) > 0
   end
 
-  defp your_tags(%{tagging: t}), do: t.conflicts.count + t.ready.count + t.unwritten.count > 0
+  defp your_tags(%{tagging: t, locked: locked}),
+    do: t.conflicts.count + t.ready.count + t.unwritten.count + locked.count > 0
 
   defp in_order(groups), do: for({group, _} <- Completeness.groups(), do: {group, groups[group]})
 

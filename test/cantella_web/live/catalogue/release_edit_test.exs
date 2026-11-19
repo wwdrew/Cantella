@@ -121,6 +121,94 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
     end
   end
 
+  describe "Locks" do
+    setup :log_in_editor
+
+    test "a locked field is read-only in the editor and left out of edits", %{
+      conn: conn,
+      release: release
+    } do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      page |> element("#release-value-date-lock") |> render_click()
+      assert has_element?(page, ~s(#release-value-date[data-locked="true"]))
+
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      assert has_element?(view, "#release-date[readonly]")
+      assert has_element?(view, "#unlock-date", "Unlock to edit")
+
+      # Even if a locked value is sent, the plan leaves it out.
+      view
+      |> form("#release-editor", release: %{date: "1999", album_artist: "Shining"})
+      |> render_submit()
+
+      assert has_element?(view, "#tag-preview", "Shining")
+      refute has_element?(view, "#tag-preview", "1999")
+
+      view |> element("#back-to-editor") |> render_click()
+      view |> element("#unlock-date") |> render_click()
+      refute has_element?(view, "#release-date[readonly]")
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      page |> element("#lock-all") |> render_click()
+      assert has_element?(page, "#release-locked")
+      page |> element("#unlock-all") |> render_click()
+      refute has_element?(page, "#release-locked")
+    end
+
+    test "a locked field changed outside Cantella is kept or put back", %{
+      conn: conn,
+      root: root,
+      release: release
+    } do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      page |> element("#release-value-date-lock") |> render_click()
+
+      # Another tool changes every file's date, under whatever key its format uses.
+      outside = fn date ->
+        for file <- Repo.all(Cantella.Library.AudioFile) do
+          tags =
+            Map.new(file.tags, fn {key, values} ->
+              if String.downcase(key) in ["date", "©day"], do: {key, [date]}, else: {key, values}
+            end)
+
+          file |> Ecto.Changeset.change(tags: tags) |> Repo.update!()
+        end
+      end
+
+      outside.("2011")
+
+      {:ok, overview, _html} = live(conn, ~p"/")
+      assert has_element?(overview, "#attention-locked-changed", "Blackjazz")
+
+      {:ok, metadata, _html} = live(conn, ~p"/metadata")
+      assert has_element?(metadata, "#review-your-tags #attention-locked-changed")
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      assert has_element?(page, "#release-value-date-changed", "Locked as “2010”")
+      page |> element("#release-value-date-keep") |> render_click()
+      refute has_element?(page, "#release-value-date-changed")
+      assert has_element?(page, ~s(#release-value-date[data-locked="true"]))
+
+      outside.("2012")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+      assert has_element?(page, "#release-value-date-changed", "Locked as “2011”")
+
+      {:ok, view, _html} =
+        page
+        |> element("#release-value-date-put-back")
+        |> render_click()
+        |> follow_redirect(conn)
+
+      assert has_element?(view, "#tag-preview", "2011")
+      {:error, {:live_redirect, _}} = view |> element("#write-tags") |> render_click()
+      Oban.drain_queue(queue: :tags)
+
+      {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "Blackjazz/02.flac"))
+      assert tags["DATE"] == ["2011"]
+      assert %{count: 0} = Cantella.Tagging.Locks.attention()
+    end
+  end
+
   describe "Undo and Revert" do
     setup :log_in_editor
 

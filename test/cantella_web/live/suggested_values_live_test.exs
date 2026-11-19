@@ -135,6 +135,23 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       assert has_element?(page, "#edition-label", "Indie Recordings")
     end
 
+    test "a locked field is never suggested or filled", %{conn: conn, cd: cd} do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
+      assert has_element?(page, "#suggested-label")
+
+      page |> element("#release-value-label-lock") |> render_click()
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
+      refute has_element?(page, "#suggested-label")
+
+      {:ok, fill, _html} = live(conn, ~p"/metadata/fill")
+      refute has_element?(fill, ~s(input[value="#{cd.id}:label"]))
+
+      page |> element("#release-value-label-lock") |> render_click()
+      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
+      assert has_element?(page, "#suggested-label")
+    end
+
     test "Keep mine, and grouping, from Needs attention", %{conn: conn, cd: cd, web: web} do
       {:ok, overview, _html} = live(conn, ~p"/")
       assert has_element?(overview, "#attention-suggested-values", "1 pair to group")
