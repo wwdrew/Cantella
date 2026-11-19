@@ -24,7 +24,8 @@ defmodule Cantella.Repo.Migrations.ArtistSplits do
             column: :artist_id,
             type: :binary_id,
             on_delete: :delete_all
-          ), null: false
+          ),
+          null: false
 
       add :member_id, references(:artists, type: :binary_id, on_delete: :delete_all), null: false
       add :position, :integer, null: false
