@@ -2,6 +2,9 @@ defmodule Cantella.Discover do
   @moduledoc """
   Discover (#156): music you don't have, from your own library.
 
+  Gaps is every artist you hold missing something from their
+  Discography, closest to complete first.
+
   New is an inbox of albums that newly appeared in the Discography lists
   of artists you hold: anything a refresh found that the lists didn't
   have before. Each stays until the User Wants it, marks it Not
@@ -68,15 +71,13 @@ defmodule Cantella.Discover do
   # Artists you hold a Release by whose lists gained something after
   # their first fetch: only these can have anything new.
   defp candidates do
-    held = from(r in Release, where: not is_nil(r.artist_id), select: r.artist_id)
-
     [{Discogs.Item, Discogs.Discography}, {MusicBrainz.Item, MusicBrainz.Discography}]
     |> Enum.flat_map(fn {item, discography} ->
       Repo.all(
         from i in item,
           join: d in ^discography,
           on: d.id == i.discography_id,
-          where: d.artist_id in subquery(held),
+          where: d.artist_id in subquery(held()),
           group_by: d.artist_id,
           having: max(i.inserted_at) > min(i.inserted_at),
           select: d.artist_id
@@ -84,6 +85,41 @@ defmodule Cantella.Discover do
     end)
     |> Enum.uniq()
   end
+
+  ## Gaps
+
+  @doc """
+  Every artist you hold missing something from their Discography:
+  `[%{artist, score, entries}]`, closest to complete first. Each entry is
+  a checklist entry not held, Uncatalogued or Not interested, with
+  `wanted` set when it's Wanted already. Works through every artist's
+  checklist, so it's slow on a big library; load it asynchronously.
+  """
+  def gaps(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      found =
+        for artist <-
+              Repo.all(from a in Artist, where: a.id in subquery(held()), order_by: a.name),
+            list = Checklist.checklist(scope, artist.id),
+            list != nil,
+            wanted = Wanting.for_artist(artist.id),
+            entries = missing(list, wanted),
+            entries != [] do
+          %{artist: artist, score: list.score, entries: entries}
+        end
+
+      {:ok, Enum.sort_by(found, &(-&1.score.owned / max(&1.score.total, 1)))}
+    end
+  end
+
+  defp missing(list, wanted) do
+    for {_kind, entries} <- list.sections,
+        e <- entries,
+        e.owned == [] and e.uncatalogued == [] and not e.not_interested,
+        do: Map.put(e, :wanted, Wanting.entry_wanted(wanted, e) != nil)
+  end
+
+  defp held, do: from(r in Release, where: not is_nil(r.artist_id), select: r.artist_id)
 
   defp seen(%Scope{user: user}) do
     Repo.all(from s in Seen, where: s.user_id == ^user.id, select: {s.item_type, s.item_id})
