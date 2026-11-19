@@ -506,7 +506,12 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       <span :if={length(@entry.releases) > 1} class="badge badge-sm badge-ghost">
         {length(@entry.releases)} editions
       </span>
-      <span class="hidden gap-1 sm:flex">
+      <.source_marks
+        sources={@entry.releases |> Enum.flat_map(& &1.linked) |> Enum.uniq() |> Enum.sort()}
+        class="shrink-0"
+        columns
+      />
+      <span class="hidden min-w-20 justify-end gap-1 sm:flex">
         <span
           :for={type <- @entry.releases |> Enum.flat_map(& &1.file_types) |> Enum.uniq()}
           class="badge badge-sm badge-ghost"
