@@ -28,6 +28,7 @@ defmodule Cantella.MusicBrainzFixtures do
   """
   def stub_musicbrainz(fun \\ &answer/1) do
     Req.Test.stub(Cantella.ListenBrainz.Client, &listenbrainz/1)
+    Cantella.DeezerFixtures.stub_deezer()
     Req.Test.stub(Cantella.MusicBrainz.Client, fun)
   end
 
@@ -255,6 +256,10 @@ defmodule Cantella.MusicBrainzFixtures do
       "name" => "Shining",
       "relations" => [
         %{"type" => "discogs", "url" => %{"resource" => "https://www.discogs.com/artist/272635"}},
+        %{
+          "type" => "free streaming",
+          "url" => %{"resource" => "https://www.deezer.com/artist/1001"}
+        },
         %{
           "type" => "member of band",
           "direction" => "backward",

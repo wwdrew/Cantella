@@ -173,11 +173,7 @@ defmodule Cantella.Discover do
   end
 
   # A source turned off is left out, as if it had never answered.
-  defp sources do
-    ["discogs", "musicbrainz"] ++
-      if(Cantella.ListenBrainz.enabled?(), do: ["listenbrainz"], else: []) ++
-      if(Cantella.LastFm.configured?(), do: ["lastfm"], else: [])
-  end
+  defp sources, do: ["discogs", "musicbrainz"] ++ Cantella.Discover.Similar.on()
 
   defp shown(:relationships), do: dynamic([r], r.relation != "similar")
   defp shown(:similar), do: dynamic([r], r.relation == "similar")

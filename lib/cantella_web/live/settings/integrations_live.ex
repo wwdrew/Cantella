@@ -1,14 +1,15 @@
 defmodule CantellaWeb.Settings.IntegrationsLive do
   @moduledoc """
   How Cantella is connected to Discogs, MusicBrainz, ListenBrainz,
-  Last.fm and AcoustID, live as requests go. ListenBrainz needs no key, so it's
-  turned on and off here.
+  Last.fm, Deezer and AcoustID, live as requests go. ListenBrainz and
+  Deezer need no key, so they're turned on and off here.
   """
   use CantellaWeb, :live_view
 
   alias Cantella.{
     AcoustID,
     Activity,
+    Deezer,
     Discogs,
     ExternalLink,
     LastFm,
@@ -31,6 +32,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       AcoustID.subscribe()
       ListenBrainz.subscribe()
       LastFm.subscribe()
+      Deezer.subscribe()
       Activity.subscribe()
     end
 
@@ -43,6 +45,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:listenbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:deezer, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -67,6 +70,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       musicbrainz_releases: Map.get(links, {"musicbrainz", "release"}, 0),
       listenbrainz: ListenBrainz.status(),
       lastfm: LastFm.status(),
+      deezer: Deezer.status(),
       acoustid: AcoustID.status(),
       acoustid_queued: AcoustID.queued()
     )
@@ -75,6 +79,11 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   @impl true
   def handle_event("listenbrainz", %{"enabled" => enabled}, socket) do
     :ok = ListenBrainz.set_enabled(socket.assigns.current_scope, enabled == "true")
+    {:noreply, load(socket)}
+  end
+
+  def handle_event("deezer", %{"enabled" => enabled}, socket) do
+    :ok = Deezer.set_enabled(socket.assigns.current_scope, enabled == "true")
     {:noreply, load(socket)}
   end
 
@@ -211,14 +220,15 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
           <% !@lastfm.configured -> %>
             <p id="lastfm-status" data-status="not-configured" class="text-sm">
               Off: set <code class="font-mono">LASTFM_KEY</code>
-              to a Last.fm API key (free from last.fm/api) and restart Cantella. It's asked only
-              which artists are similar to yours, for Discover; no one's scrobbles are read.
+              to a Last.fm API key from last.fm/api and restart Cantella. From 1 December 2026,
+              a key works only while its Last.fm account has Pro. It's asked only which artists
+              are similar to yours, for Discover; no one's scrobbles are read.
             </p>
           <% @lastfm.refused -> %>
             <p id="lastfm-status" data-status="refused" class="text-sm text-error">
-              <.icon name="hero-exclamation-triangle" class="size-4" /> Last.fm refused the key. Check
-              <code class="font-mono">LASTFM_KEY</code>
-              and restart Cantella. Last.fm isn't asked until then.
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              Last.fm refused the key. Check <code class="font-mono">LASTFM_KEY</code>, and that its account has Pro (needed
+              from 1 December 2026), then restart Cantella. Last.fm isn't asked until then.
             </p>
           <% true -> %>
             <p id="lastfm-status" data-status="connected" class="text-sm">
@@ -232,6 +242,37 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
           <dt :if={@lastfm.failing_since} class="text-base-content/60">Not answering since</dt>
           <dd :if={@lastfm.failing_since} id="lastfm-failing" class="text-warning">
             {Format.datetime(@lastfm.failing_since)} · tried again at the next refresh
+          </dd>
+        </dl>
+      </section>
+
+      <section id="deezer" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">Deezer</h2>
+        <p class="text-sm text-base-content/70">
+          Similar artists for Discover, from Deezer's related artists. No key needed. Each artist is
+          found through its MusicBrainz link to Deezer, or else by an exact name match.
+        </p>
+
+        <form id="deezer-form" phx-change="deezer">
+          <input type="hidden" name="enabled" value="false" />
+          <label class="flex items-center gap-2 text-sm">
+            <input
+              id="deezer-enabled"
+              type="checkbox"
+              name="enabled"
+              value="true"
+              checked={@deezer.enabled}
+              class="toggle toggle-sm"
+            /> Ask Deezer for similar artists
+          </label>
+        </form>
+
+        <dl :if={@deezer.enabled} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="deezer-last-answer">{Format.datetime(@deezer.last_ok_at) || "Never"}</dd>
+          <dt :if={@deezer.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@deezer.failing_since} id="deezer-failing" class="text-warning">
+            {Format.datetime(@deezer.failing_since)} · tried again at the next refresh
           </dd>
         </dl>
       </section>

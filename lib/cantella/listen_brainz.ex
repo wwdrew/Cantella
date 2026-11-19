@@ -6,7 +6,7 @@ defmodule Cantella.ListenBrainz do
   never reads anyone's listens.
   """
 
-  alias Cantella.{Authorization, Settings}
+  alias Cantella.{Authorization, Settings, SourceStatus}
   alias Cantella.Accounts.Scope
   alias Cantella.ListenBrainz.Client
 
@@ -31,15 +31,7 @@ defmodule Cantella.ListenBrainz do
   end
 
   @doc "The connection as last seen: `%{enabled, last_ok_at, failing_since}`."
-  def status do
-    stored = Settings.get("listenbrainz_status", %{})
-
-    %{
-      enabled: enabled?(),
-      last_ok_at: datetime(stored["last_ok_at"]),
-      failing_since: datetime(stored["failing_since"])
-    }
-  end
+  def status, do: Map.put(SourceStatus.get("listenbrainz_status"), :enabled, enabled?())
 
   # How many of an artist's similar artists are kept, most similar first.
   @keep 25
@@ -50,7 +42,7 @@ defmodule Cantella.ListenBrainz do
   """
   def similar(mbid) do
     result = Client.similar(mbid)
-    record(result)
+    SourceStatus.record("listenbrainz_status", result, &broadcast/0)
 
     with {:ok, found} <- result do
       {:ok,
@@ -60,26 +52,5 @@ defmodule Cantella.ListenBrainz do
        |> Enum.take(@keep)
        |> Enum.map(&%{name: &1["name"], mbid: &1["artist_mbid"]})}
     end
-  end
-
-  defp record(result) do
-    now = DateTime.to_iso8601(DateTime.utc_now())
-    before = Settings.get("listenbrainz_status", %{})
-
-    changes =
-      case result do
-        {:error, :unavailable} -> %{"failing_since" => before["failing_since"] || now}
-        _answered -> %{"failing_since" => nil, "last_ok_at" => now}
-      end
-
-    Settings.put("listenbrainz_status", Map.merge(before, changes))
-    if before["failing_since"] != changes["failing_since"], do: broadcast()
-  end
-
-  defp datetime(nil), do: nil
-
-  defp datetime(iso) do
-    {:ok, dt, _} = DateTime.from_iso8601(iso)
-    dt
   end
 end

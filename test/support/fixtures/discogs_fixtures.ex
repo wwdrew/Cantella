@@ -13,7 +13,11 @@ defmodule Cantella.DiscogsFixtures do
   end
 
   @doc "Answers Discogs requests with `fun`, or the default answers below."
-  def stub_discogs(fun \\ &answer/1), do: Req.Test.stub(Cantella.Discogs.Client, fun)
+  def stub_discogs(fun \\ &answer/1) do
+    # Deezer is asked for similar artists during Discogs refreshes.
+    Cantella.DeezerFixtures.stub_deezer()
+    Req.Test.stub(Cantella.Discogs.Client, fun)
+  end
 
   @artists %{
     "272635" => %{
