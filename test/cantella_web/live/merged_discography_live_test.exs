@@ -84,10 +84,13 @@ defmodule CantellaWeb.MergedDiscographyLiveTest do
     assert has_element?(page, "#album-hero h1")
     assert has_element?(page, "#album-missing", "Not in your library")
 
+    # Linked to MusicBrainz: its icon, in colour with a tick, opens it there.
     assert has_element?(
              page,
-             ~s(#album-hero a[href="https://musicbrainz.org/release-group/#{mbid}"])
+             ~s(#source-musicbrainz[data-linked][href="https://musicbrainz.org/release-group/#{mbid}"])
            )
+
+    refute has_element?(page, "#source-discogs[data-linked]")
 
     # One in the library opens on its Release.
     blackjazz = Repo.get_by!(Cantella.Catalogue.Release, title: "Blackjazz")
