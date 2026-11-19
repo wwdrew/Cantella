@@ -205,13 +205,16 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
             <div :if={!row.item.thumb} class="size-14 shrink-0 rounded bg-base-300"></div>
             <div class="min-w-0 flex-1 space-y-1">
               <div class="flex flex-wrap items-baseline gap-x-2">
+                <span class="font-medium">{row.item.title}</span>
                 <a
                   href={"https://www.discogs.com/release/#{row.item.discogs_release_id}"}
                   target="_blank"
                   rel="noopener"
-                  class="font-medium link link-hover"
+                  class="self-center text-faint hover:text-base-content"
+                  title="Open on Discogs"
+                  aria-label="Open on Discogs"
                 >
-                  {row.item.title}
+                  <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
                 </a>
                 <span :if={row.item.artist} class="text-sm text-subtle">
                   {row.item.artist}

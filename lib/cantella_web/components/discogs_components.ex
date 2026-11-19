@@ -291,10 +291,10 @@ defmodule CantellaWeb.DiscogsComponents do
               data-collected={Cantella.Discogs.Checklist.collected?(entry)}
               class={["min-w-0", entry.not_interested && "opacity-40"]}
             >
-              <a
-                href={item_url(entry.item)}
-                target="_blank"
-                rel="noopener"
+              <.link
+                navigate={
+                  ~p"/artists/#{@artist.id}/albums/#{entry.item.item_type}/#{entry.item.discogs_id}"
+                }
                 class="group block"
                 title={
                   if Cantella.Discogs.Checklist.collected?(entry),
@@ -328,7 +328,7 @@ defmodule CantellaWeb.DiscogsComponents do
                 <p class="mt-2 truncate text-sm text-subtle group-hover:underline">
                   {entry.item.title}
                 </p>
-              </a>
+              </.link>
               <p class="flex items-center gap-1 text-xs text-faint">
                 <span :if={entry.item.year}>{entry.item.year}</span>
                 <span
@@ -466,7 +466,7 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :entry, :map, required: true
 
   # The User's own Discogs collection and wantlist items of the album (#26).
-  defp your_discogs(assigns) do
+  def your_discogs(assigns) do
     lists = Map.get(assigns.entry, :discogs_lists, %{collection: [], wantlist: []})
 
     assigns =
@@ -501,7 +501,7 @@ defmodule CantellaWeb.DiscogsComponents do
 
   attr :entry, :map, required: true
 
-  defp album_completionist(assigns) do
+  def album_completionist(assigns) do
     ~H"""
     <.completionist_select
       id={"completionist-master-#{@entry.item.discogs_id}"}
@@ -520,7 +520,7 @@ defmodule CantellaWeb.DiscogsComponents do
 
   # A tracked Master's versions: owned only through an exact link, the
   # rest missing.
-  defp editions(assigns) do
+  def editions(assigns) do
     ~H"""
     <div
       id={"editions-#{@entry.item.discogs_id}"}
@@ -569,13 +569,16 @@ defmodule CantellaWeb.DiscogsComponents do
               name={if row.owned != [], do: "hero-check-circle", else: "hero-minus-circle"}
               class={["size-4", row.owned != [] && "text-success"]}
             />
+            <span>{version_line(row.version)}</span>
             <a
               href={row.url}
               target="_blank"
               rel="noopener"
-              class="hover:underline"
+              class="text-faint hover:text-base-content"
+              title="Open on its source's site"
+              aria-label="Open on its source's site"
             >
-              {version_line(row.version)}
+              <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
             </a>
             <span :if={row.only} id={"version-#{row.dom}-only"} class="badge badge-ghost badge-xs">
               {Cantella.Editions.source_name(row.only)} only
@@ -630,7 +633,7 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :class, :string, default: nil
 
   # Wanting a Discography entry or one edition (#121), or no longer.
-  defp want_button(assigns) do
+  def want_button(assigns) do
     ~H"""
     <button
       :if={@wanted}
@@ -663,7 +666,8 @@ defmodule CantellaWeb.DiscogsComponents do
   end
 
   # Manual search for a Discography entry, or one edition of it.
-  defp search_path(artist, item, edition \\ nil, edition_title \\ nil) do
+  @doc "Manual search for an item, or one edition of it."
+  def search_path(artist, item, edition \\ nil, edition_title \\ nil) do
     params =
       %{
         "artist" => artist.id,
@@ -713,13 +717,14 @@ defmodule CantellaWeb.DiscogsComponents do
   defp kind_heading(:other), do: "Other"
   defp kind_heading(nil), do: "Not sorted yet"
 
-  defp item_url(%{item_type: "master", discogs_id: id}),
+  @doc "An item's page on Discogs or MusicBrainz."
+  def item_url(%{item_type: "master", discogs_id: id}),
     do: "https://www.discogs.com/master/#{id}"
 
-  defp item_url(%{item_type: "release-group", discogs_id: id}),
+  def item_url(%{item_type: "release-group", discogs_id: id}),
     do: "https://musicbrainz.org/release-group/#{id}"
 
-  defp item_url(%{discogs_id: id}), do: "https://www.discogs.com/release/#{id}"
+  def item_url(%{discogs_id: id}), do: "https://www.discogs.com/release/#{id}"
 
   defp origin(%{origin: :tags}), do: "From tags"
   defp origin(%{origin: :confirmed} = link), do: "Confirmed by #{username(link)}"
