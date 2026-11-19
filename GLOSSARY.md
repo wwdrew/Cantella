@@ -55,6 +55,10 @@ _Avoid_: Unofficial release (an own recording isn't unofficial), bootleg (one ki
 Where a catalogue value came from: imported from embedded tags, supplied by a metadata provider, or edited by a User.
 _Avoid_: Source (alone)
 
+**Locked field**:
+A field of a Release, or of one of its Tracks, that an Editor has locked so Cantella never suggests or changes it, such as the genre of an album you've curated by hand. Locking a whole Release locks each of its fields. Editing it means unlocking it first. If another tool changes it, Cantella flags it to put back or keep, and writes nothing by itself. Kept in Cantella only, never in files.
+_Avoid_: Protected field, override
+
 **Suggested value**:
 A value outside sources hold for a field that a Release leaves empty or holds differently, such as Discogs and MusicBrainz both giving Indie Recordings as the Blackjazz CD's label. One per field, naming every source that holds it; when sources disagree with each other, a User picks one. Never written until a User accepts it. Keeping the file's own value instead is remembered for every source.
 _Avoid_: Candidate (that's a possible External Link), correction

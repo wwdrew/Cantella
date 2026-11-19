@@ -25,6 +25,7 @@ defmodule Cantella.Suggestions do
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Release, ReleaseGroupChoice}
   alias Cantella.Suggestions.KeptValue
+  alias Cantella.Tagging.Locks
 
   @sources ["discogs", "musicbrainz"]
   # Every Track's MusicBrainz recording and AcoustID IDs, as one suggestion.
@@ -70,7 +71,9 @@ defmodule Cantella.Suggestions do
   def for_release(%Release{} = release) do
     links = links([release.id])
     kept = kept([release.id])
-    suggest(Repo.preload(release, :artist), links[release.id], kept) ++ track_ids(release)
+
+    (suggest(Repo.preload(release, :artist), links[release.id], kept) ++ track_ids(release))
+    |> without_locked(Locks.for_release(release.id))
   end
 
   @doc """
@@ -82,6 +85,8 @@ defmodule Cantella.Suggestions do
       links = links(:all)
       ids = Enum.uniq(Map.keys(links) ++ identified_release_ids())
       kept = kept(ids)
+      locks = Locks.for_releases(ids)
+      no_locks = %{release: %{}, tracks: %{}}
 
       {:ok,
        Repo.all(
@@ -93,8 +98,16 @@ defmodule Cantella.Suggestions do
        |> Enum.map(
          &%{
            release: &1,
-           suggestions: suggest(&1, links[&1.id], kept) ++ track_ids(&1),
-           tracks: suggest_tracks(&1, links[&1.id] || [], kept)
+           suggestions:
+             without_locked(
+               suggest(&1, links[&1.id], kept) ++ track_ids(&1),
+               locks[&1.id] || no_locks
+             ),
+           tracks:
+             without_locked_tracks(
+               suggest_tracks(&1, links[&1.id] || [], kept),
+               locks[&1.id] || no_locks
+             )
          }
        )
        |> Enum.reject(&(&1.suggestions == [] and &1.tracks == []))}
@@ -238,7 +251,33 @@ defmodule Cantella.Suggestions do
   def tracks_for_release(%Release{} = release) do
     links = links([release.id])[release.id] || []
     kept = kept([release.id])
-    suggest_tracks(release, links, kept)
+    release |> suggest_tracks(links, kept) |> without_locked_tracks(Locks.for_release(release.id))
+  end
+
+  # A locked field (#150) is never suggested.
+  defp without_locked(suggestions, locks) do
+    Enum.flat_map(suggestions, fn
+      %{field: @track_ids, tracks: tracks} = suggestion ->
+        tracks =
+          tracks
+          |> Map.new(fn {id, edits} ->
+            {id, Map.drop(edits, Map.keys(locks.tracks[id] || %{}))}
+          end)
+          |> Map.reject(fn {_id, edits} -> edits == %{} end)
+
+        if tracks == %{}, do: [], else: [%{suggestion | tracks: tracks}]
+
+      %{field: field} = suggestion ->
+        if Map.has_key?(locks.release, field), do: [], else: [suggestion]
+    end)
+  end
+
+  defp without_locked_tracks(tracks, locks) do
+    for %{track: track, changes: changes} <- tracks,
+        locked = locks.tracks[track.id] || %{},
+        changes = Enum.reject(changes, &Map.has_key?(locked, &1.field)),
+        changes != [],
+        do: %{track: track, changes: changes}
   end
 
   defp suggest_tracks(_release, [], _kept), do: []

@@ -14,6 +14,17 @@ defmodule Cantella.Tagging.ArtistEdit do
   alias Cantella.Catalogue.{Artist, Release, Track}
   alias Cantella.Library.AudioFile
 
+  # A locked album artist or Track artist (#150) keeps its name.
+  defp renamed_unlocked(file, current, artist, name, locks) do
+    %{release: release, tracks: tracks} =
+      Map.get(locks, file.track.release_id, %{release: %{}, tracks: %{}})
+
+    current
+    |> renamed(artist, name)
+    |> Map.drop(Map.keys(release))
+    |> Map.drop(Map.keys(tracks[file.track_id] || %{}))
+  end
+
   @doc "What renaming `artist` to `name` would do, to preview before `create/3`."
   def plan(%Scope{} = scope, %Artist{} = artist, name) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
@@ -22,10 +33,18 @@ defmodule Cantella.Tagging.ArtistEdit do
       if name == "" or name == artist.name do
         {:error, :unchanged}
       else
+        files = credited_files(artist)
+
+        locks =
+          files
+          |> Enum.map(& &1.track.release_id)
+          |> Enum.uniq()
+          |> Cantella.Tagging.Locks.for_releases()
+
         entries =
-          for file <- credited_files(artist),
+          for file <- files,
               current = Tagging.file_values(file),
-              changes = renamed(current, artist, name),
+              changes = file |> renamed_unlocked(current, artist, name, locks),
               changes != %{},
               do: Tagging.build_entry(file, current, changes)
 
@@ -67,7 +86,7 @@ defmodule Cantella.Tagging.ArtistEdit do
         where:
           is_nil(f.missing_since) and (t.artist_id == ^artist.id or r.artist_id == ^artist.id),
         distinct: true,
-        preload: :storage_root
+        preload: [:storage_root, :track]
     )
   end
 
