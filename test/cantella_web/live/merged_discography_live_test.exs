@@ -64,7 +64,37 @@ defmodule CantellaWeb.MergedDiscographyLiveTest do
     ragged = "#item-release-group-6c0c2f6a-0000-4000-8000-000000002001"
     assert has_element?(page, "#{ragged}[data-missing]")
     assert has_element?(page, "#{ragged}-only", "MusicBrainz only")
-    assert has_element?(page, "#{ragged} a[href^='https://musicbrainz.org/release-group/']")
+    # Its cover opens its page here, not MusicBrainz.
+    assert has_element?(
+             page,
+             "#{ragged} a[href='/artists/#{artist.id}/albums/release-group/6c0c2f6a-0000-4000-8000-000000002001']"
+           )
+
+    refute has_element?(page, "#{ragged} a[href^='https://']")
     assert has_element?(page, "[id$='-only']", "Discogs only")
+  end
+
+  test "a Discography album opens its own page, with links out only as links", %{
+    conn: conn,
+    artist: artist
+  } do
+    mbid = "6c0c2f6a-0000-4000-8000-000000002001"
+    {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}/albums/release-group/#{mbid}")
+
+    assert has_element?(page, "#album-hero h1")
+    assert has_element?(page, "#album-missing", "Not in your library")
+
+    assert has_element?(
+             page,
+             ~s(#album-hero a[href="https://musicbrainz.org/release-group/#{mbid}"])
+           )
+
+    # One in the library opens on its Release.
+    blackjazz = Repo.get_by!(Cantella.Catalogue.Release, title: "Blackjazz")
+
+    assert {:error, {:live_redirect, %{to: to}}} =
+             live(conn, ~p"/artists/#{artist.id}/albums/master/227594")
+
+    assert to == ~p"/releases/#{blackjazz.id}"
   end
 end
