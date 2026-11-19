@@ -178,3 +178,69 @@
 @utility facts {
   @apply grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm;
 }
+
+/* Motion (#169). Things rise into place in turn (set --i on each to stagger
+   them), charts grow and draw from nothing, and covers lift towards you.
+   All of it stops for anyone who has asked for less motion. */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+}
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: 100;
+  }
+}
+
+@utility animate-rise {
+  animation: rise 0.55s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+@utility animate-grow-x {
+  transform-origin: left;
+  animation: grow-x 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(250ms + var(--i, 0) * 80ms);
+}
+@utility animate-grow-y {
+  transform-origin: bottom;
+  animation: grow-y 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: calc(300ms + var(--i, 0) * 45ms);
+}
+@utility animate-draw {
+  animation: draw 1.2s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  animation-delay: 300ms;
+}
+
+@utility cover-lift {
+  transition:
+    transform 0.25s cubic-bezier(0.2, 0.7, 0.2, 1),
+    box-shadow 0.25s;
+  &:hover {
+    transform: translateY(-4px);
+    box-shadow: 0 14px 32px -12px color-mix(in oklab, var(--color-primary) 55%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-rise,
+  .animate-grow-x,
+  .animate-grow-y,
+  .animate-draw {
+    animation: none;
+  }
+  .cover-lift:hover {
+    transform: none;
+  }
+}

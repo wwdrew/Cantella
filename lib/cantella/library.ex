@@ -873,9 +873,38 @@ defmodule Cantella.Library do
          misplaced: Repo.aggregate(filter_audio_files(:misplaced), :count),
          storage_roots: Repo.aggregate(attached_roots(), :count),
          formats: formats,
+         families: families(present),
          examples: Map.new(@attention_filters, &{&1, examples(&1)})
        })}
     end
+  end
+
+  # How many present files are lossless at CD quality, lossy, or lossless
+  # above CD quality (#169), for the Overview's format mix.
+  defp families(present) do
+    Repo.all(
+      from f in present,
+        group_by: [f.format, f.codec, f.bit_depth, f.sample_rate],
+        select:
+          {%{
+             format: f.format,
+             codec: f.codec,
+             bit_depth: f.bit_depth,
+             sample_rate: f.sample_rate
+           }, count(f.id)}
+    )
+    |> Enum.reduce(%{lossless: 0, lossy: 0, hires: 0}, fn {file, n}, acc ->
+      type = Cantella.Library.FileType.of(file)
+
+      family =
+        cond do
+          !type.lossless -> :lossy
+          Cantella.Library.FileType.cd_quality?(type) -> :lossless
+          true -> :hires
+        end
+
+      Map.update!(acc, family, &(&1 + n))
+    end)
   end
 
   defp examples(filter) do
