@@ -54,6 +54,7 @@ defmodule Cantella.Activity do
     {"Discogs", "search"} => "Searching Discogs for Artists",
     {"Discogs", "sweep"} => "Looking for new Discogs links",
     {"Discogs", "versions"} => "Reading versions from Discogs",
+    {"MusicBrainz", "collaborations"} => "Splitting collaboration credits",
     {"MusicBrainz", "cross_link"} => "Cross-linking Artists",
     {"MusicBrainz", "discography"} => "Reading discographies from MusicBrainz",
     {"MusicBrainz", "related"} => "Finding related artists on MusicBrainz",

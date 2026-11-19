@@ -18,7 +18,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
   @step 60
 
   @sorts [name: "Name", albums: "Most albums", added: "Recently added"]
-  @filters [many: "2+ albums", recent: "Added this week", unlinked: "Not linked"]
+  @filters [recent: "Added this week", unlinked: "Not linked"]
 
   @impl true
   def mount(_params, _session, socket) do
