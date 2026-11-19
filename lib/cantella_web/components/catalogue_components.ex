@@ -103,6 +103,86 @@ defmodule CantellaWeb.CatalogueComponents do
     end
   end
 
+  attr :media, :list,
+    required: true,
+    doc: "Discogs format names: \"CD\", \"Vinyl\", \"Cassette\"…"
+
+  attr :class, :any, default: nil
+
+  @doc """
+  How you own something on the shelf (#169): an icon for each kind of
+  media in your Discogs collection — CD, vinyl, tape, download, or a disc
+  for anything else — each titled with what it is.
+  """
+  def media_icons(assigns) do
+    kinds =
+      assigns.media
+      # Discogs's names for a package, not a medium.
+      |> Enum.reject(&(String.downcase(&1) in ["all media", "box set"]))
+      |> Enum.map(&media_kind/1)
+      |> Enum.uniq()
+
+    assigns = assign(assigns, :kinds, kinds)
+
+    ~H"""
+    <ul :if={@kinds != []} class={["media-icons flex gap-1", @class]}>
+      <li
+        :for={{kind, label} <- @kinds}
+        data-media={kind}
+        title={"In your collection: #{label}"}
+        class="grid size-6 place-items-center rounded-full bg-black/60 text-white shadow ring-1 ring-white/25 backdrop-blur-md"
+      >
+        <svg :if={kind == :vinyl} viewBox="0 0 20 20" class="size-4" aria-hidden="true">
+          <circle cx="10" cy="10" r="8.5" fill="currentColor" opacity=".9" />
+          <circle cx="10" cy="10" r="6.5" fill="none" stroke="black" stroke-width=".5" opacity=".5" />
+          <circle cx="10" cy="10" r="4.8" fill="none" stroke="black" stroke-width=".5" opacity=".5" />
+          <circle cx="10" cy="10" r="2.6" fill="var(--color-primary)" />
+          <circle cx="10" cy="10" r=".7" fill="black" />
+        </svg>
+        <svg :if={kind == :cd} viewBox="0 0 20 20" class="size-4" aria-hidden="true">
+          <circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <path
+            d="M10 3.5a6.5 6.5 0 0 1 6.5 6.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1"
+            opacity=".6"
+          />
+          <circle cx="10" cy="10" r="2.2" fill="none" stroke="currentColor" stroke-width="1.5" />
+        </svg>
+        <svg :if={kind == :tape} viewBox="0 0 20 20" class="size-4" aria-hidden="true">
+          <rect
+            x="2"
+            y="4.5"
+            width="16"
+            height="11"
+            rx="1.5"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.5"
+          />
+          <circle cx="7" cy="9.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.2" />
+          <circle cx="13" cy="9.5" r="1.8" fill="none" stroke="currentColor" stroke-width="1.2" />
+          <path d="M5.5 15.5 7 13h6l1.5 2.5" fill="none" stroke="currentColor" stroke-width="1.2" />
+        </svg>
+        <.icon :if={kind == :download} name="hero-arrow-down-tray-mini" class="size-3.5" />
+        <.icon :if={kind == :other} name="hero-square-3-stack-3d-mini" class="size-3.5" />
+        <span class="sr-only">{label}</span>
+      </li>
+    </ul>
+    """
+  end
+
+  defp media_kind(media) do
+    case String.downcase(media) do
+      m when m in ["cd", "cdr", "hybrid", "sacd", "minidisc"] -> {:cd, "CD"}
+      m when m in ["vinyl", "lathe cut", "shellac", "flexi-disc"] -> {:vinyl, "Vinyl"}
+      m when m in ["cassette", "microcassette", "8-track cartridge", "dat"] -> {:tape, "Tape"}
+      m when m in ["download", "file"] -> {:download, "Download"}
+      _ -> {:other, media}
+    end
+  end
+
   attr :name, :string, required: true
   attr :hash, :string, default: nil, doc: "a cover's artwork hash, used as the portrait"
   attr :score, :map, default: nil, doc: "`%{owned, total}` studio albums, drawn as a ring"
