@@ -40,7 +40,7 @@ defmodule CantellaWeb.CatalogueComponents do
         class={[
           "rounded px-1.5 py-0.5 text-[10px] font-semibold leading-none tracking-wide text-white",
           "ring-1 ring-white/25 backdrop-blur-md [text-shadow:0_1px_2px_rgb(0_0_0/0.7)]",
-          badge_colour(type.format)
+          badge_colour(type)
         ]}
       >
         {CantellaWeb.Format.file_type(type)}
@@ -49,10 +49,14 @@ defmodule CantellaWeb.CatalogueComponents do
     """
   end
 
-  defp badge_colour(:flac), do: "bg-emerald-500/45"
-  defp badge_colour(:mp3), do: "bg-amber-500/45"
-  defp badge_colour(:m4a), do: "bg-sky-500/45"
-  defp badge_colour(format) when format in [:ogg, :opus], do: "bg-violet-500/45"
+  # By family (#169): lossless, lossy, or lossless above CD quality.
+  defp badge_colour(type) do
+    cond do
+      !type.lossless -> "bg-(--color-lossy)/55"
+      Cantella.Library.FileType.cd_quality?(type) -> "bg-(--color-lossless)/55"
+      true -> "bg-(--color-hires)/60"
+    end
+  end
 
   attr :release, :map, required: true
   attr :show_artist, :boolean, default: true

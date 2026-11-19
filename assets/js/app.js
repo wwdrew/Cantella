@@ -37,6 +37,15 @@ topbar.config({barColors: {0: "#29d"}, shadowColor: "rgba(0, 0, 0, .3)"})
 window.addEventListener("phx:page-loading-start", _info => topbar.show(300))
 window.addEventListener("phx:page-loading-stop", _info => topbar.hide())
 
+// ⌘K / Ctrl+K opens Search, as the sidebar says (#169). The command
+// palette (spec §10) will take this over.
+window.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    const search = document.getElementById("nav-search")
+    if (search) { e.preventDefault(); search.click() }
+  }
+})
+
 // connect if there are any LiveViews on the page
 liveSocket.connect()
 

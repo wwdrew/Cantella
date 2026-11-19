@@ -63,6 +63,6 @@ defmodule CantellaWeb.Library.AudioFilesLiveTest do
     assert has_element?(view, "#files-filter", "1 missing Audio File")
     assert has_element?(view, "#files", "Low/002.flac")
     refute has_element?(view, "#files", "Low/001.flac")
-    assert has_element?(view, ~s(#nav-files[aria-current="page"]))
+    assert has_element?(view, ~s(#nav-organisation[aria-current="page"]))
   end
 end

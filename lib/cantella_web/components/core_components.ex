@@ -306,24 +306,44 @@ defmodule CantellaWeb.CoreComponents do
   end
 
   @doc """
-  Renders a header with title.
+  A page's header: an optional small label above (its section, such as
+  "Browse"), the title, with any totals beside it, and actions at the end.
   """
+  attr :eyebrow, :string, default: nil
+  attr :icon, :string, default: nil, doc: "a Heroicon, shown in a tile before the title"
   slot :inner_block, required: true
+  slot :meta, doc: "totals beside the title, such as \"1,412 albums · 410 GB\""
   slot :subtitle
   slot :actions
 
   def header(assigns) do
     ~H"""
-    <header class={[@actions != [] && "flex items-center justify-between gap-6", "pb-4"]}>
-      <div>
-        <h1 class="text-lg font-semibold leading-8">
-          {render_slot(@inner_block)}
-        </h1>
-        <p :if={@subtitle != []} class="text-sm text-subtle">
-          {render_slot(@subtitle)}
-        </p>
+    <header class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 pb-4">
+      <div class="flex min-w-0 items-center gap-3">
+        <span
+          :if={@icon}
+          class="grid size-11 shrink-0 place-items-center rounded-xl border border-base-300 bg-base-200/80 text-primary"
+        >
+          <.icon name={@icon} class="size-5" />
+        </span>
+        <div class="min-w-0">
+          <p :if={@eyebrow} class="text-xs font-semibold uppercase tracking-wider text-muted">
+            {@eyebrow}
+          </p>
+          <div class="flex flex-wrap items-baseline gap-x-3">
+            <h1 class="text-2xl font-semibold leading-tight tracking-tight">
+              {render_slot(@inner_block)}
+            </h1>
+            <span :if={@meta != []} class="text-sm text-muted">{render_slot(@meta)}</span>
+          </div>
+          <p :if={@subtitle != []} class="mt-0.5 text-sm text-subtle">
+            {render_slot(@subtitle)}
+          </p>
+        </div>
       </div>
-      <div class="flex-none">{render_slot(@actions)}</div>
+      <div :if={@actions != []} class="flex flex-none items-center gap-2">
+        {render_slot(@actions)}
+      </div>
     </header>
     """
   end

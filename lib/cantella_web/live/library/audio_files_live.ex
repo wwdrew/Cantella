@@ -44,8 +44,8 @@ defmodule CantellaWeb.Library.AudioFilesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Organisation" icon="hero-document">
         Files
         <:subtitle>
           <span :if={!@filter}>

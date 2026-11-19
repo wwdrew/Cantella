@@ -26,12 +26,12 @@
   default: false;
   prefersdark: true;
   color-scheme: "dark";
-  /* Navy and slate, after the design mockups. Sidebar and top bar sit on
-     base-200; pages and panels on base-100. */
-  --color-base-100: oklch(21% 0.012 265);
-  --color-base-200: oklch(25.5% 0.024 267);
-  --color-base-300: oklch(33% 0.022 267);
-  --color-base-content: oklch(95% 0.008 265);
+  /* Near-black, after BookOrbit (#169): the sidebar and cards a step up
+     from the page, lines a step above that. The blue accent is Cantella's own. */
+  --color-base-100: oklch(15.5% 0.006 265);
+  --color-base-200: oklch(19% 0.009 265);
+  --color-base-300: oklch(26% 0.012 265);
+  --color-base-content: oklch(94% 0.006 265);
   --color-primary: oklch(72% 0.13 255);
   --color-primary-content: oklch(20% 0.03 260);
   --color-secondary: oklch(60% 0.03 265);
@@ -105,6 +105,27 @@
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
 /* This file is for your main application CSS */
+
+/* Each format family's colour (#169): lossless, lossy, and lossless above
+   CD quality. Format badges and the format mix use them. */
+:root {
+  --color-lossless: oklch(72% 0.16 152);
+  --color-lossy: oklch(76% 0.15 70);
+  --color-hires: oklch(68% 0.18 300);
+}
+
+/* The soft light behind the top of each page, from the accent. */
+@utility page-glow {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 18rem;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 100% at 30% 0%, color-mix(in oklab, var(--color-primary) 18%, transparent), transparent 70%),
+    radial-gradient(40% 80% at 85% 0%, color-mix(in oklab, var(--color-accent) 10%, transparent), transparent 70%);
+}
 
 /* Cantella's shared look (#166). Pages use these names rather than the
    utilities behind them, so the look is changed here, once. */

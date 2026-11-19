@@ -74,7 +74,7 @@ defmodule CantellaWeb.Renaming.RenameLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.link navigate={~p"/renames"} class="text-sm text-subtle hover:underline">
         ← Rename history
       </.link>

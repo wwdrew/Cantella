@@ -75,8 +75,8 @@ defmodule CantellaWeb.ActivityJobsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Manage" icon="hero-queue-list">
         Activity & Jobs
         <:subtitle>What Cantella is doing in the background, and what it did this week.</:subtitle>
       </.header>

@@ -72,16 +72,26 @@ defmodule CantellaWeb.OrganisationLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Manage" icon="hero-folder">
         Organisation
         <:subtitle>
           How files are named when you rename them. Nothing moves until you choose
           "Rename files…" on a Release.
         </:subtitle>
         <:actions>
+          <.link navigate={~p"/library/files"} id="organisation-files" class="btn btn-sm btn-ghost">
+            <.icon name="hero-document" class="size-4" /> Files
+          </.link>
           <.link navigate={~p"/renames"} id="rename-history" class="btn btn-sm btn-ghost">
             <.icon name="hero-clock" class="size-4" /> Rename history
+          </.link>
+          <.link
+            navigate={~p"/recycle-bin"}
+            id="organisation-recycle-bin"
+            class="btn btn-sm btn-ghost"
+          >
+            <.icon name="hero-trash" class="size-4" /> Recycle Bin
           </.link>
         </:actions>
       </.header>

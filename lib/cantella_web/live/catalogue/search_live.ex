@@ -25,7 +25,7 @@ defmodule CantellaWeb.Catalogue.SearchLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <form id="search-form" phx-change="search" phx-submit="search" class="w-full">
         <label class="input input-lg w-full">
           <.icon name="hero-magnifying-glass" class="size-5 opacity-60" />

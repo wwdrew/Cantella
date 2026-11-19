@@ -22,8 +22,8 @@ defmodule CantellaWeb.Renaming.RenamesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Organisation" icon="hero-clock">
         Rename History
         <:subtitle>Every time Cantella renamed files to their Naming Pattern.</:subtitle>
       </.header>

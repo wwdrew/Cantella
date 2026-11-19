@@ -30,8 +30,8 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Browse" icon="hero-user-group">
         Artists
         <:subtitle>{ngettext("1 Artist", "%{count} Artists", @total)}</:subtitle>
         <:actions :if={@discogs_waiting > 0}>
