@@ -9,6 +9,7 @@ defmodule Cantella.DiscoverRelatedTest do
   import Cantella.LastFmFixtures
   import Cantella.DeezerFixtures
   import Cantella.TidalFixtures
+  import Cantella.AppleMusicFixtures
 
   alias Cantella.{Discover, Library}
   alias Cantella.Catalogue.Artist
@@ -338,6 +339,56 @@ defmodule Cantella.DiscoverRelatedTest do
                Cantella.Discover.Similar.set_country(scope_fixture(:editor), "NO")
 
       assert Cantella.Discover.Similar.country() == "US"
+    end
+  end
+
+  describe "Apple Music" do
+    setup do
+      connect_apple_music()
+      stub_apple_music()
+      :ok
+    end
+
+    test "found through MusicBrainz's link, its similar-artists view is used", %{
+      editor: editor,
+      shining: shining
+    } do
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      assert {"Elephant9", 1, [{"similar", "Shining", ["apple_music"]}]} in related(
+               editor,
+               :similar
+             )
+
+      assert Cantella.AppleMusic.status().last_ok_at
+    end
+
+    test "without a link, found by an exact name match", %{editor: editor, shining: shining} do
+      Repo.delete_all(
+        from l in Cantella.ExternalLink,
+          where: l.subject_type == "artist" and l.source == "musicbrainz"
+      )
+
+      :ok = Related.fetch(shining.id, "discogs")
+      assert "Elephant9" in Enum.map(related(editor, :similar), &elem(&1, 0))
+    end
+
+    test "a key pasted on one line still signs", %{editor: editor, shining: shining} do
+      connect_apple_music(escaped: true)
+      :ok = Related.fetch(shining.id, "musicbrainz")
+      assert "Elephant9" in Enum.map(related(editor, :similar), &elem(&1, 0))
+    end
+
+    test "a token Apple turns down is flagged for Admins", %{shining: shining} do
+      # Apple knows another key than the one the token is signed with.
+      :persistent_term.put(
+        {Cantella.AppleMusicFixtures, :key},
+        :public_key.generate_key({:namedCurve, :secp256r1})
+      )
+
+      :ok = Related.fetch(shining.id, "musicbrainz")
+      assert Cantella.AppleMusic.status().refused
+      assert %{refused: true} = Cantella.AppleMusic.attention(scope_fixture(:admin))
     end
   end
 end

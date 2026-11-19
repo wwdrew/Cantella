@@ -1,7 +1,7 @@
 defmodule CantellaWeb.Settings.IntegrationsLive do
   @moduledoc """
   How Cantella is connected to Discogs, MusicBrainz, ListenBrainz,
-  Last.fm, Deezer, TIDAL and AcoustID, live as requests go. ListenBrainz
+  Last.fm, Deezer, TIDAL, Apple Music and AcoustID, live as requests go. ListenBrainz
   and Deezer need no key, so they're turned on and off here, as is the
   catalogue country streaming services are asked in.
   """
@@ -10,6 +10,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   alias Cantella.{
     AcoustID,
     Activity,
+    AppleMusic,
     Deezer,
     Discogs,
     ExternalLink,
@@ -38,6 +39,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       LastFm.subscribe()
       Deezer.subscribe()
       Tidal.subscribe()
+      AppleMusic.subscribe()
       Activity.subscribe()
     end
 
@@ -52,6 +54,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:deezer, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:tidal, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:apple_music, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -78,6 +81,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       lastfm: LastFm.status(),
       deezer: Deezer.status(),
       tidal: Tidal.status(),
+      apple_music: AppleMusic.status(),
       country: Similar.country(),
       acoustid: AcoustID.status(),
       acoustid_queued: AcoustID.queued()
@@ -323,6 +327,48 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
           <dt :if={@tidal.failing_since} class="text-base-content/60">Not answering since</dt>
           <dd :if={@tidal.failing_since} id="tidal-failing" class="text-warning">
             {Format.datetime(@tidal.failing_since)} · tried again at the next refresh
+          </dd>
+        </dl>
+      </section>
+
+      <section id="apple-music" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">Apple Music</h2>
+
+        <%= cond do %>
+          <% !@apple_music.configured -> %>
+            <p id="apple-music-status" data-status="not-configured" class="text-sm">
+              Off: set <code class="font-mono">APPLE_MUSIC_TEAM_ID</code>,
+              <code class="font-mono">APPLE_MUSIC_KEY_ID</code>
+              and <code class="font-mono">APPLE_MUSIC_PRIVATE_KEY</code>
+              (a MusicKit key's .p8 contents, from an Apple Developer Program membership) and
+              restart Cantella. It's asked only which artists are similar to yours.
+            </p>
+          <% @apple_music.refused -> %>
+            <p id="apple-music-status" data-status="refused" class="text-sm text-error">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              Apple Music refused the key. Check the three
+              <code class="font-mono">APPLE_MUSIC_*</code>
+              settings and restart Cantella. Apple Music isn't asked until then.
+            </p>
+          <% true -> %>
+            <p id="apple-music-status" data-status="connected" class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" /> On
+            </p>
+        <% end %>
+
+        <dl
+          :if={@apple_music.configured}
+          class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
+        >
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="apple-music-last-answer">
+            {Format.datetime(@apple_music.last_ok_at) || "Never"}
+          </dd>
+          <dt :if={@apple_music.failing_since} class="text-base-content/60">
+            Not answering since
+          </dt>
+          <dd :if={@apple_music.failing_since} id="apple-music-failing" class="text-warning">
+            {Format.datetime(@apple_music.failing_since)} · tried again at the next refresh
           </dd>
         </dl>
       </section>

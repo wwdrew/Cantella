@@ -73,6 +73,10 @@ config :cantella, :deezer, req_options: [plug: {Req.Test, Cantella.Deezer.Client
 # And TIDAL's.
 config :cantella, :tidal, req_options: [plug: {Req.Test, Cantella.Tidal.Client}, retry: false]
 
+# And Apple Music's.
+config :cantella, :apple_music,
+  req_options: [plug: {Req.Test, Cantella.AppleMusic.Client}, retry: false]
+
 # And Last.fm's.
 config :cantella, :lastfm, req_options: [plug: {Req.Test, Cantella.LastFm.Client}, retry: false]
 
