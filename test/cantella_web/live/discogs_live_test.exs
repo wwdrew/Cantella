@@ -214,6 +214,9 @@ defmodule CantellaWeb.DiscogsLiveTest do
       {:ok, overview, _html} = live(conn, ~p"/")
       assert has_element?(overview, "#attention-discogs-failing", "Discogs connection failing")
 
+      {:ok, metadata, _html} = live(conn, ~p"/metadata")
+      assert has_element?(metadata, "#metadata-connections #attention-discogs-failing")
+
       {:ok, page, _html} = live(conn, ~p"/settings/integrations")
       assert has_element?(page, "#discogs-status[data-status=refused]")
     end
