@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
-    <.live_title default="Cantella" suffix=" · Phoenix Framework">
+    <.live_title default="Cantella" suffix=" · Cantella">
       {assigns[:page_title]}
     </.live_title>
     <link phx-track-static rel="stylesheet" href={~p"/assets/css/app.css"} />
@@ -27,10 +27,20 @@
         window.addEventListener("storage", (e) => e.key === "phx:theme" && setTheme(e.newValue || "system"));
         
         window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
+
+        // The sidebar, folded to its icons or not, remembered per browser (#169).
+        // Kept on <html>, which LiveView never patches.
+        const sidebar = (state) => {
+          document.documentElement.setAttribute("data-sidebar", state);
+          try { localStorage.setItem("cantella:sidebar", state) } catch (_e) {}
+        };
+        try { sidebar(localStorage.getItem("cantella:sidebar") || "open") } catch (_e) { sidebar("open") }
+        window.addEventListener("cantella:toggle-sidebar", () =>
+          sidebar(document.documentElement.getAttribute("data-sidebar") === "collapsed" ? "open" : "collapsed"));
       })();
     </script>
   </head>
-  <body>
+  <body class="bg-canvas">
     {@inner_content}
   </body>
 </html>

@@ -68,8 +68,8 @@ defmodule CantellaWeb.MetadataLive do
       )
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Manage" icon="hero-tag">
         Metadata
         <:subtitle>Your tags and catalogue values: what's waiting for you to check.</:subtitle>
       </.header>

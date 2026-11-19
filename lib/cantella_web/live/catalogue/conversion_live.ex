@@ -70,7 +70,7 @@ defmodule CantellaWeb.Catalogue.ConversionLive do
       )
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.link
         :if={match?([_], @runs) and @first.release}
         navigate={~p"/releases/#{@first.release.id}"}

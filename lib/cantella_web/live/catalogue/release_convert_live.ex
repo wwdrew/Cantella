@@ -138,7 +138,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
     assigns = assign(assigns, :totals, assigns.plans && totals(assigns.plans))
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.link
         :if={match?([_], @releases)}
         navigate={~p"/releases/#{hd(@releases).id}"}

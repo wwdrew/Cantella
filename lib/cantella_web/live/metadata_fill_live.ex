@@ -27,7 +27,7 @@ defmodule CantellaWeb.MetadataFillLive do
     assigns = assign(assigns, :releases, chosen_releases(assigns.chosen))
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         Fill empty fields where sources agree
         <:subtitle>

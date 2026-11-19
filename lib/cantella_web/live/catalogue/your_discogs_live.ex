@@ -89,8 +89,8 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Browse" icon="hero-circle-stack">
         Your Discogs
         <:subtitle :if={@account}>
           {@account.account.username} · {if @account.account.refreshed_at,
