@@ -104,6 +104,7 @@ defmodule Cantella.Catalogue do
     Cantella.AcoustID.after_cataloguing()
     Cantella.ReplayGain.queue_sweep()
     Cantella.Acquisition.after_cataloguing()
+    Cantella.Catalogue.Collaborations.queue_due()
     :ok
   end
 
@@ -429,6 +430,9 @@ defmodule Cantella.Catalogue do
   defp various?(nil), do: false
   defp various?(name), do: key(name) in ["various artists", "various", "va"]
 
+  @doc "The Artist of this name, made if there's none (#177: an artist in a split credit)."
+  def artist_named!(name), do: artist!(name, nil, nil)
+
   # By MusicBrainz ID when known, adopting a same-named artist without one;
   # otherwise by name.
   defp artist!(name, mbid, sort_name) do
@@ -699,10 +703,15 @@ defmodule Cantella.Catalogue do
         as: :a,
         # An Artist someone added is kept until they remove it.
         where: is_nil(a.added_at),
+        # One of the artists in a split credit (#177) stays with it.
         where:
           not exists(from r in Release, where: r.artist_id == parent_as(:a).id) and
             not exists(from t in Track, where: t.artist_id == parent_as(:a).id) and
-            not exists(from r in Recording, where: r.artist_id == parent_as(:a).id)
+            not exists(from r in Recording, where: r.artist_id == parent_as(:a).id) and
+            not exists(
+              from m in Cantella.Catalogue.ArtistSplitMember,
+                where: m.member_id == parent_as(:a).id
+            )
     )
 
     Cantella.Discogs.remove_orphans!()
@@ -718,16 +727,7 @@ defmodule Cantella.Catalogue do
        %{
          tracks: Repo.aggregate(Track, :count),
          releases: Repo.aggregate(Release, :count),
-         artists:
-           Repo.aggregate(
-             from(a in Artist,
-               as: :a,
-               where:
-                 exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
-                   exists(from t in Track, where: t.artist_id == parent_as(:a).id)
-             ),
-             :count
-           )
+         artists: Repo.aggregate(listed_artists(), :count)
        }}
     end
   end
@@ -1144,18 +1144,13 @@ defmodule Cantella.Catalogue do
 
     * `:q` - matches the name
     * `:sort` - `:name` (default), `:albums` (most first) or `:added` (newest first)
-    * `:filter` - `:many` (2 or more Releases), `:recent` (one added this week) or `:unlinked` (on neither Discogs nor MusicBrainz)
+    * `:filter` - `:recent` (one added this week) or `:unlinked` (on neither Discogs nor MusicBrainz)
     * `:limit` - how many to return, from the first
   """
   def browse_artists(%Scope{} = scope, opts \\ []) do
     with :ok <- Authorization.authorize(scope, :view_library) do
       query =
-        from(a in Artist,
-          as: :a,
-          where:
-            exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
-              exists(from t in Track, where: t.artist_id == parent_as(:a).id)
-        )
+        listed_artists()
         |> artist_search(opts[:q])
         |> artist_filter(opts[:filter])
 
@@ -1209,6 +1204,30 @@ defmodule Cantella.Catalogue do
     end
   end
 
+  @doc """
+  The Artists the library lists: those credited on a Release or track, and
+  the artists in a split credit (#177), but not the split credits
+  themselves.
+  """
+  def listed_artists do
+    from a in Artist,
+      as: :a,
+      where:
+        exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
+          exists(from t in Track, where: t.artist_id == parent_as(:a).id) or
+          exists(
+            from m in Cantella.Catalogue.ArtistSplitMember,
+              join: s in Cantella.Catalogue.ArtistSplit,
+              on: s.artist_id == m.split_id and s.status == :split,
+              where: m.member_id == parent_as(:a).id
+          ),
+      where:
+        not exists(
+          from s in Cantella.Catalogue.ArtistSplit,
+            where: s.artist_id == parent_as(:a).id and s.status == :split
+        )
+  end
+
   @doc "How many Artists sort before `letter` by name, with these options, for the A–Z rail."
   def artists_before(%Scope{} = scope, opts, letter) do
     with :ok <- Authorization.authorize(scope, :view_library),
@@ -1223,14 +1242,6 @@ defmodule Cantella.Catalogue do
     like = "%" <> String.replace(q, ~w(\\ % _), &("\\" <> &1)) <> "%"
     where(query, [a], ilike(a.name, ^like) or ilike(a.sort_name, ^like))
   end
-
-  defp artist_filter(query, :many),
-    do:
-      where(
-        query,
-        [a],
-        subquery(from r in Release, where: r.artist_id == parent_as(:a).id, select: count()) >= 2
-      )
 
   defp artist_filter(query, :recent) do
     week = DateTime.add(DateTime.utc_now(), -7, :day)
@@ -1293,6 +1304,9 @@ defmodule Cantella.Catalogue do
       releases =
         Repo.all(from r in Release, where: r.artist_id == ^id, order_by: [r.year, r.title])
 
+      # Their tracks, and those credited to a split credit they're in (#177).
+      credited = [id | Enum.map(Cantella.Catalogue.Collaborations.credits_of(id), & &1.id)]
+
       appears_on =
         Repo.all(
           from r in Release,
@@ -1301,7 +1315,7 @@ defmodule Cantella.Catalogue do
               (r.artist_id != ^id or is_nil(r.artist_id)) and
                 exists(
                   from t in Track,
-                    where: t.release_id == parent_as(:r).id and t.artist_id == ^id
+                    where: t.release_id == parent_as(:r).id and t.artist_id in ^credited
                 ),
             order_by: [r.year, r.title],
             preload: :artist

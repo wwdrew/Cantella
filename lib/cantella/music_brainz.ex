@@ -134,6 +134,9 @@ defmodule Cantella.MusicBrainz do
 
   def perform(%{"task" => "discography", "artist_id" => id}), do: Discographies.refresh(id)
 
+  def perform(%{"task" => "collaborations"}),
+    do: Cantella.Catalogue.Collaborations.decide_all()
+
   def perform(%{"task" => "related", "artist_id" => id}),
     do: Cantella.Discover.Related.fetch(id, "musicbrainz")
 
@@ -147,6 +150,7 @@ defmodule Cantella.MusicBrainz do
     if configured?() and migrated?() do
       Discographies.queue_due()
       Cantella.Discover.Related.queue_due("musicbrainz")
+      Cantella.Catalogue.Collaborations.queue_due()
       Cantella.Discogs.Completionist.queue_needed()
     end
 

@@ -12,7 +12,7 @@ defmodule CantellaWeb.NavCounts do
 
   alias Cantella.{Authorization, Repo}
   alias Cantella.Acquisition.{Download, Wanted}
-  alias Cantella.Catalogue.{Artist, Release}
+  alias Cantella.Catalogue.Release
 
   def on_mount(:default, _params, _session, socket) do
     scope = socket.assigns[:current_scope]
@@ -25,7 +25,7 @@ defmodule CantellaWeb.NavCounts do
   @doc "`%{artists, albums, discogs, wanted, downloads}`; a count is nil when there's nothing to show."
   def counts(scope) do
     %{
-      artists: Repo.aggregate(Artist, :count),
+      artists: Repo.aggregate(Cantella.Catalogue.listed_artists(), :count),
       albums: Repo.aggregate(Release, :count),
       discogs: discogs(scope),
       wanted:

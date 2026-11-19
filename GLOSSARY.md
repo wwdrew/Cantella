@@ -55,6 +55,10 @@ _Avoid_: Song, file
 **Compilation**:
 A Release whose Tracks are by different artists, such as a soundtrack or a various-artists collection. Without an album artist it is credited to Various Artists.
 
+**Collaboration credit**:
+An artist credit naming more than one artist, such as "Korn & The Dust Brothers" on a soundtrack. It's split into the artists in it, each of whom lists the track as one they appear on, while the track keeps the credit as written. A real artist whose name joins others, such as Simon & Garfunkel, isn't one.
+_Avoid_: Featured artist (that's one way a credit joins artists)
+
 **Uncatalogued Release**:
 A Release no catalogue will ever list: your own recording, a custom remaster, fan edit, needle drop or bootleg, such as *Cowboys from Hell (Custom Remaster)*. An Editor marks it, with its kind and where it came from; it may be a version of a real album, or of none. An official release that only looks like a bootleg, such as a band's own soundboard recording, is an ordinary Release.
 _Avoid_: Unofficial release (an own recording isn't unofficial), bootleg (one kind of it), unmatched release
