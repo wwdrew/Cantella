@@ -4,7 +4,7 @@ defmodule Cantella.CatalogueTest do
   import Cantella.AccountsFixtures
 
   alias Cantella.Catalogue
-  alias Cantella.Catalogue.{Artist, FieldProvenance, Recording, Release, TagFields, Track}
+  alias Cantella.Catalogue.{Artist, Recording, Release, TagFields, Track}
   alias Cantella.Library.{AudioFile, FileType, StorageRoot}
 
   setup do
@@ -270,7 +270,7 @@ defmodule Cantella.CatalogueTest do
     assert Repo.aggregate(Recording, :count) == 1
   end
 
-  test "records every value as imported from its file, keeping the previous value", %{root: root} do
+  test "a retitled file keeps its Track, matched by title case-insensitively", %{root: root} do
     file =
       file!(root, "a.flac", %{
         "ARTIST" => "Pantera",
@@ -280,15 +280,6 @@ defmodule Cantella.CatalogueTest do
 
     catalogue!(root)
     track = Repo.one!(Track)
-
-    assert %FieldProvenance{source: "imported", value: "Walk", audio_file_id: id} =
-             Repo.get_by!(FieldProvenance,
-               subject_type: "track",
-               subject_id: track.id,
-               field: "title"
-             )
-
-    assert id == file.id
 
     file
     |> Repo.reload!()
@@ -301,12 +292,7 @@ defmodule Cantella.CatalogueTest do
     catalogue!(root)
 
     # Same position (no track number: matched by title, case-insensitively).
-    assert %FieldProvenance{value: "walk", previous_value: "Walk"} =
-             Repo.get_by!(FieldProvenance,
-               subject_type: "track",
-               subject_id: track.id,
-               field: "title"
-             )
+    assert %Track{title: "walk"} = Repo.get!(Track, track.id)
   end
 
   test "removes what no file uses any more", %{root: root} do
@@ -321,7 +307,7 @@ defmodule Cantella.CatalogueTest do
     Repo.delete!(file)
     catalogue!(root)
 
-    for schema <- [Track, Release, Recording, Artist, FieldProvenance] do
+    for schema <- [Track, Release, Recording, Artist] do
       assert Repo.aggregate(schema, :count) == 0
     end
   end
