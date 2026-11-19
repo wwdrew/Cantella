@@ -58,7 +58,7 @@ defmodule CantellaWeb.Library.AudioFilesLive do
         </:subtitle>
       </.header>
 
-      <p :if={@total == 0 && !@filter} id="files-empty" class="text-sm text-base-content/70">
+      <p :if={@total == 0 && !@filter} id="files-empty" class="text-sm text-subtle">
         No Audio Files yet. Scan a Storage Root to find them.
       </p>
 
@@ -94,7 +94,7 @@ defmodule CantellaWeb.Library.AudioFilesLive do
         >
           Previous
         </.link>
-        <span class="mx-auto text-base-content/70">Page {@page} of {@total_pages}</span>
+        <span class="mx-auto text-subtle">Page {@page} of {@total_pages}</span>
         <.link
           :if={@page < @total_pages}
           id="next-page"

@@ -71,7 +71,7 @@ defmodule CantellaWeb.Catalogue.RevertLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.link navigate={back_path(@ref)} class="text-sm text-base-content/70 hover:underline">
+      <.link navigate={back_path(@ref)} class="text-sm text-subtle hover:underline">
         ← {@subject.name}
       </.link>
       <.header>
@@ -100,13 +100,13 @@ defmodule CantellaWeb.Catalogue.RevertLive do
 
         <section>
           <h2 class="mb-2 font-semibold">Tag history</h2>
-          <p :if={@history == []} class="text-sm text-base-content/60">
+          <p :if={@history == []} class="text-sm text-muted">
             Cantella hasn't changed these tags yet.
           </p>
           <ol
             :if={@history != []}
             id="tag-history"
-            class="divide-y divide-base-300 rounded-box border border-base-300"
+            class="row-list"
           >
             <li
               :for={change <- @history}
@@ -115,7 +115,7 @@ defmodule CantellaWeb.Catalogue.RevertLive do
             >
               <div class="min-w-0 flex-1">
                 <p class="font-medium">{change.summary}</p>
-                <p class="text-xs text-base-content/60">
+                <p class="text-xs text-muted">
                   {Format.datetime(change.inserted_at)}
                   <span :if={change.user}>· {change.user.username}</span> · {counts(change)}
                 </p>

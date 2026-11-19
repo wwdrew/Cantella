@@ -108,19 +108,19 @@ defmodule CantellaWeb.Settings.ConversionLive do
             Check again
           </button>
         </.form>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           A path to an ffmpeg build, or a name on the PATH. The stock ffmpeg in Cantella's image only has
           ffmpeg's own AAC encoder; a build with Fraunhofer FDK AAC gives true VBR AAC on Linux.
         </p>
 
         <%= case @ffmpeg do %>
           <% {:ok, ffmpeg} -> %>
-            <dl id="conversion-ffmpeg-found" class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-              <dt class="text-base-content/60">Version</dt>
+            <dl id="conversion-ffmpeg-found" class="facts">
+              <dt class="text-muted">Version</dt>
               <dd>
-                {ffmpeg.version} <span class="font-mono text-base-content/60">{ffmpeg.path}</span>
+                {ffmpeg.version} <span class="font-mono text-muted">{ffmpeg.path}</span>
               </dd>
-              <dt class="text-base-content/60">AAC encoder</dt>
+              <dt class="text-muted">AAC encoder</dt>
               <dd id="conversion-aac-encoder">
                 {if @aac_encoder, do: Conversion.encoder_name(@aac_encoder), else: "None"}
               </dd>
@@ -155,7 +155,7 @@ defmodule CantellaWeb.Settings.ConversionLive do
             min="1"
             max="32"
             class="input input-sm w-20"
-          /> at once <span class="text-base-content/60">(this machine has {@cores} cores)</span>
+          /> at once <span class="text-muted">(this machine has {@cores} cores)</span>
           <button class="btn btn-sm">Save</button>
         </.form>
       </section>
@@ -172,7 +172,7 @@ defmodule CantellaWeb.Settings.ConversionLive do
             Back to defaults
           </button>
         </div>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           Lossy files are never converted to another lossy format, and nothing is ever raised above its
           source: those are copied as they are.
         </p>
@@ -254,7 +254,7 @@ defmodule CantellaWeb.Settings.ConversionLive do
 
         <p class="flex items-center gap-2 text-sm">
           <span class="w-28 font-medium">ALAC</span>
-          <span class="text-base-content/60">Lossless; nothing to set.</span>
+          <span class="text-muted">Lossless; nothing to set.</span>
         </p>
 
         <.form
@@ -378,8 +378,7 @@ defmodule CantellaWeb.Settings.ConversionLive do
             min="32"
             max="320"
             class="input input-sm w-20"
-          /> kbps
-          <span class="text-base-content/60">(its VBR is experimental, so a fixed bitrate)</span>
+          /> kbps <span class="text-muted">(its VBR is experimental, so a fixed bitrate)</span>
       <% end %>
       <button class="btn btn-sm">Save</button>
     </.form>

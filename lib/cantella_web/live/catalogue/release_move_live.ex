@@ -169,7 +169,7 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.link
         navigate={~p"/releases/#{@release.id}"}
-        class="text-sm text-base-content/70 hover:underline"
+        class="text-sm text-subtle hover:underline"
       >
         ← {@release.title}
       </.link>
@@ -198,7 +198,7 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveLive do
             </button>
           </div>
           <input type="hidden" name="move[tracks][]" value="" />
-          <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+          <ul class="row-list">
             <li :for={track <- @release.tracks} class="px-3 py-1.5 text-sm">
               <label class="flex cursor-pointer items-center gap-3">
                 <input
@@ -209,7 +209,7 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveLive do
                   checked={track.id in @params["tracks"]}
                   class="checkbox checkbox-sm"
                 />
-                <span class="w-10 shrink-0 text-right tabular-nums text-base-content/50">
+                <span class="w-10 shrink-0 text-right tabular-nums text-faint">
                   {if track.disc_number > 1, do: "#{track.disc_number}-"}{track.track_number}
                 </span>
                 <span class="min-w-0 flex-1 truncate">{track.title}</span>
@@ -243,7 +243,7 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveLive do
             placeholder="Search Releases by title or artist"
             class="input mb-2 w-full"
           />
-          <ul id="move-choices" class="divide-y divide-base-300 rounded-box border border-base-300">
+          <ul id="move-choices" class="row-list">
             <li :for={choice <- @choices} class="px-3 py-2 text-sm">
               <label class="flex cursor-pointer items-center gap-3">
                 <input
@@ -256,7 +256,7 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveLive do
                 />
                 <span class="min-w-0 flex-1">
                   <span class="font-medium">{choice.title}</span>
-                  <span class="text-base-content/60">
+                  <span class="text-muted">
                     · {(choice.artist && choice.artist.name) || "Unknown artist"}
                     <span :if={choice.year}>· {choice.year}</span>
                     · {ngettext("1 track", "%{count} tracks", choice.track_count)}

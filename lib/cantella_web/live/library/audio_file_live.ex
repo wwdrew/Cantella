@@ -157,7 +157,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.link navigate={~p"/library/files"} class="text-sm text-base-content/70 hover:underline">
+      <.link navigate={~p"/library/files"} class="text-sm text-subtle hover:underline">
         ← Files
       </.link>
       <.header>
@@ -213,7 +213,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
         class="rounded-lg border border-warning/40 bg-warning/5 p-4 text-sm"
       >
         <h2 class="font-semibold">Was this file moved?</h2>
-        <p class="mb-3 text-base-content/70">
+        <p class="mb-3 text-subtle">
           It has the same audio as {ngettext(
             "a missing file",
             "%{count} missing files",
@@ -228,7 +228,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
           >
             <div class="min-w-0 flex-1">
               <p class="truncate font-mono">{old.relative_path}</p>
-              <p class="text-xs text-base-content/60">
+              <p class="text-xs text-muted">
                 in {old.storage_root.name} · missing since {Format.datetime(old.missing_since)}
               </p>
             </div>
@@ -247,7 +247,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
       <div :if={@file.inspection_error} id="inspection-error" class="alert alert-error text-sm">
         Couldn't read everything: {@file.inspection_error}
       </div>
-      <p :if={is_nil(@file.inspected_at)} id="not-inspected" class="text-sm text-base-content/70">
+      <p :if={is_nil(@file.inspected_at)} id="not-inspected" class="text-sm text-subtle">
         Details haven't been read yet. They're read after each Scan.
       </p>
 
@@ -268,7 +268,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
         class="flex flex-wrap items-center gap-2 text-sm"
         aria-label="This Track's files"
       >
-        <span class="text-base-content/60">This Track's files:</span>
+        <span class="text-muted">This Track's files:</span>
         <span class="badge badge-sm badge-primary">
           {Format.file_type(FileType.of(@file))} · this one
         </span>
@@ -298,7 +298,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
                 </.link>
               </span>
             </span>
-            <span :if={!@track} class="text-base-content/60">Not catalogued yet</span>
+            <span :if={!@track} class="text-muted">Not catalogued yet</span>
           </.fact>
           <.fact label="Recording">
             <span :if={@facts.recording} id="identity-recording">
@@ -360,7 +360,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
             Other rips: {CantellaWeb.RipComponents.accuracy_label(@rip_accuracy)}.
           </span>
         </p>
-        <p :if={!@rip} id="file-no-rip" class="text-sm text-base-content/60">
+        <p :if={!@rip} id="file-no-rip" class="text-sm text-muted">
           {if FileType.lossless?(@file.format, @file.codec),
             do: "No rip log describes this file.",
             else: "A lossy file can't be checked against a rip log."}
@@ -420,7 +420,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
             <.link navigate={~p"/library/files/#{copy.copy.id}"} class="link font-mono text-xs">
               {copy.copy.storage_root.name}: {copy.copy.relative_path}
             </.link>
-            <span class="text-base-content/60">· {copy_state(copy.state)}</span>
+            <span class="text-muted">· {copy_state(copy.state)}</span>
           </li>
         </ul>
       </section>
@@ -439,7 +439,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
             >
               {@facts.musicbrainz.name || "linked"}
             </a>
-            <span :if={!@facts.musicbrainz} class="text-base-content/60">not linked</span>
+            <span :if={!@facts.musicbrainz} class="text-muted">not linked</span>
           </li>
           <li id="web-discogs">
             Discogs:
@@ -452,11 +452,11 @@ defmodule CantellaWeb.Library.AudioFileLive do
             >
               {@facts.discogs.name || "linked"}
             </a>
-            <span :if={!@facts.discogs} class="text-base-content/60">not linked</span>
+            <span :if={!@facts.discogs} class="text-muted">not linked</span>
           </li>
           <li id="web-your-discogs">
             Your Discogs collection:
-            <span :if={@facts.collection == []} class="text-base-content/60">not in it</span>
+            <span :if={@facts.collection == []} class="text-muted">not in it</span>
             <span :for={row <- @facts.collection}>
               {Cantella.Discogs.Collection.status_label(row.item, row.status)} ({Enum.join(
                 Cantella.Discogs.Collection.media(row.item),
@@ -505,7 +505,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
         <p
           :if={!@baseline && !@file.snapshot_error}
           id="snapshot-pending"
-          class="text-sm text-base-content/70"
+          class="text-sm text-subtle"
         >
           Not taken yet. It's taken when the file's details are read.
         </p>
@@ -525,15 +525,15 @@ defmodule CantellaWeb.Library.AudioFileLive do
       <section id="tags" class="rounded-lg border border-base-300 p-4">
         <h2 class="mb-3 font-semibold">
           Tags
-          <span :if={@file.tag_format} class="ml-1 text-sm font-normal text-base-content/60">
+          <span :if={@file.tag_format} class="ml-1 text-sm font-normal text-muted">
             {@file.tag_format}
           </span>
         </h2>
-        <p :if={@file.tags == %{}} class="text-sm text-base-content/70">No tags.</p>
+        <p :if={@file.tags == %{}} class="text-sm text-subtle">No tags.</p>
         <table :if={@file.tags != %{}} class="w-full text-sm">
           <tbody class="divide-y divide-base-200">
             <tr :for={{key, values} <- Enum.sort_by(@file.tags, &String.downcase(elem(&1, 0)))}>
-              <th class="w-1/3 py-1.5 pr-4 text-left align-top font-mono text-xs font-normal text-base-content/70">
+              <th class="w-1/3 py-1.5 pr-4 text-left align-top font-mono text-xs font-normal text-subtle">
                 {key}
               </th>
               <td class="py-1.5 break-words">
@@ -546,7 +546,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
 
       <section id="history" class="rounded-lg border border-base-300 p-4">
         <h2 class="mb-3 font-semibold">History</h2>
-        <p :if={@versions == []} class="text-sm text-base-content/70">
+        <p :if={@versions == []} class="text-sm text-subtle">
           Nothing recorded yet. History starts when the file's details are first read.
         </p>
         <ol class="space-y-3 text-sm">
@@ -558,11 +558,11 @@ defmodule CantellaWeb.Library.AudioFileLive do
           >
             <.icon
               name={version_icon(version.kind)}
-              class="mt-0.5 size-4 shrink-0 text-base-content/60"
+              class="mt-0.5 size-4 shrink-0 text-muted"
             />
             <div class="min-w-0">
               <p>{version_text(version)}</p>
-              <p class="text-xs text-base-content/60">
+              <p class="text-xs text-muted">
                 {Format.datetime(version.inserted_at)}
                 <span :if={version.tag_snapshot_id}>· Tag Snapshot kept</span>
                 <.link
@@ -584,7 +584,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
           <li :for={picture <- @file.pictures}>
             {picture["type"]} · {picture["mime"]} · {Format.size(picture["size"])}
             <span :if={picture["width"]}>· {picture["width"]}×{picture["height"]}</span>
-            <span :if={picture["description"] not in [nil, ""]} class="text-base-content/60">
+            <span :if={picture["description"] not in [nil, ""]} class="text-muted">
               · {picture["description"]}
             </span>
           </li>
@@ -600,7 +600,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
   defp fact(assigns) do
     ~H"""
     <div>
-      <dt class="text-xs text-base-content/60">{@label}</dt>
+      <dt class="text-xs text-muted">{@label}</dt>
       <dd class="tabular-nums">{render_slot(@inner_block) || "—"}</dd>
     </div>
     """

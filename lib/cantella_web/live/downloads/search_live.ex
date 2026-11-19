@@ -189,7 +189,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
         to search and download.
       </p>
 
-      <p :if={is_nil(@results)} id="searching" class="text-sm text-base-content/70">
+      <p :if={is_nil(@results)} id="searching" class="text-sm text-subtle">
         <span class="loading loading-spinner loading-xs" /> Searching…
       </p>
       <p :if={@error} id="search-error" class="text-sm text-error">{@error}</p>
@@ -204,7 +204,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
                                                                                                 ", so it's resting for a while"}.
       </p>
 
-      <p :if={@results == [] and !@error} id="no-results" class="text-sm text-base-content/70">
+      <p :if={@results == [] and !@error} id="no-results" class="text-sm text-subtle">
         No indexer has anything for it.
       </p>
 
@@ -240,7 +240,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
                   {result.title}
                 </a>
                 <span :if={!result.info_url} class="break-words">{result.title}</span>
-                <p :if={result.soulseek} class="soulseek-files text-xs text-base-content/60">
+                <p :if={result.soulseek} class="soulseek-files text-xs text-muted">
                   {ngettext("1 audio file", "%{count} audio files", length(result.soulseek.files))}{if result.soulseek.others !=
                                                                                                          [],
                                                                                                        do:
@@ -267,10 +267,10 @@ defmodule CantellaWeb.Downloads.SearchLive do
               <td class="whitespace-nowrap">
                 <%= if result.soulseek do %>
                   <span class="soulseek-user">{result.soulseek.username}</span>
-                  <span class="text-xs text-base-content/50">Soulseek</span>
+                  <span class="text-xs text-faint">Soulseek</span>
                 <% else %>
                   {result.indexer}
-                  <span class="text-xs text-base-content/50">
+                  <span class="text-xs text-faint">
                     {if result.protocol == "torrent", do: "Torrent", else: "Usenet"}
                   </span>
                 <% end %>

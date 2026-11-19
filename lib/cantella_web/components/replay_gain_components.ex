@@ -36,11 +36,11 @@ defmodule CantellaWeb.ReplayGainComponents do
       >
         <p class="flex flex-wrap items-baseline gap-x-2">
           <span class="font-medium">{kind_name(set.kind)}</span>
-          <span class="text-base-content/60">in {set.storage_root.name}</span>
+          <span class="text-muted">in {set.storage_root.name}</span>
           <span class="replaygain-status">{status_text(status)}</span>
         </p>
         <p :if={set.error} class="text-error">Couldn't be measured: {set.error}</p>
-        <p :if={set.album_lufs} class="replaygain-album mt-1 text-xs text-base-content/70">
+        <p :if={set.album_lufs} class="replaygain-album mt-1 text-xs text-subtle">
           Album gain {gain(ReplayGain.gain(set.album_lufs))}, true peak {peak(set.album_peak)}
           <span :if={set.tracks < set.release_tracks} class="text-warning">
             · measured over {set.tracks} of {set.release_tracks} tracks; the rest aren't here
@@ -48,7 +48,7 @@ defmodule CantellaWeb.ReplayGainComponents do
           · measured {Format.datetime(set.measured_at)}
         </p>
         <details :if={rows != []} class="mt-2">
-          <summary class="cursor-pointer text-xs text-base-content/70">
+          <summary class="cursor-pointer text-xs text-subtle">
             {ngettext("1 track", "%{count} tracks", length(rows))}
           </summary>
           <table class="table table-xs mt-1">

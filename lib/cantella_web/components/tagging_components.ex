@@ -53,7 +53,7 @@ defmodule CantellaWeb.TaggingComponents do
           </button>
         </div>
       </div>
-      <p class="mb-2 text-base-content/70">
+      <p class="mb-2 text-subtle">
         The catalogue already shows these edits. Nothing is written until you choose to.
       </p>
       <ul class="divide-y divide-base-300">
@@ -163,19 +163,19 @@ defmodule CantellaWeb.TaggingComponents do
       <div :if={@plan.files != []}>
         <h2 class="mb-2 font-semibold">
           {ngettext("1 file will change", "%{count} files will change", length(@plan.files))}
-          <span :if={@plan.unchanged > 0} class="font-normal text-base-content/60">
+          <span :if={@plan.unchanged > 0} class="font-normal text-muted">
             · {ngettext("1 already up to date", "%{count} already up to date", @plan.unchanged)}
           </span>
         </h2>
-        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul class="row-list">
           <li :for={entry <- @plan.files} class="px-4 py-2 text-sm" data-file={entry.file.id}>
-            <p class="font-mono text-xs text-base-content/70">
+            <p class="font-mono text-xs text-subtle">
               {entry.file.relative_path}
               <span class="badge badge-ghost badge-xs ml-1">
                 {CantellaWeb.Format.file_type(Cantella.Library.FileType.of(entry.file))}
               </span>
             </p>
-            <p :if={entry[:restore]} class="mt-1 text-base-content/70">
+            <p :if={entry[:restore]} class="mt-1 text-subtle">
               Goes back exactly to its Tag Snapshot from {CantellaWeb.Format.datetime(
                 entry.restore.inserted_at
               )}
@@ -193,9 +193,9 @@ defmodule CantellaWeb.TaggingComponents do
             length(@plan.folder)
           )}
         </h2>
-        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul class="row-list">
           <li :for={step <- @plan.folder} class="px-4 py-2 text-sm" data-path={step["path"]}>
-            <p class="font-mono text-xs text-base-content/70">{step["path"]}</p>
+            <p class="font-mono text-xs text-subtle">{step["path"]}</p>
             <p class="mt-1">{folder_step(step)}</p>
           </li>
         </ul>
@@ -251,9 +251,9 @@ defmodule CantellaWeb.TaggingComponents do
     ~H"""
     <dl class="mt-1 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5">
       <%= for {field, {old, new}} <- Enum.sort_by(@fields, &field_order(elem(&1, 0))) do %>
-        <dt class="capitalize text-base-content/60">{Tagging.label(field)}</dt>
+        <dt class="capitalize text-muted">{Tagging.label(field)}</dt>
         <dd>
-          <span class="text-base-content/50 line-through">
+          <span class="text-faint line-through">
             {Tagging.shown(field, old) || "(none)"}
           </span>
           → <span class="font-medium">{Tagging.shown(field, new) || "(removed)"}</span>

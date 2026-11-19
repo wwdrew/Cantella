@@ -123,12 +123,12 @@ defmodule CantellaWeb.RecycleBinLive do
       <ul
         :if={@batches != []}
         id="recycle-batches"
-        class="mt-6 divide-y divide-base-300 rounded-box border border-base-300"
+        class="mt-6 row-list"
       >
         <li :for={batch <- @batches} id={"batch-#{batch.id}"} class="space-y-1 px-4 py-3">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-medium">{batch.title}</span>
-            <span class="text-xs text-base-content/60">
+            <span class="text-xs text-muted">
               {ngettext("1 file", "%{count} files", length(batch.entries))} · {Format.size(batch.size)} · {Format.datetime(
                 batch.inserted_at
               )}
@@ -152,7 +152,7 @@ defmodule CantellaWeb.RecycleBinLive do
               </button>
             </div>
           </div>
-          <p :for={entry <- batch.entries} class="font-mono text-xs text-base-content/60">
+          <p :for={entry <- batch.entries} class="font-mono text-xs text-muted">
             {entry["to"]}
           </p>
         </li>

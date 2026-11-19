@@ -44,7 +44,7 @@ defmodule CantellaWeb.Catalogue.SearchLive do
       <p
         :if={String.length(String.trim(@q)) >= 2 && nothing?(@results)}
         id="no-results"
-        class="text-sm text-base-content/70"
+        class="text-sm text-subtle"
       >
         Nothing matches “{@q}”.
       </p>
@@ -67,14 +67,14 @@ defmodule CantellaWeb.Catalogue.SearchLive do
 
       <section :if={@results.tracks != []} id="track-results" class="space-y-2">
         <h2 class="font-semibold">Tracks</h2>
-        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul class="row-list">
           <li :for={track <- @results.tracks}>
             <.link
               navigate={~p"/releases/#{track.release_id}"}
               class="block px-4 py-2 text-sm hover:bg-base-200"
             >
               <span class="font-medium">{track.title}</span>
-              <span class="text-base-content/60">
+              <span class="text-muted">
                 · {artist_name(track.artist)} · {track.release.title}
               </span>
             </.link>

@@ -115,267 +115,150 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
         <:subtitle>Where Cantella looks things up. Each works on its own.</:subtitle>
       </.header>
 
-      <section id="discogs" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">Discogs</h2>
+      <.source_card
+        id="discogs"
+        name="Discogs"
+        status={
+          cond do
+            !@status.configured -> :not_configured
+            @status.refused -> :refused
+            @status.username -> :connected
+            true -> :checking
+          end
+        }
+        last_label="Last refresh"
+        last_ok_at={@status.last_ok_at}
+        failing_since={@status.failing_since}
+        retry="trying again every minute"
+      >
+        <:off>
+          Not connected: set <code class="font-mono">DISCOGS_TOKEN</code>
+          to a Discogs personal access token and restart Cantella.
+        </:off>
+        <:refused>
+          Discogs refused the token. Check <code class="font-mono">DISCOGS_TOKEN</code>
+          and restart Cantella. Discogs work is paused until then.
+        </:refused>
+        <:connected>
+          Connected as <span class="font-medium">{@status.username}</span>
+        </:connected>
+        <:fact label="Queued requests" id="discogs-queued">{@queued}</:fact>
+        <:fact label="Linked" id="discogs-linked">{linked(@linked_artists, @linked_releases)}</:fact>
+      </.source_card>
 
-        <%= cond do %>
-          <% !@status.configured -> %>
-            <p id="discogs-status" data-status="not-configured" class="text-sm">
-              Not connected: set <code class="font-mono">DISCOGS_TOKEN</code>
-              to a Discogs personal access token and restart Cantella.
-            </p>
-          <% @status.refused -> %>
-            <p id="discogs-status" data-status="refused" class="text-sm text-error">
-              <.icon name="hero-exclamation-triangle" class="size-4" />
-              Discogs refused the token. Check <code class="font-mono">DISCOGS_TOKEN</code>
-              and restart Cantella. Discogs work is paused until then.
-            </p>
-          <% @status.username -> %>
-            <p id="discogs-status" data-status="connected" class="text-sm">
-              <.icon name="hero-check-circle" class="size-4 text-success" /> Connected as
-              <span class="font-medium">{@status.username}</span>
-            </p>
-          <% true -> %>
-            <p id="discogs-status" data-status="checking" class="text-sm text-base-content/70">
-              <span class="loading loading-spinner loading-xs" /> Checking the connection…
-            </p>
-        <% end %>
+      <.source_card
+        id="musicbrainz"
+        name="MusicBrainz"
+        status={if @musicbrainz.configured, do: :connected, else: :not_configured}
+        last_ok_at={@musicbrainz.last_ok_at}
+        failing_since={@musicbrainz.failing_since}
+        retry="trying again every minute"
+      >
+        <:off>
+          Off: set <code class="font-mono">MUSICBRAINZ_CONTACT</code>
+          to an email address or URL MusicBrainz can reach you at, and restart Cantella.
+          No account or key is needed.
+        </:off>
+        <:connected>
+          On, contactable at <span class="font-medium">{@musicbrainz.contact}</span>
+        </:connected>
+        <:fact label="Queued requests" id="musicbrainz-queued">{@musicbrainz_queued}</:fact>
+        <:fact label="Linked" id="musicbrainz-linked">
+          {linked(@musicbrainz_artists, @musicbrainz_releases)}
+        </:fact>
+      </.source_card>
 
-        <dl :if={@status.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-base-content/60">Last refresh</dt>
-          <dd id="discogs-last-refresh">{Format.datetime(@status.last_ok_at) || "Never"}</dd>
-          <dt :if={@status.failing_since} class="text-base-content/60">Not answering since</dt>
-          <dd :if={@status.failing_since} id="discogs-failing" class="text-warning">
-            {Format.datetime(@status.failing_since)} · trying again every minute
-          </dd>
-          <dt class="text-base-content/60">Queued requests</dt>
-          <dd id="discogs-queued">{@queued}</dd>
-          <dt class="text-base-content/60">Linked</dt>
-          <dd id="discogs-linked">
-            {ngettext("1 Artist", "%{count} Artists", @linked_artists)}, {ngettext(
-              "1 Release",
-              "%{count} Releases",
-              @linked_releases
-            )}
-          </dd>
-        </dl>
-      </section>
-
-      <section id="musicbrainz" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">MusicBrainz</h2>
-
-        <%= if @musicbrainz.configured do %>
-          <p id="musicbrainz-status" data-status="connected" class="text-sm">
-            <.icon name="hero-check-circle" class="size-4 text-success" /> On, contactable at
-            <span class="font-medium">{@musicbrainz.contact}</span>
-          </p>
-        <% else %>
-          <p id="musicbrainz-status" data-status="not-configured" class="text-sm">
-            Off: set <code class="font-mono">MUSICBRAINZ_CONTACT</code>
-            to an email address or URL MusicBrainz can reach you at, and restart Cantella.
-            No account or key is needed.
-          </p>
-        <% end %>
-
-        <dl :if={@musicbrainz.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-base-content/60">Last answer</dt>
-          <dd id="musicbrainz-last-answer">{Format.datetime(@musicbrainz.last_ok_at) || "Never"}</dd>
-          <dt :if={@musicbrainz.failing_since} class="text-base-content/60">Not answering since</dt>
-          <dd :if={@musicbrainz.failing_since} id="musicbrainz-failing" class="text-warning">
-            {Format.datetime(@musicbrainz.failing_since)} · trying again every minute
-          </dd>
-          <dt class="text-base-content/60">Queued requests</dt>
-          <dd id="musicbrainz-queued">{@musicbrainz_queued}</dd>
-          <dt class="text-base-content/60">Linked</dt>
-          <dd id="musicbrainz-linked">
-            {ngettext("1 Artist", "%{count} Artists", @musicbrainz_artists)}, {ngettext(
-              "1 Release",
-              "%{count} Releases",
-              @musicbrainz_releases
-            )}
-          </dd>
-        </dl>
-      </section>
-
-      <section id="listenbrainz" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">ListenBrainz</h2>
-        <p class="text-sm text-base-content/70">
+      <.source_card
+        id="listenbrainz"
+        name="ListenBrainz"
+        toggle={%{event: "listenbrainz", on: @listenbrainz.enabled}}
+        last_ok_at={@listenbrainz.last_ok_at}
+        failing_since={@listenbrainz.failing_since}
+      >
+        <:about>
           Similar artists for Discover, from what ListenBrainz's listeners play together. No key
           needed; only artists with a MusicBrainz link are looked up, and no one's listens are read.
-        </p>
+        </:about>
+        <:switch>Ask ListenBrainz for similar artists</:switch>
+      </.source_card>
 
-        <form id="listenbrainz-form" phx-change="listenbrainz">
-          <input type="hidden" name="enabled" value="false" />
-          <label class="flex items-center gap-2 text-sm">
-            <input
-              id="listenbrainz-enabled"
-              type="checkbox"
-              name="enabled"
-              value="true"
-              checked={@listenbrainz.enabled}
-              class="toggle toggle-sm"
-            /> Ask ListenBrainz for similar artists
-          </label>
-        </form>
+      <.source_card
+        id="lastfm"
+        name="Last.fm"
+        status={status(@lastfm)}
+        last_ok_at={@lastfm.last_ok_at}
+        failing_since={@lastfm.failing_since}
+      >
+        <:off>
+          Off: set <code class="font-mono">LASTFM_KEY</code>
+          to a Last.fm API key from last.fm/api and restart Cantella. From 1 December 2026,
+          a key works only while its Last.fm account has Pro. It's asked only which artists
+          are similar to yours, for Discover; no one's scrobbles are read.
+        </:off>
+        <:refused>
+          Last.fm refused the key. Check <code class="font-mono">LASTFM_KEY</code>, and that its
+          account has Pro (needed from 1 December 2026), then restart Cantella. Last.fm isn't
+          asked until then.
+        </:refused>
+      </.source_card>
 
-        <dl :if={@listenbrainz.enabled} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-base-content/60">Last answer</dt>
-          <dd id="listenbrainz-last-answer">
-            {Format.datetime(@listenbrainz.last_ok_at) || "Never"}
-          </dd>
-          <dt :if={@listenbrainz.failing_since} class="text-base-content/60">
-            Not answering since
-          </dt>
-          <dd :if={@listenbrainz.failing_since} id="listenbrainz-failing" class="text-warning">
-            {Format.datetime(@listenbrainz.failing_since)} · tried again at the next refresh
-          </dd>
-        </dl>
-      </section>
-
-      <section id="lastfm" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">Last.fm</h2>
-
-        <%= cond do %>
-          <% !@lastfm.configured -> %>
-            <p id="lastfm-status" data-status="not-configured" class="text-sm">
-              Off: set <code class="font-mono">LASTFM_KEY</code>
-              to a Last.fm API key from last.fm/api and restart Cantella. From 1 December 2026,
-              a key works only while its Last.fm account has Pro. It's asked only which artists
-              are similar to yours, for Discover; no one's scrobbles are read.
-            </p>
-          <% @lastfm.refused -> %>
-            <p id="lastfm-status" data-status="refused" class="text-sm text-error">
-              <.icon name="hero-exclamation-triangle" class="size-4" />
-              Last.fm refused the key. Check <code class="font-mono">LASTFM_KEY</code>, and that its account has Pro (needed
-              from 1 December 2026), then restart Cantella. Last.fm isn't asked until then.
-            </p>
-          <% true -> %>
-            <p id="lastfm-status" data-status="connected" class="text-sm">
-              <.icon name="hero-check-circle" class="size-4 text-success" /> On
-            </p>
-        <% end %>
-
-        <dl :if={@lastfm.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-base-content/60">Last answer</dt>
-          <dd id="lastfm-last-answer">{Format.datetime(@lastfm.last_ok_at) || "Never"}</dd>
-          <dt :if={@lastfm.failing_since} class="text-base-content/60">Not answering since</dt>
-          <dd :if={@lastfm.failing_since} id="lastfm-failing" class="text-warning">
-            {Format.datetime(@lastfm.failing_since)} · tried again at the next refresh
-          </dd>
-        </dl>
-      </section>
-
-      <section id="deezer" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">Deezer</h2>
-        <p class="text-sm text-base-content/70">
+      <.source_card
+        id="deezer"
+        name="Deezer"
+        toggle={%{event: "deezer", on: @deezer.enabled}}
+        last_ok_at={@deezer.last_ok_at}
+        failing_since={@deezer.failing_since}
+      >
+        <:about>
           Similar artists for Discover, from Deezer's related artists. No key needed. Each artist is
           found through its MusicBrainz link to Deezer, or else by an exact name match.
-        </p>
+        </:about>
+        <:switch>Ask Deezer for similar artists</:switch>
+      </.source_card>
 
-        <form id="deezer-form" phx-change="deezer">
-          <input type="hidden" name="enabled" value="false" />
-          <label class="flex items-center gap-2 text-sm">
-            <input
-              id="deezer-enabled"
-              type="checkbox"
-              name="enabled"
-              value="true"
-              checked={@deezer.enabled}
-              class="toggle toggle-sm"
-            /> Ask Deezer for similar artists
-          </label>
-        </form>
+      <.source_card
+        id="tidal"
+        name="TIDAL"
+        status={status(@tidal)}
+        last_ok_at={@tidal.last_ok_at}
+        failing_since={@tidal.failing_since}
+      >
+        <:off>
+          Off: set <code class="font-mono">TIDAL_CLIENT_ID</code>
+          and <code class="font-mono">TIDAL_CLIENT_SECRET</code>
+          to an app's credentials from developer.tidal.com and restart Cantella. No one signs
+          in to TIDAL; it's asked only which artists are similar to yours, for those
+          MusicBrainz links to TIDAL.
+        </:off>
+        <:refused>
+          TIDAL refused the credentials. Check <code class="font-mono">TIDAL_CLIENT_ID</code>
+          and <code class="font-mono">TIDAL_CLIENT_SECRET</code>
+          and restart Cantella. TIDAL isn't asked until then.
+        </:refused>
+      </.source_card>
 
-        <dl :if={@deezer.enabled} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-base-content/60">Last answer</dt>
-          <dd id="deezer-last-answer">{Format.datetime(@deezer.last_ok_at) || "Never"}</dd>
-          <dt :if={@deezer.failing_since} class="text-base-content/60">Not answering since</dt>
-          <dd :if={@deezer.failing_since} id="deezer-failing" class="text-warning">
-            {Format.datetime(@deezer.failing_since)} · tried again at the next refresh
-          </dd>
-        </dl>
-      </section>
+      <.source_card
+        id="apple-music"
+        name="Apple Music"
+        status={status(@apple_music)}
+        last_ok_at={@apple_music.last_ok_at}
+        failing_since={@apple_music.failing_since}
+      >
+        <:off>
+          Off: set <code class="font-mono">APPLE_MUSIC_TEAM_ID</code>,
+          <code class="font-mono">APPLE_MUSIC_KEY_ID</code>
+          and <code class="font-mono">APPLE_MUSIC_PRIVATE_KEY</code>
+          (a MusicKit key's .p8 contents, from an Apple Developer Program membership) and
+          restart Cantella. It's asked only which artists are similar to yours.
+        </:off>
+        <:refused>
+          Apple Music refused the key. Check the three <code class="font-mono">APPLE_MUSIC_*</code>
+          settings and restart Cantella. Apple Music isn't asked until then.
+        </:refused>
+      </.source_card>
 
-      <section id="tidal" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">TIDAL</h2>
-
-        <%= cond do %>
-          <% !@tidal.configured -> %>
-            <p id="tidal-status" data-status="not-configured" class="text-sm">
-              Off: set <code class="font-mono">TIDAL_CLIENT_ID</code>
-              and <code class="font-mono">TIDAL_CLIENT_SECRET</code>
-              to an app's credentials from developer.tidal.com and restart Cantella. No one signs
-              in to TIDAL; it's asked only which artists are similar to yours, for those
-              MusicBrainz links to TIDAL.
-            </p>
-          <% @tidal.refused -> %>
-            <p id="tidal-status" data-status="refused" class="text-sm text-error">
-              <.icon name="hero-exclamation-triangle" class="size-4" />
-              TIDAL refused the credentials. Check <code class="font-mono">TIDAL_CLIENT_ID</code>
-              and <code class="font-mono">TIDAL_CLIENT_SECRET</code>
-              and restart Cantella. TIDAL isn't asked until then.
-            </p>
-          <% true -> %>
-            <p id="tidal-status" data-status="connected" class="text-sm">
-              <.icon name="hero-check-circle" class="size-4 text-success" /> On
-            </p>
-        <% end %>
-
-        <dl :if={@tidal.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-base-content/60">Last answer</dt>
-          <dd id="tidal-last-answer">{Format.datetime(@tidal.last_ok_at) || "Never"}</dd>
-          <dt :if={@tidal.failing_since} class="text-base-content/60">Not answering since</dt>
-          <dd :if={@tidal.failing_since} id="tidal-failing" class="text-warning">
-            {Format.datetime(@tidal.failing_since)} · tried again at the next refresh
-          </dd>
-        </dl>
-      </section>
-
-      <section id="apple-music" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">Apple Music</h2>
-
-        <%= cond do %>
-          <% !@apple_music.configured -> %>
-            <p id="apple-music-status" data-status="not-configured" class="text-sm">
-              Off: set <code class="font-mono">APPLE_MUSIC_TEAM_ID</code>,
-              <code class="font-mono">APPLE_MUSIC_KEY_ID</code>
-              and <code class="font-mono">APPLE_MUSIC_PRIVATE_KEY</code>
-              (a MusicKit key's .p8 contents, from an Apple Developer Program membership) and
-              restart Cantella. It's asked only which artists are similar to yours.
-            </p>
-          <% @apple_music.refused -> %>
-            <p id="apple-music-status" data-status="refused" class="text-sm text-error">
-              <.icon name="hero-exclamation-triangle" class="size-4" />
-              Apple Music refused the key. Check the three
-              <code class="font-mono">APPLE_MUSIC_*</code>
-              settings and restart Cantella. Apple Music isn't asked until then.
-            </p>
-          <% true -> %>
-            <p id="apple-music-status" data-status="connected" class="text-sm">
-              <.icon name="hero-check-circle" class="size-4 text-success" /> On
-            </p>
-        <% end %>
-
-        <dl
-          :if={@apple_music.configured}
-          class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
-        >
-          <dt class="text-base-content/60">Last answer</dt>
-          <dd id="apple-music-last-answer">
-            {Format.datetime(@apple_music.last_ok_at) || "Never"}
-          </dd>
-          <dt :if={@apple_music.failing_since} class="text-base-content/60">
-            Not answering since
-          </dt>
-          <dd :if={@apple_music.failing_since} id="apple-music-failing" class="text-warning">
-            {Format.datetime(@apple_music.failing_since)} · tried again at the next refresh
-          </dd>
-        </dl>
-      </section>
-
-      <section id="catalogue-country" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">Catalogue country</h2>
-        <p class="text-sm text-base-content/70">
+      <.panel id="catalogue-country" title="Catalogue country">
+        <p class="text-sm text-subtle">
           Streaming services hold a different catalogue in each country. TIDAL and Apple Music are
           asked about yours.
         </p>
@@ -391,50 +274,152 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
           />
           <button class="btn btn-sm">Save</button>
         </form>
-      </section>
+      </.panel>
 
-      <section id="acoustid" class="space-y-2 rounded-box border border-base-300 p-4">
-        <h2 class="font-semibold">AcoustID</h2>
-
-        <%= cond do %>
-          <% !@acoustid.configured -> %>
-            <p id="acoustid-status" data-status="not-configured" class="text-sm">
-              Off: set <code class="font-mono">ACOUSTID_KEY</code>
-              to an AcoustID application key (free from acoustid.org) and restart Cantella.
-              Fingerprints are made on this machine; only the lookup goes to AcoustID.
-            </p>
-          <% @acoustid.refused -> %>
-            <p id="acoustid-status" data-status="refused" class="text-sm text-error">
-              <.icon name="hero-exclamation-triangle" class="size-4" />
-              AcoustID refused the key. Check <code class="font-mono">ACOUSTID_KEY</code>
-              and restart Cantella. AcoustID work is paused until then.
-            </p>
-          <% true -> %>
-            <p id="acoustid-status" data-status="connected" class="text-sm">
-              <.icon name="hero-check-circle" class="size-4 text-success" /> On
-            </p>
-        <% end %>
-
-        <dl :if={@acoustid.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
-          <dt class="text-base-content/60">Last answer</dt>
-          <dd id="acoustid-last-answer">{Format.datetime(@acoustid.last_ok_at) || "Never"}</dd>
-          <dt :if={@acoustid.failing_since} class="text-base-content/60">Not answering since</dt>
-          <dd :if={@acoustid.failing_since} id="acoustid-failing" class="text-warning">
-            {Format.datetime(@acoustid.failing_since)} · trying again every minute
-          </dd>
-          <dt class="text-base-content/60">Queued</dt>
-          <dd id="acoustid-queued">{@acoustid_queued}</dd>
-          <dt class="text-base-content/60">Identified</dt>
-          <dd id="acoustid-identified">
-            {@acoustid.identified} of {ngettext(
-              "1 track looked up",
-              "%{count} tracks looked up",
-              @acoustid.looked_up
-            )}
-          </dd>
-        </dl>
-      </section>
+      <.source_card
+        id="acoustid"
+        name="AcoustID"
+        status={status(@acoustid)}
+        last_ok_at={@acoustid.last_ok_at}
+        failing_since={@acoustid.failing_since}
+        retry="trying again every minute"
+      >
+        <:off>
+          Off: set <code class="font-mono">ACOUSTID_KEY</code>
+          to an AcoustID application key (free from acoustid.org) and restart Cantella.
+          Fingerprints are made on this machine; only the lookup goes to AcoustID.
+        </:off>
+        <:refused>
+          AcoustID refused the key. Check <code class="font-mono">ACOUSTID_KEY</code>
+          and restart Cantella. AcoustID work is paused until then.
+        </:refused>
+        <:fact label="Queued" id="acoustid-queued">{@acoustid_queued}</:fact>
+        <:fact label="Identified" id="acoustid-identified">
+          {@acoustid.identified} of {ngettext(
+            "1 track looked up",
+            "%{count} tracks looked up",
+            @acoustid.looked_up
+          )}
+        </:fact>
+      </.source_card>
     </Layouts.app>
     """
   end
+
+  defp status(%{configured: false}), do: :not_configured
+  defp status(%{refused: true}), do: :refused
+  defp status(_on), do: :connected
+
+  defp linked(artists, releases),
+    do:
+      "#{ngettext("1 Artist", "%{count} Artists", artists)}, #{ngettext("1 Release", "%{count} Releases", releases)}"
+
+  # One outside source: how it's switched on (an environment variable's
+  # status line, or a switch here), and how it last answered.
+  attr :id, :string, required: true
+  attr :name, :string, required: true
+
+  attr :status, :atom,
+    default: nil,
+    doc: ":not_configured, :refused, :connected or :checking; nil for a source with a switch"
+
+  attr :toggle, :map, default: nil, doc: "%{event, on} for a source switched on here"
+  attr :last_label, :string, default: "Last answer"
+  attr :last_ok_at, :any, default: nil
+  attr :failing_since, :any, default: nil
+  attr :retry, :string, default: "tried again at the next refresh"
+
+  slot :about
+  slot :off
+  slot :refused
+  slot :connected
+  slot :switch
+
+  slot :fact do
+    attr :label, :string, required: true
+    attr :id, :string
+  end
+
+  defp source_card(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :on,
+        if(assigns.toggle,
+          do: assigns.toggle.on,
+          else: assigns.status in [:connected, :refused, :checking]
+        )
+      )
+
+    ~H"""
+    <.panel id={@id} title={@name}>
+      <p :for={about <- @about} class="text-sm text-subtle">{render_slot(about)}</p>
+
+      <p
+        :if={@status == :not_configured}
+        id={"#{@id}-status"}
+        data-status="not-configured"
+        class="text-sm"
+      >
+        {render_slot(@off)}
+      </p>
+      <p
+        :if={@status == :refused}
+        id={"#{@id}-status"}
+        data-status="refused"
+        class="text-sm text-error"
+      >
+        <.icon name="hero-exclamation-triangle" class="size-4" /> {render_slot(@refused)}
+      </p>
+      <p :if={@status == :connected} id={"#{@id}-status"} data-status="connected" class="text-sm">
+        <.icon name="hero-check-circle" class="size-4 text-success" />
+        <%= if @connected != [] do %>
+          {render_slot(@connected)}
+        <% else %>
+          On
+        <% end %>
+      </p>
+      <p
+        :if={@status == :checking}
+        id={"#{@id}-status"}
+        data-status="checking"
+        class="text-sm text-subtle"
+      >
+        <span class="loading loading-spinner loading-xs" /> Checking the connection…
+      </p>
+
+      <form :if={@toggle} id={"#{@id}-form"} phx-change={@toggle.event}>
+        <input type="hidden" name="enabled" value="false" />
+        <label class="flex items-center gap-2 text-sm">
+          <input
+            id={"#{@id}-enabled"}
+            type="checkbox"
+            name="enabled"
+            value="true"
+            checked={@toggle.on}
+            class="toggle toggle-sm"
+          /> {render_slot(@switch)}
+        </label>
+      </form>
+
+      <.facts :if={@on}>
+        <:fact label={@last_label} id={"#{@id}-#{last_id(@last_label)}"}>
+          {Format.datetime(@last_ok_at) || "Never"}
+        </:fact>
+        <:fact
+          :if={@failing_since}
+          label="Not answering since"
+          id={"#{@id}-failing"}
+          class="text-warning"
+        >
+          {Format.datetime(@failing_since)} · {@retry}
+        </:fact>
+        <:fact :for={fact <- @fact} label={fact.label} id={fact[:id]}>{render_slot(fact)}</:fact>
+      </.facts>
+    </.panel>
+    """
+  end
+
+  defp last_id("Last refresh"), do: "last-refresh"
+  defp last_id(_answer), do: "last-answer"
 end

@@ -92,7 +92,7 @@ defmodule CantellaWeb.MetadataLive do
         <p
           :if={!@from_sources and !@your_tags and hinted(@hinted) == 0}
           id="nothing-to-review"
-          class="text-sm text-base-content/60"
+          class="text-sm text-muted"
         >
           Nothing to review.
         </p>
@@ -133,17 +133,17 @@ defmodule CantellaWeb.MetadataLive do
 
       <section id="metadata-completeness" class="space-y-2">
         <h2 class="text-lg font-semibold">Completeness</h2>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           Releases lacking each field, or whose files hold it differently. From your files' tags.
         </p>
         <.async_result :let={report} assign={@completeness}>
           <:loading>
-            <p class="text-sm text-base-content/60">Counting…</p>
+            <p class="text-sm text-muted">Counting…</p>
           </:loading>
           <:failed>
             <p class="text-sm text-error">Couldn't count them.</p>
           </:failed>
-          <p :if={report.releases == 0} class="text-sm text-base-content/60">No Releases yet.</p>
+          <p :if={report.releases == 0} class="text-sm text-muted">No Releases yet.</p>
           <div
             :for={{group, fields} <- Enum.group_by(report.fields, & &1.group) |> in_order()}
             :if={report.releases > 0}
@@ -151,7 +151,7 @@ defmodule CantellaWeb.MetadataLive do
             class="rounded-box border border-base-300 bg-base-100 p-4"
           >
             <h3 class="mb-1 font-semibold">{group_name(group)}</h3>
-            <p :if={group in [:edition, :link]} class="mb-1 text-xs text-base-content/60">
+            <p :if={group in [:edition, :link]} class="mb-1 text-xs text-muted">
               Uncatalogued Releases aren't counted.
             </p>
             <table class="w-full text-sm">
@@ -167,7 +167,7 @@ defmodule CantellaWeb.MetadataLive do
                     >
                       {MapSet.size(row.missing)} missing
                     </.link>
-                    <span :if={MapSet.size(row.missing) > 0} class="text-xs text-base-content/60">
+                    <span :if={MapSet.size(row.missing) > 0} class="text-xs text-muted">
                       · {percent(MapSet.size(row.missing), row.of)}
                     </span>
                     <span :if={MapSet.size(row.missing) == 0} class="text-success">

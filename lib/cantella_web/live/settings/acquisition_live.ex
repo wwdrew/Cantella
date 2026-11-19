@@ -241,7 +241,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         </:subtitle>
       </.header>
 
-      <section id="prowlarr" class="space-y-3 rounded-box border border-base-300 p-4">
+      <section id="prowlarr" class="space-y-3 panel">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="font-semibold">Prowlarr</h2>
           <.prowlarr_status prowlarr={@prowlarr} status={@prowlarr_status} />
@@ -296,7 +296,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         </.form>
       </section>
 
-      <section id="indexers-section" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+      <section id="indexers-section" class="mt-6 space-y-3 panel">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="font-semibold">Indexers</h2>
           <div :if={!@indexer_editing} class="ml-auto flex gap-1">
@@ -311,7 +311,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
             </button>
           </div>
         </div>
-        <p :if={@indexers == [] and !@indexer_editing} class="text-sm text-base-content/60">
+        <p :if={@indexers == [] and !@indexer_editing} class="text-sm text-muted">
           None yet. Connect Prowlarr above to search its indexers, or add a Torznab or Newznab
           indexer directly, as in Lidarr.
         </p>
@@ -333,7 +333,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
               <tr
                 :for={indexer <- @indexers}
                 id={"indexer-#{indexer.prowlarr_id || indexer.id}"}
-                class={(!indexer.enabled or !Indexer.music?(indexer)) && "text-base-content/50"}
+                class={(!indexer.enabled or !Indexer.music?(indexer)) && "text-faint"}
               >
                 <td class="font-medium">{indexer.name}</td>
                 <td>{Indexer.kind_name(indexer.kind)}</td>
@@ -414,7 +414,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         </.form>
       </section>
 
-      <section id="download-clients" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+      <section id="download-clients" class="mt-6 space-y-3 panel">
         <div class="flex flex-wrap items-center gap-2">
           <h2 class="font-semibold">Download Clients</h2>
           <div :if={!@editing} class="ml-auto flex gap-1">
@@ -429,7 +429,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
             </button>
           </div>
         </div>
-        <p :if={@clients == [] and !@editing} class="text-sm text-base-content/60">
+        <p :if={@clients == [] and !@editing} class="text-sm text-muted">
           None yet. Add the one you use for torrents, Usenet, or both.
         </p>
 
@@ -444,8 +444,8 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
               <span class="font-medium">{client.name}</span>
               <span class="badge badge-ghost badge-sm">{DownloadClient.kind_name(client.kind)}</span>
               <span :if={!client.enabled} class="badge badge-sm">Off</span>
-              <span class="font-mono text-xs text-base-content/60">{client.url}</span>
-              <span class="text-xs text-base-content/60">category “{client.category}”</span>
+              <span class="font-mono text-xs text-muted">{client.url}</span>
+              <span class="text-xs text-muted">category “{client.category}”</span>
               <div class="ml-auto flex gap-1">
                 <button
                   id={"client-check-#{client.id}"}
@@ -487,7 +487,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
             >
               <.icon name="hero-exclamation-triangle" class="mt-0.5 size-4 shrink-0" /> {problem}
             </p>
-            <p :for={mapping <- client.path_mappings} class="font-mono text-xs text-base-content/60">
+            <p :for={mapping <- client.path_mappings} class="font-mono text-xs text-muted">
               {mapping.remote} → {mapping.local}
             </p>
           </li>
@@ -510,9 +510,9 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         <.client_form :if={@editing} form={@form} client={@editing} />
       </section>
 
-      <section id="failures" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+      <section id="failures" class="mt-6 space-y-3 panel">
         <h2 class="font-semibold">When downloads fail</h2>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           A download that fails goes on the Blocklist and out of its client, and if it's Wanted, the
           next-best result is tried. Soulseek files that fail are asked for again up to 3 times
           first. 0 means never.
@@ -550,9 +550,9 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         </.form>
       </section>
 
-      <section id="import" class="mt-6 space-y-3 rounded-box border border-base-300 p-4">
+      <section id="import" class="mt-6 space-y-3 panel">
         <h2 class="font-semibold">Importing</h2>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           A finished download is checked against what it was grabbed for. A sure match is copied
           (torrents, which keep seeding) or moved (Usenet, Soulseek) into the library for its kind of
           audio, named by its Naming Pattern, tagged from MusicBrainz, and given its cover and
@@ -601,7 +601,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
 
   defp prowlarr_status(assigns) do
     ~H"""
-    <span :if={!@prowlarr} id="prowlarr-status" data-status="off" class="text-sm text-base-content/60">
+    <span :if={!@prowlarr} id="prowlarr-status" data-status="off" class="text-sm text-muted">
       Not connected
     </span>
     <span
@@ -719,7 +719,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
 
       <fieldset class="space-y-1">
         <legend class="text-sm font-medium">Remote Path Mappings</legend>
-        <p class="text-xs text-base-content/60">
+        <p class="text-xs text-muted">
           When {DownloadClient.kind_name(@client.kind)} runs in another container, the folders it
           reports may be somewhere else here. Map each one it reports to where Cantella sees it.
         </p>

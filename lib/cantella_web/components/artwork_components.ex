@@ -102,7 +102,7 @@ defmodule CantellaWeb.ArtworkComponents do
             class="font-medium hover:underline"
           >
             {@row.release.title}
-            <span :if={@row.release.artist} class="font-normal text-base-content/60">
+            <span :if={@row.release.artist} class="font-normal text-muted">
               · {@row.release.artist.name}
             </span>
           </.link>
@@ -165,7 +165,7 @@ defmodule CantellaWeb.ArtworkComponents do
         class="flex flex-wrap items-start gap-4 text-xs"
         data-folder={folder["dir"]}
       >
-        <p :if={length(@row.check.folders) > 1} class="w-full font-mono text-base-content/60">
+        <p :if={length(@row.check.folders) > 1} class="w-full font-mono text-muted">
           {folder["dir"]}
         </p>
         <.picture
@@ -180,13 +180,13 @@ defmodule CantellaWeb.ArtworkComponents do
         />
         <p
           :if={folder["images"] == [] and folder["embedded"] == []}
-          class="self-center text-base-content/60"
+          class="self-center text-muted"
         >
           No cover in this folder.
         </p>
         <p
           :if={folder["bare"] > 0 and folder["embedded"] != []}
-          class="self-center text-base-content/60"
+          class="self-center text-muted"
         >
           {ngettext("1 track has no cover", "%{count} tracks have no cover", folder["bare"])}
         </p>
@@ -240,7 +240,7 @@ defmodule CantellaWeb.ArtworkComponents do
             !uncatalogued?(@row)
         }
         data-no-source
-        class="text-xs text-base-content/60"
+        class="text-xs text-muted"
       >
         <%= if @row.check.edition_linked do %>
           Your edition has no front cover on the Cover Art Archive or Discogs.
@@ -269,7 +269,7 @@ defmodule CantellaWeb.ArtworkComponents do
       </div>
       <figcaption class="leading-tight">
         <span class="block truncate font-medium" title={@caption}>{@caption}</span>
-        <span :if={@image["width"]} class="text-base-content/60">
+        <span :if={@image["width"]} class="text-muted">
           {@image["width"]}×{@image["height"]}
         </span>
       </figcaption>

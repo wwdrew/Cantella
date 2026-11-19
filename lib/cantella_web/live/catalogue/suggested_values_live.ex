@@ -55,13 +55,9 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
         </:subtitle>
       </.header>
 
-      <p
-        :if={@waiting == [] and @grouping == []}
-        id="suggested-values-empty"
-        class="text-sm text-base-content/60"
-      >
+      <.empty :if={@waiting == [] and @grouping == []} id="suggested-values-empty">
         Nothing to suggest. <.link navigate={~p"/releases"} class="link">Back to Releases</.link>
-      </p>
+      </.empty>
 
       <div :if={@grouping != []} id="grouping-suggestions" class="space-y-2">
         <.grouping_suggestion

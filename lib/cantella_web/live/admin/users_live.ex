@@ -39,7 +39,7 @@ defmodule CantellaWeb.Admin.UsersLive do
         >
           <div class="min-w-32 flex-1 font-medium">
             {user.username}
-            <span :if={user.disabled_at} class="ml-2 text-xs text-base-content/70">disabled</span>
+            <span :if={user.disabled_at} class="ml-2 text-xs text-subtle">disabled</span>
           </div>
           <form id={"role-#{user.id}"} phx-change="set_role">
             <input type="hidden" name="user_id" value={user.id} />

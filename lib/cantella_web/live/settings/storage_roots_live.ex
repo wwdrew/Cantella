@@ -49,7 +49,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
         phx-update="stream"
         class="divide-y divide-base-300 rounded-lg border border-base-300"
       >
-        <div id="roots-empty" class="hidden px-4 py-6 text-sm text-base-content/70 only:block">
+        <div id="roots-empty" class="hidden px-4 py-6 text-sm text-subtle only:block">
           No Storage Roots yet. Add the folder your music lives in below.
         </div>
         <div
@@ -82,7 +82,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
             <% else %>
               <div class="font-medium">{root.name}</div>
             <% end %>
-            <div class="truncate font-mono text-xs text-base-content/70">{root.path}</div>
+            <div class="truncate font-mono text-xs text-subtle">{root.path}</div>
             <.scan_summary
               id={"scan-#{root.id}"}
               root_id={root.id}
@@ -92,7 +92,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
             <form
               id={"rescan-#{root.id}"}
               phx-change="set_rescan"
-              class="mt-1 flex items-center gap-2 text-xs text-base-content/70"
+              class="mt-1 flex items-center gap-2 text-xs text-subtle"
             >
               <input type="hidden" name="root_id" value={root.id} />
               <label for={"rescan-interval-#{root.id}"}>Rescan</label>
@@ -107,7 +107,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
             <form
               id={"holds-#{root.id}"}
               phx-change="set_holds"
-              class="mt-1 flex items-center gap-2 text-xs text-base-content/70"
+              class="mt-1 flex items-center gap-2 text-xs text-subtle"
             >
               <input type="hidden" name="root_id" value={root.id} />
               <label for={"holds-select-#{root.id}"}>Holds</label>
@@ -195,7 +195,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
 
       <section :if={@removed != []} id="removed-roots" class="rounded-lg border border-base-300 p-4">
         <h2 class="font-semibold">Removed Storage Roots</h2>
-        <p class="mb-3 text-sm text-base-content/70">
+        <p class="mb-3 text-sm text-subtle">
           Cantella keeps the history and Tag Snapshots of their files. Add the same folder again to
           re-attach one, or forget it to delete that history for good.
         </p>
@@ -207,8 +207,8 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
           >
             <div class="min-w-0 flex-1">
               <div class="font-medium">{root.name}</div>
-              <div class="truncate font-mono text-xs text-base-content/70">{root.path}</div>
-              <div class="text-xs text-base-content/70">
+              <div class="truncate font-mono text-xs text-subtle">{root.path}</div>
+              <div class="text-xs text-subtle">
                 {ngettext("1 Audio File", "%{count} Audio Files", files)} with history · removed {Calendar.strftime(
                   root.detached_at,
                   "%-d %b %Y"
@@ -241,7 +241,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
 
   defp scan_summary(assigns) do
     ~H"""
-    <div id={@id} data-status={@scan && @scan.status} class="mt-1 text-xs text-base-content/70">
+    <div id={@id} data-status={@scan && @scan.status} class="mt-1 text-xs text-subtle">
       <%= case @scan && @scan.status do %>
         <% nil -> %>
           Never scanned
@@ -337,13 +337,13 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
             <.icon name="hero-arrow-uturn-left" class="size-4" /> ..
           </button>
         </li>
-        <li :if={@browser.loading?} class="px-3 py-1.5 text-base-content/60">Loading…</li>
+        <li :if={@browser.loading?} class="px-3 py-1.5 text-muted">Loading…</li>
         <li :if={@browser.error} id="folder-error" class="px-3 py-1.5 text-error">
           {@browser.error}
         </li>
         <li
           :if={!@browser.loading? && !@browser.error && @browser.dirs == []}
-          class="px-3 py-1.5 text-base-content/60"
+          class="px-3 py-1.5 text-muted"
         >
           No folders in here.
         </li>
@@ -354,7 +354,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
             phx-value-path={Path.join(@browser.path, dir)}
             class="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-base-200"
           >
-            <.icon name="hero-folder" class="size-4 text-base-content/60" /> {dir}
+            <.icon name="hero-folder" class="size-4 text-muted" /> {dir}
           </button>
         </li>
       </ul>
@@ -377,7 +377,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
 
   defp status_badge(%{check: nil} = assigns) do
     ~H"""
-    <span id={@id} class="text-xs text-base-content/60">Checking…</span>
+    <span id={@id} class="text-xs text-muted">Checking…</span>
     """
   end
 

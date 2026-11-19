@@ -43,14 +43,14 @@ defmodule CantellaWeb.Catalogue.RipsLive do
       <p
         :if={@rows == [] and @mismatches == [] and @disagreements == []}
         id="rips-fine"
-        class="text-sm text-base-content/60"
+        class="text-sm text-muted"
       >
         No rip log shows a problem, and every file checked matches its log.
       </p>
 
       <section :if={@mismatches != []} id="rips-mismatches" class="mb-6 space-y-2">
         <h2 class="font-semibold">Audio that differs from its rip log</h2>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           These files aren't what their log says came off the disc: bit rot, a bad copy, or an
           edit since. Rip the disc again, or restore the file from a backup.
         </p>
@@ -63,7 +63,7 @@ defmodule CantellaWeb.Catalogue.RipsLive do
             <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
               {release.title}
             </.link>
-            <span :if={release.artist} class="text-base-content/60">by {release.artist.name}</span>
+            <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
             <ul class="mt-1 space-y-0.5">
               <li :for={v <- verifications}>
                 <.link
@@ -80,7 +80,7 @@ defmodule CantellaWeb.Catalogue.RipsLive do
 
       <section :if={@disagreements != []} id="rips-disagreements" class="mb-6 space-y-2">
         <h2 class="font-semibold">No one else's rip agrees</h2>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           AccurateRip or CTDB knows these discs, but no one else's rip of them matches these files,
           so even the original rip may have been off. Rip the disc again, ideally in another drive.
         </p>
@@ -93,7 +93,7 @@ defmodule CantellaWeb.Catalogue.RipsLive do
             <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
               {release.title}
             </.link>
-            <span :if={release.artist} class="text-base-content/60">by {release.artist.name}</span>
+            <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
             <ul class="mt-1 space-y-0.5">
               <li :for={v <- verifications}>
                 <.link
@@ -117,9 +117,9 @@ defmodule CantellaWeb.Catalogue.RipsLive do
           <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
             {release.title}
           </.link>
-          <span :if={release.artist} class="text-base-content/60">by {release.artist.name}</span>
+          <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
           <div :for={log <- logs} class="mt-1">
-            <p class="font-mono text-xs text-base-content/60">
+            <p class="font-mono text-xs text-muted">
               <span :if={log.disc_number} class="font-sans">Disc {log.disc_number} ·</span>
               {Path.basename(log.path)}
             </p>

@@ -29,12 +29,12 @@ defmodule CantellaWeb.ProvenanceComponents do
           data-provenance={kind(row)}
           data-locked={to_string(row.lock != nil)}
         >
-          <th class="w-1/3 py-1.5 pr-4 text-left align-top font-normal text-base-content/70 first-letter:uppercase">
+          <th class="w-1/3 py-1.5 pr-4 text-left align-top font-normal text-subtle first-letter:uppercase">
             {Tagging.label(row.field)}
           </th>
           <td class="py-1.5 break-words">
             <p :if={row.value} class="font-medium">{row.value}</p>
-            <p :if={!row.value} class="text-base-content/50">Empty</p>
+            <p :if={!row.value} class="text-faint">Empty</p>
             <.provenance_note entry={row.entry} mixed={row.mixed} />
             <div
               :if={row.lock && row.changed}
@@ -87,7 +87,7 @@ defmodule CantellaWeb.ProvenanceComponents do
             <.icon
               :if={!@can_edit and row.lock}
               name="hero-lock-closed"
-              class="size-4 text-base-content/50"
+              class="size-4 text-faint"
             />
           </td>
         </tr>
@@ -107,7 +107,7 @@ defmodule CantellaWeb.ProvenanceComponents do
 
   def provenance_note(%{entry: nil} = assigns) do
     ~H"""
-    <p class="text-xs text-base-content/50">From the files' tags</p>
+    <p class="text-xs text-faint">From the files' tags</p>
     """
   end
 
@@ -115,7 +115,7 @@ defmodule CantellaWeb.ProvenanceComponents do
     ~H"""
     <.link
       navigate={~p"/tags/changes/#{@entry.change_id}"}
-      class="text-xs text-base-content/50 hover:underline"
+      class="text-xs text-faint hover:underline"
       title={if @entry.previous, do: "Was: #{@entry.previous}", else: "Was empty"}
     >
       {note(@entry)}

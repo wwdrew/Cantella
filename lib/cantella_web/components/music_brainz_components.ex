@@ -14,7 +14,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
         <.icon name="hero-arrow-top-right-on-square" class="size-4" />
         {@link.name || "MusicBrainz #{@link.subject_type}"} on MusicBrainz
       </a>
-      <span id="musicbrainz-link-origin" class="text-xs text-base-content/60">{origin(@link)}</span>
+      <span id="musicbrainz-link-origin" class="text-xs text-muted">{origin(@link)}</span>
       <button
         :if={@can_edit}
         id="musicbrainz-unlink"
