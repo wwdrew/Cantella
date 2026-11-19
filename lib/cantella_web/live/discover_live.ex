@@ -11,6 +11,8 @@ defmodule CantellaWeb.DiscoverLive do
   alias Cantella.{Authorization, Discover}
   alias Cantella.Acquisition.Wanting
   alias Cantella.Discogs.Checklist
+  alias Cantella.Editions
+  alias CantellaWeb.DiscogsComponents
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
@@ -327,16 +329,8 @@ defmodule CantellaWeb.DiscoverLive do
         "similar" -> "Similar to #{name}"
       end
 
-    "#{text} (#{Enum.map_join(sources, ", ", &source_name/1)})"
+    "#{text} (#{Enum.map_join(sources, ", ", &Editions.source_name/1)})"
   end
-
-  defp source_name("discogs"), do: "Discogs"
-  defp source_name("musicbrainz"), do: "MusicBrainz"
-  defp source_name("listenbrainz"), do: "ListenBrainz"
-  defp source_name("lastfm"), do: "Last.fm"
-  defp source_name("deezer"), do: "Deezer"
-  defp source_name("tidal"), do: "TIDAL"
-  defp source_name("apple_music"), do: "Apple Music"
 
   attr :id, :string, required: true
   attr :artist, :map, required: true
@@ -360,7 +354,7 @@ defmodule CantellaWeb.DiscoverLive do
       <div class="min-w-0 flex-1">
         <p class="font-medium">{@entry.item.title}</p>
         <p class="text-xs text-muted">
-          {[kind_name(@entry.item.kind), @entry.item.year]
+          {[DiscogsComponents.kind_name(@entry.item.kind), @entry.item.year]
           |> Enum.filter(& &1)
           |> Enum.join(" · ")}
           <span :for={about <- @about}>· {render_slot(about)}</span>
@@ -397,12 +391,4 @@ defmodule CantellaWeb.DiscoverLive do
     </li>
     """
   end
-
-  defp kind_name(:album), do: "Album"
-  defp kind_name(:ep), do: "EP"
-  defp kind_name(:single), do: "Single"
-  defp kind_name(:live), do: "Live"
-  defp kind_name(:compilation), do: "Compilation"
-  defp kind_name(:other), do: "Other"
-  defp kind_name(nil), do: nil
 end

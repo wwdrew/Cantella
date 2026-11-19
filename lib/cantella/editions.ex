@@ -33,6 +33,11 @@ defmodule Cantella.Editions do
   def source_name("discogs"), do: "Discogs"
   def source_name("musicbrainz"), do: "MusicBrainz"
   def source_name("acoustid"), do: "AcoustID"
+  def source_name("listenbrainz"), do: "ListenBrainz"
+  def source_name("lastfm"), do: "Last.fm"
+  def source_name("deezer"), do: "Deezer"
+  def source_name("tidal"), do: "TIDAL"
+  def source_name("apple_music"), do: "Apple Music"
 
   ## Queueing
 
