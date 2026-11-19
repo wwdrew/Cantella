@@ -19,6 +19,9 @@ if config_env() != :test do
 
   # An AcoustID application key; without one, AcoustID stays off.
   config :cantella, :acoustid_key, System.get_env("ACOUSTID_KEY")
+
+  # A Last.fm API key, free from last.fm/api; without one, Last.fm stays off.
+  config :cantella, :lastfm_key, System.get_env("LASTFM_KEY")
 end
 
 # config/runtime.exs is executed for all environments, including

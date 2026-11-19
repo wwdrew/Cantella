@@ -263,6 +263,22 @@ defmodule CantellaWeb.AttentionComponents do
     """
   end
 
+  attr :lastfm, :any, required: true
+
+  def lastfm_refused(assigns) do
+    ~H"""
+    <.attention
+      :if={@lastfm.refused}
+      id="attention-lastfm-refused"
+      icon="hero-signal-slash"
+      count={1}
+      title="Last.fm refused the key"
+      detail="Check LASTFM_KEY and restart Cantella. Similar artists from Last.fm wait until then."
+      navigate={~p"/settings/integrations"}
+    />
+    """
+  end
+
   attr :gaps, :list, required: true, doc: "from Suggestions.gaps/1"
 
   def fill_empty(assigns) do

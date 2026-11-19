@@ -295,7 +295,7 @@ defmodule CantellaWeb.DiscoverLive do
     <p :if={@related == []} id="related-empty" class="text-sm text-base-content/60">
       No related artists yet. They're found as each artist's Discography is refreshed: band
       members, the groups they're in, aliases and collaborators from Discogs and MusicBrainz,
-      and similar artists from ListenBrainz.
+      and similar artists from ListenBrainz and Last.fm.
     </p>
     <ul
       :if={@related not in [nil, []]}

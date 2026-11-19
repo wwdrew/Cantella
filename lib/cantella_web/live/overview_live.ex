@@ -24,6 +24,7 @@ defmodule CantellaWeb.OverviewLive do
       Cantella.ReplayGain.subscribe()
       Cantella.Catalogue.Grouping.subscribe()
       Cantella.Acquisition.subscribe()
+      Cantella.LastFm.subscribe()
     end
 
     {:ok, socket |> assign(:page_title, "Overview") |> load()}
@@ -36,6 +37,7 @@ defmodule CantellaWeb.OverviewLive do
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:artwork, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:replaygain, :changed}, socket), do: {:noreply, load(socket)}
@@ -62,6 +64,7 @@ defmodule CantellaWeb.OverviewLive do
         discogs: Cantella.Discogs.attention(scope),
         musicbrainz: Cantella.MusicBrainz.attention(scope),
         acoustid: Cantella.AcoustID.attention(scope),
+        lastfm: Cantella.LastFm.attention(scope),
         suggestions: Cantella.Suggestions.attention(scope),
         artwork: Cantella.Artwork.attention(scope),
         copies: Cantella.Conversion.Upkeep.out_of_date_count(),
@@ -317,6 +320,7 @@ defmodule CantellaWeb.OverviewLive do
             <.discogs_failing discogs={@discogs} />
             <.musicbrainz_failing musicbrainz={@musicbrainz} />
             <.acoustid_failing acoustid={@acoustid} />
+            <.lastfm_refused lastfm={@lastfm} />
             <.attention
               :if={@overview.no_snapshot > 0}
               id="attention-no-snapshot"
@@ -553,7 +557,8 @@ defmodule CantellaWeb.OverviewLive do
       length(assigns.grouping) + length(assigns.suggestions.values) +
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
-      if(assigns.acoustid.failing, do: 1, else: 0) + assigns.artwork.count + assigns.copies +
+      if(assigns.acoustid.failing, do: 1, else: 0) + if(assigns.lastfm.refused, do: 1, else: 0) +
+      assigns.artwork.count + assigns.copies +
       assigns.rips.count + assigns.rips.mismatches +
       assigns.rips.disagreements + length(assigns.replaygain.missing) +
       length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
