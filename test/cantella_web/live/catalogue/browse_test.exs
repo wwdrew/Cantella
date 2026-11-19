@@ -260,6 +260,11 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
       assert has_element?(view, ~s(#{card} .source-marks li[data-source="discogs"]))
       refute has_element?(view, ~s(#{card} .source-marks li[data-source="musicbrainz"]))
       refute has_element?(view, ".source-marks li[data-source='musicbrainz']")
+
+      # The list keeps each source's place, marked or not.
+      {:ok, view, _html} = live(conn, ~p"/releases?view=list")
+      assert has_element?(view, ~s(ul#releases .source-marks li[data-source="discogs"]))
+      assert has_element?(view, ~s(ul#releases .source-marks li.invisible[aria-hidden="true"]))
     end
 
     test "sorts by title either way, and shows a list", %{conn: conn} do
