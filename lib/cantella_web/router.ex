@@ -86,6 +86,7 @@ defmodule CantellaWeb.Router do
       live "/activity", ActivityJobsLive
       live "/metadata", MetadataLive
       live "/metadata/fill", MetadataFillLive
+      live "/discover", DiscoverLive
       live "/tags/changes/:id", Tagging.TagChangeLive
       live "/search", Catalogue.SearchLive
     end

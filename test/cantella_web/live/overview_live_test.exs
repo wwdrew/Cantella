@@ -119,10 +119,11 @@ defmodule CantellaWeb.OverviewLiveTest do
       assert has_element?(view, "#attention-missing", "and 2 more")
     end
 
-    test "shows unbuilt sections in the sidebar, disabled", %{conn: conn} do
+    test "shows every section in the sidebar, none disabled", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
       assert has_element?(view, ~s(#nav-overview[aria-current="page"]))
-      assert has_element?(view, ~s(#sidebar [aria-disabled="true"]), "Discover")
+      assert has_element?(view, "#nav-discover")
+      refute has_element?(view, ~s(#sidebar [aria-disabled="true"]))
       assert has_element?(view, "#nav-releases")
       refute has_element?(view, "#nav-storage-roots")
     end
