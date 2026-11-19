@@ -57,6 +57,7 @@ defmodule CantellaWeb.OverviewLive do
 
       assign(socket,
         tagging: Cantella.Tagging.attention(),
+        locked: Cantella.Tagging.Locks.attention(),
         renames: Cantella.Renaming.attention(),
         discogs: Cantella.Discogs.attention(scope),
         musicbrainz: Cantella.MusicBrainz.attention(scope),
@@ -202,6 +203,7 @@ defmodule CantellaWeb.OverviewLive do
             <.tag_conflicts tagging={@tagging} />
             <.ready_to_write tagging={@tagging} />
             <.unwritten tagging={@tagging} />
+            <.locked_changed locked={@locked} />
             <.attention
               :if={@renames.count > 0}
               id="attention-interrupted-renames"
@@ -545,7 +547,8 @@ defmodule CantellaWeb.OverviewLive do
 
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
       o.misplaced +
-      t.unwritten.count + t.ready.count + t.conflicts.count + assigns.renames.count +
+      t.unwritten.count + t.ready.count + t.conflicts.count + assigns.locked.count +
+      assigns.renames.count +
       assigns.scan_problems + d.candidates.count + d.editions.count + d.conflicts.count +
       length(assigns.grouping) + length(assigns.suggestions.values) +
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +

@@ -195,7 +195,8 @@ defmodule Cantella.Tagging do
   ## Planning
 
   @doc """
-  What saving `edits` would do to each of the Release's files.
+  What saving `edits` would do to each of the Release's files. Locked
+  fields are left out, unless `ignore_locks: true` (putting one back).
 
   `edits` is `%{release: %{field => value}, tracks: %{track_id => %{field
   => value}}}` holding only the fields the Editor changed; `track` and
@@ -205,8 +206,18 @@ defmodule Cantella.Tagging do
   %{field => {old, new}}, changes, instructions}` (unwritable entries add
   a `reason`).
   """
-  def plan(%Scope{} = scope, %Release{} = release, edits) do
+  def plan(%Scope{} = scope, %Release{} = release, edits, opts \\ []) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
+      # Locked fields stay as they are (#150), unless putting one back.
+      edits =
+        if opts[:ignore_locks],
+          do: edits,
+          else:
+            Cantella.Tagging.Locks.drop_locked(
+              edits,
+              Cantella.Tagging.Locks.for_release(release.id)
+            )
+
       numbering = numbering(release, edits)
 
       entries =

@@ -16,7 +16,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   alias Cantella.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
   alias Cantella.Catalogue.{Grouping, Uncatalogued}
   alias Cantella.Repo
-  alias Cantella.Tagging.Move
+  alias Cantella.Tagging.{Locks, Move}
   alias Cantella.Library.FileType
   alias CantellaWeb.Format
 
@@ -152,6 +152,21 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     {:noreply, socket |> put_flash(kind, message) |> load_artwork()}
   end
 
+  def handle_event("lock-field", %{"field" => field}, socket),
+    do: lock_event(socket, &Locks.lock(&1, socket.assigns.release.id, lock_field(field)))
+
+  def handle_event("unlock-field", %{"field" => field}, socket),
+    do: lock_event(socket, &Locks.unlock(&1, socket.assigns.release.id, lock_field(field)))
+
+  def handle_event("lock-all", _params, socket),
+    do: lock_event(socket, &Locks.lock_all(&1, socket.assigns.release.id))
+
+  def handle_event("unlock-all", _params, socket),
+    do: lock_event(socket, &Locks.unlock(&1, socket.assigns.release.id, :all))
+
+  def handle_event("keep-lock", %{"lock" => id}, socket),
+    do: lock_event(socket, &Locks.keep_new(&1, id))
+
   def handle_event("edition-" <> _ = event, params, socket) do
     {kind, message} = handle_edition_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
@@ -257,23 +272,37 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> load_upgrade()
   end
 
-  # Each field as the files hold it, and where it came from (#150).
+  defp lock_field(name), do: Enum.find(Locks.release_fields(), &(to_string(&1) == name))
+
+  defp lock_event(socket, fun) do
+    case fun.(socket.assigns.current_scope) do
+      :ok -> {:noreply, assign(socket, :value_rows, value_rows(socket.assigns.release))}
+      _ -> {:noreply, put_flash(socket, :error, "That can't be locked.")}
+    end
+  end
+
+  # Each field as the files hold it, where it came from, and its lock (#150).
   defp value_rows(release) do
     values = Tagging.release_values(release)
+    locks = Locks.for_release(release.id).release
 
     provenance =
       for(track <- release.tracks, file <- track.audio_files, !file.missing_since, do: file.id)
       |> Tagging.Provenance.for_files()
       |> Tagging.Provenance.latest()
 
-    for field <- Tagging.release_fields() ++ Tagging.id_fields() do
+    for field <- Locks.release_fields() do
       %{value: value, variants: variants} = values[field]
+      lock = locks[field]
+      now = Locks.shown(field, values[field])
 
       %{
         field: field,
         value: Tagging.shown(field, value),
         mixed: length(variants) > 1,
-        entry: provenance[to_string(field)]
+        entry: provenance[to_string(field)],
+        lock: lock,
+        changed: if(lock && lock.value != now, do: now)
       }
     end
   end
@@ -718,9 +747,28 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       </section>
 
       <section :if={@release.tracks != []} id="release-values" class="space-y-1">
-        <h2 class="pt-2 text-sm font-semibold text-base-content/70">Values</h2>
+        <div class="flex items-center gap-2 pt-2">
+          <h2 class="text-sm font-semibold text-base-content/70">Values</h2>
+          <span :if={Enum.all?(@value_rows, & &1.lock)} id="release-locked" class="badge badge-sm">
+            <.icon name="hero-lock-closed" class="size-3" /> Locked
+          </span>
+          <button
+            :if={Authorization.can?(@current_scope, :edit_library)}
+            id={if Enum.all?(@value_rows, & &1.lock), do: "unlock-all", else: "lock-all"}
+            type="button"
+            phx-click={if Enum.all?(@value_rows, & &1.lock), do: "unlock-all", else: "lock-all"}
+            class="btn btn-ghost btn-xs ml-auto"
+          >
+            {if Enum.all?(@value_rows, & &1.lock), do: "Unlock all", else: "Lock all"}
+          </button>
+        </div>
         <div class="rounded-box border border-base-300 px-4 py-1">
-          <.values_table id="release-value" rows={@value_rows} />
+          <.values_table
+            id="release-value"
+            rows={@value_rows}
+            release_id={@release.id}
+            can_edit={Authorization.can?(@current_scope, :edit_library)}
+          />
         </div>
       </section>
 
