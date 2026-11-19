@@ -128,4 +128,41 @@ defmodule Cantella.DiscoverTest do
 
     assert new_titles(editor) == []
   end
+
+  describe "Gaps" do
+    test "lists every artist missing something, with what's missing", %{
+      editor: editor,
+      shining: shining
+    } do
+      {:ok, [gap]} = Discover.gaps(editor)
+      assert gap.artist.id == shining.id
+      assert gap.score == %{owned: 1, total: 7, editions: nil}
+
+      titles = Enum.map(gap.entries, & &1.item.title)
+      assert "One One One" in titles
+      refute "Blackjazz" in titles
+    end
+
+    test "Not interested leaves it out; Wanted says so", %{editor: editor, shining: shining} do
+      {:ok, [%{entries: entries}]} = Discover.gaps(editor)
+      one = Enum.find(entries, &(&1.item.title == "One One One"))
+      live = Enum.find(entries, &(&1.item.title == "Live Blackjazz"))
+
+      {:ok, _} =
+        Wanting.want(editor, %{
+          artist_id: shining.id,
+          source: "discogs",
+          item_type: one.item.item_type,
+          item_id: one.item.discogs_id,
+          title: one.item.title,
+          year: one.item.year
+        })
+
+      :ok = Checklist.not_interested(editor, {live.item.item_type, live.item.discogs_id}, true)
+
+      {:ok, [%{entries: entries}]} = Discover.gaps(editor)
+      assert %{wanted: true} = Enum.find(entries, &(&1.item.title == "One One One"))
+      refute Enum.find(entries, &(&1.item.title == "Live Blackjazz"))
+    end
+  end
 end

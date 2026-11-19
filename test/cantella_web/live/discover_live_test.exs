@@ -108,6 +108,26 @@ defmodule CantellaWeb.DiscoverLiveTest do
     end
   end
 
+  describe "Gaps, as an Editor" do
+    setup :log_in_editor
+
+    test "lists each artist's missing albums, to Want", %{conn: conn, one: one} do
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=gaps")
+      assert has_element?(view, "#tab-gaps.tab-active")
+      render_async(view)
+
+      gap = String.replace(one, "#new-", "#gap-")
+      assert has_element?(view, "#gaps .gaps-score", "1 of 7")
+      assert has_element?(view, gap, "One One One")
+      refute has_element?(view, "#gap-master-227594")
+
+      view |> element("#{gap} button", "Want") |> render_click()
+      render_async(view)
+      assert has_element?(view, gap, "Wanted")
+      refute has_element?(view, "#{gap} button")
+    end
+  end
+
   describe "as a Viewer" do
     setup :log_in_viewer
 
