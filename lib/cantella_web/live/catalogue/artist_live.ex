@@ -39,6 +39,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          )
          |> assign(result)
          |> assign(:tab, :albums)
+         |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
          |> load_discogs()
          |> load_acquisition()
          |> load_related()}
@@ -132,6 +133,19 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
     {:noreply,
      socket |> put_flash(:info, "Wanted: searching for #{wanted.title}.") |> load_acquisition()}
+  end
+
+  def handle_event("unsplit", _params, socket) do
+    :ok =
+      Cantella.Catalogue.Collaborations.unsplit(
+        socket.assigns.current_scope,
+        socket.assigns.artist.id
+      )
+
+    {:noreply,
+     socket
+     |> assign(:split, Cantella.Catalogue.Collaborations.split_of(socket.assigns.artist.id))
+     |> put_flash(:info, "#{socket.assigns.artist.name} is one artist again.")}
   end
 
   def handle_event("remove-artist", _params, socket) do
@@ -285,6 +299,11 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
                 tabindex="0"
                 class="dropdown-content menu z-30 mt-2 w-52 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
               >
+                <li :if={!split?(@split)}>
+                  <.link navigate={~p"/artists/#{@artist.id}/split"} id="split-artist">
+                    <.icon name="hero-scissors" class="size-4" /> Split artist…
+                  </.link>
+                </li>
                 <li>
                   <.link navigate={~p"/artists/#{@artist.id}/revert"} id="revert-artist">
                     <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
@@ -313,6 +332,37 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           </div>
         </div>
       </section>
+
+      <div
+        :if={split?(@split)}
+        id="artist-split"
+        class="panel flex flex-wrap items-center gap-x-4 gap-y-3 bg-base-200/60"
+      >
+        <.icon name="hero-users" class="size-5 text-primary" />
+        <p class="text-sm">
+          A credit for {length(@split.split_members)} artists, listed under each of them
+          <span class="text-muted">· {split_source(@split.source)}</span>
+        </p>
+        <div class="flex flex-wrap gap-3">
+          <.link
+            :for={%{member: member} <- @split.split_members}
+            id={"split-member-#{member.id}"}
+            navigate={~p"/artists/#{member.id}"}
+            class="flex items-center gap-2 rounded-full border border-base-300 bg-base-100/60 py-1 pr-3 pl-1 text-sm hover:border-primary"
+          >
+            <.artist_portrait name={member.name} class="size-7" text="text-[10px]" />
+            {member.name}
+          </.link>
+        </div>
+        <div :if={@can_edit} class="ml-auto flex gap-1">
+          <.link navigate={~p"/artists/#{@artist.id}/split"} class="btn btn-ghost btn-xs">
+            Change…
+          </.link>
+          <button id="unsplit-artist" phx-click="unsplit" class="btn btn-ghost btn-xs">
+            One artist
+          </button>
+        </div>
+      </div>
 
       <.discogs_conflict
         :if={@discogs_conflict}
@@ -440,6 +490,12 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     </Layouts.app>
     """
   end
+
+  defp split?(split), do: split != nil and split.status == :split
+
+  defp split_source("tags"), do: "from the files' tags"
+  defp split_source("musicbrainz"), do: "as MusicBrainz names them"
+  defp split_source(_user), do: "split by hand"
 
   # What the tabs count: missing albums on the Discography, related artists.
   defp tab_count(:discography, %{score: %{owned: owned, total: total}}), do: total - owned

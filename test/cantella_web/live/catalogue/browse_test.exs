@@ -290,12 +290,15 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
       refute has_element?(view, "#artists", "Filter & The Crystal Method")
 
       {:ok, view, _html} = live(conn, ~p"/artists")
-      view |> element("#artists-filter-many") |> render_click()
-      assert_patch(view, ~p"/artists?filter=many")
-      assert has_element?(view, "#artists-none")
-      assert has_element?(view, ~s(#artists-filter-many[aria-pressed="true"]))
+      refute has_element?(view, "#artists-filter-many")
 
-      view |> element("#artists-filter-many") |> render_click()
+      # Nothing here is linked to Discogs or MusicBrainz.
+      view |> element("#artists-filter-unlinked") |> render_click()
+      assert_patch(view, ~p"/artists?filter=unlinked")
+      assert has_element?(view, "#artist-#{bowie.id}")
+      assert has_element?(view, ~s(#artists-filter-unlinked[aria-pressed="true"]))
+
+      view |> element("#artists-filter-unlinked") |> render_click()
       assert_patch(view, ~p"/artists")
 
       {:ok, view, _html} = live(conn, ~p"/artists?filter=recent&sort=albums")
