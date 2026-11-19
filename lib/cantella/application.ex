@@ -55,6 +55,7 @@ defmodule Cantella.Application do
              Cantella.AcoustID.connect()
              Cantella.LastFm.connect()
              Cantella.Tidal.connect()
+             Cantella.AppleMusic.connect()
              Cantella.Artwork.start()
              Cantella.Conversion.start()
              Cantella.RipLogs.start()

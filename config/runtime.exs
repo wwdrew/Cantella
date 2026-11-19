@@ -24,6 +24,12 @@ if config_env() != :test do
   config :cantella, :tidal_client_id, System.get_env("TIDAL_CLIENT_ID")
   config :cantella, :tidal_client_secret, System.get_env("TIDAL_CLIENT_SECRET")
 
+  # A MusicKit key from an Apple Developer Program membership: its Team
+  # ID, key ID, and the .p8 file's contents. Without them, Apple Music stays off.
+  config :cantella, :apple_music_team_id, System.get_env("APPLE_MUSIC_TEAM_ID")
+  config :cantella, :apple_music_key_id, System.get_env("APPLE_MUSIC_KEY_ID")
+  config :cantella, :apple_music_private_key, System.get_env("APPLE_MUSIC_PRIVATE_KEY")
+
   # A Last.fm API key, free from last.fm/api; without one, Last.fm stays off.
   config :cantella, :lastfm_key, System.get_env("LASTFM_KEY")
 end

@@ -1,13 +1,13 @@
 defmodule Cantella.Discover.Similar do
   @moduledoc """
   Similar artists (#156, #162), from every source switched on: ListenBrainz,
-  Last.fm, Deezer and TIDAL. Each is asked during an artist's refresh with what's
+  Last.fm, Deezer, TIDAL and Apple Music. Each is asked during an artist's refresh with what's
   known of it: its MusicBrainz ID, its name, and its pages on streaming
   services as MusicBrainz links them. Similar artists are extra: a source
   that isn't answering keeps last time's, and the refresh goes on.
   """
 
-  alias Cantella.{Authorization, Deezer, LastFm, ListenBrainz, Settings, Tidal}
+  alias Cantella.{AppleMusic, Authorization, Deezer, LastFm, ListenBrainz, Settings, Tidal}
   alias Cantella.Accounts.Scope
 
   # Each source: whether it's on, and how to ask it, or nil when it can't be.
@@ -20,7 +20,9 @@ defmodule Cantella.Discover.Similar do
       {"deezer", Deezer.enabled?(),
        fn a -> Deezer.similar(%{name: a.name, id: a.links[:deezer]}) end},
       {"tidal", Tidal.configured?(),
-       fn a -> a.links[:tidal] && Tidal.similar(a.links[:tidal]) end}
+       fn a -> a.links[:tidal] && Tidal.similar(a.links[:tidal]) end},
+      {"apple_music", AppleMusic.configured?(),
+       fn a -> AppleMusic.similar(%{name: a.name, id: a.links[:apple_music]}) end}
     ]
   end
 
