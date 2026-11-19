@@ -153,7 +153,7 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     assert has_element?(view, "#appears-on", "Spawn The Album")
 
     {:ok, view, _html} = live(conn, ~p"/artists")
-    assert has_element?(view, ~s(#artists a[href="/artists/#{bowie.id}"]), "1 Release")
+    assert has_element?(view, ~s(#artists a[href="/artists/#{bowie.id}"]), "1 album")
   end
 
   test "search finds artists, releases and tracks, even misspelt", %{conn: conn} do
@@ -271,6 +271,51 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
 
       {:ok, view, _html} = live(conn, ~p"/releases")
       refute has_element?(view, "#albums-more")
+    end
+  end
+
+  describe "Artists" do
+    test "search, filter chips, sort, and letter sections with the rail", %{
+      conn: conn,
+      bowie: bowie
+    } do
+      {:ok, view, _html} = live(conn, ~p"/artists")
+      assert has_element?(view, "#letter-D", "David Bowie")
+      assert has_element?(view, "#artists-rail button", "D")
+      assert has_element?(view, "#artist-#{bowie.id}", "DB")
+
+      view |> form("#artists-search", %{q: "bowie"}) |> render_change()
+      assert_patch(view, ~p"/artists?q=bowie")
+      assert has_element?(view, "#artist-#{bowie.id}")
+      refute has_element?(view, "#artists", "Filter & The Crystal Method")
+
+      {:ok, view, _html} = live(conn, ~p"/artists")
+      view |> element("#artists-filter-many") |> render_click()
+      assert_patch(view, ~p"/artists?filter=many")
+      assert has_element?(view, "#artists-none")
+      assert has_element?(view, ~s(#artists-filter-many[aria-pressed="true"]))
+
+      view |> element("#artists-filter-many") |> render_click()
+      assert_patch(view, ~p"/artists")
+
+      {:ok, view, _html} = live(conn, ~p"/artists?filter=recent&sort=albums")
+      assert has_element?(view, "#artist-#{bowie.id}")
+      # Sorted by albums, there are no letter sections.
+      refute has_element?(view, "#letter-D")
+    end
+
+    test "an Artist's page has a hero and tabs", %{conn: conn, bowie: bowie} do
+      {:ok, view, _html} = live(conn, ~p"/artists/#{bowie.id}")
+      assert has_element?(view, "#artist-hero h1", "David Bowie")
+      assert has_element?(view, "#artist-tab-albums.tab-active")
+      assert has_element?(view, "#artist-albums #artist-releases", "Low")
+      assert has_element?(view, "#artist-sources.hidden")
+
+      view |> element("#artist-tab-sources") |> render_click()
+      assert_patch(view, ~p"/artists/#{bowie.id}?tab=sources")
+      assert has_element?(view, "#artist-tab-sources.tab-active")
+      assert has_element?(view, "#artist-albums.hidden")
+      assert has_element?(view, "#artist-sources-empty")
     end
   end
 end

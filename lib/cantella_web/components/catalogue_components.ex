@@ -58,6 +58,83 @@ defmodule CantellaWeb.CatalogueComponents do
     end
   end
 
+  attr :name, :string, required: true
+  attr :hash, :string, default: nil, doc: "a cover's artwork hash, used as the portrait"
+  attr :score, :map, default: nil, doc: "`%{owned, total}` studio albums, drawn as a ring"
+  attr :count, :integer, default: nil, doc: "a badge, such as how many albums"
+  attr :class, :any, default: "size-32"
+  attr :text, :any, default: "text-4xl"
+
+  @doc """
+  An artist as a round portrait (#169): their latest cover, or their
+  initials on a colour of their own. A ring round it shows how many of
+  their studio albums you hold.
+  """
+  def artist_portrait(assigns) do
+    ~H"""
+    <div class={["relative shrink-0", @class]}>
+      <svg :if={@score} viewBox="0 0 120 120" class="absolute -inset-1.5 -rotate-90 overflow-visible">
+        <circle cx="60" cy="60" r="58" class="fill-none stroke-base-300" stroke-width="3" />
+        <circle
+          cx="60"
+          cy="60"
+          r="58"
+          pathLength="100"
+          class="animate-draw fill-none stroke-primary"
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-dasharray="100"
+          stroke-dashoffset={100 - round(@score.owned / max(@score.total, 1) * 100)}
+        />
+      </svg>
+      <div
+        class="cover-lift relative grid size-full place-items-center overflow-hidden rounded-full shadow-lg ring-1 ring-white/10"
+        style={!@hash && "background: #{portrait_colour(@name)}"}
+      >
+        <img
+          :if={@hash}
+          src={~p"/artwork/#{@hash}"}
+          alt={@name}
+          loading="lazy"
+          class="size-full scale-110 object-cover"
+        />
+        <span
+          :if={!@hash}
+          class={[
+            "font-semibold tracking-tight text-white/90 [text-shadow:0_1px_3px_rgb(0_0_0/0.4)]",
+            @text
+          ]}
+        >
+          {initials(@name)}
+        </span>
+      </div>
+      <span
+        :if={(@count || 0) > 1}
+        class="absolute right-1 bottom-1 grid min-w-6 place-items-center rounded-full border border-base-100 bg-base-300 px-1.5 text-[11px] font-semibold tabular-nums shadow"
+      >
+        {@count}
+      </span>
+    </div>
+    """
+  end
+
+  @doc "An artist's initials: \"Red Hot Chili Peppers\" is \"RH\"."
+  def initials(name) do
+    name
+    |> String.split(~r/\s+/, trim: true)
+    |> Enum.reject(&(&1 in ["The", "the", "&", "and"]))
+    |> Enum.take(2)
+    |> Enum.map_join(&String.first/1)
+    |> String.upcase()
+  end
+
+  # A colour of the artist's own, the same every time.
+  defp portrait_colour(name) do
+    hue = :erlang.phash2(name, 360)
+
+    "linear-gradient(135deg, oklch(52% 0.13 #{hue}), oklch(34% 0.11 #{rem(hue + 40, 360)}))"
+  end
+
   attr :release, :map, required: true
   attr :show_artist, :boolean, default: true
 

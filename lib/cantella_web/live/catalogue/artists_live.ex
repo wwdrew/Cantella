@@ -1,39 +1,136 @@
 defmodule CantellaWeb.Catalogue.ArtistsLive do
+  @moduledoc """
+  Artists (#169), as BookOrbit lays out its authors: round portraits from
+  each artist's latest cover, or their initials on a colour of their own,
+  ringed by how many of their studio albums you hold. Letter by letter
+  with an A–Z rail, a toolbar to search, sort and narrow, and more loading
+  as you scroll.
+  """
   use CantellaWeb, :live_view
 
   import CantellaWeb.CatalogueComponents
 
-  alias Cantella.Catalogue
+  alias Cantella.{Catalogue, Discover}
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
+
+  # How many more load each time the end comes into view.
+  @step 60
+
+  @sorts [name: "Name", albums: "Most albums", added: "Recently added"]
+  @filters [many: "2+ albums", recent: "Added this week", unlinked: "Not linked"]
 
   @impl true
   def mount(_params, _session, socket) do
     %{candidates: %{count: waiting}} = Cantella.Discogs.attention(socket.assigns.current_scope)
-    {:ok, socket |> assign(:page_title, "Artists") |> assign(:discogs_waiting, waiting)}
+
+    {:ok,
+     socket
+     |> assign(page_title: "Artists", discogs_waiting: waiting, limit: @step, scores: %{})}
   end
 
   @impl true
   def handle_params(params, _uri, socket) do
-    {:ok, result} =
-      Catalogue.list_artists(socket.assigns.current_scope, page: page_param(params))
+    opts = [
+      q: params["q"],
+      sort: pick(params["sort"], Keyword.keys(@sorts), :name),
+      filter: pick(params["filter"], Keyword.keys(@filters), nil)
+    ]
 
-    scores =
-      Cantella.Discogs.Checklist.scores(
-        socket.assigns.current_scope,
-        Enum.map(result.entries, & &1.artist.id)
+    {:noreply,
+     socket
+     |> assign(
+       opts: opts,
+       view: if(params["view"] == "list", do: :list, else: :grid),
+       limit: @step,
+       scores: %{}
+     )
+     |> load()}
+  end
+
+  defp pick(nil, _allowed, default), do: default
+
+  defp pick(value, allowed, default),
+    do: Enum.find(allowed, default, &(Atom.to_string(&1) == value))
+
+  defp load(socket) do
+    scope = socket.assigns.current_scope
+
+    {:ok, result} =
+      Catalogue.browse_artists(
+        scope,
+        Keyword.put(socket.assigns.opts, :limit, socket.assigns.limit)
       )
 
-    {:noreply, socket |> assign(result) |> assign(:scores, scores)}
+    # Each artist's ring, for those not yet worked out.
+    new =
+      for e <- result.entries, !Map.has_key?(socket.assigns.scores, e.artist.id), do: e.artist.id
+
+    scores = Map.merge(socket.assigns.scores, Map.new(new, &{&1, nil}))
+    scores = Map.merge(scores, Discover.album_scores(scope, new))
+
+    assign(socket,
+      entries: result.entries,
+      total: result.total,
+      letters: result.letters,
+      scores: scores
+    )
+  end
+
+  @impl true
+  def handle_event("search", %{"q" => q}, socket),
+    do:
+      {:noreply,
+       push_patch(socket, to: artists_path(socket.assigns.opts, socket.assigns.view, q: q))}
+
+  def handle_event("more", _params, %{assigns: %{total: total, limit: limit}} = socket)
+      when limit < total,
+      do: {:noreply, socket |> assign(:limit, limit + @step) |> load()}
+
+  def handle_event("more", _params, socket), do: {:noreply, socket}
+
+  def handle_event("jump", %{"letter" => letter}, socket) do
+    {:ok, before} =
+      Catalogue.artists_before(socket.assigns.current_scope, socket.assigns.opts, letter)
+
+    socket =
+      if before + @step > socket.assigns.limit,
+        do: socket |> assign(:limit, before + @step) |> load(),
+        else: socket
+
+    {:noreply, push_event(socket, "scroll-to", %{id: "letter-#{letter}"})}
+  end
+
+  defp artists_path(opts, view, changes) do
+    opts = Keyword.merge(opts, changes)
+
+    params =
+      [
+        q: opts[:q],
+        sort: opts[:sort] != :name && opts[:sort],
+        filter: opts[:filter],
+        view: Keyword.get(changes, :view, view) == :list && :list
+      ]
+      |> Enum.reject(fn {_key, value} -> value in [nil, false, ""] end)
+
+    ~p"/artists?#{params}"
   end
 
   @impl true
   def render(assigns) do
+    assigns =
+      assign(assigns,
+        sorts: @sorts,
+        filters: @filters,
+        sections: sections(assigns.entries),
+        letter_counts: Map.new(assigns.letters)
+      )
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header eyebrow="Browse" icon="hero-user-group">
         Artists
-        <:subtitle>{ngettext("1 Artist", "%{count} Artists", @total)}</:subtitle>
+        <:meta>{ngettext("1 artist", "%{count} artists", @total)}</:meta>
         <:actions :if={@discogs_waiting > 0}>
           <.link navigate={~p"/artists/discogs"} id="link-to-discogs" class="btn btn-sm">
             <.icon name="hero-link" class="size-4" />
@@ -46,39 +143,228 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
         </:actions>
       </.header>
 
-      <p :if={@total == 0} id="artists-empty" class="text-sm text-subtle">
-        No Artists yet. They're built from your files' tags after each Scan.
-      </p>
+      <div
+        id="artists-toolbar"
+        class="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-base-300 bg-base-200/85 p-2 shadow-lg backdrop-blur"
+      >
+        <form id="artists-search" phx-change="search" phx-submit="search" class="min-w-56 flex-1">
+          <label class="input input-sm w-full border-base-300 bg-base-100/60">
+            <.icon name="hero-magnifying-glass" class="size-4 opacity-60" />
+            <input
+              type="search"
+              name="q"
+              value={@opts[:q]}
+              placeholder="Search artists"
+              phx-debounce="250"
+              class="grow"
+              autocomplete="off"
+            />
+          </label>
+        </form>
 
-      <.cover_grid id="artists">
-        <.link
-          :for={%{artist: artist, releases: releases, artwork_hash: hash} <- @entries}
-          navigate={~p"/artists/#{artist.id}"}
-          class="group block min-w-0"
-        >
-          <.cover hash={hash} alt={artist.name} class="rounded-full" />
-          <p class="mt-2 truncate text-center text-sm font-medium group-hover:underline">
-            {artist.name}
-          </p>
-          <p class="text-center text-xs text-muted">
-            {if releases > 0,
-              do: ngettext("1 Release", "%{count} Releases", releases),
-              else: "Appears on Releases"}
-          </p>
-          <p
-            :if={score = @scores[artist.id]}
-            id={"score-#{artist.id}"}
-            class="text-center text-xs text-muted"
-            title="Owned of the Artist's Discogs discography"
+        <div class="dropdown dropdown-end">
+          <div tabindex="0" role="button" id="artists-sort" class="btn btn-sm btn-ghost gap-1">
+            <.icon name="hero-arrows-up-down" class="size-4" /> {@sorts[@opts[:sort]]}
+            <.icon name="hero-chevron-down-mini" class="size-4" />
+          </div>
+          <ul
+            tabindex="0"
+            class="dropdown-content menu z-30 mt-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
           >
-            {score.owned} of {score.total} on Discogs<span :if={score[:editions]}>
-              · {score.editions.owned} of {score.editions.total} editions</span>
-          </p>
-        </.link>
-      </.cover_grid>
+            <li :for={{sort, label} <- @sorts}>
+              <.link
+                id={"artists-sort-#{sort}"}
+                patch={artists_path(@opts, @view, sort: sort)}
+                class={@opts[:sort] == sort && "menu-active"}
+              >
+                {label}
+              </.link>
+            </li>
+          </ul>
+        </div>
 
-      <.pagination page={@page} total_pages={@total_pages} path={&~p"/artists?#{[page: &1]}"} />
+        <div class="hidden h-6 w-px bg-base-300 sm:block" />
+
+        <.link
+          :for={{filter, label} <- @filters}
+          id={"artists-filter-#{filter}"}
+          patch={
+            artists_path(@opts, @view, filter: if(@opts[:filter] == filter, do: nil, else: filter))
+          }
+          aria-pressed={to_string(@opts[:filter] == filter)}
+          title={if @opts[:filter] == filter, do: "Showing only #{label}: click to show all"}
+          class={[
+            "btn btn-xs gap-1.5 rounded-full transition",
+            cond do
+              @opts[:filter] == filter -> "btn-active ring-1 ring-base-content/30"
+              @opts[:filter] -> "btn-ghost opacity-40 hover:opacity-100"
+              true -> "btn-ghost"
+            end
+          ]}
+        >
+          {label}
+          <.icon
+            name="hero-x-mark-mini"
+            class={["-mr-1 size-3.5", @opts[:filter] != filter && "invisible"]}
+          />
+        </.link>
+
+        <div class="ml-auto join">
+          <.link
+            id="artists-view-grid"
+            patch={artists_path(@opts, @view, view: :grid)}
+            class={["btn btn-sm join-item btn-square", @view == :grid && "btn-active"]}
+            title="Grid"
+          >
+            <.icon name="hero-squares-2x2" class="size-4" />
+          </.link>
+          <.link
+            id="artists-view-list"
+            patch={artists_path(@opts, @view, view: :list)}
+            class={["btn btn-sm join-item btn-square", @view == :list && "btn-active"]}
+            title="List"
+          >
+            <.icon name="hero-list-bullet" class="size-4" />
+          </.link>
+        </div>
+      </div>
+
+      <.empty :if={@total == 0 and !filtering?(@opts)} id="artists-empty">
+        No Artists yet. They're built from your files' tags after each Scan.
+      </.empty>
+      <.empty :if={@total == 0 and filtering?(@opts)} id="artists-none">
+        No artists match. <.link patch={~p"/artists"} class="link">Show them all</.link>
+      </.empty>
+
+      <div class="flex gap-4">
+        <%!-- A letter with few artists sits beside the next; a long one takes the row. --%>
+        <div id="artists" class="flex min-w-0 flex-1 flex-wrap content-start gap-x-10 gap-y-8">
+          <section
+            :for={{letter, entries} <- @sections}
+            id={letter && "letter-#{letter}"}
+            class={[
+              "min-w-0 scroll-mt-24",
+              if(@view == :list or !letter or length(entries) > 4,
+                do: "basis-full",
+                else: "flex-none"
+              )
+            ]}
+          >
+            <div :if={letter} class="mb-3 flex items-center gap-3">
+              <span class="text-lg font-semibold text-subtle">{letter}</span>
+              <span class="h-px flex-1 bg-base-300" />
+              <span class="text-xs tabular-nums text-faint">{@letter_counts[letter]}</span>
+            </div>
+
+            <div :if={@view == :grid} class="flex flex-wrap gap-x-4 gap-y-6">
+              <.link
+                :for={{entry, i} <- Enum.with_index(entries)}
+                id={"artist-#{entry.artist.id}"}
+                navigate={~p"/artists/#{entry.artist.id}"}
+                class="animate-rise group flex w-32 flex-col items-center text-center sm:w-36"
+                style={"--i: #{rem(i, 24)}"}
+              >
+                <.artist_portrait
+                  name={entry.artist.name}
+                  hash={entry.artwork_hash}
+                  score={@scores[entry.artist.id]}
+                  count={entry.releases}
+                  class="size-24 sm:size-28"
+                />
+                <p class="mt-3 line-clamp-2 text-sm font-medium group-hover:underline">
+                  {entry.artist.name}
+                </p>
+                <.artist_line entry={entry} score={@scores[entry.artist.id]} />
+              </.link>
+            </div>
+
+            <ul :if={@view == :list} class="row-list">
+              <li :for={entry <- entries} id={"artist-#{entry.artist.id}"}>
+                <.link
+                  navigate={~p"/artists/#{entry.artist.id}"}
+                  class="flex items-center gap-3 px-3 py-2 hover:bg-base-200/60"
+                >
+                  <.artist_portrait
+                    name={entry.artist.name}
+                    hash={entry.artwork_hash}
+                    class="size-10"
+                    text="text-sm"
+                  />
+                  <span class="min-w-0 flex-1 truncate font-medium">{entry.artist.name}</span>
+                  <.artist_line entry={entry} score={@scores[entry.artist.id]} />
+                </.link>
+              </li>
+            </ul>
+          </section>
+
+          <div
+            :if={length(@entries) < @total}
+            id="artists-more"
+            phx-viewport-bottom="more"
+            class="basis-full py-8 text-center text-sm text-muted"
+          >
+            <span class="loading loading-dots loading-sm" />
+          </div>
+        </div>
+
+        <nav
+          :if={@letters != []}
+          id="artists-rail"
+          phx-hook=".ScrollTo"
+          aria-label="Jump to a letter"
+          class="sticky top-24 hidden h-fit flex-col items-center gap-0.5 rounded-full border border-base-300 bg-base-200/70 px-1 py-2 text-[11px] font-semibold text-muted md:flex"
+        >
+          <button
+            :for={{letter, _count} <- @letters}
+            type="button"
+            phx-click="jump"
+            phx-value-letter={letter}
+            class="grid size-5 place-items-center rounded-full hover:bg-primary hover:text-primary-content"
+          >
+            {letter}
+          </button>
+        </nav>
+      </div>
     </Layouts.app>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".ScrollTo">
+      export default {
+        mounted() {
+          this.handleEvent("scroll-to", ({id}) =>
+            requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView({behavior: "smooth", block: "start"})))
+        }
+      }
+    </script>
     """
   end
+
+  attr :entry, :map, required: true
+  attr :score, :map, default: nil
+
+  defp artist_line(assigns) do
+    ~H"""
+    <p class="text-xs text-muted">
+      <span :if={@entry.releases > 0}>
+        {ngettext("1 album", "%{count} albums", @entry.releases)}
+      </span>
+      <span :if={@entry.releases == 0}>On compilations</span>
+      <span
+        :if={@score}
+        id={"score-#{@entry.artist.id}"}
+        title="Studio albums held of their Discography"
+      >
+        · {@score.owned} of {@score.total}
+      </span>
+    </p>
+    """
+  end
+
+  # The entries in runs of one letter, when sorted by name; one run otherwise.
+  defp sections(entries) do
+    entries
+    |> Enum.chunk_by(& &1.letter)
+    |> Enum.map(&{hd(&1).letter || nil, &1})
+  end
+
+  defp filtering?(opts), do: opts[:q] not in [nil, ""] or opts[:filter] != nil
 end
