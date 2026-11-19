@@ -43,6 +43,8 @@ defmodule Cantella.Catalogue.Release do
     # The types of Audio File present for this Release, best first
     # (Cantella.Library.FileType).
     field :file_types, {:array, :map}, virtual: true, default: []
+    # The sources it's linked to ("discogs", "musicbrainz"), where loaded.
+    field :linked, {:array, :string}, virtual: true, default: []
     field :track_count, :integer, virtual: true
 
     timestamps(type: :utc_datetime)

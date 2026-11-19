@@ -840,6 +840,7 @@ defmodule Cantella.Catalogue do
             preload: :artist
         )
         |> with_file_types()
+        |> with_links()
         |> Enum.group_by(& &1.release_group_id)
 
       {:ok,
@@ -1442,6 +1443,24 @@ defmodule Cantella.Catalogue do
   end
 
   # Fills each Release's file_types from its Audio Files that are present.
+  # The sources each Release is linked to, for the Albums screen's marks.
+  defp with_links([]), do: []
+
+  defp with_links(releases) do
+    ids = Enum.map(releases, & &1.id)
+
+    linked =
+      Repo.all(
+        from l in Cantella.ExternalLink,
+          where: l.subject_type == "release" and l.subject_id in ^ids and l.status == :linked,
+          where: l.source in ["discogs", "musicbrainz"],
+          select: {l.subject_id, l.source}
+      )
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    Enum.map(releases, &%{&1 | linked: Enum.sort(Map.get(linked, &1.id, []))})
+  end
+
   defp with_file_types([]), do: []
 
   defp with_file_types(releases) do
