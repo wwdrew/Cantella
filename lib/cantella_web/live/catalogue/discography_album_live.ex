@@ -1,7 +1,8 @@
 defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
   @moduledoc """
   An album from an artist's Discography that isn't in the library (#169):
-  its cover, year and kind, how you own it on the shelf, its editions, and
+  its cover, year and kind, its tracks (from Discogs or MusicBrainz,
+  fetched when first looked at), how you own it on the shelf, its editions, and
   Want, Manual search and Not interested. Discogs and MusicBrainz are only
   small links out; clicking an album never leaves Cantella. One that's in
   the library opens on its Release page instead.
@@ -31,6 +32,8 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
           if connected?(socket) do
             Discogs.subscribe()
             Cantella.Acquisition.subscribe()
+            # Fetched here, after the page shows, never mid-click.
+            send(self(), :load_tracks)
           end
 
           {:ok,
@@ -40,6 +43,7 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
              artist: artist,
              releases: releases,
              key: {type, item},
+             tracks: :loading,
              can_edit: Authorization.can?(scope, :edit_library),
              can_search:
                Authorization.can?(scope, :edit_library) and Cantella.Acquisition.configured?()
@@ -73,6 +77,18 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
   end
 
   @impl true
+  def handle_info(:load_tracks, socket) do
+    entry = socket.assigns.entry
+
+    tracks =
+      case Cantella.Catalogue.Tracklists.for_item(entry.item, Map.get(entry, :keys, [])) do
+        {:ok, tracks} -> tracks
+        {:error, _} -> :failed
+      end
+
+    {:noreply, assign(socket, :tracks, tracks)}
+  end
+
   def handle_info({source, :changed}, socket) when source in [:discogs, :acquisition],
     do: {:noreply, load(socket)}
 
@@ -238,6 +254,43 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
         </div>
       </section>
 
+      <section id="album-tracks" class="panel space-y-2">
+        <div class="flex items-baseline gap-3">
+          <h2 class="font-semibold">Tracks</h2>
+          <span :if={is_list(@tracks) and @tracks != []} class="text-sm text-muted">
+            {ngettext("1 track", "%{count} tracks", length(@tracks))}
+            <span :if={total = total_length(@tracks)}>· {CantellaWeb.Format.duration(total)}</span>
+          </span>
+        </div>
+        <div :if={@tracks == :loading} class="space-y-2" id="album-tracks-loading">
+          <div :for={_ <- 1..5} class="skeleton h-5 w-full" />
+        </div>
+        <.empty :if={@tracks == :failed or @tracks == []} id="album-tracks-none">
+          No tracklist from Discogs or MusicBrainz for this one.
+        </.empty>
+        <div :if={is_list(@tracks) and @tracks != []} class="space-y-3">
+          <div :for={{disc, tracks} <- by_disc(@tracks)}>
+            <p :if={length(by_disc(@tracks)) > 1} class="pb-1 text-xs font-semibold text-subtle">
+              Disc {disc}
+            </p>
+            <ol class="row-list">
+              <li
+                :for={track <- tracks}
+                class="flex items-center gap-3 px-3 py-2 text-sm"
+              >
+                <span class="w-8 shrink-0 text-right tabular-nums text-faint">
+                  {track["position"]}
+                </span>
+                <span class="min-w-0 flex-1 truncate">{track["title"]}</span>
+                <span class="w-12 shrink-0 text-right tabular-nums text-muted">
+                  {CantellaWeb.Format.duration(track["length_ms"])}
+                </span>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
       <.panel :if={@collected} id="album-shelf" title="On your shelf">
         <ul class="space-y-1 text-sm">
           <li :for={item <- @entry.discogs_lists.collection} class="flex items-center gap-3">
@@ -260,5 +313,12 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
       </div>
     </Layouts.app>
     """
+  end
+
+  defp by_disc(tracks), do: tracks |> Enum.group_by(& &1["disc"]) |> Enum.sort()
+
+  defp total_length(tracks) do
+    lengths = for %{"length_ms" => ms} <- tracks, is_integer(ms), do: ms
+    if lengths != [], do: Enum.sum(lengths)
   end
 end
