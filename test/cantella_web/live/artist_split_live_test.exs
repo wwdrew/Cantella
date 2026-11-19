@@ -65,4 +65,20 @@ defmodule CantellaWeb.ArtistSplitLiveTest do
     page |> element("#unsplit-artist") |> render_click()
     refute has_element?(page, "#artist-split")
   end
+
+  test "each artist has a menu: rename inline opens on the preview", %{conn: conn, credit: credit} do
+    {:ok, view, _html} = live(conn, ~p"/artists")
+    assert has_element?(view, "#artist-menu-#{credit.id}")
+    assert has_element?(view, ~s(#artist-split-#{credit.id}[href="/artists/#{credit.id}/split"]))
+
+    {:ok, edit, _html} =
+      view
+      |> form("#artist-rename-#{credit.id}", %{name: "Korn and the Dust Brothers"})
+      |> render_submit()
+      |> follow_redirect(conn)
+
+    # Straight to the preview: nothing's written until it's approved there.
+    refute has_element?(edit, "#artist-editor")
+    assert has_element?(edit, "#tag-preview")
+  end
 end

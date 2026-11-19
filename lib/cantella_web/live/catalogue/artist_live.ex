@@ -226,16 +226,18 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <section
         id="artist-hero"
-        class="animate-rise relative isolate -mx-1 overflow-hidden rounded-3xl border border-base-300 bg-base-200/60 p-6 sm:p-8"
+        class="animate-rise relative isolate z-10 -mx-1 rounded-3xl border border-base-300 bg-base-200/60 p-6 sm:p-8"
       >
-        <img
-          :if={@hero}
-          src={~p"/artwork/#{@hero}"}
-          alt=""
-          aria-hidden="true"
-          class="absolute inset-0 -z-10 size-full scale-125 object-cover opacity-25 blur-3xl saturate-150"
-        />
-        <div class="absolute inset-0 -z-10 bg-linear-to-t from-base-100/90 via-base-100/40 to-transparent" />
+        <%!-- Only the backdrop is cropped to the corners, so menus can spill out. --%>
+        <div class="absolute inset-0 -z-10 overflow-hidden rounded-3xl" aria-hidden="true">
+          <img
+            :if={@hero}
+            src={~p"/artwork/#{@hero}"}
+            alt=""
+            class="size-full scale-125 object-cover opacity-25 blur-3xl saturate-150"
+          />
+          <div class="absolute inset-0 bg-linear-to-t from-base-100/90 via-base-100/40 to-transparent" />
+        </div>
 
         <div class="flex flex-col items-center gap-6 text-center sm:flex-row sm:items-end sm:text-left">
           <.artist_portrait
