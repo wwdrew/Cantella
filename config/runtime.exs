@@ -20,6 +20,10 @@ if config_env() != :test do
   # An AcoustID application key; without one, AcoustID stays off.
   config :cantella, :acoustid_key, System.get_env("ACOUSTID_KEY")
 
+  # A TIDAL app's credentials, from developer.tidal.com; without them, TIDAL stays off.
+  config :cantella, :tidal_client_id, System.get_env("TIDAL_CLIENT_ID")
+  config :cantella, :tidal_client_secret, System.get_env("TIDAL_CLIENT_SECRET")
+
   # A Last.fm API key, free from last.fm/api; without one, Last.fm stays off.
   config :cantella, :lastfm_key, System.get_env("LASTFM_KEY")
 end

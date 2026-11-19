@@ -1,8 +1,9 @@
 defmodule CantellaWeb.Settings.IntegrationsLive do
   @moduledoc """
   How Cantella is connected to Discogs, MusicBrainz, ListenBrainz,
-  Last.fm, Deezer and AcoustID, live as requests go. ListenBrainz and
-  Deezer need no key, so they're turned on and off here.
+  Last.fm, Deezer, TIDAL and AcoustID, live as requests go. ListenBrainz
+  and Deezer need no key, so they're turned on and off here, as is the
+  catalogue country streaming services are asked in.
   """
   use CantellaWeb, :live_view
 
@@ -15,8 +16,11 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
     LastFm,
     ListenBrainz,
     MusicBrainz,
-    Repo
+    Repo,
+    Tidal
   }
+
+  alias Cantella.Discover.Similar
 
   alias CantellaWeb.Format
 
@@ -33,6 +37,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       ListenBrainz.subscribe()
       LastFm.subscribe()
       Deezer.subscribe()
+      Tidal.subscribe()
       Activity.subscribe()
     end
 
@@ -46,6 +51,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_info({:listenbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:deezer, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:tidal, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -71,6 +77,8 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       listenbrainz: ListenBrainz.status(),
       lastfm: LastFm.status(),
       deezer: Deezer.status(),
+      tidal: Tidal.status(),
+      country: Similar.country(),
       acoustid: AcoustID.status(),
       acoustid_queued: AcoustID.queued()
     )
@@ -80,6 +88,13 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_event("listenbrainz", %{"enabled" => enabled}, socket) do
     :ok = ListenBrainz.set_enabled(socket.assigns.current_scope, enabled == "true")
     {:noreply, load(socket)}
+  end
+
+  def handle_event("country", %{"country" => code}, socket) do
+    case Similar.set_country(socket.assigns.current_scope, code) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Catalogue country saved.") |> load()}
+      _ -> {:noreply, put_flash(socket, :error, "Use a two-letter country code, such as GB.")}
+    end
   end
 
   def handle_event("deezer", %{"enabled" => enabled}, socket) do
@@ -275,6 +290,61 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
             {Format.datetime(@deezer.failing_since)} · tried again at the next refresh
           </dd>
         </dl>
+      </section>
+
+      <section id="tidal" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">TIDAL</h2>
+
+        <%= cond do %>
+          <% !@tidal.configured -> %>
+            <p id="tidal-status" data-status="not-configured" class="text-sm">
+              Off: set <code class="font-mono">TIDAL_CLIENT_ID</code>
+              and <code class="font-mono">TIDAL_CLIENT_SECRET</code>
+              to an app's credentials from developer.tidal.com and restart Cantella. No one signs
+              in to TIDAL; it's asked only which artists are similar to yours, for those
+              MusicBrainz links to TIDAL.
+            </p>
+          <% @tidal.refused -> %>
+            <p id="tidal-status" data-status="refused" class="text-sm text-error">
+              <.icon name="hero-exclamation-triangle" class="size-4" />
+              TIDAL refused the credentials. Check <code class="font-mono">TIDAL_CLIENT_ID</code>
+              and <code class="font-mono">TIDAL_CLIENT_SECRET</code>
+              and restart Cantella. TIDAL isn't asked until then.
+            </p>
+          <% true -> %>
+            <p id="tidal-status" data-status="connected" class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" /> On
+            </p>
+        <% end %>
+
+        <dl :if={@tidal.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="tidal-last-answer">{Format.datetime(@tidal.last_ok_at) || "Never"}</dd>
+          <dt :if={@tidal.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@tidal.failing_since} id="tidal-failing" class="text-warning">
+            {Format.datetime(@tidal.failing_since)} · tried again at the next refresh
+          </dd>
+        </dl>
+      </section>
+
+      <section id="catalogue-country" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">Catalogue country</h2>
+        <p class="text-sm text-base-content/70">
+          Streaming services hold a different catalogue in each country. TIDAL and Apple Music are
+          asked about yours.
+        </p>
+        <form id="country-form" phx-submit="country" class="flex items-center gap-2">
+          <input
+            id="country"
+            type="text"
+            name="country"
+            value={@country}
+            maxlength="2"
+            class="input input-sm w-20 uppercase"
+            aria-label="Country code"
+          />
+          <button class="btn btn-sm">Save</button>
+        </form>
       </section>
 
       <section id="acoustid" class="space-y-2 rounded-box border border-base-300 p-4">

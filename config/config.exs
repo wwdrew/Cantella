@@ -71,6 +71,9 @@ config :cantella, :listenbrainz, req_options: []
 # Deezer is asked once or twice per refresh, well under its 50 every 5 seconds.
 config :cantella, :deezer, req_options: []
 
+# TIDAL is asked once per refresh, for artists MusicBrainz links to it.
+config :cantella, :tidal, req_options: []
+
 # Last.fm is asked once per refresh, well under its five a second.
 config :cantella, :lastfm, req_options: []
 

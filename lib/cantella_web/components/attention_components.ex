@@ -279,6 +279,22 @@ defmodule CantellaWeb.AttentionComponents do
     """
   end
 
+  attr :tidal, :any, required: true
+
+  def tidal_refused(assigns) do
+    ~H"""
+    <.attention
+      :if={@tidal.refused}
+      id="attention-tidal-refused"
+      icon="hero-signal-slash"
+      count={1}
+      title="TIDAL refused the credentials"
+      detail="Check TIDAL_CLIENT_ID and TIDAL_CLIENT_SECRET and restart Cantella. Similar artists from TIDAL wait until then."
+      navigate={~p"/settings/integrations"}
+    />
+    """
+  end
+
   attr :gaps, :list, required: true, doc: "from Suggestions.gaps/1"
 
   def fill_empty(assigns) do
