@@ -8,6 +8,7 @@ defmodule Cantella.DiscoverRelatedTest do
   import Cantella.MusicBrainzFixtures
   import Cantella.LastFmFixtures
   import Cantella.DeezerFixtures
+  import Cantella.TidalFixtures
 
   alias Cantella.{Discover, Library}
   alias Cantella.Catalogue.Artist
@@ -270,6 +271,73 @@ defmodule Cantella.DiscoverRelatedTest do
 
       stub_deezer(fn _conn -> flunk("Deezer was asked") end)
       :ok = Related.fetch(shining.id, "musicbrainz")
+    end
+  end
+
+  describe "TIDAL" do
+    setup do
+      connect_tidal()
+      stub_tidal()
+    end
+
+    test "asked about artists MusicBrainz links to it, in the catalogue country", %{
+      editor: editor,
+      shining: shining
+    } do
+      me = self()
+
+      stub_tidal(fn conn ->
+        conn = Plug.Conn.fetch_query_params(conn)
+        send(me, {:tidal, conn.request_path, conn.query_params["countryCode"]})
+        Cantella.TidalFixtures.answer(conn)
+      end)
+
+      :ok = Cantella.Discover.Similar.set_country(scope_fixture(:admin), "no")
+      :ok = Related.fetch(shining.id, "musicbrainz")
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      assert_received {:tidal, "/v2/artists/5005/relationships/similarArtists", "NO"}
+      # The token is kept between requests.
+      assert_received {:tidal, "/v1/oauth2/token", nil}
+      refute_received {:tidal, "/v1/oauth2/token", nil}
+
+      assert {"Motorpsycho", 1, [{"similar", "Shining", ["tidal"]}]} in related(editor, :similar)
+    end
+
+    test "an artist MusicBrainz doesn't link to TIDAL isn't looked up", %{shining: shining} do
+      stub_musicbrainz(fn
+        %Plug.Conn{request_path: "/ws/2/artist/" <> _} = conn ->
+          Req.Test.json(conn, %{"relations" => []})
+
+        conn ->
+          Cantella.MusicBrainzFixtures.answer(conn)
+      end)
+
+      stub_tidal(fn _conn -> flunk("TIDAL was asked") end)
+      :ok = Related.fetch(shining.id, "musicbrainz")
+    end
+
+    test "refused credentials are flagged for Admins, and TIDAL isn't asked again", %{
+      shining: shining
+    } do
+      Application.put_env(:cantella, :tidal_client_secret, "wrong")
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      assert Cantella.Tidal.status().refused
+      assert %{refused: true} = Cantella.Tidal.attention(scope_fixture(:admin))
+
+      stub_tidal(fn _conn -> flunk("TIDAL was asked") end)
+      :ok = Related.fetch(shining.id, "musicbrainz")
+    end
+
+    test "the catalogue country takes only a two-letter code, from an Admin" do
+      assert {:error, :invalid} =
+               Cantella.Discover.Similar.set_country(scope_fixture(:admin), "Norway")
+
+      assert {:error, :unauthorized} =
+               Cantella.Discover.Similar.set_country(scope_fixture(:editor), "NO")
+
+      assert Cantella.Discover.Similar.country() == "US"
     end
   end
 end

@@ -261,6 +261,10 @@ defmodule Cantella.MusicBrainzFixtures do
           "url" => %{"resource" => "https://www.deezer.com/artist/1001"}
         },
         %{
+          "type" => "streaming",
+          "url" => %{"resource" => "https://tidal.com/browse/artist/5005"}
+        },
+        %{
           "type" => "member of band",
           "direction" => "backward",
           "artist" => %{

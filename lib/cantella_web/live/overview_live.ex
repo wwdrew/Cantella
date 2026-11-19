@@ -25,6 +25,7 @@ defmodule CantellaWeb.OverviewLive do
       Cantella.Catalogue.Grouping.subscribe()
       Cantella.Acquisition.subscribe()
       Cantella.LastFm.subscribe()
+      Cantella.Tidal.subscribe()
     end
 
     {:ok, socket |> assign(:page_title, "Overview") |> load()}
@@ -38,6 +39,7 @@ defmodule CantellaWeb.OverviewLive do
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:tidal, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:artwork, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:replaygain, :changed}, socket), do: {:noreply, load(socket)}
@@ -65,6 +67,7 @@ defmodule CantellaWeb.OverviewLive do
         musicbrainz: Cantella.MusicBrainz.attention(scope),
         acoustid: Cantella.AcoustID.attention(scope),
         lastfm: Cantella.LastFm.attention(scope),
+        tidal: Cantella.Tidal.attention(scope),
         suggestions: Cantella.Suggestions.attention(scope),
         artwork: Cantella.Artwork.attention(scope),
         copies: Cantella.Conversion.Upkeep.out_of_date_count(),
@@ -321,6 +324,7 @@ defmodule CantellaWeb.OverviewLive do
             <.musicbrainz_failing musicbrainz={@musicbrainz} />
             <.acoustid_failing acoustid={@acoustid} />
             <.lastfm_refused lastfm={@lastfm} />
+            <.tidal_refused tidal={@tidal} />
             <.attention
               :if={@overview.no_snapshot > 0}
               id="attention-no-snapshot"
@@ -558,6 +562,7 @@ defmodule CantellaWeb.OverviewLive do
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
       if(assigns.acoustid.failing, do: 1, else: 0) + if(assigns.lastfm.refused, do: 1, else: 0) +
+      if(assigns.tidal.refused, do: 1, else: 0) +
       assigns.artwork.count + assigns.copies +
       assigns.rips.count + assigns.rips.mismatches +
       assigns.rips.disagreements + length(assigns.replaygain.missing) +
