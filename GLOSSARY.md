@@ -29,6 +29,10 @@ Every Release Group an artist has published, as listed by the outside sources (D
 An album that newly appeared in an artist's Discography: one a refresh found that the lists didn't have before, such as a new Shining album the week Discogs lists it. Shown in Discover until a User Wants it, marks it Not interested, or marks it Seen; each User's Seen are their own. An album some list had from the first fetch is never new.
 _Avoid_: Recent release, latest
 
+**Related artist**:
+An artist not in the library that a source relates to one that is: a band member, a group they're in, an alias, a subgroup or a collaborator, such as Jørgen Munkeby, a member of Shining, or an artist a source finds similar. Shown in Discover once, with every reason and source, until a User wants them or marks them Not interested.
+_Avoid_: Recommendation, similar artist (that's one kind)
+
 **External Link**:
 An Artist, Release Group or Release's entry in an outside source, such as Shining's page on Discogs. It records where it came from: the tags, a confirmed Candidate, added by hand, matched from its Edition details, or linked through the other source. An unlinked one is remembered, so it's never linked again without someone choosing it.
 _Avoid_: Match, mapping

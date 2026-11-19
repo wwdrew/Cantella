@@ -220,7 +220,25 @@ defmodule Cantella.MusicBrainzFixtures do
       "id" => @shining,
       "name" => "Shining",
       "relations" => [
-        %{"type" => "discogs", "url" => %{"resource" => "https://www.discogs.com/artist/272635"}}
+        %{"type" => "discogs", "url" => %{"resource" => "https://www.discogs.com/artist/272635"}},
+        %{
+          "type" => "member of band",
+          "direction" => "backward",
+          "artist" => %{
+            "id" => "6c1d2ea7-0000-4000-8000-000000000123",
+            "name" => "Jørgen Munkeby"
+          }
+        },
+        %{
+          "type" => "collaboration",
+          "direction" => "forward",
+          "artist" => %{"id" => "6c1d2ea7-0000-4000-8000-000000000456", "name" => "Ihsahn"}
+        },
+        %{
+          "type" => "tribute",
+          "direction" => "backward",
+          "artist" => %{"id" => "x", "name" => "Nobody"}
+        }
       ]
     })
   end
