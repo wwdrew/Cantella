@@ -1,7 +1,9 @@
 defmodule CantellaWeb.OverviewLive do
   @moduledoc """
-  The dashboard (spec §11): what do I have, what's happening, and what needs
-  my attention. Customising the layout comes later.
+  The dashboard (spec §11), after BookOrbit's (#169): a greeting, five
+  widgets that draw what you have, and rows of covers: what's recently
+  added, new for you, on its way, and closest to complete. What needs your
+  attention is one count, opening the full list. Customising comes later.
   """
   use CantellaWeb, :live_view
 
@@ -29,7 +31,7 @@ defmodule CantellaWeb.OverviewLive do
       Cantella.AppleMusic.subscribe()
     end
 
-    {:ok, socket |> assign(:page_title, "Overview") |> load()}
+    {:ok, socket |> assign(:page_title, "Overview") |> load() |> load_async()}
   end
 
   # Scans finishing and inspection jobs ending are what change the numbers.
@@ -55,7 +57,9 @@ defmodule CantellaWeb.OverviewLive do
     if Authorization.can?(scope, :view_library) do
       {:ok, overview} = Library.overview(scope)
       {:ok, catalogue} = Catalogue.stats(scope)
-      {:ok, recent_releases} = Catalogue.recent_releases(scope, 6)
+      {:ok, recent_releases} = Catalogue.recent_releases(scope, 20)
+      {:ok, added} = Catalogue.added_per_week(scope, 12)
+      {:ok, coming} = Cantella.Acquisition.Wanting.coming(scope, 20)
       {:ok, roots} = Library.list_storage_roots(scope)
       {:ok, scans} = Library.latest_scans(scope)
       latest = Enum.map(roots, &{&1, scans[&1.id]})
@@ -88,12 +92,17 @@ defmodule CantellaWeb.OverviewLive do
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
+        added: added,
+        coming: coming,
         latest_scans: latest,
         scan_problems: Enum.sum(problems)
       )
     else
       assign(socket,
         overview: nil,
+        recent_releases: [],
+        added: [],
+        coming: [],
         downloads: nil,
         waiting_downloads: [],
         upgrades: [],
@@ -116,35 +125,194 @@ defmodule CantellaWeb.OverviewLive do
     end
   end
 
+  # Slower to work out, as each goes through every artist's Discography.
+  defp load_async(socket) do
+    scope = socket.assigns.current_scope
+
+    if socket.assigns.overview do
+      socket
+      |> assign_async(:completeness, fn ->
+        {:ok, score} = Cantella.Discover.completeness(scope)
+        {:ok, %{completeness: score}}
+      end)
+      |> assign_async(:new, fn ->
+        {:ok, new} = Cantella.Discover.new(scope)
+        {:ok, %{new: new}}
+      end)
+    else
+      socket
+    end
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
-        Overview
-        <:subtitle>Your music, at a glance</:subtitle>
+      <.header eyebrow="Dashboard" icon="hero-sparkles">
+        <span
+          id="greeting"
+          phx-hook=".Greeting"
+          data-name={@current_scope.user.username}
+          class="[&_b]:text-primary"
+        >
+          Welcome back, <b>{@current_scope.user.username}</b>
+        </span>
       </.header>
 
-      <div :if={@overview} class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
-        <.stat id="stat-tracks" icon="hero-musical-note" label="Tracks">
-          {Format.count(@catalogue.tracks)}
-        </.stat>
-        <.stat id="stat-releases" icon="hero-rectangle-stack" label="Releases">
-          {Format.count(@catalogue.releases)}
-        </.stat>
-        <.stat id="stat-artists" icon="hero-user-group" label="Artists">
-          {Format.count(@catalogue.artists)}
-        </.stat>
-        <.stat id="stat-storage" icon="hero-circle-stack" label="Storage used">
-          {Format.size(@overview.size)}
-        </.stat>
+      <div :if={@overview} class="space-y-6">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+          <.widget id="widget-library" icon="hero-musical-note" title="Library" i={0}>
+            <p class="text-4xl font-semibold tabular-nums">
+              <.count_up id="count-albums" value={@catalogue.releases} />
+            </p>
+            <p class="text-sm text-muted">
+              {ngettext("album", "albums", @catalogue.releases)} by
+              <span id="stat-artists">{Format.count(@catalogue.artists)}</span>
+              {ngettext("artist", "artists", @catalogue.artists)}
+            </p>
+            <p class="mt-3 text-xs text-muted">
+              <span id="stat-tracks">{Format.count(@catalogue.tracks)}</span>
+              tracks ·
+              <span id="health-playing-time">{Format.playing_time(@overview.duration_ms)}</span>
+              · <span id="stat-storage">{Format.size(@overview.size)}</span>
+            </p>
+            <ul id="library-activity" class="mt-3 space-y-1 text-xs">
+              <li :if={@latest_scans == []} class="text-muted">
+                No Storage Roots yet.
+                <.link
+                  :if={Authorization.can?(@current_scope, :manage_storage_roots)}
+                  navigate={~p"/settings/storage-roots"}
+                  class="link"
+                >
+                  Add one
+                </.link>
+                to start.
+              </li>
+              <li
+                :for={{root, scan} <- @latest_scans}
+                id={"latest-scan-#{root.id}"}
+                data-status={scan && scan.status}
+                class="flex items-center gap-1.5 text-muted"
+                title={scan_summary(scan)}
+              >
+                <.scan_icon scan={scan} />
+                <span class="truncate">{root.name} · {scan_brief(scan)}</span>
+              </li>
+            </ul>
+          </.widget>
 
-        <.widget id="needs-attention" title="Needs attention">
-          <:badge :if={attention_total(assigns) > 0}>
-            <span class="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
+          <.widget id="widget-formats" icon="hero-swatch" title="Formats" i={1}>
+            <% families = family_rows(@overview.families) %>
+            <p class="text-4xl font-semibold tabular-nums">
+              <.count_up id="count-files" value={@overview.audio_files} />
+            </p>
+            <p id="health-audio-files" class="text-sm text-muted">
+              files in {ngettext("1 Storage Root", "%{count} Storage Roots", @overview.storage_roots)}
+            </p>
+            <div class="mt-4 flex h-2.5 overflow-hidden rounded-full bg-base-300">
+              <span
+                :for={{{key, _label, n}, i} <- Enum.with_index(families)}
+                :if={n > 0}
+                class={["animate-grow-x h-full", family_bg(key)]}
+                style={"width: #{n / max(@overview.audio_files, 1) * 100}%; --i: #{i}"}
+              />
+            </div>
+            <ul class="mt-3 space-y-1 text-xs">
+              <li
+                :for={{key, label, n} <- families}
+                :if={n > 0}
+                id={"family-#{key}"}
+                class="flex items-center gap-2"
+              >
+                <span class={["size-2 rounded-full", family_bg(key)]} />
+                <span class="flex-1 text-subtle">{label}</span>
+                <span class="tabular-nums text-muted">{Format.count(n)}</span>
+              </li>
+            </ul>
+            <p id="stat-artwork" class="mt-2 text-xs text-faint">
+              Artwork in {@overview.with_artwork} of {Format.count(@overview.audio_files)} files
+            </p>
+          </.widget>
+
+          <.widget id="widget-completeness" icon="hero-chart-pie" title="Completeness" i={2}>
+            <.async_result :let={score} assign={@completeness}>
+              <:loading><div class="skeleton mx-auto size-28 rounded-full" /></:loading>
+              <:failed>
+                <p class="text-sm text-muted">Couldn't be worked out.</p>
+              </:failed>
+              <.ring percent={percent_of(score.owned, score.total)}>
+                <span class="text-2xl font-semibold tabular-nums">
+                  {percent_of(score.owned, score.total)}%
+                </span>
+              </.ring>
+              <p class="mt-3 text-center text-xs text-muted">
+                {Format.count(score.owned)} of {Format.count(score.total)} studio albums by your artists
+              </p>
+              <.link
+                navigate={~p"/discover?tab=gaps"}
+                class="mt-1 block text-center text-xs text-primary hover:underline"
+              >
+                See the gaps →
+              </.link>
+            </.async_result>
+          </.widget>
+
+          <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={3}>
+            <div class="flex h-28 items-end gap-1">
+              <span
+                :for={{{week, n}, i} <- Enum.with_index(@added)}
+                class="animate-grow-y flex-1 rounded-t bg-primary/80 hover:bg-primary"
+                style={"height: #{bar_height(n, @added)}%; --i: #{i}"}
+                title={"Week of #{Calendar.strftime(week, "%-d %b")}: #{ngettext("1 album", "%{count} albums", n)}"}
+              />
+            </div>
+            <p class="mt-3 text-xs text-muted">
+              {ngettext(
+                "1 album in 12 weeks",
+                "%{count} albums in 12 weeks",
+                Enum.sum_by(@added, &elem(&1, 1))
+              )}
+            </p>
+          </.widget>
+
+          <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={4}>
+            <button
+              type="button"
+              id="needs-you"
+              phx-click={JS.toggle(to: "#needs-attention", in: "animate-rise", out: "opacity-0")}
+              class="group block w-full text-left"
+            >
+              <p class={[
+                "text-4xl font-semibold tabular-nums",
+                attention_total(assigns) > 0 && "text-warning"
+              ]}>
+                <.count_up id="count-attention" value={attention_total(assigns)} />
+              </p>
+              <p class="text-sm text-muted">
+                {if attention_total(assigns) == 0,
+                  do: "All clear",
+                  else: ngettext("thing to look at", "things to look at", attention_total(assigns))}
+              </p>
+              <p
+                :if={attention_total(assigns) > 0}
+                class="mt-3 text-xs text-primary group-hover:underline"
+              >
+                Show them →
+              </p>
+            </button>
+          </.widget>
+        </div>
+
+        <section id="needs-attention" class="panel hidden bg-base-200/60">
+          <div class="mb-2 flex items-center justify-between gap-2">
+            <h2 class="font-semibold">Needs attention</h2>
+            <span
+              :if={attention_total(assigns) > 0}
+              class="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning"
+            >
               {ngettext("1 item", "%{count} items", attention_total(assigns))}
             </span>
-          </:badge>
+          </div>
           <p :if={attention_total(assigns) == 0} class="text-sm text-muted">
             Nothing needs your attention.
           </p>
@@ -352,131 +520,154 @@ defmodule CantellaWeb.OverviewLive do
               }
             />
           </ul>
-        </.widget>
-
-        <.widget id="library-activity" title="Library activity">
-          <p :if={@latest_scans == []} class="text-sm text-muted">
-            No Storage Roots yet.
-            <.link
-              :if={Authorization.can?(@current_scope, :manage_storage_roots)}
-              navigate={~p"/settings/storage-roots"}
-              class="link"
-            >
-              Add one
-            </.link>
-            to start.
-          </p>
-          <ul class="divide-y divide-base-300">
-            <li
-              :for={{root, scan} <- @latest_scans}
-              id={"latest-scan-#{root.id}"}
-              data-status={scan && scan.status}
-              class="flex items-center gap-3 py-2.5"
-            >
-              <.scan_icon scan={scan} />
-              <div class="min-w-0">
-                <p class="font-medium">{root.name}</p>
-                <p class="text-xs text-muted">{scan_summary(scan)}</p>
-              </div>
-            </li>
-          </ul>
-        </.widget>
-
-        <.widget :if={@downloads} id="downloads" title="Downloads">
-          <:badge>
-            <.link navigate={~p"/downloads"} class="text-sm text-muted hover:underline">
-              Queue →
-            </.link>
-          </:badge>
-          <dl class="space-y-3 text-sm">
-            <div
-              :for={
-                {key, label, statuses} <- [
-                  {"downloading", "Downloading", [:queued, :downloading, :paused]},
-                  {"importing", "Being imported", [:completed, :checking, :importing]},
-                  {"waiting", "Waiting for you", [:waiting]},
-                  {"imported", "Imported", [:imported]},
-                  {"failed", "Failed", [:failed]}
-                ]
-              }
-              id={"downloads-#{key}"}
-              class="flex items-center justify-between"
-            >
-              <dt class="text-subtle">{label}</dt>
-              <dd class={[
-                "tabular-nums",
-                (key == "failed" and count(@downloads, statuses) > 0) && "text-error"
-              ]}>
-                {count(@downloads, statuses)}
-              </dd>
-            </div>
-          </dl>
-        </.widget>
-
-        <.widget id="library-health" title="Library health">
-          <dl class="space-y-3 text-sm">
-            <div id="health-audio-files" class="flex items-center justify-between">
-              <dt class="text-subtle">Audio Files</dt>
-              <dd class="tabular-nums">
-                {Format.count(@overview.audio_files)} in {ngettext(
-                  "1 Storage Root",
-                  "%{count} Storage Roots",
-                  @overview.storage_roots
-                )}
-              </dd>
-            </div>
-            <div id="health-playing-time" class="flex items-center justify-between">
-              <dt class="text-subtle">Playing time</dt>
-              <dd class="tabular-nums">{Format.playing_time(@overview.duration_ms)}</dd>
-            </div>
-            <div class="flex items-center justify-between">
-              <dt class="text-subtle">Embedded artwork</dt>
-              <dd class="tabular-nums">
-                {@overview.with_artwork} of {Format.count(@overview.audio_files)}
-                <span class="text-faint">
-                  ({percent(@overview.with_artwork, @overview.audio_files)})
-                </span>
-              </dd>
-            </div>
-            <div :if={@overview.formats != []}>
-              <dt class="mb-1.5 text-subtle">Formats</dt>
-              <dd class="flex h-2 overflow-hidden rounded-full bg-base-300">
-                <span
-                  :for={{{format, count}, i} <- Enum.with_index(@overview.formats)}
-                  class={["h-full", format_color(i)]}
-                  style={"width: #{count / @overview.audio_files * 100}%"}
-                />
-              </dd>
-              <dd class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
-                <span
-                  :for={{{format, count}, i} <- Enum.with_index(@overview.formats)}
-                  class="flex items-center gap-1.5"
-                >
-                  <span class={["size-2 rounded-full", format_color(i)]} />
-                  {Format.format(format)} <span class="tabular-nums">{count}</span>
-                </span>
-              </dd>
-            </div>
-          </dl>
-        </.widget>
-
-        <section
-          id="recently-added"
-          class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-12"
-        >
-          <div class="mb-3 flex items-center justify-between">
-            <h2 class="font-semibold">Recently added</h2>
-            <.link navigate={~p"/releases"} class="text-sm text-muted hover:underline">
-              All Releases →
-            </.link>
-          </div>
-          <p :if={@recent_releases == []} class="text-sm text-muted">Nothing yet.</p>
-          <.cover_grid id="recent-releases">
-            <.release_card :for={release <- @recent_releases} release={release} />
-          </.cover_grid>
         </section>
+
+        <.cover_row
+          :if={@recent_releases != []}
+          id="recently-added"
+          icon="hero-sparkles"
+          title="Recently added"
+          count={length(@recent_releases)}
+          navigate={~p"/releases"}
+          i={5}
+        >
+          <div
+            :for={release <- @recent_releases}
+            class="w-40 shrink-0 snap-start cover-lift rounded-box"
+          >
+            <.release_card release={release} />
+          </div>
+        </.cover_row>
+
+        <.async_result :let={new} assign={@new}>
+          <.cover_row
+            :if={new != []}
+            id="new-for-you"
+            icon="hero-gift"
+            title="New for you"
+            count={Enum.sum_by(new, &length(&1.entries))}
+            navigate={~p"/discover"}
+            i={6}
+          >
+            <.link
+              :for={{artist, entry} <- for(%{artist: a, entries: es} <- new, e <- es, do: {a, e})}
+              navigate={~p"/discover"}
+              class="group w-40 shrink-0 snap-start"
+            >
+              <.discography_cover thumb={entry.item.thumb} title={entry.item.title} />
+              <p class="mt-2 truncate text-sm font-medium">{entry.item.title}</p>
+              <p class="truncate text-xs text-muted">{artist.name}</p>
+            </.link>
+          </.cover_row>
+        </.async_result>
+
+        <.cover_row
+          :if={@coming != [] or downloading(@downloads) > 0}
+          id="coming"
+          icon="hero-arrow-down-tray"
+          title="Downloading & wanted"
+          count={length(@coming)}
+          navigate={~p"/wanted"}
+          i={7}
+        >
+          <:meta>
+            <span id="downloads-downloading" class="tabular-nums">{downloading(@downloads)}</span>
+            downloading
+          </:meta>
+          <.link
+            :for={%{wanted: wanted, thumb: thumb, download: download} <- @coming}
+            id={"coming-#{wanted.id}"}
+            navigate={if download, do: ~p"/downloads/#{download.id}", else: ~p"/wanted"}
+            class="group w-40 shrink-0 snap-start"
+          >
+            <div class="relative">
+              <.discography_cover thumb={thumb} title={wanted.title} />
+              <div
+                :if={download}
+                class="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/50"
+              >
+                <span
+                  class="block h-full bg-primary transition-[width]"
+                  style={"width: #{round((download.progress || 0) * 100)}%"}
+                />
+              </div>
+            </div>
+            <p class="mt-2 truncate text-sm font-medium">{wanted.title}</p>
+            <p class="truncate text-xs text-muted">
+              {wanted.artist.name} · {if download, do: "Downloading", else: "Wanted"}
+            </p>
+          </.link>
+        </.cover_row>
+
+        <.async_result :let={score} assign={@completeness}>
+          <.cover_row
+            :if={score.artists != []}
+            id="closest-to-complete"
+            icon="hero-chart-pie"
+            title="Closest to complete"
+            count={length(score.artists)}
+            navigate={~p"/discover?tab=gaps"}
+            i={8}
+          >
+            <.link
+              :for={%{artist: artist} = score <- Enum.take(score.artists, 12)}
+              navigate={~p"/artists/#{artist.id}"}
+              class="group w-36 shrink-0 snap-start text-center"
+            >
+              <.ring percent={percent_of(score.owned, score.total)} size="size-28">
+                <span class="grid size-20 place-items-center rounded-full bg-base-300 text-2xl font-semibold uppercase text-subtle transition-colors group-hover:bg-primary/20 group-hover:text-primary">
+                  {initials(artist.name)}
+                </span>
+              </.ring>
+              <p class="mt-2 truncate text-sm font-medium">{artist.name}</p>
+              <p class="text-xs text-muted">
+                {score.owned} of {score.total} albums
+              </p>
+            </.link>
+          </.cover_row>
+        </.async_result>
       </div>
     </Layouts.app>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".Greeting">
+      export default {
+        mounted() { this.greet() },
+        updated() { this.greet() },
+        greet() {
+          const hour = new Date().getHours()
+          const part = hour < 5 ? "Good night" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
+          const name = document.createElement("b")
+          name.textContent = this.el.dataset.name
+          this.el.replaceChildren(part + ", ", name)
+        }
+      }
+    </script>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".CountUp">
+      export default {
+        mounted() {
+          const to = Number(this.el.dataset.value)
+          if (!to || matchMedia("(prefers-reduced-motion: reduce)").matches) return
+          const format = new Intl.NumberFormat()
+          const start = performance.now(), length = 900
+          const step = (now) => {
+            const t = Math.min(1, (now - start) / length)
+            this.el.textContent = format.format(Math.round(to * (1 - Math.pow(1 - t, 3))))
+            if (t < 1) requestAnimationFrame(step)
+          }
+          requestAnimationFrame(step)
+        }
+      }
+    </script>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".CoverRow">
+      export default {
+        mounted() {
+          const track = this.el.querySelector("[data-track]")
+          this.el.querySelectorAll("[data-scroll]").forEach((button) =>
+            button.addEventListener("click", () =>
+              track.scrollBy({left: Number(button.dataset.scroll) * track.clientWidth * 0.8, behavior: "smooth"})))
+        }
+      }
+    </script>
     """
   end
 
@@ -484,36 +675,171 @@ defmodule CantellaWeb.OverviewLive do
 
   attr :id, :string, required: true
   attr :icon, :string, required: true
-  attr :label, :string, required: true
+  attr :title, :string, required: true
+  attr :i, :integer, default: 0, doc: "its place in turn, for the rise-in"
   slot :inner_block, required: true
 
-  defp stat(assigns) do
+  # One of the dashboard's widgets: a number drawn as something.
+  defp widget(assigns) do
     ~H"""
-    <div id={@id} class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-3">
-      <.icon name={@icon} class="size-5 text-muted" />
-      <p class="mt-2 text-2xl font-semibold tabular-nums">{render_slot(@inner_block)}</p>
-      <p class="text-sm text-muted">{@label}</p>
+    <section
+      id={@id}
+      class="animate-rise relative overflow-hidden rounded-2xl border border-base-300 bg-base-200/70 p-5 backdrop-blur"
+      style={"--i: #{@i}"}
+    >
+      <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold">
+        <.icon name={@icon} class="size-4 text-primary" /> {@title}
+      </h2>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :value, :integer, required: true
+
+  # A number that counts up to itself as the page opens.
+  defp count_up(assigns) do
+    ~H"""
+    <span id={@id} phx-hook=".CountUp" data-value={@value}>{Format.count(@value)}</span>
+    """
+  end
+
+  attr :percent, :integer, required: true
+  attr :size, :string, default: "size-32"
+  slot :inner_block, required: true
+
+  # A ring drawn round to `percent`, with its middle filled in.
+  defp ring(assigns) do
+    ~H"""
+    <div class={["relative mx-auto grid place-items-center", @size]}>
+      <svg viewBox="0 0 120 120" class="absolute inset-0 -rotate-90">
+        <circle cx="60" cy="60" r="52" class="fill-none stroke-base-300" stroke-width="10" />
+        <circle
+          cx="60"
+          cy="60"
+          r="52"
+          pathLength="100"
+          class="animate-draw fill-none stroke-primary drop-shadow-[0_0_6px_var(--color-primary)]"
+          stroke-width="10"
+          stroke-linecap="round"
+          stroke-dasharray="100"
+          stroke-dashoffset={100 - @percent}
+        />
+      </svg>
+      <div class="relative">{render_slot(@inner_block)}</div>
     </div>
     """
   end
 
   attr :id, :string, required: true
+  attr :icon, :string, required: true
   attr :title, :string, required: true
-  slot :badge
+  attr :count, :integer, required: true
+  attr :navigate, :string, required: true
+  attr :i, :integer, default: 0
+  attr :rest, :global
+  slot :meta
   slot :inner_block, required: true
 
-  # A dashboard panel, in the Overview's grid.
-  defp widget(assigns) do
+  # A titled row of covers that scrolls sideways.
+  defp cover_row(assigns) do
     ~H"""
-    <section id={@id} class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-6">
-      <div class="mb-3 flex items-center justify-between gap-2">
-        <h2 class="font-semibold">{@title}</h2>
-        {render_slot(@badge)}
+    <section
+      id={@id}
+      phx-hook=".CoverRow"
+      class="animate-rise rounded-2xl border border-base-300 bg-base-200/40 p-4"
+      style={"--i: #{@i}"}
+      {@rest}
+    >
+      <div class="mb-3 flex items-center gap-3">
+        <span class="grid size-8 place-items-center rounded-lg border border-base-300 bg-base-200 text-primary">
+          <.icon name={@icon} class="size-4" />
+        </span>
+        <.link navigate={@navigate} class="font-semibold hover:underline">{@title}</.link>
+        <span class="badge badge-sm badge-ghost tabular-nums">{@count}</span>
+        <span :if={@meta != []} class="text-xs text-muted">{render_slot(@meta)}</span>
+        <div class="ml-auto flex gap-1">
+          <button
+            type="button"
+            data-scroll="-1"
+            class="btn btn-ghost btn-xs btn-square"
+            aria-label="Back"
+          >
+            <.icon name="hero-chevron-left" class="size-4" />
+          </button>
+          <button
+            type="button"
+            data-scroll="1"
+            class="btn btn-ghost btn-xs btn-square"
+            aria-label="On"
+          >
+            <.icon name="hero-chevron-right" class="size-4" />
+          </button>
+        </div>
       </div>
-      {render_slot(@inner_block)}
+      <div
+        data-track
+        class="-mx-1 flex snap-x gap-4 overflow-x-auto scroll-smooth px-1 pb-2 [scrollbar-width:none]"
+      >
+        {render_slot(@inner_block)}
+      </div>
     </section>
     """
   end
+
+  attr :thumb, :string, default: nil
+  attr :title, :string, required: true
+
+  # A cover from a Discography: grey until you look at it.
+  defp discography_cover(assigns) do
+    ~H"""
+    <div class="cover-lift relative aspect-square overflow-hidden rounded-box bg-base-300">
+      <img
+        :if={@thumb}
+        src={@thumb}
+        alt={@title}
+        loading="lazy"
+        class="size-full object-cover grayscale transition duration-300 group-hover:grayscale-0"
+      />
+      <div :if={!@thumb} class="grid size-full place-items-center text-base-content/30">
+        <.icon name="hero-musical-note" class="size-1/3" />
+      </div>
+    </div>
+    """
+  end
+
+  defp family_rows(families) do
+    [
+      {:lossless, "Lossless", families.lossless},
+      {:hires, "Hi-res", families.hires},
+      {:lossy, "Lossy", families.lossy}
+    ]
+  end
+
+  defp family_bg(:lossless), do: "bg-(--color-lossless)"
+  defp family_bg(:hires), do: "bg-(--color-hires)"
+  defp family_bg(:lossy), do: "bg-(--color-lossy)"
+
+  defp percent_of(_part, 0), do: 0
+  defp percent_of(part, whole), do: round(part / whole * 100)
+
+  # A week's bar, against the busiest week; an empty week still shows a sliver.
+  defp bar_height(n, weeks) do
+    most = weeks |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end)
+    if most == 0, do: 4, else: max(4, round(n / most * 100))
+  end
+
+  defp initials(name) do
+    name
+    |> String.split(~r/\s+/, trim: true)
+    |> Enum.reject(&(&1 in ["The", "the", "&"]))
+    |> Enum.take(2)
+    |> Enum.map_join(&String.first/1)
+  end
+
+  defp downloading(nil), do: 0
+  defp downloading(counts), do: count(counts, [:queued, :downloading, :paused])
 
   attr :scan, :any, required: true
 
@@ -540,6 +866,14 @@ defmodule CantellaWeb.OverviewLive do
     <.icon name="hero-minus-circle" class="size-5 shrink-0 text-base-content/40" />
     """
   end
+
+  defp scan_brief(nil), do: "Never scanned"
+  defp scan_brief(%{status: :queued}), do: "Scan queued"
+  defp scan_brief(%{status: :running}), do: "Scanning…"
+  defp scan_brief(%{status: :failed}), do: "Last Scan failed"
+
+  defp scan_brief(%{status: :completed} = scan),
+    do: "Scanned #{Calendar.strftime(scan.finished_at, "%-d %b")}"
 
   defp scan_summary(nil), do: "Never scanned"
   defp scan_summary(%{status: :queued}), do: "Scan queued"
@@ -575,11 +909,4 @@ defmodule CantellaWeb.OverviewLive do
       length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
       length(assigns.upgrades) + length(assigns.recycle_waiting)
   end
-
-  defp percent(_part, 0), do: "0%"
-  defp percent(part, whole), do: "#{round(part / whole * 100)}%"
-
-  defp format_color(0), do: "bg-primary"
-  defp format_color(1), do: "bg-accent"
-  defp format_color(_), do: "bg-success"
 end

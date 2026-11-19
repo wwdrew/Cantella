@@ -67,7 +67,9 @@ defmodule CantellaWeb.OverviewLiveTest do
 
       {:ok, view, _html} = live(conn, ~p"/")
 
-      assert has_element?(view, "#health-audio-files", "2 in 1 Storage Root")
+      assert has_element?(view, "#count-files", "2")
+      assert has_element?(view, "#health-audio-files", "files in 1 Storage Root")
+      assert has_element?(view, "#needs-you", "7")
       assert has_element?(view, "#health-playing-time", "8 min")
       assert has_element?(view, "#stat-storage", "60.0 MB")
       assert has_element?(view, "#needs-attention", "7 items")
@@ -93,11 +95,14 @@ defmodule CantellaWeb.OverviewLiveTest do
 
       assert has_element?(
                view,
-               ~s(#latest-scan-#{root.id}[data-status="completed"]),
-               "2 Audio Files"
+               ~s(#latest-scan-#{root.id}[data-status="completed"][title*="2 Audio Files"])
              )
 
-      assert has_element?(view, "#library-health", "1 of 2")
+      assert has_element?(view, "#stat-artwork", "1 of 2")
+      # One FLAC and one MP3 are present; the missing FLAC isn't counted.
+      assert has_element?(view, "#family-lossless", "1")
+      assert has_element?(view, "#family-lossy", "1")
+      refute has_element?(view, "#family-hires")
     end
 
     test "lists the first few files of each problem, then how many more", %{conn: conn} do

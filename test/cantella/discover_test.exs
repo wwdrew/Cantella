@@ -165,4 +165,25 @@ defmodule Cantella.DiscoverTest do
       refute Enum.find(entries, &(&1.item.title == "Live Blackjazz"))
     end
   end
+
+  describe "completeness" do
+    test "counts studio albums only, with each artist missing some, nearest first", %{
+      editor: editor,
+      shining: shining
+    } do
+      {:ok, score} = Discover.completeness(editor)
+
+      # Blackjazz is held; One One One and Animal aren't. Singles and live albums don't count.
+      assert %{owned: 1, total: 3} = score
+      assert [%{artist: %{id: id}, owned: 1, total: 3}] = score.artists
+      assert id == shining.id
+    end
+  end
+
+  test "Overview's weekly additions count Releases by the week they arrived", %{editor: editor} do
+    {:ok, weeks} = Cantella.Catalogue.added_per_week(editor, 12)
+    assert length(weeks) == 12
+    assert {week, 1} = List.last(weeks)
+    assert week == Date.beginning_of_week(Date.utc_today())
+  end
 end
