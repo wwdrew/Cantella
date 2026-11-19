@@ -1,12 +1,22 @@
 defmodule CantellaWeb.Settings.IntegrationsLive do
   @moduledoc """
-  How Cantella is connected to Discogs, MusicBrainz, ListenBrainz and
-  AcoustID, live as requests go. ListenBrainz needs no key, so it's
+  How Cantella is connected to Discogs, MusicBrainz, ListenBrainz,
+  Last.fm and AcoustID, live as requests go. ListenBrainz needs no key, so it's
   turned on and off here.
   """
   use CantellaWeb, :live_view
 
-  alias Cantella.{AcoustID, Activity, Discogs, ExternalLink, ListenBrainz, MusicBrainz, Repo}
+  alias Cantella.{
+    AcoustID,
+    Activity,
+    Discogs,
+    ExternalLink,
+    LastFm,
+    ListenBrainz,
+    MusicBrainz,
+    Repo
+  }
+
   alias CantellaWeb.Format
 
   import Ecto.Query
@@ -20,6 +30,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       MusicBrainz.subscribe()
       AcoustID.subscribe()
       ListenBrainz.subscribe()
+      LastFm.subscribe()
       Activity.subscribe()
     end
 
@@ -31,6 +42,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:listenbrainz, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -54,6 +66,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       musicbrainz_artists: Map.get(links, {"musicbrainz", "artist"}, 0),
       musicbrainz_releases: Map.get(links, {"musicbrainz", "release"}, 0),
       listenbrainz: ListenBrainz.status(),
+      lastfm: LastFm.status(),
       acoustid: AcoustID.status(),
       acoustid_queued: AcoustID.queued()
     )
@@ -187,6 +200,38 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
           </dt>
           <dd :if={@listenbrainz.failing_since} id="listenbrainz-failing" class="text-warning">
             {Format.datetime(@listenbrainz.failing_since)} · tried again at the next refresh
+          </dd>
+        </dl>
+      </section>
+
+      <section id="lastfm" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">Last.fm</h2>
+
+        <%= cond do %>
+          <% !@lastfm.configured -> %>
+            <p id="lastfm-status" data-status="not-configured" class="text-sm">
+              Off: set <code class="font-mono">LASTFM_KEY</code>
+              to a Last.fm API key (free from last.fm/api) and restart Cantella. It's asked only
+              which artists are similar to yours, for Discover; no one's scrobbles are read.
+            </p>
+          <% @lastfm.refused -> %>
+            <p id="lastfm-status" data-status="refused" class="text-sm text-error">
+              <.icon name="hero-exclamation-triangle" class="size-4" /> Last.fm refused the key. Check
+              <code class="font-mono">LASTFM_KEY</code>
+              and restart Cantella. Last.fm isn't asked until then.
+            </p>
+          <% true -> %>
+            <p id="lastfm-status" data-status="connected" class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" /> On
+            </p>
+        <% end %>
+
+        <dl :if={@lastfm.configured} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="lastfm-last-answer">{Format.datetime(@lastfm.last_ok_at) || "Never"}</dd>
+          <dt :if={@lastfm.failing_since} class="text-base-content/60">Not answering since</dt>
+          <dd :if={@lastfm.failing_since} id="lastfm-failing" class="text-warning">
+            {Format.datetime(@lastfm.failing_since)} · tried again at the next refresh
           </dd>
         </dl>
       </section>

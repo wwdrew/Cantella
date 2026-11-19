@@ -67,6 +67,9 @@ config :cantella, :musicbrainz,
 config :cantella, :listenbrainz,
   req_options: [plug: {Req.Test, Cantella.ListenBrainz.Client}, retry: false]
 
+# And Last.fm's.
+config :cantella, :lastfm, req_options: [plug: {Req.Test, Cantella.LastFm.Client}, retry: false]
+
 # So do AcoustID's; fingerprints come from the audio's hash, not fpcalc.
 config :cantella, :acoustid,
   interval_ms: 0,

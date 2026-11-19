@@ -2,7 +2,9 @@ defmodule Cantella.Discover.Related do
   @moduledoc """
   Related artists (#156): each library artist's band members, the groups
   they're in, their aliases, subgroups and collaborators, from Discogs and
-  MusicBrainz, and similar artists from ListenBrainz. Fetched with each
+  MusicBrainz, and similar artists from ListenBrainz and Last.fm. Last.fm
+  is asked during the MusicBrainz refresh, by MusicBrainz ID, or during
+  the Discogs refresh, by name, for artists not on MusicBrainz. Fetched with each
   artist's Discography refresh, and kept in the database so Discover
   reads them at once.
   """
@@ -32,6 +34,10 @@ defmodule Cantella.Discover.Related do
               do: %{relation: relation, name: name, discogs_id: id(other["id"]), mbid: nil}
 
         store(artist_id, "discogs", rows)
+
+        if !MusicBrainz.linked("artist", artist_id),
+          do: similar_lastfm(artist_id, name: artist_name(artist_id))
+
         fetched!(Discogs.Discography, artist_id)
 
       {:error, :not_found} ->
@@ -67,6 +73,7 @@ defmodule Cantella.Discover.Related do
 
         store(artist_id, "musicbrainz", rows)
         similar_listenbrainz(artist_id, mbid)
+        similar_lastfm(artist_id, mbid: mbid)
         fetched!(MusicBrainz.Discography, artist_id)
 
       {:error, :not_found} ->
@@ -91,6 +98,21 @@ defmodule Cantella.Discover.Related do
       end
     end
   end
+
+  defp similar_lastfm(artist_id, artist) do
+    if Cantella.LastFm.configured?() do
+      with {:ok, similar} <- Cantella.LastFm.similar(artist) do
+        rows =
+          for s <- similar,
+              do: %{relation: "similar", name: s.name, discogs_id: nil, mbid: s.mbid}
+
+        store(artist_id, "lastfm", rows)
+      end
+    end
+  end
+
+  defp artist_name(artist_id),
+    do: Repo.one(from a in Artist, where: a.id == ^artist_id, select: a.name)
 
   defp id(nil), do: nil
   defp id(id), do: "#{id}"
