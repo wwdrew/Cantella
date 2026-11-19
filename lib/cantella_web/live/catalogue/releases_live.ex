@@ -296,7 +296,11 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         >
           <span class={["size-2 rounded-full", family_bg(family)]} /> {label}
           <span class="tabular-nums text-muted">{compact(@families[family])}</span>
-          <.icon :if={@opts[:family] == family} name="hero-x-mark-mini" class="-mr-1 size-3.5" />
+          <%!-- Room for the × on every chip, so turning one on moves nothing. --%>
+          <.icon
+            name="hero-x-mark-mini"
+            class={["-mr-1 size-3.5", @opts[:family] != family && "invisible"]}
+          />
         </.link>
 
         <div :if={length(@roots) > 1} class="dropdown dropdown-end">
