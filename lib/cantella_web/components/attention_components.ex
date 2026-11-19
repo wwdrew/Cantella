@@ -295,6 +295,22 @@ defmodule CantellaWeb.AttentionComponents do
     """
   end
 
+  attr :apple_music, :any, required: true
+
+  def apple_music_refused(assigns) do
+    ~H"""
+    <.attention
+      :if={@apple_music.refused}
+      id="attention-apple-music-refused"
+      icon="hero-signal-slash"
+      count={1}
+      title="Apple Music refused the key"
+      detail="Check APPLE_MUSIC_TEAM_ID, APPLE_MUSIC_KEY_ID and APPLE_MUSIC_PRIVATE_KEY and restart Cantella."
+      navigate={~p"/settings/integrations"}
+    />
+    """
+  end
+
   attr :gaps, :list, required: true, doc: "from Suggestions.gaps/1"
 
   def fill_empty(assigns) do

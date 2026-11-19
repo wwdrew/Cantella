@@ -265,6 +265,10 @@ defmodule Cantella.MusicBrainzFixtures do
           "url" => %{"resource" => "https://tidal.com/browse/artist/5005"}
         },
         %{
+          "type" => "streaming",
+          "url" => %{"resource" => "https://music.apple.com/us/artist/shining/7007"}
+        },
+        %{
           "type" => "member of band",
           "direction" => "backward",
           "artist" => %{

@@ -26,6 +26,7 @@ defmodule CantellaWeb.OverviewLive do
       Cantella.Acquisition.subscribe()
       Cantella.LastFm.subscribe()
       Cantella.Tidal.subscribe()
+      Cantella.AppleMusic.subscribe()
     end
 
     {:ok, socket |> assign(:page_title, "Overview") |> load()}
@@ -40,6 +41,7 @@ defmodule CantellaWeb.OverviewLive do
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:tidal, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:apple_music, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:artwork, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:replaygain, :changed}, socket), do: {:noreply, load(socket)}
@@ -68,6 +70,7 @@ defmodule CantellaWeb.OverviewLive do
         acoustid: Cantella.AcoustID.attention(scope),
         lastfm: Cantella.LastFm.attention(scope),
         tidal: Cantella.Tidal.attention(scope),
+        apple_music: Cantella.AppleMusic.attention(scope),
         suggestions: Cantella.Suggestions.attention(scope),
         artwork: Cantella.Artwork.attention(scope),
         copies: Cantella.Conversion.Upkeep.out_of_date_count(),
@@ -325,6 +328,7 @@ defmodule CantellaWeb.OverviewLive do
             <.acoustid_failing acoustid={@acoustid} />
             <.lastfm_refused lastfm={@lastfm} />
             <.tidal_refused tidal={@tidal} />
+            <.apple_music_refused apple_music={@apple_music} />
             <.attention
               :if={@overview.no_snapshot > 0}
               id="attention-no-snapshot"
@@ -563,6 +567,7 @@ defmodule CantellaWeb.OverviewLive do
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
       if(assigns.acoustid.failing, do: 1, else: 0) + if(assigns.lastfm.refused, do: 1, else: 0) +
       if(assigns.tidal.refused, do: 1, else: 0) +
+      if(assigns.apple_music.refused, do: 1, else: 0) +
       assigns.artwork.count + assigns.copies +
       assigns.rips.count + assigns.rips.mismatches +
       assigns.rips.disagreements + length(assigns.replaygain.missing) +
