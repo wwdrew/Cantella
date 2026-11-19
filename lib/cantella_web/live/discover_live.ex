@@ -24,6 +24,7 @@ defmodule CantellaWeb.DiscoverLive do
       Cantella.Discogs.subscribe()
       Cantella.MusicBrainz.subscribe()
       Cantella.Acquisition.subscribe()
+      Cantella.ListenBrainz.subscribe()
     end
 
     {:ok,
@@ -44,7 +45,14 @@ defmodule CantellaWeb.DiscoverLive do
         _ -> :new
       end
 
-    {:noreply, socket |> assign(tab: tab, gaps: nil, related: nil) |> load()}
+    show =
+      case params["show"] do
+        "relationships" -> :relationships
+        "similar" -> :similar
+        _ -> :all
+      end
+
+    {:noreply, socket |> assign(tab: tab, show: show, gaps: nil, related: nil) |> load()}
   end
 
   defp load(socket) do
@@ -58,7 +66,7 @@ defmodule CantellaWeb.DiscoverLive do
         start_async(socket, :gaps, fn -> Discover.gaps(scope) end)
 
       :related ->
-        {:ok, related} = Discover.related(scope)
+        {:ok, related} = Discover.related(scope, socket.assigns.show)
         assign(socket, :related, related)
 
       :new ->
@@ -186,7 +194,7 @@ defmodule CantellaWeb.DiscoverLive do
       </div>
 
       <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
-      <.related :if={@tab == :related} related={@related} can_edit={@can_edit} />
+      <.related :if={@tab == :related} related={@related} show={@show} can_edit={@can_edit} />
 
       <p :if={@tab == :new and @new == []} id="new-empty" class="text-sm text-base-content/60">
         Nothing new. When a refresh finds an album your artists' Discogs or MusicBrainz lists
@@ -263,13 +271,31 @@ defmodule CantellaWeb.DiscoverLive do
   end
 
   attr :related, :list, required: true
+  attr :show, :atom, required: true
   attr :can_edit, :boolean, required: true
 
   defp related(assigns) do
     ~H"""
+    <div id="related-show" class="join mb-3">
+      <.link
+        :for={
+          {show, label} <- [all: "All", relationships: "Relationships", similar: "Similar artists"]
+        }
+        id={"related-show-#{show}"}
+        patch={
+          if show == :all,
+            do: ~p"/discover?tab=related",
+            else: ~p"/discover?#{[tab: "related", show: show]}"
+        }
+        class={["btn btn-sm join-item", @show == show && "btn-active"]}
+      >
+        {label}
+      </.link>
+    </div>
     <p :if={@related == []} id="related-empty" class="text-sm text-base-content/60">
       No related artists yet. They're found as each artist's Discography is refreshed: band
-      members, the groups they're in, aliases and collaborators, from Discogs and MusicBrainz.
+      members, the groups they're in, aliases and collaborators from Discogs and MusicBrainz,
+      and similar artists from ListenBrainz.
     </p>
     <ul
       :if={@related not in [nil, []]}

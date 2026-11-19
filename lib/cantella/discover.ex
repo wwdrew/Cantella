@@ -141,6 +141,7 @@ defmodule Cantella.Discover do
           from r in RelatedArtist,
             join: a in assoc(r, :artist),
             where: ^shown(show),
+            where: r.source in ^sources(),
             preload: [artist: a]
         )
 
@@ -169,6 +170,12 @@ defmodule Cantella.Discover do
 
       {:ok, Enum.sort_by(found, &{-&1.count, &1.key})}
     end
+  end
+
+  # A source turned off is left out, as if it had never answered.
+  defp sources do
+    ["discogs", "musicbrainz"] ++
+      if(Cantella.ListenBrainz.enabled?(), do: ["listenbrainz"], else: [])
   end
 
   defp shown(:relationships), do: dynamic([r], r.relation != "similar")

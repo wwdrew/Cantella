@@ -1,8 +1,12 @@
 defmodule CantellaWeb.Settings.IntegrationsLive do
-  @moduledoc "How Cantella is connected to Discogs, MusicBrainz and AcoustID, live as requests go."
+  @moduledoc """
+  How Cantella is connected to Discogs, MusicBrainz, ListenBrainz and
+  AcoustID, live as requests go. ListenBrainz needs no key, so it's
+  turned on and off here.
+  """
   use CantellaWeb, :live_view
 
-  alias Cantella.{AcoustID, Activity, Discogs, ExternalLink, MusicBrainz, Repo}
+  alias Cantella.{AcoustID, Activity, Discogs, ExternalLink, ListenBrainz, MusicBrainz, Repo}
   alias CantellaWeb.Format
 
   import Ecto.Query
@@ -15,6 +19,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       Discogs.subscribe()
       MusicBrainz.subscribe()
       AcoustID.subscribe()
+      ListenBrainz.subscribe()
       Activity.subscribe()
     end
 
@@ -25,6 +30,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:listenbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
   def handle_info(_other, socket), do: {:noreply, socket}
 
@@ -47,9 +53,16 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       musicbrainz_queued: MusicBrainz.queued(),
       musicbrainz_artists: Map.get(links, {"musicbrainz", "artist"}, 0),
       musicbrainz_releases: Map.get(links, {"musicbrainz", "release"}, 0),
+      listenbrainz: ListenBrainz.status(),
       acoustid: AcoustID.status(),
       acoustid_queued: AcoustID.queued()
     )
+  end
+
+  @impl true
+  def handle_event("listenbrainz", %{"enabled" => enabled}, socket) do
+    :ok = ListenBrainz.set_enabled(socket.assigns.current_scope, enabled == "true")
+    {:noreply, load(socket)}
   end
 
   @impl true
@@ -139,6 +152,41 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
               "%{count} Releases",
               @musicbrainz_releases
             )}
+          </dd>
+        </dl>
+      </section>
+
+      <section id="listenbrainz" class="space-y-2 rounded-box border border-base-300 p-4">
+        <h2 class="font-semibold">ListenBrainz</h2>
+        <p class="text-sm text-base-content/70">
+          Similar artists for Discover, from what ListenBrainz's listeners play together. No key
+          needed; only artists with a MusicBrainz link are looked up, and no one's listens are read.
+        </p>
+
+        <form id="listenbrainz-form" phx-change="listenbrainz">
+          <input type="hidden" name="enabled" value="false" />
+          <label class="flex items-center gap-2 text-sm">
+            <input
+              id="listenbrainz-enabled"
+              type="checkbox"
+              name="enabled"
+              value="true"
+              checked={@listenbrainz.enabled}
+              class="toggle toggle-sm"
+            /> Ask ListenBrainz for similar artists
+          </label>
+        </form>
+
+        <dl :if={@listenbrainz.enabled} class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+          <dt class="text-base-content/60">Last answer</dt>
+          <dd id="listenbrainz-last-answer">
+            {Format.datetime(@listenbrainz.last_ok_at) || "Never"}
+          </dd>
+          <dt :if={@listenbrainz.failing_since} class="text-base-content/60">
+            Not answering since
+          </dt>
+          <dd :if={@listenbrainz.failing_since} id="listenbrainz-failing" class="text-warning">
+            {Format.datetime(@listenbrainz.failing_since)} · tried again at the next refresh
           </dd>
         </dl>
       </section>
