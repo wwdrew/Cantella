@@ -2,7 +2,8 @@ defmodule CantellaWeb.DiscoverLive do
   @moduledoc """
   Discover (#156): music you don't have, from your own library. New lists
   albums that newly appeared in your artists' Discographies, each to Want,
-  mark Not interested, or mark Seen.
+  mark Not interested, or mark Seen. Gaps lists every artist you're
+  missing something by, closest to complete first.
   """
   use CantellaWeb, :live_view
 
@@ -34,12 +35,26 @@ defmodule CantellaWeb.DiscoverLive do
   end
 
   @impl true
-  def handle_params(_params, _uri, socket), do: {:noreply, load(socket)}
+  def handle_params(params, _uri, socket) do
+    tab = if params["tab"] == "gaps", do: :gaps, else: :new
+    {:noreply, socket |> assign(tab: tab, gaps: nil) |> load()}
+  end
 
   defp load(socket) do
     {:ok, new} = Discover.new(socket.assigns.current_scope)
-    assign(socket, new: new, new_count: Enum.sum_by(new, &length(&1.entries)))
+    socket = assign(socket, new: new, new_count: Enum.sum_by(new, &length(&1.entries)))
+
+    if socket.assigns.tab == :gaps do
+      scope = socket.assigns.current_scope
+      start_async(socket, :gaps, fn -> Discover.gaps(scope) end)
+    else
+      socket
+    end
   end
+
+  @impl true
+  def handle_async(:gaps, {:ok, {:ok, gaps}}, socket), do: {:noreply, assign(socket, :gaps, gaps)}
+  def handle_async(:gaps, _failed, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info(:reload, socket), do: {:noreply, socket |> assign(:reload?, false) |> load()}
@@ -96,9 +111,9 @@ defmodule CantellaWeb.DiscoverLive do
   end
 
   defp find(socket, artist_id, key) do
-    socket.assigns.new
-    |> Enum.find(&(&1.artist.id == artist_id))
-    |> Map.fetch!(:entries)
+    (socket.assigns.new ++ (socket.assigns.gaps || []))
+    |> Enum.filter(&(&1.artist.id == artist_id))
+    |> Enum.flat_map(& &1.entries)
     |> Enum.find(&(key(&1) == key))
   end
 
@@ -133,14 +148,24 @@ defmodule CantellaWeb.DiscoverLive do
         >
           New <span :if={@new_count > 0} class="badge badge-sm badge-primary">{@new_count}</span>
         </.link>
+        <.link
+          id="tab-gaps"
+          role="tab"
+          patch={~p"/discover?tab=gaps"}
+          class={["tab", @tab == :gaps && "tab-active"]}
+        >
+          Gaps
+        </.link>
       </div>
 
-      <p :if={@new == []} id="new-empty" class="text-sm text-base-content/60">
+      <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
+
+      <p :if={@tab == :new and @new == []} id="new-empty" class="text-sm text-base-content/60">
         Nothing new. When a refresh finds an album your artists' Discogs or MusicBrainz lists
         didn't have before, it's listed here.
       </p>
 
-      <div :if={@new != []} id="new" class="space-y-4">
+      <div :if={@tab == :new and @new != []} id="new" class="space-y-4">
         <section
           :for={%{artist: artist, entries: entries} <- @new}
           id={"new-artist-#{artist.id}"}
@@ -152,62 +177,120 @@ defmodule CantellaWeb.DiscoverLive do
             </.link>
           </h2>
           <ul class="divide-y divide-base-300">
-            <li
+            <.album
               :for={entry <- entries}
               id={"new-#{key(entry)}"}
-              class="flex flex-wrap items-center gap-3 px-4 py-2"
+              artist={artist}
+              entry={entry}
+              can_edit={@can_edit}
+              seen
             >
-              <img
-                :if={entry.item.thumb}
-                src={entry.item.thumb}
-                alt=""
-                class="size-10 rounded object-cover"
-              />
-              <div
-                :if={!entry.item.thumb}
-                class="grid size-10 place-items-center rounded bg-base-200"
-              >
-                <.icon name="hero-musical-note" class="size-5 text-base-content/40" />
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="font-medium">{entry.item.title}</p>
-                <p class="text-xs text-base-content/60">
-                  {[kind_name(entry.item.kind), entry.item.year]
-                  |> Enum.filter(& &1)
-                  |> Enum.join(" · ")} · appeared {CantellaWeb.Format.datetime(entry.appeared_at)}
-                </p>
-              </div>
-              <div :if={@can_edit} class="flex gap-1">
-                <button
-                  phx-click="want"
-                  phx-value-artist={artist.id}
-                  phx-value-key={key(entry)}
-                  class="btn btn-xs btn-primary"
-                >
-                  Want
-                </button>
-                <button
-                  phx-click="not-interested"
-                  phx-value-artist={artist.id}
-                  phx-value-key={key(entry)}
-                  class="btn btn-xs btn-ghost"
-                >
-                  Not interested
-                </button>
-                <button
-                  phx-click="seen"
-                  phx-value-artist={artist.id}
-                  phx-value-key={key(entry)}
-                  class="btn btn-xs btn-ghost"
-                >
-                  Seen
-                </button>
-              </div>
-            </li>
+              <:about>appeared {CantellaWeb.Format.datetime(entry.appeared_at)}</:about>
+            </.album>
           </ul>
         </section>
       </div>
     </Layouts.app>
+    """
+  end
+
+  attr :gaps, :list, required: true
+  attr :can_edit, :boolean, required: true
+
+  defp gaps(assigns) do
+    ~H"""
+    <p :if={@gaps == nil} id="gaps-loading" class="text-sm text-base-content/60">
+      Working through every artist's Discography…
+    </p>
+    <p :if={@gaps == []} id="gaps-empty" class="text-sm text-base-content/60">
+      No gaps: you hold everything your artists' Discographies list, or have marked it
+      Not interested.
+    </p>
+    <div :if={@gaps not in [nil, []]} id="gaps" class="space-y-4">
+      <section
+        :for={%{artist: artist, score: score, entries: entries} <- @gaps}
+        id={"gaps-artist-#{artist.id}"}
+        class="rounded-box border border-base-300"
+      >
+        <h2 class="flex items-center gap-2 border-b border-base-300 px-4 py-2">
+          <.link navigate={~p"/artists/#{artist.id}"} class="font-medium hover:underline">
+            {artist.name}
+          </.link>
+          <span class="gaps-score text-sm text-base-content/60">
+            {score.owned} of {score.total}
+          </span>
+        </h2>
+        <ul class="divide-y divide-base-300">
+          <.album
+            :for={entry <- entries}
+            id={"gap-#{key(entry)}"}
+            artist={artist}
+            entry={entry}
+            can_edit={@can_edit}
+          />
+        </ul>
+      </section>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :artist, :map, required: true
+  attr :entry, :map, required: true
+  attr :can_edit, :boolean, required: true
+  attr :seen, :boolean, default: false, doc: "offer Seen, as New does"
+  slot :about
+
+  defp album(assigns) do
+    ~H"""
+    <li id={@id} class="flex flex-wrap items-center gap-3 px-4 py-2">
+      <img
+        :if={@entry.item.thumb}
+        src={@entry.item.thumb}
+        alt=""
+        class="size-10 rounded object-cover"
+      />
+      <div :if={!@entry.item.thumb} class="grid size-10 place-items-center rounded bg-base-200">
+        <.icon name="hero-musical-note" class="size-5 text-base-content/40" />
+      </div>
+      <div class="min-w-0 flex-1">
+        <p class="font-medium">{@entry.item.title}</p>
+        <p class="text-xs text-base-content/60">
+          {[kind_name(@entry.item.kind), @entry.item.year]
+          |> Enum.filter(& &1)
+          |> Enum.join(" · ")}
+          <span :for={about <- @about}>· {render_slot(about)}</span>
+        </p>
+      </div>
+      <span :if={Map.get(@entry, :wanted)} class="badge badge-sm badge-ghost">Wanted</span>
+      <div :if={@can_edit and !Map.get(@entry, :wanted)} class="flex gap-1">
+        <button
+          phx-click="want"
+          phx-value-artist={@artist.id}
+          phx-value-key={key(@entry)}
+          class="btn btn-xs btn-primary"
+        >
+          Want
+        </button>
+        <button
+          phx-click="not-interested"
+          phx-value-artist={@artist.id}
+          phx-value-key={key(@entry)}
+          class="btn btn-xs btn-ghost"
+        >
+          Not interested
+        </button>
+        <button
+          :if={@seen}
+          phx-click="seen"
+          phx-value-artist={@artist.id}
+          phx-value-key={key(@entry)}
+          class="btn btn-xs btn-ghost"
+        >
+          Seen
+        </button>
+      </div>
+    </li>
     """
   end
 
