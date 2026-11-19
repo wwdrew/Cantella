@@ -63,7 +63,7 @@ defmodule CantellaWeb.Catalogue.ArtistEditLive do
     assigns = assign(assigns, :existing, existing(assigns.name, assigns.artist))
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.link
         navigate={~p"/artists/#{@artist.id}"}
         class="text-sm text-subtle hover:underline"

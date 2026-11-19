@@ -79,7 +79,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header :if={@filter}>
         {filter_title(@filter)}
         <:subtitle>{ngettext("1 Release", "%{count} Releases", @releases)}</:subtitle>
@@ -102,7 +102,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         path={&~p"/releases?#{[{elem(@filter, 0), elem(@filter, 1)}, page: &1]}"}
       />
 
-      <.header :if={!@filter}>
+      <.header :if={!@filter} eyebrow="Browse" icon="hero-rectangle-stack">
         Releases
         <:subtitle>{ngettext("1 Release", "%{count} Releases", @releases)}</:subtitle>
         <:actions :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}>

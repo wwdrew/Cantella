@@ -35,6 +35,8 @@ defmodule CantellaWeb.Layouts do
     default: nil,
     doc: "the LiveView socket; when given, the Activity drawer is shown"
 
+  attr :nav, :map, default: %{}, doc: "the sidebar's counts, from `CantellaWeb.NavCounts`"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -44,79 +46,39 @@ defmodule CantellaWeb.Layouts do
     <div class="drawer lg:drawer-open">
       <input id="nav-drawer" type="checkbox" class="drawer-toggle" />
 
-      <div class="drawer-content flex min-h-screen flex-col">
-        <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-base-300 bg-base-200/90 px-4 py-2 backdrop-blur sm:px-6">
-          <label
-            for="nav-drawer"
-            class="btn btn-ghost btn-sm btn-square lg:hidden"
-            aria-label="Open navigation"
-          >
-            <.icon name="hero-bars-3" class="size-5" />
-          </label>
-          <span class="font-semibold tracking-tight lg:hidden">Cantella</span>
+      <div class="drawer-content flex min-h-screen flex-col lg:py-3 lg:pr-3">
+        <div class="relative isolate flex flex-1 flex-col overflow-hidden bg-base-100 lg:rounded-2xl lg:border lg:border-base-300">
+          <div class="page-glow" aria-hidden="true" />
 
-          <form
-            :if={@current_scope && @view != CantellaWeb.Catalogue.SearchLive}
-            id="top-search"
-            action={~p"/search"}
-            method="get"
-            class="hidden max-w-sm flex-1 sm:block"
-          >
-            <label class="input input-sm w-full bg-base-100">
-              <.icon name="hero-magnifying-glass" class="size-4 opacity-60" />
-              <input type="search" name="q" placeholder="Search the library" class="grow" />
-            </label>
-          </form>
-
-          <div class="ml-auto flex items-center gap-3 text-sm">
-            <.link
-              :if={@current_scope}
-              navigate={~p"/search"}
-              class="btn btn-ghost btn-sm btn-square sm:hidden"
-              aria-label="Search"
+          <header class="sticky top-0 z-30 flex items-center gap-3 border-b border-base-300 bg-base-200/90 px-4 py-2 backdrop-blur lg:hidden">
+            <label
+              for="nav-drawer"
+              class="btn btn-ghost btn-sm btn-square"
+              aria-label="Open navigation"
             >
-              <.icon name="hero-magnifying-glass" class="size-5" />
-            </.link>
-            <.theme_toggle />
-            <div :if={@current_scope} class="dropdown dropdown-end">
-              <div
-                id="current-user"
-                tabindex="0"
-                role="button"
-                class="flex items-center gap-2 rounded-full py-1 pr-3 pl-1 hover:bg-base-300"
-              >
-                <span class="grid size-7 place-items-center rounded-full bg-base-300 text-xs font-semibold uppercase">
-                  {String.first(@current_scope.user.username)}
-                </span>
-                <span class="hidden sm:inline">{@current_scope.user.username}</span>
-              </div>
-              <ul
-                tabindex="0"
-                class="dropdown-content menu z-40 mt-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
-              >
-                <li class="menu-title">
-                  {@current_scope.user.username} · {@current_scope.user.role}
-                </li>
-                <li>
-                  <.link id="log-out" href={~p"/logout"} method="delete">
-                    <.icon name="hero-arrow-right-start-on-rectangle" class="size-4" /> Log out
-                  </.link>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </header>
+              <.icon name="hero-bars-3" class="size-5" />
+            </label>
+            <span class="font-semibold tracking-tight">Cantella</span>
+          </header>
 
-        <main class={["flex-1 px-4 py-6 sm:px-6 lg:px-8", @socket && "pb-24"]}>
-          <div class="mx-auto max-w-6xl space-y-4">
-            {render_slot(@inner_block)}
-          </div>
-        </main>
+          <main class={["flex-1 px-4 py-6 sm:px-6 lg:px-8", @socket && "pb-24"]}>
+            <div class="mx-auto max-w-7xl space-y-4">
+              <%= if settings?(@view) do %>
+                <div class="grid gap-6 lg:grid-cols-[13rem_1fr]">
+                  <.settings_nav current_scope={@current_scope} view={@view} />
+                  <div class="min-w-0 space-y-4">{render_slot(@inner_block)}</div>
+                </div>
+              <% else %>
+                {render_slot(@inner_block)}
+              <% end %>
+            </div>
+          </main>
+        </div>
       </div>
 
-      <div class="drawer-side z-50">
+      <div class="drawer-side z-50 lg:overflow-visible">
         <label for="nav-drawer" class="drawer-overlay" aria-label="Close navigation"></label>
-        <.sidebar current_scope={@current_scope} view={@view} socket={@socket} />
+        <.sidebar current_scope={@current_scope} view={@view} socket={@socket} nav={@nav} />
       </div>
     </div>
 
@@ -127,31 +89,73 @@ defmodule CantellaWeb.Layouts do
     """
   end
 
+  @settings [
+    CantellaWeb.Settings.YourSettingsLive,
+    CantellaWeb.Settings.IntegrationsLive,
+    CantellaWeb.Settings.StorageRootsLive,
+    CantellaWeb.Settings.AcquisitionLive,
+    CantellaWeb.Settings.DownloadRulesLive,
+    CantellaWeb.Settings.ConversionLive,
+    CantellaWeb.Settings.RipsLive,
+    CantellaWeb.Settings.ReplayGainLive,
+    CantellaWeb.Admin.UsersLive
+  ]
+
+  defp settings?(view), do: view in @settings
+
   attr :current_scope, :map, required: true
   attr :view, :atom, required: true
   attr :socket, :any, required: true
+  attr :nav, :map, required: true
 
-  # Spec §10. Sections that aren't built yet are shown, disabled, so the
-  # shape of the app is visible from the start.
+  # Spec §10, as BookOrbit lays it out (#169): what you browse, what's new
+  # and coming, then the managing, which folds away. Settings are one page
+  # behind the cog at the foot.
   defp sidebar(assigns) do
     ~H"""
     <aside
       id="sidebar"
-      class="flex min-h-full w-64 flex-col gap-6 border-r border-base-300 bg-base-200 px-3 py-4"
+      class={[
+        "flex min-h-full w-64 flex-col gap-5 bg-base-200 px-3 py-4 transition-[width] duration-200",
+        "lg:sticky lg:top-3 lg:m-3 lg:h-[calc(100dvh-1.5rem)] lg:min-h-0 lg:overflow-y-auto lg:rounded-2xl lg:border lg:border-base-300 lg:shadow-xl",
+        "lg:collapsed:w-[4.25rem] lg:collapsed:px-2"
+      ]}
     >
-      <.link navigate={~p"/"} class="flex items-center gap-3 px-2">
-        <span class="grid size-10 place-items-center rounded-xl bg-base-300">
-          <.icon name="hero-musical-note" class="size-5 text-primary" />
-        </span>
-        <span>
-          <span class="block font-semibold leading-tight tracking-tight">Cantella</span>
-          <span class="block text-xs text-muted">Music management</span>
-        </span>
-      </.link>
+      <div class="flex items-center gap-2 lg:collapsed:flex-col">
+        <.link navigate={~p"/"} class="flex min-w-0 flex-1 items-center gap-3 px-1">
+          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-content shadow-[0_0_24px_-4px_var(--color-primary)]">
+            <.icon name="hero-musical-note" class="size-5" />
+          </span>
+          <span class="truncate text-lg font-semibold tracking-tight lg:collapsed:hidden">
+            Cantella
+          </span>
+        </.link>
+        <button
+          id="sidebar-toggle"
+          type="button"
+          phx-click={JS.dispatch("cantella:toggle-sidebar")}
+          class="btn btn-ghost btn-sm btn-square hidden text-muted lg:inline-flex"
+          aria-label="Fold the sidebar"
+          title="Fold or unfold the sidebar"
+        >
+          <.icon name="hero-chevron-double-left" class="size-4 collapsed:rotate-180" />
+        </button>
+      </div>
 
-      <nav :if={@current_scope} class="flex flex-1 flex-col gap-6 text-sm">
-        <.nav_section title="Workspace">
+      <nav :if={@current_scope} class="flex flex-1 flex-col gap-5 text-sm">
+        <ul class="space-y-0.5">
           <.nav_item
+            label="Search"
+            id="nav-search"
+            icon="hero-magnifying-glass"
+            navigate={~p"/search"}
+            active={@view == CantellaWeb.Catalogue.SearchLive}
+          >
+            Search
+            <:badge><kbd class="kbd kbd-xs">⌘K</kbd></:badge>
+          </.nav_item>
+          <.nav_item
+            label="Overview"
             id="nav-overview"
             icon="hero-squares-2x2"
             navigate={~p"/"}
@@ -159,44 +163,44 @@ defmodule CantellaWeb.Layouts do
           >
             Overview
           </.nav_item>
+        </ul>
+
+        <.nav_section :if={can?(@current_scope, :view_library)} id="browse" title="Browse">
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
-            id="nav-files"
-            icon="hero-musical-note"
-            navigate={~p"/library/files"}
-            active={@view in [CantellaWeb.Library.AudioFilesLive, CantellaWeb.Library.AudioFileLive]}
-          >
-            Library
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Artists"
             id="nav-artists"
             icon="hero-user-group"
             navigate={~p"/artists"}
             active={@view in [CantellaWeb.Catalogue.ArtistsLive, CantellaWeb.Catalogue.ArtistLive]}
+            count={@nav[:artists]}
           >
             Artists
           </.nav_item>
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Albums"
             id="nav-releases"
             icon="hero-rectangle-stack"
             navigate={~p"/releases"}
             active={@view in [CantellaWeb.Catalogue.ReleasesLive, CantellaWeb.Catalogue.ReleaseLive]}
+            count={@nav[:albums]}
           >
-            Releases
+            Albums
           </.nav_item>
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Your Discogs"
             id="nav-your-discogs"
             icon="hero-circle-stack"
             navigate={~p"/your-discogs"}
             active={@view == CantellaWeb.Catalogue.YourDiscogsLive}
+            count={@nav[:discogs]}
           >
             Your Discogs
           </.nav_item>
+        </.nav_section>
+
+        <.nav_section :if={can?(@current_scope, :view_library)} id="discover" title="Discover">
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Discover"
             id="nav-discover"
             icon="hero-sparkles"
             navigate={~p"/discover"}
@@ -211,20 +215,18 @@ defmodule CantellaWeb.Layouts do
               )}
             </:badge>
           </.nav_item>
-        </.nav_section>
-
-        <.nav_section title="Management">
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Wanted"
             id="nav-wanted"
             icon="hero-star"
             navigate={~p"/wanted"}
             active={@view in [CantellaWeb.WantedLive, CantellaWeb.AddArtistLive]}
+            count={@nav[:wanted]}
           >
             Wanted
           </.nav_item>
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Downloads"
             id="nav-downloads"
             icon="hero-arrow-down-tray"
             navigate={~p"/downloads"}
@@ -235,38 +237,42 @@ defmodule CantellaWeb.Layouts do
                 CantellaWeb.Downloads.DownloadLive
               ]
             }
+            count={@nav[:downloads]}
           >
             Downloads
           </.nav_item>
+        </.nav_section>
+
+        <.nav_section :if={can?(@current_scope, :view_library)} id="manage" title="Manage">
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Metadata"
             id="nav-metadata"
             icon="hero-tag"
             navigate={~p"/metadata"}
-            active={@view == CantellaWeb.MetadataLive}
+            active={@view in [CantellaWeb.MetadataLive, CantellaWeb.MetadataFillLive]}
           >
             Metadata
           </.nav_item>
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Organisation"
             id="nav-organisation"
             icon="hero-folder"
             navigate={~p"/organisation"}
-            active={@view == CantellaWeb.OrganisationLive}
+            active={
+              @view in [
+                CantellaWeb.OrganisationLive,
+                CantellaWeb.Library.AudioFilesLive,
+                CantellaWeb.Library.AudioFileLive,
+                CantellaWeb.RecycleBinLive,
+                CantellaWeb.Renaming.RenamesLive,
+                CantellaWeb.Renaming.RenameLive
+              ]
+            }
           >
             Organisation
           </.nav_item>
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
-            id="nav-recycle-bin"
-            icon="hero-trash"
-            navigate={~p"/recycle-bin"}
-            active={@view == CantellaWeb.RecycleBinLive}
-          >
-            Recycle Bin
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Tag History"
             id="nav-tag-history"
             icon="hero-clock"
             navigate={~p"/tags/history"}
@@ -275,7 +281,7 @@ defmodule CantellaWeb.Layouts do
             Tag History
           </.nav_item>
           <.nav_item
-            :if={can?(@current_scope, :view_library)}
+            label="Activity & Jobs"
             id="nav-activity"
             icon="hero-queue-list"
             navigate={~p"/activity"}
@@ -284,129 +290,202 @@ defmodule CantellaWeb.Layouts do
             Activity & Jobs
           </.nav_item>
         </.nav_section>
-
-        <.nav_section title="Configuration" class="mt-auto">
-          <.nav_item
-            id="nav-your-settings"
-            icon="hero-user-circle"
-            navigate={~p"/settings/you"}
-            active={@view == CantellaWeb.Settings.YourSettingsLive}
-          >
-            Your settings
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_settings)}
-            id="nav-integrations"
-            icon="hero-puzzle-piece"
-            navigate={~p"/settings/integrations"}
-            active={@view == CantellaWeb.Settings.IntegrationsLive}
-          >
-            Integrations
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_settings)}
-            id="nav-conversion"
-            icon="hero-arrow-path-rounded-square"
-            navigate={~p"/settings/conversion"}
-            active={@view == CantellaWeb.Settings.ConversionLive}
-          >
-            Conversion
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_settings)}
-            id="nav-rips"
-            icon="hero-check-badge"
-            navigate={~p"/settings/rips"}
-            active={@view == CantellaWeb.Settings.RipsLive}
-          >
-            Rip verification
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_settings)}
-            id="nav-replaygain"
-            icon="hero-speaker-wave"
-            navigate={~p"/settings/replaygain"}
-            active={@view == CantellaWeb.Settings.ReplayGainLive}
-          >
-            ReplayGain
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_settings)}
-            id="nav-acquisition"
-            icon="hero-cloud-arrow-down"
-            navigate={~p"/settings/acquisition"}
-            active={@view == CantellaWeb.Settings.AcquisitionLive}
-          >
-            Acquisition
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_settings)}
-            id="nav-download-rules"
-            icon="hero-adjustments-horizontal"
-            navigate={~p"/settings/download-rules"}
-            active={@view == CantellaWeb.Settings.DownloadRulesLive}
-          >
-            Download Rules
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_storage_roots)}
-            id="nav-storage-roots"
-            icon="hero-server-stack"
-            navigate={~p"/settings/storage-roots"}
-            active={@view == CantellaWeb.Settings.StorageRootsLive}
-          >
-            Storage Roots
-          </.nav_item>
-          <.nav_item
-            :if={can?(@current_scope, :manage_users)}
-            id="nav-users"
-            icon="hero-users"
-            navigate={~p"/admin/users"}
-            active={@view == CantellaWeb.Admin.UsersLive}
-          >
-            Users
-          </.nav_item>
-        </.nav_section>
       </nav>
+
+      <div
+        :if={@current_scope}
+        class="flex items-center gap-2 border-t border-base-300 px-1 pt-3 lg:collapsed:flex-col"
+      >
+        <div class="dropdown dropdown-top">
+          <div
+            id="current-user"
+            tabindex="0"
+            role="button"
+            class="grid size-8 place-items-center rounded-full bg-base-300 text-xs font-semibold uppercase ring-1 ring-primary/40"
+            title={@current_scope.user.username}
+          >
+            {String.first(@current_scope.user.username)}
+          </div>
+          <ul
+            tabindex="0"
+            class="dropdown-content menu z-40 mb-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+          >
+            <li class="menu-title">
+              {@current_scope.user.username} · {@current_scope.user.role}
+            </li>
+            <li>
+              <.link id="log-out" href={~p"/logout"} method="delete">
+                <.icon name="hero-arrow-right-start-on-rectangle" class="size-4" /> Log out
+              </.link>
+            </li>
+          </ul>
+        </div>
+        <.link
+          id="nav-settings"
+          navigate={~p"/settings/you"}
+          aria-current={settings?(@view) && "page"}
+          class={[
+            "btn btn-ghost btn-sm btn-square",
+            settings?(@view) && "text-primary"
+          ]}
+          title="Settings"
+        >
+          <.icon name="hero-cog-6-tooth" class="size-5" />
+        </.link>
+        <div class="ml-auto lg:collapsed:hidden"><.theme_toggle /></div>
+      </div>
     </aside>
     """
   end
 
+  attr :current_scope, :map, required: true
+  attr :view, :atom, required: true
+
+  # The Settings page's own sections, beside each of them.
+  defp settings_nav(assigns) do
+    ~H"""
+    <nav id="settings-nav" class="text-sm" aria-label="Settings">
+      <p class="px-2 pb-2 text-xs font-semibold uppercase tracking-wider text-faint">Settings</p>
+      <ul class="space-y-0.5">
+        <.nav_item
+          label="You"
+          id="nav-your-settings"
+          icon="hero-user-circle"
+          navigate={~p"/settings/you"}
+          active={@view == CantellaWeb.Settings.YourSettingsLive}
+        >
+          You
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Integrations"
+          id="nav-integrations"
+          icon="hero-puzzle-piece"
+          navigate={~p"/settings/integrations"}
+          active={@view == CantellaWeb.Settings.IntegrationsLive}
+        >
+          Integrations
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_storage_roots)}
+          label="Storage Roots"
+          id="nav-storage-roots"
+          icon="hero-server-stack"
+          navigate={~p"/settings/storage-roots"}
+          active={@view == CantellaWeb.Settings.StorageRootsLive}
+        >
+          Storage Roots
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Acquisition"
+          id="nav-acquisition"
+          icon="hero-cloud-arrow-down"
+          navigate={~p"/settings/acquisition"}
+          active={@view == CantellaWeb.Settings.AcquisitionLive}
+        >
+          Acquisition
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Download Rules"
+          id="nav-download-rules"
+          icon="hero-adjustments-horizontal"
+          navigate={~p"/settings/download-rules"}
+          active={@view == CantellaWeb.Settings.DownloadRulesLive}
+        >
+          Download Rules
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Conversion"
+          id="nav-conversion"
+          icon="hero-arrow-path-rounded-square"
+          navigate={~p"/settings/conversion"}
+          active={@view == CantellaWeb.Settings.ConversionLive}
+        >
+          Conversion
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Rip verification"
+          id="nav-rips"
+          icon="hero-check-badge"
+          navigate={~p"/settings/rips"}
+          active={@view == CantellaWeb.Settings.RipsLive}
+        >
+          Rip verification
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="ReplayGain"
+          id="nav-replaygain"
+          icon="hero-speaker-wave"
+          navigate={~p"/settings/replaygain"}
+          active={@view == CantellaWeb.Settings.ReplayGainLive}
+        >
+          ReplayGain
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_users)}
+          label="Users"
+          id="nav-users"
+          icon="hero-users"
+          navigate={~p"/admin/users"}
+          active={@view == CantellaWeb.Admin.UsersLive}
+        >
+          Users
+        </.nav_item>
+      </ul>
+    </nav>
+    """
+  end
+
+  attr :id, :string, required: true
   attr :title, :string, required: true
-  attr :class, :string, default: nil
   slot :inner_block, required: true
 
+  # A heading that folds its items away; each browser remembers which are folded.
   defp nav_section(assigns) do
     ~H"""
-    <div class={@class}>
-      <p class="px-2 pb-1 text-xs font-medium uppercase tracking-wider text-faint">
-        {@title}
-      </p>
+    <details id={"nav-section-#{@id}"} class="group" open phx-hook=".NavSection">
+      <summary class={[
+        "flex cursor-pointer list-none items-center justify-between px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-faint hover:text-muted [&::-webkit-details-marker]:hidden",
+        "lg:collapsed:pointer-events-none lg:collapsed:mx-2 lg:collapsed:mb-2 lg:collapsed:h-px lg:collapsed:overflow-hidden lg:collapsed:bg-base-300 lg:collapsed:p-0"
+      ]}>
+        <span class="lg:collapsed:hidden">{@title}</span>
+        <.icon
+          name="hero-chevron-down-mini"
+          class="size-4 transition-transform group-[:not([open])]:-rotate-90 lg:collapsed:hidden"
+        />
+      </summary>
       <ul class="space-y-0.5">{render_slot(@inner_block)}</ul>
-    </div>
+    </details>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".NavSection">
+      export default {
+        key() { return "cantella:" + this.el.id },
+        mounted() {
+          try { if (localStorage.getItem(this.key()) === "closed") this.el.open = false } catch (_e) {}
+          this.el.addEventListener("toggle", () => {
+            try { localStorage.setItem(this.key(), this.el.open ? "open" : "closed") } catch (_e) {}
+          })
+        },
+        updated() {
+          try { if (localStorage.getItem(this.key()) === "closed") this.el.open = false } catch (_e) {}
+        }
+      }
+    </script>
     """
   end
 
   attr :id, :string, default: nil
   attr :icon, :string, required: true
-  attr :navigate, :string, default: nil, doc: "omit for a section that isn't built yet"
+  attr :label, :string, default: nil, doc: "the tooltip, for when the sidebar is folded"
+  attr :navigate, :string, required: true
   attr :active, :boolean, default: false
+  attr :count, :integer, default: nil, doc: "shown at the item's end, when above 0"
   slot :inner_block, required: true
   slot :badge, doc: "shown at the item's end"
-
-  defp nav_item(%{navigate: nil} = assigns) do
-    ~H"""
-    <li>
-      <span
-        class="flex cursor-default items-center gap-3 rounded-lg px-2 py-1.5 text-base-content/35"
-        title="Coming later"
-        aria-disabled="true"
-      >
-        <.icon name={@icon} class="size-5" /> {render_slot(@inner_block)}
-      </span>
-    </li>
-    """
-  end
 
   defp nav_item(assigns) do
     ~H"""
@@ -415,19 +494,34 @@ defmodule CantellaWeb.Layouts do
         id={@id}
         navigate={@navigate}
         aria-current={@active && "page"}
+        title={@label}
         class={[
-          "flex items-center gap-3 rounded-lg px-2 py-1.5",
+          "relative flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors lg:collapsed:justify-center",
           if(@active,
-            do: "bg-base-300 font-medium",
-            else: "text-base-content/75 hover:bg-base-300/60"
+            do:
+              "bg-primary/10 font-medium text-primary before:absolute before:inset-y-1.5 before:-left-3 before:w-0.5 before:rounded-full before:bg-primary",
+            else: "text-subtle hover:bg-base-300/60 hover:text-base-content"
           )
         ]}
       >
-        <.icon name={@icon} class="size-5" /> {render_slot(@inner_block)} {render_slot(@badge)}
+        <.icon name={@icon} class="size-5 shrink-0" />
+        <span class="flex-1 truncate lg:collapsed:sr-only">{render_slot(@inner_block)}</span>
+        <span :if={(@count || 0) > 0} class="text-xs tabular-nums text-muted lg:collapsed:hidden">
+          {compact(@count)}
+        </span>
+        <span :if={@badge != []} class="lg:collapsed:hidden">{render_slot(@badge)}</span>
       </.link>
     </li>
     """
   end
+
+  # 1,400 as 1.4K, as BookOrbit shows its counts.
+  defp compact(n) when n >= 10_000, do: "#{div(n, 1000)}K"
+
+  defp compact(n) when n >= 1000,
+    do: "#{:erlang.float_to_binary(n / 1000, decimals: 1) |> String.trim_trailing(".0")}K"
+
+  defp compact(n), do: "#{n}"
 
   defp can?(scope, action), do: Cantella.Authorization.can?(scope, action)
 

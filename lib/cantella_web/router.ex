@@ -35,7 +35,11 @@ defmodule CantellaWeb.Router do
 
     # Each LiveView declares the permission it needs with
     # `on_mount {CantellaWeb.UserAuth, {:require, action}}`.
-    live_session :authenticated, on_mount: [{CantellaWeb.UserAuth, :require_authenticated}] do
+    live_session :authenticated,
+      on_mount: [
+        {CantellaWeb.UserAuth, :require_authenticated},
+        {CantellaWeb.NavCounts, :default}
+      ] do
       live "/", OverviewLive
       live "/admin/users", Admin.UsersLive
       live "/settings/storage-roots", Settings.StorageRootsLive

@@ -151,8 +151,8 @@ defmodule CantellaWeb.DiscoverLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Discover" icon="hero-sparkles">
         Discover
         <:subtitle>Music you don't have yet, found from the music you do.</:subtitle>
         <:actions>

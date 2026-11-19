@@ -26,8 +26,8 @@ defmodule CantellaWeb.Tagging.TagHistoryLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Manage" icon="hero-clock">
         Tag History
         <:subtitle>Every change to your files' tags, from Cantella or from other tools.</:subtitle>
       </.header>

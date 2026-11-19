@@ -65,8 +65,8 @@ defmodule CantellaWeb.RecycleBinLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Organisation" icon="hero-trash">
         Recycle Bin
         <:subtitle>
           Files Cantella removes go here, keeping their place in their Storage Root. Nothing here is

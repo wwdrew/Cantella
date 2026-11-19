@@ -44,7 +44,7 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
     assigns = assign(assigns, :can_edit, Authorization.can?(assigns.current_scope, :edit_library))
 
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         ReplayGain
         <:subtitle>

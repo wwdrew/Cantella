@@ -81,7 +81,7 @@ defmodule CantellaWeb.Settings.ConversionLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         Conversion
         <:subtitle>How Copies in other formats are encoded. Only Admins change these.</:subtitle>

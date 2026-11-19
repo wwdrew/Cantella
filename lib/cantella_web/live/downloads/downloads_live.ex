@@ -87,8 +87,8 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.header>
+    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.header eyebrow="Discover" icon="hero-arrow-down-tray">
         Downloads
         <:subtitle>What Cantella is downloading, as each Download Client reports it.</:subtitle>
       </.header>
