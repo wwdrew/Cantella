@@ -10,6 +10,7 @@ defmodule Cantella.Discogs.Discography do
     field :discogs_artist_id, :string
     # Nil until the first fetch finishes.
     field :refreshed_at, :utc_datetime_usec
+    field :related_at, :utc_datetime_usec
     has_many :items, Cantella.Discogs.Item
 
     timestamps(type: :utc_datetime_usec)

@@ -108,7 +108,8 @@ defmodule Cantella.MusicBrainz.Discographies do
     with %ExternalLink{external_id: mbid} <- MusicBrainz.linked("artist", artist_id) do
       discography = discography!(artist_id, mbid)
 
-      with {:ok, groups} <- fetch_all(mbid) do
+      with {:ok, groups} <- fetch_all(mbid),
+           :ok <- Cantella.Discover.Related.fetch_musicbrainz(artist_id, mbid) do
         store(discography, groups)
         discography |> Ecto.Changeset.change(refreshed_at: DateTime.utc_now()) |> Repo.update!()
         Cantella.Discogs.Completionist.queue_needed()

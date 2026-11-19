@@ -3,7 +3,8 @@ defmodule CantellaWeb.DiscoverLive do
   Discover (#156): music you don't have, from your own library. New lists
   albums that newly appeared in your artists' Discographies, each to Want,
   mark Not interested, or mark Seen. Gaps lists every artist you're
-  missing something by, closest to complete first.
+  missing something by, closest to complete first. Related lists artists
+  not in the library that the sources relate to yours.
   """
   use CantellaWeb, :live_view
 
@@ -36,19 +37,32 @@ defmodule CantellaWeb.DiscoverLive do
 
   @impl true
   def handle_params(params, _uri, socket) do
-    tab = if params["tab"] == "gaps", do: :gaps, else: :new
-    {:noreply, socket |> assign(tab: tab, gaps: nil) |> load()}
+    tab =
+      case params["tab"] do
+        "gaps" -> :gaps
+        "related" -> :related
+        _ -> :new
+      end
+
+    {:noreply, socket |> assign(tab: tab, gaps: nil, related: nil) |> load()}
   end
 
   defp load(socket) do
     {:ok, new} = Discover.new(socket.assigns.current_scope)
     socket = assign(socket, new: new, new_count: Enum.sum_by(new, &length(&1.entries)))
 
-    if socket.assigns.tab == :gaps do
-      scope = socket.assigns.current_scope
-      start_async(socket, :gaps, fn -> Discover.gaps(scope) end)
-    else
-      socket
+    scope = socket.assigns.current_scope
+
+    case socket.assigns.tab do
+      :gaps ->
+        start_async(socket, :gaps, fn -> Discover.gaps(scope) end)
+
+      :related ->
+        {:ok, related} = Discover.related(scope)
+        assign(socket, :related, related)
+
+      :new ->
+        socket
     end
   end
 
@@ -105,6 +119,11 @@ defmodule CantellaWeb.DiscoverLive do
     {:noreply, load(socket)}
   end
 
+  def handle_event("dismiss-artist", %{"name" => name}, socket) do
+    :ok = Discover.dismiss_artist(socket.assigns.current_scope, name)
+    {:noreply, socket |> put_flash(:info, "#{name} won't be suggested again.") |> load()}
+  end
+
   def handle_event("see-all", _params, socket) do
     :ok = Discover.see_all(socket.assigns.current_scope)
     {:noreply, socket |> put_flash(:info, "Marked everything in New as seen.") |> load()}
@@ -156,9 +175,18 @@ defmodule CantellaWeb.DiscoverLive do
         >
           Gaps
         </.link>
+        <.link
+          id="tab-related"
+          role="tab"
+          patch={~p"/discover?tab=related"}
+          class={["tab", @tab == :related && "tab-active"]}
+        >
+          Related
+        </.link>
       </div>
 
       <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
+      <.related :if={@tab == :related} related={@related} can_edit={@can_edit} />
 
       <p :if={@tab == :new and @new == []} id="new-empty" class="text-sm text-base-content/60">
         Nothing new. When a refresh finds an album your artists' Discogs or MusicBrainz lists
@@ -233,6 +261,72 @@ defmodule CantellaWeb.DiscoverLive do
     </div>
     """
   end
+
+  attr :related, :list, required: true
+  attr :can_edit, :boolean, required: true
+
+  defp related(assigns) do
+    ~H"""
+    <p :if={@related == []} id="related-empty" class="text-sm text-base-content/60">
+      No related artists yet. They're found as each artist's Discography is refreshed: band
+      members, the groups they're in, aliases and collaborators, from Discogs and MusicBrainz.
+    </p>
+    <ul
+      :if={@related not in [nil, []]}
+      id="related"
+      class="divide-y divide-base-300 rounded-box border border-base-300"
+    >
+      <li
+        :for={artist <- @related}
+        id={"related-#{Base.url_encode64(artist.key, padding: false)}"}
+        class="flex flex-wrap items-center gap-3 px-4 py-2"
+      >
+        <div class="min-w-0 flex-1">
+          <p class="font-medium">{artist.name}</p>
+          <p class="related-reasons text-xs text-base-content/60">
+            {Enum.map_join(artist.reasons, " · ", &reason/1)}
+          </p>
+        </div>
+        <div :if={@can_edit} class="flex gap-1">
+          <.link
+            navigate={~p"/wanted/add?#{[name: artist.name]}"}
+            class="btn btn-xs btn-primary"
+          >
+            Want
+          </.link>
+          <button
+            phx-click="dismiss-artist"
+            phx-value-name={artist.name}
+            class="btn btn-xs btn-ghost"
+          >
+            Not interested
+          </button>
+        </div>
+      </li>
+    </ul>
+    """
+  end
+
+  defp reason(%{relation: relation, artist: artist, sources: sources}) do
+    name = artist.name
+
+    text =
+      case relation do
+        "member" -> "Member of #{name}"
+        "member_of" -> "Has #{name} as a member"
+        "alias" -> "Another name of #{name}"
+        "subgroup" -> "Group related to #{name}"
+        "collaborator" -> "Collaborated with #{name}"
+        "similar" -> "Similar to #{name}"
+      end
+
+    "#{text} (#{Enum.map_join(sources, ", ", &source_name/1)})"
+  end
+
+  defp source_name("discogs"), do: "Discogs"
+  defp source_name("musicbrainz"), do: "MusicBrainz"
+  defp source_name("listenbrainz"), do: "ListenBrainz"
+  defp source_name("lastfm"), do: "Last.fm"
 
   attr :id, :string, required: true
   attr :artist, :map, required: true
