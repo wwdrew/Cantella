@@ -171,6 +171,12 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
           <div class="absolute inset-0 bg-linear-to-t from-base-100/90 via-base-100/40 to-transparent" />
         </div>
 
+        <.source_icons
+          discogs={source_url(@entry, "discogs")}
+          musicbrainz={source_url(@entry, "musicbrainz")}
+          class="absolute top-5 right-5"
+        />
+
         <div class="flex flex-col gap-6 sm:flex-row sm:items-end">
           <div class="relative size-48 shrink-0 overflow-hidden rounded-2xl bg-base-300 shadow-xl sm:size-56">
             <img
@@ -186,7 +192,6 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
             >
               <.icon name="hero-musical-note" class="size-1/3" />
             </div>
-            <.media_icons media={@media} class="absolute top-2 left-2" />
           </div>
 
           <div class="min-w-0 flex-1 space-y-2">
@@ -211,16 +216,6 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
                 Not in your library
               </span>
               <span :if={@entry.not_interested} class="badge badge-ghost">Not interested</span>
-              <a
-                :for={{type, id} <- Map.get(@entry, :keys, [])}
-                href={item_url(%{item_type: type, discogs_id: id})}
-                target="_blank"
-                rel="noopener"
-                class="badge badge-ghost gap-1 text-muted hover:text-base-content"
-              >
-                {if type == "release-group", do: "MusicBrainz", else: "Discogs"}
-                <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
-              </a>
             </div>
           </div>
 
@@ -293,10 +288,17 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
 
       <.panel :if={@collected} id="album-shelf" title="On your shelf">
         <ul class="space-y-1 text-sm">
-          <li :for={item <- @entry.discogs_lists.collection} class="flex items-center gap-3">
-            <.media_icons media={Collection.media(item)} />
-            <span>{item.formats}</span>
-            <span :if={item.year} class="text-muted">· {item.year}</span>
+          <li :for={item <- @entry.discogs_lists.collection}>
+            <.link
+              navigate={version_path(@artist, @key, "discogs", item.discogs_release_id)}
+              id={"shelf-#{item.discogs_release_id}"}
+              class="-mx-2 flex items-center gap-3 rounded-lg px-2 py-1.5 hover:bg-base-200"
+            >
+              <.media_icons media={Collection.media(item)} />
+              <span class="min-w-0 flex-1 truncate">{item.formats}</span>
+              <span :if={item.year} class="text-muted">{item.year}</span>
+              <.icon name="hero-chevron-right-mini" class="size-4 text-faint" />
+            </.link>
           </li>
         </ul>
       </.panel>
@@ -321,4 +323,25 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
     lengths = for %{"length_ms" => ms} <- tracks, is_integer(ms), do: ms
     if lengths != [], do: Enum.sum(lengths)
   end
+
+  # Where the album is on each source, when it's there.
+  defp source_url(entry, "discogs") do
+    Enum.find_value(Map.get(entry, :keys, []), fn
+      {type, id} when type in ["master", "release"] ->
+        item_url(%{item_type: type, discogs_id: id})
+
+      _ ->
+        nil
+    end)
+  end
+
+  defp source_url(entry, "musicbrainz") do
+    Enum.find_value(Map.get(entry, :keys, []), fn
+      {"release-group", id} -> item_url(%{item_type: "release-group", discogs_id: id})
+      _ -> nil
+    end)
+  end
+
+  defp version_path(artist, {type, item}, source, id),
+    do: ~p"/artists/#{artist.id}/albums/#{type}/#{item}/versions/#{source}/#{id}"
 end

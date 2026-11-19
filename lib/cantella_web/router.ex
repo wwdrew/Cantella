@@ -82,6 +82,10 @@ defmodule CantellaWeb.Router do
       live "/artists/:id/edit", Catalogue.ArtistEditLive
       live "/artists/:id/split", Catalogue.ArtistSplitLive
       live "/artists/:id/albums/:type/:item", Catalogue.DiscographyAlbumLive
+
+      live "/artists/:id/albums/:type/:item/versions/:source/:version",
+           Catalogue.DiscographyVersionLive
+
       live "/library/files/:id/revert", Catalogue.RevertLive, :file
       live "/organisation", OrganisationLive
       live "/renames", Renaming.RenamesLive
