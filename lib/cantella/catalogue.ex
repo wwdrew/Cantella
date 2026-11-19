@@ -789,6 +789,251 @@ defmodule Cantella.Catalogue do
   end
 
   @doc """
+  The Albums screen (#169): Release Groups you hold, each with its
+  editions, `%{entries, total, letters}`. `letters` are the first letters
+  of the sort key across every matching album, for the A–Z rail. Options:
+
+    * `:q` - matches the title or the artist's name
+    * `:sort` - `:artist` (default), `:title`, `:year` or `:added`; `:dir` `:asc` or `:desc`
+    * `:family` - only albums with files that are `:lossless`, `:lossy` or `:hires`
+    * `:root` - only albums with files in this Storage Root
+    * `:limit` - how many to return, from the first (it grows as you scroll)
+  """
+  def browse_albums(%Scope{} = scope, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      query =
+        from(g in ReleaseGroup, as: :group, left_join: a in assoc(g, :artist), as: :artist)
+        |> album_search(opts[:q])
+        |> album_files(opts[:family], opts[:root])
+
+      sort = opts[:sort] || :artist
+      dir = opts[:dir] || :asc
+      total = Repo.aggregate(query, :count)
+
+      # Years and dates added aren't alphabetical: no rail for them.
+      letters =
+        if(sort in [:year, :added],
+          do: [],
+          else:
+            Repo.all(query |> select_first_letter(sort) |> distinct(true))
+            |> Enum.reject(&is_nil/1)
+            |> Enum.map(&if(&1 =~ ~r/^[A-Z]$/, do: &1, else: "#"))
+            |> Enum.uniq()
+            |> Enum.sort_by(&if(&1 == "#", do: "", else: &1))
+        )
+
+      groups =
+        Repo.all(
+          query
+          |> album_order(sort, dir)
+          |> limit(^Keyword.get(opts, :limit, 48))
+          |> preload([artist: a], artist: a)
+        )
+
+      ids = Enum.map(groups, & &1.id)
+
+      releases =
+        Repo.all(
+          from r in Release,
+            where: r.release_group_id in ^ids,
+            order_by: [asc_nulls_last: r.year, asc: r.title],
+            preload: :artist
+        )
+        |> with_file_types()
+        |> Enum.group_by(& &1.release_group_id)
+
+      {:ok,
+       %{
+         total: total,
+         letters: letters,
+         entries:
+           for(
+             g <- groups,
+             do: %{group: g, releases: releases[g.id] || [], letter: album_letter(g, sort)}
+           )
+       }}
+    end
+  end
+
+  @doc """
+  How many albums sort before `letter` with these `browse_albums/2`
+  options, so the A–Z rail can load far enough to show it.
+  """
+  def albums_before(%Scope{} = scope, opts, letter) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      sort = if opts[:sort] == :title, do: :title, else: :artist
+
+      query =
+        from(g in ReleaseGroup, as: :group, left_join: a in assoc(g, :artist), as: :artist)
+        |> album_search(opts[:q])
+        |> album_files(opts[:family], opts[:root])
+
+      # Read backwards, the letters after it come first; "#" sorts first going up.
+      before =
+        case {letter, opts[:dir]} do
+          {"#", :desc} ->
+            query |> where_first_letter(sort, :after, "@") |> Repo.aggregate(:count)
+
+          {"#", _asc} ->
+            0
+
+          {letter, :desc} ->
+            query |> where_first_letter(sort, :after, letter) |> Repo.aggregate(:count)
+
+          {letter, _asc} ->
+            query |> where_first_letter(sort, :before, letter) |> Repo.aggregate(:count)
+        end
+
+      {:ok, before}
+    end
+  end
+
+  @doc "How big and long the library's present files are: `%{size, duration_ms}`."
+  def album_totals(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      {:ok,
+       Repo.one(
+         from f in AudioFile,
+           where: is_nil(f.missing_since),
+           select: %{
+             size: type(coalesce(sum(f.size), 0), :integer),
+             duration_ms: type(coalesce(sum(f.duration_ms), 0), :integer)
+           }
+       )}
+    end
+  end
+
+  @doc "How many albums you hold have files of each family: `%{lossless, lossy, hires}`."
+  def album_families(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :view_library) do
+      base = from(g in ReleaseGroup, as: :group)
+
+      {:ok,
+       Map.new([:lossless, :lossy, :hires], fn family ->
+         {family, Repo.aggregate(album_files(base, family, nil), :count)}
+       end)}
+    end
+  end
+
+  defp album_search(query, q) when q in [nil, ""], do: query
+
+  defp album_search(query, q) do
+    like = "%" <> String.replace(q, ~w(\\ % _), &("\\" <> &1)) <> "%"
+    where(query, [group: g, artist: a], ilike(g.title, ^like) or ilike(a.name, ^like))
+  end
+
+  defp album_files(query, nil, nil), do: query
+
+  defp album_files(query, family, root) do
+    files =
+      from r in Release,
+        join: t in Track,
+        on: t.release_id == r.id,
+        join: f in AudioFile,
+        on: f.track_id == t.id,
+        where: r.release_group_id == parent_as(:group).id and is_nil(f.missing_since)
+
+    files = if root, do: where(files, [_r, _t, f], f.storage_root_id == ^root), else: files
+    files = if family, do: where(files, [_r, _t, f], ^family_condition(family)), else: files
+    where(query, exists(files))
+  end
+
+  # As `Cantella.Library.FileType` tells them apart: FLAC and ALAC are
+  # lossless; above 16-bit 44.1 kHz is hi-res.
+  defp family_condition(family) do
+    lossless =
+      dynamic([_r, _t, f], f.format == :flac or (f.format == :m4a and f.codec == "alac"))
+
+    hires =
+      dynamic(
+        [_r, _t, f],
+        ^lossless and not is_nil(f.bit_depth) and not is_nil(f.sample_rate) and
+          not (f.bit_depth == 16 and f.sample_rate == 44_100)
+      )
+
+    case family do
+      :lossy -> dynamic(not (^lossless))
+      :lossless -> dynamic(^lossless and not (^hires))
+      :hires -> hires
+    end
+  end
+
+  # The sort key's first letter: the title's, or the artist's sort name's.
+  defp select_first_letter(query, :title),
+    do: select(query, [group: g], fragment("upper(left(?, 1))", g.title))
+
+  defp select_first_letter(query, _artist),
+    do:
+      select(query, [artist: a], fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name))
+
+  defp where_first_letter(query, :title, :before, letter),
+    do: where(query, [group: g], fragment("upper(left(?, 1))", g.title) < ^letter)
+
+  defp where_first_letter(query, :title, :after, letter),
+    do: where(query, [group: g], fragment("upper(left(?, 1))", g.title) > ^letter)
+
+  defp where_first_letter(query, _artist, :before, letter),
+    do:
+      where(
+        query,
+        [artist: a],
+        fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name) < ^letter
+      )
+
+  defp where_first_letter(query, _artist, :after, letter),
+    do:
+      where(
+        query,
+        [artist: a],
+        fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name) > ^letter
+      )
+
+  defp album_order(query, :title, dir),
+    do: order_by(query, [group: g], [{^dir, fragment("lower(?)", g.title)}, g.year])
+
+  defp album_order(query, :year, dir),
+    do: order_by(query, [group: g, artist: a], [{^nulls(dir), g.year}, a.name, g.title])
+
+  defp album_order(query, :added, dir) do
+    order_by(query, [group: g], [
+      {^flip(dir),
+       fragment(
+         "(select max(r.inserted_at) from releases r where r.release_group_id = ?)",
+         g.id
+       )},
+      g.title
+    ])
+  end
+
+  defp album_order(query, _artist, dir) do
+    order_by(query, [group: g, artist: a], [
+      {^dir, fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name)},
+      g.year,
+      g.title
+    ])
+  end
+
+  defp nulls(:asc), do: :asc_nulls_last
+  defp nulls(:desc), do: :desc_nulls_last
+
+  # Recently added reads newest first unless turned round.
+  defp flip(:asc), do: :desc
+  defp flip(:desc), do: :asc
+
+  defp album_letter(group, :title), do: letter(group.title)
+  defp album_letter(_group, sort) when sort in [:year, :added], do: nil
+
+  defp album_letter(group, _artist),
+    do: letter(group.artist && (group.artist.sort_name || group.artist.name))
+
+  defp letter(nil), do: "#"
+
+  defp letter(text) do
+    first = text |> String.first() |> String.upcase()
+    if first =~ ~r/^[A-Z]$/, do: first, else: "#"
+  end
+
+  @doc """
   `releases` gathered by Release Group, in the order the groups first
   appear: `[%{group: nil, releases}]`. A Release with no group yet stands
   alone.

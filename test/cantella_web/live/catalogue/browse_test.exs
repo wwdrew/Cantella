@@ -201,4 +201,69 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     on_exit(fn -> File.rm(path) end)
     path
   end
+
+  describe "Albums" do
+    defp titles(view) do
+      view
+      |> element("#releases")
+      |> render()
+      |> then(&Regex.scan(~r/(Low|Spawn The Album)/, &1, capture: :first))
+      |> List.flatten()
+      |> Enum.uniq()
+    end
+
+    test "searches by title or artist, as you type", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/releases")
+      assert titles(view) == ["Low", "Spawn The Album"]
+
+      view |> form("#albums-search", %{q: "spawn"}) |> render_change()
+      assert_patch(view, ~p"/releases?q=spawn")
+      assert titles(view) == ["Spawn The Album"]
+
+      view |> form("#albums-search", %{q: "bowie"}) |> render_change()
+      assert titles(view) == ["Low"]
+
+      view |> form("#albums-search", %{q: "nothing like it"}) |> render_change()
+      assert has_element?(view, "#albums-none")
+    end
+
+    test "narrows by format family, with each chip's count", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/releases")
+      assert has_element?(view, "#albums-family-lossless", "2")
+      assert has_element?(view, "#albums-family-lossy", "1")
+      refute has_element?(view, "#albums-family-hires")
+
+      view |> element("#albums-family-lossy") |> render_click()
+      assert_patch(view, ~p"/releases?family=lossy")
+      assert titles(view) == ["Low"]
+    end
+
+    test "sorts by title either way, and shows a list", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/releases?sort=title&dir=desc")
+      assert titles(view) == ["Spawn The Album", "Low"]
+
+      {:ok, view, _html} = live(conn, ~p"/releases?view=list")
+      assert has_element?(view, "ul#releases li", "Low")
+    end
+
+    test "the A–Z rail jumps to a letter", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/releases?sort=title")
+      assert has_element?(view, "#albums-rail button", "L")
+      assert has_element?(view, "#albums-rail button", "S")
+      assert has_element?(view, "#letter-S", "Spawn The Album")
+
+      view |> element("#albums-rail button", "S") |> render_click()
+      assert_push_event(view, "scroll-to", %{id: "letter-S"})
+    end
+
+    test "more load as you scroll", %{conn: conn} do
+      scope = Cantella.Accounts.Scope.for_user(Cantella.AccountsFixtures.user_fixture())
+      {:ok, %{entries: [_one], total: 2}} = Catalogue.browse_albums(scope, limit: 1)
+      {:ok, 1} = Catalogue.albums_before(scope, [sort: :title], "S")
+      {:ok, 1} = Catalogue.albums_before(scope, [sort: :title, dir: :desc], "L")
+
+      {:ok, view, _html} = live(conn, ~p"/releases")
+      refute has_element?(view, "#albums-more")
+    end
+  end
 end

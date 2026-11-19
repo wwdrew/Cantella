@@ -527,7 +527,7 @@ defmodule CantellaWeb.OverviewLive do
         >
           <div
             :for={release <- @recent_releases}
-            class="w-40 shrink-0 snap-start cover-lift rounded-box"
+            class="w-40 shrink-0 snap-start"
           >
             <.release_card release={release} />
           </div>
