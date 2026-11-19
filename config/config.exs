@@ -65,6 +65,9 @@ config :cantella, :discogs, interval_ms: 1_100, req_options: []
 # MusicBrainz requests go one at a time, spaced to stay under its one a second.
 config :cantella, :musicbrainz, interval_ms: 1_100, req_options: []
 
+# ListenBrainz shares MusicBrainz's pacing.
+config :cantella, :listenbrainz, req_options: []
+
 # AcoustID lookups are spaced to stay under its three a second.
 config :cantella, :acoustid,
   interval_ms: 340,

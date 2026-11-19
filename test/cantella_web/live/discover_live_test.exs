@@ -150,6 +150,16 @@ defmodule CantellaWeb.DiscoverLiveTest do
       refute has_element?(view, "#related li", "Jørgen Munkeby")
       assert has_element?(view, "#related li", "Torstein Lofthus")
     end
+
+    test "narrows to relationships or similar artists", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=related")
+      view |> element("#related-show-similar") |> render_click()
+      assert has_element?(view, "#related-show-similar.btn-active")
+      assert has_element?(view, "#related-empty")
+
+      view |> element("#related-show-relationships") |> render_click()
+      assert has_element?(view, "#related li", "Jørgen Munkeby")
+    end
   end
 
   describe "as a Viewer" do
