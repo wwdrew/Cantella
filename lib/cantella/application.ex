@@ -53,6 +53,7 @@ defmodule Cantella.Application do
              Cantella.Discogs.connect()
              Cantella.MusicBrainz.connect()
              Cantella.AcoustID.connect()
+             Cantella.LastFm.connect()
              Cantella.Artwork.start()
              Cantella.Conversion.start()
              Cantella.RipLogs.start()

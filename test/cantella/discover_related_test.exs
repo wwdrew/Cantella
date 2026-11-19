@@ -6,6 +6,7 @@ defmodule Cantella.DiscoverRelatedTest do
   import Cantella.AudioFixtures
   import Cantella.DiscogsFixtures
   import Cantella.MusicBrainzFixtures
+  import Cantella.LastFmFixtures
 
   alias Cantella.{Discover, Library}
   alias Cantella.Catalogue.Artist
@@ -150,5 +151,55 @@ defmodule Cantella.DiscoverRelatedTest do
     drain()
 
     assert length(related(editor)) == 4
+  end
+
+  describe "Last.fm" do
+    setup do
+      connect_lastfm()
+      stub_lastfm()
+    end
+
+    test "asked by MusicBrainz ID, its similar artists join the others", %{
+      editor: editor,
+      shining: shining
+    } do
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      assert [
+               {"Ihsahn", 1, _},
+               {"Jaga Jazzist", 1, [{"similar", "Shining", ["lastfm", "listenbrainz"]}]},
+               {"Motorpsycho", 1, [{"similar", "Shining", ["lastfm"]}]}
+             ] = related(editor, :similar)
+
+      assert Cantella.LastFm.status().last_ok_at
+    end
+
+    test "asked by name for an artist not on MusicBrainz", %{editor: editor, shining: shining} do
+      Repo.delete_all(
+        from l in Cantella.ExternalLink,
+          where: l.subject_type == "artist" and l.source == "musicbrainz"
+      )
+
+      :ok = Related.fetch(shining.id, "discogs")
+      assert "Motorpsycho" in Enum.map(related(editor, :similar), &elem(&1, 0))
+    end
+
+    test "a refused key is flagged for Admins, and Last.fm isn't asked again", %{
+      shining: shining
+    } do
+      stub_lastfm(&Req.Test.json(&1, %{"error" => 10, "message" => "Invalid API key"}))
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      assert Cantella.LastFm.status().refused
+      assert %{refused: true} = Cantella.LastFm.attention(scope_fixture(:admin))
+      assert %{refused: false} = Cantella.LastFm.attention(scope_fixture(:editor))
+
+      stub_lastfm(fn _conn -> flunk("Last.fm was asked") end)
+      :ok = Related.fetch(shining.id, "musicbrainz")
+
+      # A restart forgets it: the key may have changed.
+      :ok = Cantella.LastFm.connect()
+      refute Cantella.LastFm.status().refused
+    end
   end
 end

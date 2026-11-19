@@ -68,6 +68,9 @@ config :cantella, :musicbrainz, interval_ms: 1_100, req_options: []
 # ListenBrainz shares MusicBrainz's pacing.
 config :cantella, :listenbrainz, req_options: []
 
+# Last.fm is asked once per refresh, well under its five a second.
+config :cantella, :lastfm, req_options: []
+
 # AcoustID lookups are spaced to stay under its three a second.
 config :cantella, :acoustid,
   interval_ms: 340,
