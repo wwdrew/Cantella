@@ -142,7 +142,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
       <.link
         :if={match?([_], @releases)}
         navigate={~p"/releases/#{hd(@releases).id}"}
-        class="text-sm text-base-content/70 hover:underline"
+        class="text-sm text-subtle hover:underline"
       >
         ← {hd(@releases).title}
       </.link>
@@ -174,7 +174,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
         <span
           :if={@totals && @totals.encoder}
           id="convert-encoder"
-          class="text-sm text-base-content/60"
+          class="text-sm text-muted"
         >
           with {Conversion.encoder_name(@totals.encoder)}
         </span>
@@ -198,7 +198,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
         <ul
           :if={@totals.notices != []}
           id="convert-notices"
-          class="space-y-1 text-sm text-base-content/70"
+          class="space-y-1 text-sm text-subtle"
         >
           <li :for={notice <- @totals.notices}>
             <.icon name="hero-information-circle" class="size-4" /> {notice}
@@ -207,7 +207,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
         <p
           :if={@totals.not_carried != []}
           id="convert-not-carried"
-          class="text-sm text-base-content/70"
+          class="text-sm text-subtle"
         >
           <.icon name="hero-information-circle" class="size-4" />
           Not carried to the Copies: {Enum.join(@totals.not_carried, ", ")}
@@ -220,7 +220,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
         >
           <h3 :if={length(@plans) > 1} class="font-medium">
             {release.title}
-            <span class="text-sm font-normal text-base-content/60">
+            <span class="text-sm font-normal text-muted">
               · {ngettext("1 file", "%{count} files", length(plan.files))}
               <span :if={plan.skipped != []}>, {length(plan.skipped)} skipped</span>
             </span>
@@ -250,7 +250,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
           <ul :if={plan.skipped != []} class="convert-skipped space-y-1 text-sm">
             <li :for={entry <- plan.skipped} id={"convert-skipped-#{entry.file.id}"}>
               <span class="font-mono text-xs">{entry.from}</span>
-              <span class="text-base-content/60">— {entry.reason}</span>
+              <span class="text-muted">— {entry.reason}</span>
             </li>
           </ul>
         </section>
@@ -258,7 +258,7 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
         <button :if={@totals.files > 0} id="convert-go" phx-click="convert" class="btn btn-primary">
           {ngettext("Convert 1 file", "Convert %{count} files", @totals.files)}
         </button>
-        <p :if={@totals.files == 0} id="convert-nothing" class="text-sm text-base-content/60">
+        <p :if={@totals.files == 0} id="convert-nothing" class="text-sm text-muted">
           Nothing to convert.
         </p>
       </div>

@@ -94,7 +94,7 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.link navigate={~p"/tags/history"} class="text-sm text-base-content/70 hover:underline">
+      <.link navigate={~p"/tags/history"} class="text-sm text-subtle hover:underline">
         ← Tag History
       </.link>
       <.header>
@@ -134,7 +134,7 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
         <ul
           :if={(@change.details || %{})["folder"] not in [nil, []]}
           id="change-folder"
-          class="divide-y divide-base-300 rounded-box border border-base-300"
+          class="row-list"
         >
           <li
             :for={step <- @change.details["folder"]}
@@ -148,7 +148,7 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
               </span>
               <span :if={step["error"]} class="text-xs text-warning">{step["error"]}</span>
             </p>
-            <p class="mt-1 text-base-content/70">
+            <p class="mt-1 text-subtle">
               {cond do
                 step["from"] == nil -> "Folder image written"
                 step["to"] == nil -> "Folder image removed (Cantella kept a copy)"
@@ -158,7 +158,7 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
           </li>
         </ul>
 
-        <ul id="change-files" class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul id="change-files" class="row-list">
           <li
             :for={cf <- @change.files}
             id={"change-file-#{cf.id}"}
@@ -175,19 +175,19 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
               <span class={["badge badge-xs", status_class(cf.status)]}>{cf.status}</span>
               <span :if={cf.error} class="text-xs text-warning">{cf.error}</span>
             </p>
-            <p :if={cf.restore_snapshot_id} class="mt-1 text-base-content/70">
+            <p :if={cf.restore_snapshot_id} class="mt-1 text-subtle">
               Went back exactly to a Tag Snapshot.
             </p>
-            <p :if={cf.fields == %{} and !cf.restore_snapshot_id} class="mt-1 text-base-content/70">
+            <p :if={cf.fields == %{} and !cf.restore_snapshot_id} class="mt-1 text-subtle">
               Only tags Cantella doesn't edit changed.
             </p>
             <dl :if={cf.fields != %{}} class="mt-1 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5">
               <%= for {field, %{"old" => old, "new" => new}} <- Enum.sort_by(cf.fields, &field_order(elem(&1, 0))) do %>
-                <dt class="capitalize text-base-content/60">
+                <dt class="capitalize text-muted">
                   {Tagging.label(field)}
                 </dt>
                 <dd>
-                  <span class="text-base-content/50 line-through">{old || "(none)"}</span>
+                  <span class="text-faint line-through">{old || "(none)"}</span>
                   → <span class="font-medium">{new || "(removed)"}</span>
                 </dd>
               <% end %>

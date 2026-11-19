@@ -110,19 +110,18 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
         <button class="btn btn-sm">Search</button>
       </.form>
 
-      <div role="tablist" class="tabs tabs-border mb-4">
-        <.link
+      <.tabs>
+        <:tab
           :for={{tab, label} <- [queue: "Queue", history: "History", blocklist: "Blocklist"]}
           id={"tab-#{tab}"}
-          role="tab"
           patch={if tab == :queue, do: ~p"/downloads", else: ~p"/downloads?tab=#{tab}"}
-          class={["tab", @tab == tab && "tab-active"]}
+          active={@tab == tab}
         >
           {label}
-        </.link>
-      </div>
+        </:tab>
+      </.tabs>
 
-      <p :if={!@configured} id="downloads-not-configured" class="mb-4 text-sm text-base-content/70">
+      <p :if={!@configured} id="downloads-not-configured" class="mb-4 text-sm text-subtle">
         Nothing is set up to download with yet:
         <.link
           :if={Cantella.Authorization.can?(@current_scope, :manage_settings)}
@@ -136,26 +135,22 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
         </span>.
       </p>
 
-      <p :if={@queue == [] and @tab == :queue} id="queue-empty" class="text-sm text-base-content/60">
+      <.empty :if={@queue == [] and @tab == :queue} id="queue-empty">
         Nothing in the queue. Search for an album from its artist's Discography.
-      </p>
-      <p
-        :if={@queue == [] and @tab == :history}
-        id="history-empty"
-        class="text-sm text-base-content/60"
-      >
+      </.empty>
+      <.empty :if={@queue == [] and @tab == :history} id="history-empty">
         Nothing finished with yet.
-      </p>
+      </.empty>
 
       <div :if={@tab == :blocklist}>
-        <p :if={@blocklist == []} id="blocklist-empty" class="text-sm text-base-content/60">
+        <.empty :if={@blocklist == []} id="blocklist-empty">
           Nothing's on the Blocklist. A download that fails, or an import you ignore, goes here
           so it's never grabbed again.
-        </p>
+        </.empty>
         <ul
           :if={@blocklist != []}
           id="blocklist"
-          class="divide-y divide-base-300 rounded-box border border-base-300"
+          class="row-list"
         >
           <li
             :for={entry <- @blocklist}
@@ -164,7 +159,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
           >
             <div class="min-w-0 flex-1">
               <p class="font-medium break-words">{entry.title}</p>
-              <p class="text-xs text-base-content/70">
+              <p class="text-xs text-subtle">
                 {entry.reason} · {entry.indexer} · {Format.datetime(entry.inserted_at)}
               </p>
             </div>
@@ -183,7 +178,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
       <ul
         :if={@queue != []}
         id="queue"
-        class="divide-y divide-base-300 rounded-box border border-base-300"
+        class="row-list"
       >
         <li
           :for={download <- @queue}
@@ -198,7 +193,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
             >
               {download.title}
             </.link>
-            <span :if={download.artist} class="text-sm text-base-content/70">
+            <span :if={download.artist} class="text-sm text-subtle">
               for
               <.link navigate={~p"/artists/#{download.artist.id}"} class="hover:underline">
                 {download.artist.name}
@@ -206,7 +201,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
               – {download.target_title}{if download.edition_title, do: " (#{download.edition_title})"}
             </span>
           </div>
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-base-content/70">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-subtle">
             <span class={["download-status font-medium", status_class(download.status)]}>
               {status_text(download)}
             </span>
@@ -247,7 +242,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
           </p>
           <p
             :if={download.status == :completed && download.local_path}
-            class="font-mono text-xs text-base-content/60"
+            class="font-mono text-xs text-muted"
           >
             {download.local_path}
           </p>

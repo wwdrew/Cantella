@@ -20,10 +20,10 @@ defmodule CantellaWeb.UncataloguedComponents do
         <span class="badge badge-info badge-soft" data-kind={@release.uncatalogued_kind}>
           {Uncatalogued.label(@release.uncatalogued_kind)}
         </span>
-        <span class="text-base-content/70">
+        <span class="text-subtle">
           Uncatalogued: no catalogue will list it, so Cantella doesn't look for its edition.
         </span>
-        <span :if={@release.uncatalogued_note} id="uncatalogued-note" class="text-base-content/70">
+        <span :if={@release.uncatalogued_note} id="uncatalogued-note" class="text-subtle">
           · {@release.uncatalogued_note}
         </span>
         <button
@@ -48,7 +48,7 @@ defmodule CantellaWeb.UncataloguedComponents do
       <p
         :if={(@can_edit and @hint) && !@release.uncatalogued_kind && !@editing}
         id="uncatalogued-hint"
-        class="flex flex-wrap items-center gap-2 text-base-content/70"
+        class="flex flex-wrap items-center gap-2 text-subtle"
       >
         <.icon name="hero-light-bulb" class="size-4" />
         <%= if elem(@hint, 0) do %>
@@ -71,7 +71,7 @@ defmodule CantellaWeb.UncataloguedComponents do
         class="flex flex-wrap items-end gap-2 rounded-box border border-base-300 p-3"
       >
         <label class="space-y-1">
-          <span class="block text-xs text-base-content/70">What is it?</span>
+          <span class="block text-xs text-subtle">What is it?</span>
           <select name="kind" class="select select-sm">
             <option
               :for={{kind, label} <- Uncatalogued.kinds()}
@@ -83,7 +83,7 @@ defmodule CantellaWeb.UncataloguedComponents do
           </select>
         </label>
         <label class="min-w-48 flex-1 space-y-1">
-          <span class="block text-xs text-base-content/70">Where it came from (optional)</span>
+          <span class="block text-xs text-subtle">Where it came from (optional)</span>
           <input
             type="text"
             name="note"
@@ -96,7 +96,7 @@ defmodule CantellaWeb.UncataloguedComponents do
         <button type="button" phx-click="uncatalogued-cancel" class="btn btn-sm btn-ghost">
           Cancel
         </button>
-        <p class="w-full text-xs text-base-content/60">
+        <p class="w-full text-xs text-muted">
           Kept in Cantella only; nothing is written to your files. Its edition links and searches go.
         </p>
       </form>

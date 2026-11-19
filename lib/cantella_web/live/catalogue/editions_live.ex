@@ -55,7 +55,7 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
         </:subtitle>
       </.header>
 
-      <p :if={@waiting == []} id={"#{@source}-editions-empty"} class="text-sm text-base-content/60">
+      <p :if={@waiting == []} id={"#{@source}-editions-empty"} class="text-sm text-muted">
         No Releases are waiting. <.link navigate={~p"/releases"} class="link">Back to Releases</.link>
       </p>
 

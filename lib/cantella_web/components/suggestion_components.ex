@@ -18,13 +18,13 @@ defmodule CantellaWeb.SuggestionComponents do
   """
   def suggested_values(assigns) do
     ~H"""
-    <section id={@id} class="space-y-2 rounded-box border border-base-300 p-4">
+    <section id={@id} class="space-y-2 panel">
       <h2 :if={@title} class="text-sm font-semibold">Suggested values</h2>
       <h2 :if={!@title} class="font-semibold">
         <.link navigate={~p"/releases/#{@release.id}"} class="hover:underline">
           {@release.title}
         </.link>
-        <span class="text-xs font-normal text-base-content/60">
+        <span class="text-xs font-normal text-muted">
           · {(@release.artist && @release.artist.name) || "Unknown artist"} · {edition_line(@release)}
         </span>
       </h2>
@@ -38,11 +38,11 @@ defmodule CantellaWeb.SuggestionComponents do
           class="flex flex-wrap items-center gap-2 text-sm"
         >
           <%= if s.kind == :conflict do %>
-            <span class="w-[calc(9rem+1.5rem)] shrink-0 capitalize text-base-content/70">
+            <span class="w-[calc(9rem+1.5rem)] shrink-0 capitalize text-subtle">
               {label(s.field)}
             </span>
             <span :if={s.ours} class="font-medium">{s.ours}</span>
-            <span class="text-base-content/50">
+            <span class="text-faint">
               {if s.ours, do: "· the sources disagree:", else: "the sources disagree:"}
             </span>
             <label
@@ -57,7 +57,7 @@ defmodule CantellaWeb.SuggestionComponents do
                 class="radio radio-xs"
               />
               <span class="font-medium">{option.value}</span>
-              <span class="text-xs text-base-content/50">({sources(option.sources)})</span>
+              <span class="text-xs text-faint">({sources(option.sources)})</span>
             </label>
           <% else %>
             <label class="flex items-center gap-2">
@@ -68,19 +68,19 @@ defmodule CantellaWeb.SuggestionComponents do
                 checked={s.kind == :gap}
                 class="checkbox checkbox-sm"
               />
-              <span class="w-36 shrink-0 capitalize text-base-content/70">
+              <span class="w-36 shrink-0 capitalize text-subtle">
                 {label(s.field)}
               </span>
             </label>
             <%= if s.kind == :gap do %>
               <span>
-                <span class="text-base-content/50">add</span>
+                <span class="text-faint">add</span>
                 <span class="font-medium">{s.theirs}</span>
               </span>
             <% else %>
               <span>
                 <span class="font-medium">{s.ours}</span>
-                <span class="text-base-content/50">· {sources(s.sources)} says</span>
+                <span class="text-faint">· {sources(s.sources)} says</span>
                 <span class="font-medium">{s.theirs}</span>
               </span>
             <% end %>
@@ -95,7 +95,7 @@ defmodule CantellaWeb.SuggestionComponents do
           >
             Keep mine
           </button>
-          <span :if={s.kind != :conflict} class="text-xs text-base-content/50">
+          <span :if={s.kind != :conflict} class="text-xs text-faint">
             from {sources(s.sources)}
           </span>
         </div>
@@ -104,7 +104,7 @@ defmodule CantellaWeb.SuggestionComponents do
           id={"#{@id}-track-#{track.id}"}
           class="pt-2"
         >
-          <p class="text-xs font-semibold text-base-content/70">
+          <p class="text-xs font-semibold text-subtle">
             {track_place(track)} {track.title}
           </p>
           <.suggestion_row
@@ -176,9 +176,9 @@ defmodule CantellaWeb.SuggestionComponents do
     ~H"""
     <div id={@id} data-kind={@suggestion.kind} class="flex flex-wrap items-center gap-2 pl-4 text-sm">
       <%= if @suggestion.kind == :conflict do %>
-        <span class="w-32 shrink-0 capitalize text-base-content/70">{label(@suggestion.field)}</span>
+        <span class="w-32 shrink-0 capitalize text-subtle">{label(@suggestion.field)}</span>
         <span :if={@suggestion.ours} class="font-medium">{@suggestion.ours}</span>
-        <span class="text-base-content/50">the sources disagree:</span>
+        <span class="text-faint">the sources disagree:</span>
         <label
           :for={option <- @suggestion.options}
           class="flex items-center gap-1"
@@ -191,7 +191,7 @@ defmodule CantellaWeb.SuggestionComponents do
             class="radio radio-xs"
           />
           <span class="font-medium">{option.value}</span>
-          <span class="text-xs text-base-content/50">({sources(option.sources)})</span>
+          <span class="text-xs text-faint">({sources(option.sources)})</span>
         </label>
       <% else %>
         <label class="flex items-center gap-2">
@@ -202,17 +202,17 @@ defmodule CantellaWeb.SuggestionComponents do
             checked={@suggestion.kind == :gap}
             class="checkbox checkbox-sm"
           />
-          <span class="w-32 shrink-0 capitalize text-base-content/70">
+          <span class="w-32 shrink-0 capitalize text-subtle">
             {label(@suggestion.field)}
           </span>
         </label>
         <span :if={@suggestion.kind == :gap}>
-          <span class="text-base-content/50">add</span>
+          <span class="text-faint">add</span>
           <span class="font-medium">{@suggestion.theirs}</span>
         </span>
         <span :if={@suggestion.kind == :differs}>
           <span class="font-medium">{@suggestion.ours}</span>
-          <span class="text-base-content/50">· {sources(@suggestion.sources)} says</span>
+          <span class="text-faint">· {sources(@suggestion.sources)} says</span>
           <span class="font-medium">{@suggestion.theirs}</span>
         </span>
       <% end %>
@@ -226,7 +226,7 @@ defmodule CantellaWeb.SuggestionComponents do
       >
         Keep mine
       </button>
-      <span :if={@suggestion.kind != :conflict} class="text-xs text-base-content/50">
+      <span :if={@suggestion.kind != :conflict} class="text-xs text-faint">
         from {sources(@suggestion.sources)}
       </span>
     </div>

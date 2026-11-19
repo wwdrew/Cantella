@@ -102,7 +102,7 @@ defmodule CantellaWeb.Settings.RipsLive do
             min="0"
             max="365"
             class="input input-sm w-20"
-          /> days <span class="text-base-content/60">(0 never checks again)</span>
+          /> days <span class="text-muted">(0 never checks again)</span>
           <button class="btn btn-sm">Save</button>
         </.form>
         <button
@@ -117,7 +117,7 @@ defmodule CantellaWeb.Settings.RipsLive do
 
       <section id="rips-databases" class="mt-8 space-y-2">
         <h2 class="text-lg font-semibold">Other people's rips</h2>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           Each disc is looked up by its table of contents, never its audio or file names, so a
           rip can be checked against other people's rips of the same pressing.
         </p>
@@ -155,8 +155,7 @@ defmodule CantellaWeb.Settings.RipsLive do
             min="1"
             max="32"
             class="input input-sm w-20"
-          /> Releases at once
-          <span class="text-base-content/60">(this machine has {@cores} cores)</span>
+          /> Releases at once <span class="text-muted">(this machine has {@cores} cores)</span>
           <button class="btn btn-sm">Save</button>
         </.form>
       </section>

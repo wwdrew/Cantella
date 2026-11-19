@@ -90,7 +90,7 @@ defmodule CantellaWeb.Settings.ReplayGainLive do
             phx-click="soundcheck"
             phx-value-on={to_string(!@soundcheck)}
           /> Write Sound Check to AAC and ALAC
-          <span class="text-base-content/60">
+          <span class="text-muted">
             (Apple's own levelling, which Apple players read instead of ReplayGain)
           </span>
         </label>
@@ -112,7 +112,7 @@ defmodule CantellaWeb.Settings.ReplayGainLive do
             min="1"
             max="32"
             class="input input-sm w-20"
-          /> at once <span class="text-base-content/60">(this machine has {@cores} cores)</span>
+          /> at once <span class="text-muted">(this machine has {@cores} cores)</span>
           <button class="btn btn-sm">Save</button>
         </.form>
       </section>

@@ -120,7 +120,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         </:actions>
       </.header>
 
-      <p :if={!@filter and @total == 0} id="releases-empty" class="text-sm text-base-content/70">
+      <p :if={!@filter and @total == 0} id="releases-empty" class="text-sm text-subtle">
         No Releases yet. They're built from your files' tags after each Scan.
       </p>
 
@@ -128,7 +128,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         <div :for={entry <- @entries} class="min-w-0">
           <label
             :if={@selecting}
-            class="mb-1 flex cursor-pointer items-center gap-2 text-xs text-base-content/70"
+            class="mb-1 flex cursor-pointer items-center gap-2 text-xs text-subtle"
           >
             <input
               type="checkbox"

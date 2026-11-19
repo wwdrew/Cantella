@@ -95,7 +95,7 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.link navigate={~p"/releases/artwork"} class="text-sm text-base-content/70 hover:underline">
+      <.link navigate={~p"/releases/artwork"} class="text-sm text-subtle hover:underline">
         ← Artwork
       </.link>
 
@@ -140,7 +140,7 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
                 class="aspect-square w-full rounded bg-base-300 object-contain"
               />
               <span class="block">{choice.width}×{choice.height}</span>
-              <span class="block text-base-content/60">{Enum.join(choice.where, ", ")}</span>
+              <span class="block text-muted">{Enum.join(choice.where, ", ")}</span>
             </.link>
           </div>
         </section>
@@ -156,11 +156,11 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
           </:subtitle>
         </.header>
 
-        <p :if={@plans == []} id="artwork-fix-empty" class="text-sm text-base-content/60">
+        <.empty :if={@plans == []} id="artwork-fix-empty">
           Nothing to fix here.
-        </p>
+        </.empty>
 
-        <ul id="artwork-fixes" class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul id="artwork-fixes" class="row-list">
           <li :for={plan <- @plans} id={"fix-#{plan.release.id}"} class="space-y-1 px-4 py-3 text-sm">
             <.link
               navigate={~p"/releases/#{plan.release.id}/artwork"}
@@ -168,7 +168,7 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
             >
               {plan.release.title}
             </.link>
-            <p class="text-base-content/70">
+            <p class="text-subtle">
               {ngettext("1 file", "%{count} files", length(plan.files))} · {ngettext(
                 "1 folder image",
                 "%{count} folder images",

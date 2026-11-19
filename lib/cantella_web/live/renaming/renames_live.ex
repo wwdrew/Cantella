@@ -28,14 +28,14 @@ defmodule CantellaWeb.Renaming.RenamesLive do
         <:subtitle>Every time Cantella renamed files to their Naming Pattern.</:subtitle>
       </.header>
 
-      <p :if={@entries == []} id="renames-empty" class="text-sm text-base-content/60">
+      <.empty :if={@entries == []} id="renames-empty">
         No renames yet. Choose "Rename files…" on a Release to start.
-      </p>
+      </.empty>
 
       <ol
         :if={@entries != []}
         id="renames"
-        class="divide-y divide-base-300 rounded-box border border-base-300"
+        class="row-list"
       >
         <li :for={rename <- @entries} id={"rename-#{rename.id}"}>
           <.link
@@ -45,13 +45,13 @@ defmodule CantellaWeb.Renaming.RenamesLive do
             <.rename_kind rename={rename} />
             <div class="min-w-0 flex-1">
               <p class="truncate font-medium">{rename.summary}</p>
-              <p class="text-xs text-base-content/60">
+              <p class="text-xs text-muted">
                 {Format.datetime(rename.inserted_at)} · {(rename.user && rename.user.username) ||
                   "Cantella"}
                 <span :if={rename.status == :interrupted} class="text-warning">· interrupted</span>
               </p>
             </div>
-            <span class="text-xs text-base-content/70">{rename_counts(rename)}</span>
+            <span class="text-xs text-subtle">{rename_counts(rename)}</span>
           </.link>
         </li>
       </ol>

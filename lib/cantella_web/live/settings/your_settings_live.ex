@@ -77,7 +77,7 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
           />
           <span class="font-medium text-base-content">Completionist</span>
         </label>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           Track every edition of each album on Discogs, not just the album: each one counts as owned
           only when one of your Releases is linked to exactly it. Artists and albums can still be set
           On or Off on their own.
@@ -86,7 +86,7 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
 
       <section id="discogs-account" class="mt-10 space-y-3">
         <h2 class="text-lg font-semibold">Your Discogs</h2>
-        <p class="text-sm text-base-content/60">
+        <p class="text-sm text-muted">
           Your Discogs username, so Cantella can read your collection and wantlist and compare them
           with the library. Only read, never changed.
         </p>
@@ -125,7 +125,7 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
             {@discogs.collection} in your collection · {@discogs.wantlist} on your wantlist ·
             fetched {Format.datetime(@discogs.account.refreshed_at)}
           </p>
-          <p :if={@discogs.fetching} id="discogs-fetching" class="text-base-content/60">
+          <p :if={@discogs.fetching} id="discogs-fetching" class="text-muted">
             Fetching from Discogs…
           </p>
           <button

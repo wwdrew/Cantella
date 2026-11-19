@@ -120,7 +120,7 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
       <form
         id="preferred-source-form"
         phx-change="preferred-source"
-        class="mt-6 flex flex-wrap items-center gap-2 rounded-box border border-base-300 p-4 text-sm"
+        class="mt-6 flex flex-wrap items-center gap-2 panel text-sm"
       >
         <label for="preferred-source" class="font-semibold">Preferred source</label>
         <select id="preferred-source" name="source" class="select select-sm w-auto">
@@ -129,7 +129,7 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
             @preferred_source
           )}
         </select>
-        <span class="text-base-content/60">
+        <span class="text-muted">
           Between results otherwise equal: after quality and preferred words, before seeders or a
           Soulseek user's free slot and queue.
         </span>
@@ -138,7 +138,7 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
       <section
         :for={{kind, title, blurb} <- sections()}
         id={"profiles-#{kind}"}
-        class="mt-6 space-y-2 rounded-box border border-base-300 p-4"
+        class="mt-6 space-y-2 panel"
       >
         <div class="flex items-center gap-2">
           <h2 class="font-semibold">{title}</h2>
@@ -146,7 +146,7 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
             <.icon name="hero-plus" class="size-3" /> New
           </button>
         </div>
-        <p class="text-sm text-base-content/60">{blurb}</p>
+        <p class="text-sm text-muted">{blurb}</p>
         <ul class="divide-y divide-base-300">
           <li
             :for={profile <- @profiles[kind]}
@@ -154,7 +154,7 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
             class="flex flex-wrap items-center gap-2 py-2 text-sm"
           >
             <span class="font-medium">{profile.name}</span>
-            <span class="text-base-content/70">{describe(kind, profile)}</span>
+            <span class="text-subtle">{describe(kind, profile)}</span>
             <span
               :if={@library[kind] && @library[kind].id == profile.id}
               class="badge badge-sm badge-primary"

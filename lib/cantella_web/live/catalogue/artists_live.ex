@@ -46,7 +46,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
         </:actions>
       </.header>
 
-      <p :if={@total == 0} id="artists-empty" class="text-sm text-base-content/70">
+      <p :if={@total == 0} id="artists-empty" class="text-sm text-subtle">
         No Artists yet. They're built from your files' tags after each Scan.
       </p>
 
@@ -60,7 +60,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
           <p class="mt-2 truncate text-center text-sm font-medium group-hover:underline">
             {artist.name}
           </p>
-          <p class="text-center text-xs text-base-content/60">
+          <p class="text-center text-xs text-muted">
             {if releases > 0,
               do: ngettext("1 Release", "%{count} Releases", releases),
               else: "Appears on Releases"}
@@ -68,7 +68,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
           <p
             :if={score = @scores[artist.id]}
             id={"score-#{artist.id}"}
-            class="text-center text-xs text-base-content/60"
+            class="text-center text-xs text-muted"
             title="Owned of the Artist's Discogs discography"
           >
             {score.owned} of {score.total} on Discogs<span :if={score[:editions]}>

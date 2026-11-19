@@ -139,13 +139,13 @@ defmodule CantellaWeb.OverviewLive do
           {Format.size(@overview.size)}
         </.stat>
 
-        <.panel id="needs-attention" title="Needs attention">
+        <.widget id="needs-attention" title="Needs attention">
           <:badge :if={attention_total(assigns) > 0}>
             <span class="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning">
               {ngettext("1 item", "%{count} items", attention_total(assigns))}
             </span>
           </:badge>
-          <p :if={attention_total(assigns) == 0} class="text-sm text-base-content/60">
+          <p :if={attention_total(assigns) == 0} class="text-sm text-muted">
             Nothing needs your attention.
           </p>
           <ul class="divide-y divide-base-300">
@@ -352,10 +352,10 @@ defmodule CantellaWeb.OverviewLive do
               }
             />
           </ul>
-        </.panel>
+        </.widget>
 
-        <.panel id="library-activity" title="Library activity">
-          <p :if={@latest_scans == []} class="text-sm text-base-content/60">
+        <.widget id="library-activity" title="Library activity">
+          <p :if={@latest_scans == []} class="text-sm text-muted">
             No Storage Roots yet.
             <.link
               :if={Authorization.can?(@current_scope, :manage_storage_roots)}
@@ -376,15 +376,15 @@ defmodule CantellaWeb.OverviewLive do
               <.scan_icon scan={scan} />
               <div class="min-w-0">
                 <p class="font-medium">{root.name}</p>
-                <p class="text-xs text-base-content/60">{scan_summary(scan)}</p>
+                <p class="text-xs text-muted">{scan_summary(scan)}</p>
               </div>
             </li>
           </ul>
-        </.panel>
+        </.widget>
 
-        <.panel :if={@downloads} id="downloads" title="Downloads">
+        <.widget :if={@downloads} id="downloads" title="Downloads">
           <:badge>
-            <.link navigate={~p"/downloads"} class="text-sm text-base-content/60 hover:underline">
+            <.link navigate={~p"/downloads"} class="text-sm text-muted hover:underline">
               Queue →
             </.link>
           </:badge>
@@ -402,7 +402,7 @@ defmodule CantellaWeb.OverviewLive do
               id={"downloads-#{key}"}
               class="flex items-center justify-between"
             >
-              <dt class="text-base-content/70">{label}</dt>
+              <dt class="text-subtle">{label}</dt>
               <dd class={[
                 "tabular-nums",
                 (key == "failed" and count(@downloads, statuses) > 0) && "text-error"
@@ -411,12 +411,12 @@ defmodule CantellaWeb.OverviewLive do
               </dd>
             </div>
           </dl>
-        </.panel>
+        </.widget>
 
-        <.panel id="library-health" title="Library health">
+        <.widget id="library-health" title="Library health">
           <dl class="space-y-3 text-sm">
             <div id="health-audio-files" class="flex items-center justify-between">
-              <dt class="text-base-content/70">Audio Files</dt>
+              <dt class="text-subtle">Audio Files</dt>
               <dd class="tabular-nums">
                 {Format.count(@overview.audio_files)} in {ngettext(
                   "1 Storage Root",
@@ -426,20 +426,20 @@ defmodule CantellaWeb.OverviewLive do
               </dd>
             </div>
             <div id="health-playing-time" class="flex items-center justify-between">
-              <dt class="text-base-content/70">Playing time</dt>
+              <dt class="text-subtle">Playing time</dt>
               <dd class="tabular-nums">{Format.playing_time(@overview.duration_ms)}</dd>
             </div>
             <div class="flex items-center justify-between">
-              <dt class="text-base-content/70">Embedded artwork</dt>
+              <dt class="text-subtle">Embedded artwork</dt>
               <dd class="tabular-nums">
                 {@overview.with_artwork} of {Format.count(@overview.audio_files)}
-                <span class="text-base-content/50">
+                <span class="text-faint">
                   ({percent(@overview.with_artwork, @overview.audio_files)})
                 </span>
               </dd>
             </div>
             <div :if={@overview.formats != []}>
-              <dt class="mb-1.5 text-base-content/70">Formats</dt>
+              <dt class="mb-1.5 text-subtle">Formats</dt>
               <dd class="flex h-2 overflow-hidden rounded-full bg-base-300">
                 <span
                   :for={{{format, count}, i} <- Enum.with_index(@overview.formats)}
@@ -447,7 +447,7 @@ defmodule CantellaWeb.OverviewLive do
                   style={"width: #{count / @overview.audio_files * 100}%"}
                 />
               </dd>
-              <dd class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-base-content/70">
+              <dd class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-subtle">
                 <span
                   :for={{{format, count}, i} <- Enum.with_index(@overview.formats)}
                   class="flex items-center gap-1.5"
@@ -458,7 +458,7 @@ defmodule CantellaWeb.OverviewLive do
               </dd>
             </div>
           </dl>
-        </.panel>
+        </.widget>
 
         <section
           id="recently-added"
@@ -466,11 +466,11 @@ defmodule CantellaWeb.OverviewLive do
         >
           <div class="mb-3 flex items-center justify-between">
             <h2 class="font-semibold">Recently added</h2>
-            <.link navigate={~p"/releases"} class="text-sm text-base-content/60 hover:underline">
+            <.link navigate={~p"/releases"} class="text-sm text-muted hover:underline">
               All Releases →
             </.link>
           </div>
-          <p :if={@recent_releases == []} class="text-sm text-base-content/60">Nothing yet.</p>
+          <p :if={@recent_releases == []} class="text-sm text-muted">Nothing yet.</p>
           <.cover_grid id="recent-releases">
             <.release_card :for={release <- @recent_releases} release={release} />
           </.cover_grid>
@@ -490,9 +490,9 @@ defmodule CantellaWeb.OverviewLive do
   defp stat(assigns) do
     ~H"""
     <div id={@id} class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-3">
-      <.icon name={@icon} class="size-5 text-base-content/60" />
+      <.icon name={@icon} class="size-5 text-muted" />
       <p class="mt-2 text-2xl font-semibold tabular-nums">{render_slot(@inner_block)}</p>
-      <p class="text-sm text-base-content/60">{@label}</p>
+      <p class="text-sm text-muted">{@label}</p>
     </div>
     """
   end
@@ -502,7 +502,8 @@ defmodule CantellaWeb.OverviewLive do
   slot :badge
   slot :inner_block, required: true
 
-  defp panel(assigns) do
+  # A dashboard panel, in the Overview's grid.
+  defp widget(assigns) do
     ~H"""
     <section id={@id} class="rounded-box border border-base-300 bg-base-100 p-4 lg:col-span-6">
       <div class="mb-3 flex items-center justify-between gap-2">

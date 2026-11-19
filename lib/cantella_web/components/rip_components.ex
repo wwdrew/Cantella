@@ -42,15 +42,15 @@ defmodule CantellaWeb.RipComponents do
       >
         <p class="flex flex-wrap items-baseline gap-x-2 gap-y-1">
           <span :if={log.disc_number} class="font-medium">Disc {log.disc_number}</span>
-          <span :if={is_nil(log.disc_number)} class="rip-unplaced font-medium text-base-content/70">
+          <span :if={is_nil(log.disc_number)} class="rip-unplaced font-medium text-subtle">
             {log.unplaced}
           </span>
-          <span class="font-mono text-xs text-base-content/60">
+          <span class="font-mono text-xs text-muted">
             {Path.basename(log.path)}<span :if={log.session > 0}> · re-rip {log.session}</span>
           </span>
           <.signature signature={log.signature} />
         </p>
-        <p class="mt-1 text-xs text-base-content/70">
+        <p class="mt-1 text-xs text-subtle">
           {log.ripper} {log.version}
           <span :if={log.ripped_at}>· {log.ripped_at}</span>
           <span :if={log.drive}>· {log.drive}</span>
@@ -69,7 +69,7 @@ defmodule CantellaWeb.RipComponents do
         <p
           :if={log.disc_number}
           id={"rip-databases-#{log.id}"}
-          class="rip-databases mt-1 text-xs text-base-content/70"
+          class="rip-databases mt-1 text-xs text-subtle"
         >
           {databases_summary(log, @verifications, @lookups)}
         </p>
@@ -84,7 +84,7 @@ defmodule CantellaWeb.RipComponents do
         </ul>
 
         <details :if={log.tracks != []} class="mt-2">
-          <summary class="cursor-pointer text-xs text-base-content/70">
+          <summary class="cursor-pointer text-xs text-subtle">
             {ngettext("1 track", "%{count} tracks", length(log.tracks))}
           </summary>
           <table class="table table-xs mt-1">
@@ -108,7 +108,7 @@ defmodule CantellaWeb.RipComponents do
                     verification={@verifications[id]}
                     file_id={id}
                   />
-                  <span :if={(track["audio_file_ids"] || []) == []} class="text-base-content/60">
+                  <span :if={(track["audio_file_ids"] || []) == []} class="text-muted">
                     No file
                   </span>
                 </td>
@@ -154,7 +154,7 @@ defmodule CantellaWeb.RipComponents do
         "rip-accuracy block",
         match?(%{verdict: :accurate}, @accuracy) && "text-success",
         match?(%{verdict: :disagrees}, @accuracy) && "font-medium text-error",
-        @accuracy in [nil] && "text-base-content/60"
+        @accuracy in [nil] && "text-muted"
       ]}
       data-accuracy={@accuracy && @accuracy.verdict}
     >
@@ -230,7 +230,7 @@ defmodule CantellaWeb.RipComponents do
 
   defp verdict_class(%{verdict: :matches}), do: "text-success"
   defp verdict_class(%{verdict: :mismatch}), do: "text-error font-medium"
-  defp verdict_class(_), do: "text-base-content/60"
+  defp verdict_class(_), do: "text-muted"
 
   defp log_verdicts(log, verifications) do
     ids =

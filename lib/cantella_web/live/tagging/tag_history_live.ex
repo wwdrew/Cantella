@@ -49,14 +49,14 @@ defmodule CantellaWeb.Tagging.TagHistoryLive do
         </.link>
       </nav>
 
-      <p :if={@entries == []} id="history-empty" class="text-sm text-base-content/60">
+      <.empty :if={@entries == []} id="history-empty">
         {if @filter, do: "Every change has reached its files.", else: "No tag changes yet."}
-      </p>
+      </.empty>
 
       <ol
         :if={@entries != []}
         id="tag-changes"
-        class="divide-y divide-base-300 rounded-box border border-base-300"
+        class="row-list"
       >
         <li :for={change <- @entries} id={"change-#{change.id}"}>
           <.link
@@ -66,11 +66,11 @@ defmodule CantellaWeb.Tagging.TagHistoryLive do
             <.change_kind change={change} />
             <div class="min-w-0 flex-1">
               <p class="truncate font-medium">{change.summary}</p>
-              <p class="text-xs text-base-content/60">
+              <p class="text-xs text-muted">
                 {Format.datetime(change.inserted_at)} · {who(change)}
               </p>
             </div>
-            <span class="text-xs text-base-content/70">{counts(change)}</span>
+            <span class="text-xs text-subtle">{counts(change)}</span>
           </.link>
         </li>
       </ol>

@@ -75,7 +75,7 @@ defmodule CantellaWeb.Renaming.RenameLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
-      <.link navigate={~p"/renames"} class="text-sm text-base-content/70 hover:underline">
+      <.link navigate={~p"/renames"} class="text-sm text-subtle hover:underline">
         ← Rename history
       </.link>
       <.header>
@@ -120,7 +120,7 @@ defmodule CantellaWeb.Renaming.RenameLive do
         Cantella stopped part way through this rename. The files still waiting are where they
         were. Finish renaming them, or undo the ones that moved.
       </div>
-      <p :for={undo <- @rename.undone_by} class="text-sm text-base-content/70">
+      <p :for={undo <- @rename.undone_by} class="text-sm text-subtle">
         Undone by <.link navigate={~p"/renames/#{undo.id}"} class="link">{undo.summary}</.link>
       </p>
 
@@ -139,14 +139,14 @@ defmodule CantellaWeb.Renaming.RenameLive do
           />
           {status_text(@rename)} · {rename_counts(@rename)}
         </p>
-        <ul id="rename-files" class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul id="rename-files" class="row-list">
           <li
             :for={file <- @rename.files}
             id={"rename-file-#{file.id}"}
             data-status={file.status}
             class="px-4 py-2 text-xs"
           >
-            <p class="font-mono text-base-content/50">
+            <p class="font-mono text-faint">
               {file.from_path} <span class="font-sans">· {file.storage_root.name}</span>
             </p>
             <p :if={file.to_path} class="font-mono">→ {file.to_path}</p>
@@ -157,7 +157,7 @@ defmodule CantellaWeb.Renaming.RenameLive do
         </ul>
         <p
           :if={@rename.details["removed_folders"] not in [nil, []]}
-          class="text-sm text-base-content/70"
+          class="text-sm text-subtle"
         >
           Removed empty folders:
           <span class="font-mono text-xs">{Enum.join(@rename.details["removed_folders"], ", ")}</span>

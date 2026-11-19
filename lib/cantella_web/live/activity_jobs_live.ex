@@ -83,7 +83,7 @@ defmodule CantellaWeb.ActivityJobsLive do
 
       <section id="in-progress" class="space-y-1">
         <h2 class="text-sm font-semibold">In progress</h2>
-        <p :if={@lines == []} class="text-sm text-base-content/60">Nothing running.</p>
+        <p :if={@lines == []} class="text-sm text-muted">Nothing running.</p>
         <ul :if={@lines != []} class="divide-y divide-base-200 rounded-box border border-base-300">
           <li
             :for={line <- @lines}
@@ -106,7 +106,7 @@ defmodule CantellaWeb.ActivityJobsLive do
               value={line.done || 0}
               max={max(line.total || 1, 1)}
             />
-            <span class="w-40 text-right text-xs tabular-nums text-base-content/70">
+            <span class="w-40 text-right text-xs tabular-nums text-subtle">
               {progress_text(line)}
               <span :if={line.failed > 0} class="text-error">· {line.failed} failed</span>
             </span>
@@ -141,7 +141,7 @@ defmodule CantellaWeb.ActivityJobsLive do
             {title}
           </option>
         </select>
-        <span class="text-base-content/60">{ngettext("1 job", "%{count} jobs", @result.total)}</span>
+        <span class="text-muted">{ngettext("1 job", "%{count} jobs", @result.total)}</span>
         <.button
           :if={@can_act? and @filters["state"] == "failed" and @result.total > 0}
           id="retry-all"
@@ -152,14 +152,14 @@ defmodule CantellaWeb.ActivityJobsLive do
         </.button>
       </form>
 
-      <p :if={@result.jobs == []} id="jobs-empty" class="text-sm text-base-content/60">
+      <.empty :if={@result.jobs == []} id="jobs-empty">
         No jobs match.
-      </p>
+      </.empty>
 
       <ul
         :if={@result.jobs != []}
         id="jobs"
-        class="divide-y divide-base-300 rounded-box border border-base-300"
+        class="row-list"
       >
         <li
           :for={job <- @result.jobs}
@@ -178,11 +178,11 @@ defmodule CantellaWeb.ActivityJobsLive do
           </.link>
           <.link :if={job.link} navigate={job.link} class="text-xs link">Open</.link>
           <.state state={job.state} />
-          <span class="w-40 text-xs text-base-content/60">{Format.datetime(job.started_at)}</span>
-          <span class="w-16 text-right text-xs tabular-nums text-base-content/60">
+          <span class="w-40 text-xs text-muted">{Format.datetime(job.started_at)}</span>
+          <span class="w-16 text-right text-xs tabular-nums text-muted">
             {took(job)}
           </span>
-          <span class="w-20 text-right text-xs tabular-nums text-base-content/60">
+          <span class="w-20 text-right text-xs tabular-nums text-muted">
             {job.attempt} of {job.max_attempts}
           </span>
           <p :if={job.error} class="basis-full truncate text-xs text-error">{job.error}</p>
@@ -203,7 +203,7 @@ defmodule CantellaWeb.ActivityJobsLive do
         <div class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
             <h2 class="font-semibold">{@job.label}</h2>
-            <p class="text-xs text-base-content/60">Job {@job.id} · {@job.queue} queue</p>
+            <p class="text-xs text-muted">Job {@job.id} · {@job.queue} queue</p>
           </div>
           <.link
             id="job-detail-close"
@@ -216,23 +216,23 @@ defmodule CantellaWeb.ActivityJobsLive do
         </div>
 
         <dl class="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
-          <dt class="text-base-content/60">State</dt>
+          <dt class="text-muted">State</dt>
           <dd><.state state={@job.state} /></dd>
-          <dt class="text-base-content/60">Queued</dt>
+          <dt class="text-muted">Queued</dt>
           <dd>{Format.datetime(@job.inserted_at)}</dd>
-          <dt :if={@job.started_at} class="text-base-content/60">Last started</dt>
+          <dt :if={@job.started_at} class="text-muted">Last started</dt>
           <dd :if={@job.started_at}>{Format.datetime(@job.started_at)}</dd>
-          <dt :if={@job.finished_at} class="text-base-content/60">Finished</dt>
+          <dt :if={@job.finished_at} class="text-muted">Finished</dt>
           <dd :if={@job.finished_at}>{Format.datetime(@job.finished_at)}</dd>
-          <dt :if={@job.state in [:scheduled, :retryable]} class="text-base-content/60">
+          <dt :if={@job.state in [:scheduled, :retryable]} class="text-muted">
             Next run
           </dt>
           <dd :if={@job.state in [:scheduled, :retryable]} id="job-next-run">
             {Format.datetime(@job.scheduled_at)}
           </dd>
-          <dt class="text-base-content/60">Attempt</dt>
+          <dt class="text-muted">Attempt</dt>
           <dd>{@job.attempt} of {@job.max_attempts}</dd>
-          <dt :if={@job.progress} class="text-base-content/60">Progress</dt>
+          <dt :if={@job.progress} class="text-muted">Progress</dt>
           <dd :if={@job.progress}>{progress_text(@job.progress)}</dd>
         </dl>
 
@@ -277,11 +277,11 @@ defmodule CantellaWeb.ActivityJobsLive do
           <div :for={attempt <- Enum.reverse(@job.attempts)} class="space-y-1 text-sm">
             <p>
               <span class="font-medium">Attempt {attempt.attempt}</span>
-              <span class="text-xs text-base-content/60">· {Format.datetime(attempt.at)}</span>
+              <span class="text-xs text-muted">· {Format.datetime(attempt.at)}</span>
             </p>
             <p class="text-error">{attempt.message}</p>
             <details :if={attempt.trace != attempt.message}>
-              <summary class="cursor-pointer text-xs text-base-content/60">Technical details</summary>
+              <summary class="cursor-pointer text-xs text-muted">Technical details</summary>
               <pre class="mt-1 overflow-x-auto rounded bg-base-200 p-2 text-xs">{attempt.trace}</pre>
             </details>
           </div>
@@ -311,7 +311,7 @@ defmodule CantellaWeb.ActivityJobsLive do
   defp state_class(:executing), do: "bg-primary/15 text-primary"
   defp state_class(:completed), do: "bg-success/15 text-success"
   defp state_class(state) when state in [:discarded, :retryable], do: "bg-error/15 text-error"
-  defp state_class(_), do: "bg-base-200 text-base-content/70"
+  defp state_class(_), do: "bg-base-200 text-subtle"
 
   defp progress_text(%{done: nil, total: nil, running: true}), do: nil
   defp progress_text(%{done: nil, total: nil}), do: "Queued"

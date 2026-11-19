@@ -41,17 +41,17 @@ defmodule CantellaWeb.RenamingComponents do
                 "%{count} files will be renamed",
                 length(@plan.files)
               )}
-          <span :if={@plan.unchanged > 0} class="font-normal text-base-content/60">
+          <span :if={@plan.unchanged > 0} class="font-normal text-muted">
             · {ngettext("1 already named", "%{count} already named", @plan.unchanged)}
           </span>
         </h2>
-        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul class="row-list">
           <li
             :for={entry <- @plan.files}
             class="px-4 py-2 font-mono text-xs"
             data-file={entry.file.id}
           >
-            <p class="text-base-content/50">
+            <p class="text-faint">
               {entry.from}
               <span class="badge badge-ghost badge-xs ml-1 font-sans">
                 {Format.file_type(FileType.of(entry.file))}
@@ -67,9 +67,9 @@ defmodule CantellaWeb.RenamingComponents do
         <h2 class="mb-2 font-semibold">
           {ngettext("1 other file follows", "%{count} other files follow", length(@plan.others))}
         </h2>
-        <ul class="divide-y divide-base-300 rounded-box border border-base-300">
+        <ul class="row-list">
           <li :for={entry <- @plan.others} class="px-4 py-2 font-mono text-xs">
-            <p class="text-base-content/50">{entry.from}</p>
+            <p class="text-faint">{entry.from}</p>
             <p>→ {entry.to}</p>
           </li>
         </ul>

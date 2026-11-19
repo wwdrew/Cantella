@@ -101,7 +101,7 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
           <span
             :if={@account.fetching}
             id="your-discogs-fetching"
-            class="text-sm text-base-content/60"
+            class="text-sm text-muted"
           >
             Fetching from Discogs…
           </span>
@@ -116,7 +116,7 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
         </:actions>
       </.header>
 
-      <p :if={!@account} id="your-discogs-none" class="text-sm text-base-content/60">
+      <p :if={!@account} id="your-discogs-none" class="text-sm text-muted">
         Give your Discogs username in
         <.link navigate={~p"/settings/you"} class="link">Your settings</.link>
         to compare your collection and wantlist with the library.
@@ -139,24 +139,22 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
           <.link navigate={~p"/settings/you"} class="link">Change it</.link>
         </p>
 
-        <nav role="tablist" class="tabs tabs-border">
-          <.link
+        <.tabs class={nil}>
+          <:tab
             id="your-discogs-tab-collection"
-            role="tab"
             patch={~p"/your-discogs"}
-            class={["tab", @list == "collection" && "tab-active"]}
+            active={@list == "collection"}
           >
-            Collection <span class="ml-1 tabular-nums opacity-70">{@account.collection}</span>
-          </.link>
-          <.link
+            Collection <span class="tabular-nums opacity-70">{@account.collection}</span>
+          </:tab>
+          <:tab
             id="your-discogs-tab-wantlist"
-            role="tab"
             patch={~p"/your-discogs?list=wantlist"}
-            class={["tab", @list == "wantlist" && "tab-active"]}
+            active={@list == "wantlist"}
           >
-            Wantlist <span class="ml-1 tabular-nums opacity-70">{@account.wantlist}</span>
-          </.link>
-        </nav>
+            Wantlist <span class="tabular-nums opacity-70">{@account.wantlist}</span>
+          </:tab>
+        </.tabs>
 
         <div class="flex flex-wrap items-center gap-2">
           <.link
@@ -186,9 +184,9 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
           </form>
         </div>
 
-        <p :if={@rows == []} id="your-discogs-empty" class="text-sm text-base-content/60">
+        <.empty :if={@rows == []} id="your-discogs-empty">
           Nothing here.
-        </p>
+        </.empty>
 
         <ul id="your-discogs-items" class="divide-y divide-base-300">
           <li
@@ -215,16 +213,16 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
                 >
                   {row.item.title}
                 </a>
-                <span :if={row.item.artist} class="text-sm text-base-content/70">
+                <span :if={row.item.artist} class="text-sm text-subtle">
                   {row.item.artist}
                 </span>
               </div>
-              <div class="text-xs text-base-content/60">
+              <div class="text-xs text-muted">
                 {[row.item.formats, row.item.year] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")}
                 <span :if={row.item.copies > 1} class="font-medium">· ×{row.item.copies}</span>
                 <span :if={row.item.folders != []}>· {Enum.join(row.item.folders, ", ")}</span>
               </div>
-              <p :if={row.item.notes} class="text-xs italic text-base-content/70">
+              <p :if={row.item.notes} class="text-xs italic text-subtle">
                 {row.item.notes}
               </p>
               <div class="flex flex-wrap items-center gap-2 text-xs">

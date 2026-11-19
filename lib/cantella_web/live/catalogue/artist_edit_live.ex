@@ -66,7 +66,7 @@ defmodule CantellaWeb.Catalogue.ArtistEditLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket}>
       <.link
         navigate={~p"/artists/#{@artist.id}"}
-        class="text-sm text-base-content/70 hover:underline"
+        class="text-sm text-subtle hover:underline"
       >
         ← {@artist.name}
       </.link>
