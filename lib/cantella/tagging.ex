@@ -363,15 +363,20 @@ defmodule Cantella.Tagging do
 
   ## Approving and writing
 
-  @doc "Records an approved Release edit as a Tag Change and queues writing it."
-  def create_change(%Scope{} = scope, %Release{} = release, plan) do
+  @doc """
+  Records an approved Release edit as a Tag Change and queues writing it.
+  `details` may note where accepted values came from: `%{"accepted" =>
+  %{field => [source]}}`.
+  """
+  def create_change(%Scope{} = scope, %Release{} = release, plan, opts \\ []) do
     fields = Enum.sort_by(plan.edited, fn f -> Enum.find_index(fields(), &(&1 == f)) end)
 
     record_change(scope, plan,
       kind: :release_edit,
       summary: "#{release.title}: #{Enum.map_join(fields, ", ", &label/1)}",
       release_id: release.id,
-      label: release.title
+      label: release.title,
+      details: Keyword.get(opts, :details, %{})
     )
   end
 
