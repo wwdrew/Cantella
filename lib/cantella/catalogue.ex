@@ -838,6 +838,12 @@ defmodule Cantella.Catalogue do
           ],
           preload: [artist: a]
 
+      query =
+        case Keyword.fetch(opts, :ids) do
+          {:ok, ids} -> where(query, [r], r.id in ^ids)
+          :error -> query
+        end
+
       {:ok, query |> paginate(opts) |> Map.update!(:entries, &with_file_types/1)}
     end
   end
