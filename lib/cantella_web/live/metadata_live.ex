@@ -9,7 +9,7 @@ defmodule CantellaWeb.MetadataLive do
   import CantellaWeb.AttentionComponents
 
   alias Cantella.{Activity, Authorization}
-  alias Cantella.Catalogue.{Grouping, Uncatalogued}
+  alias Cantella.Catalogue.{Completeness, Grouping, Uncatalogued}
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
@@ -35,6 +35,10 @@ defmodule CantellaWeb.MetadataLive do
      |> assign_async(:hinted, fn ->
        {:ok, hinted} = Uncatalogued.hinted(scope)
        {:ok, %{hinted: hinted}}
+     end)
+     |> assign_async(:completeness, fn ->
+       {:ok, report} = Completeness.report(scope)
+       {:ok, %{completeness: report}}
      end)}
   end
 
@@ -124,6 +128,66 @@ defmodule CantellaWeb.MetadataLive do
           </ul>
         </div>
       </section>
+
+      <section id="metadata-completeness" class="space-y-2">
+        <h2 class="text-lg font-semibold">Completeness</h2>
+        <p class="text-sm text-base-content/60">
+          Releases lacking each field, or whose files hold it differently. From your files' tags.
+        </p>
+        <.async_result :let={report} assign={@completeness}>
+          <:loading>
+            <p class="text-sm text-base-content/60">Counting…</p>
+          </:loading>
+          <:failed>
+            <p class="text-sm text-error">Couldn't count them.</p>
+          </:failed>
+          <p :if={report.releases == 0} class="text-sm text-base-content/60">No Releases yet.</p>
+          <div
+            :for={{group, fields} <- Enum.group_by(report.fields, & &1.group) |> in_order()}
+            :if={report.releases > 0}
+            id={"completeness-group-#{group}"}
+            class="rounded-box border border-base-300 bg-base-100 p-4"
+          >
+            <h3 class="mb-1 font-semibold">{group_name(group)}</h3>
+            <p :if={group in [:edition, :link]} class="mb-1 text-xs text-base-content/60">
+              Uncatalogued Releases aren't counted.
+            </p>
+            <table class="w-full text-sm">
+              <tbody class="divide-y divide-base-200">
+                <tr :for={row <- fields} id={"completeness-#{row.field}"}>
+                  <td class="py-1.5 capitalize">{field_name(row.field)}</td>
+                  <td class="py-1.5 text-right tabular-nums">
+                    <.link
+                      :if={MapSet.size(row.missing) > 0}
+                      id={"completeness-#{row.field}-missing"}
+                      navigate={~p"/releases?#{[missing: row.field]}"}
+                      class="link"
+                    >
+                      {MapSet.size(row.missing)} missing
+                    </.link>
+                    <span :if={MapSet.size(row.missing) > 0} class="text-xs text-base-content/60">
+                      · {percent(MapSet.size(row.missing), row.of)}
+                    </span>
+                    <span :if={MapSet.size(row.missing) == 0} class="text-success">
+                      <.icon name="hero-check" class="size-4" /> all
+                    </span>
+                  </td>
+                  <td class="w-40 py-1.5 text-right tabular-nums">
+                    <.link
+                      :if={row.mixed && MapSet.size(row.mixed) > 0}
+                      id={"completeness-#{row.field}-mixed"}
+                      navigate={~p"/releases?#{[mixed: row.field]}"}
+                      class="link"
+                    >
+                      {MapSet.size(row.mixed)} mixed
+                    </.link>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </.async_result>
+      </section>
     </Layouts.app>
     """
   end
@@ -136,6 +200,20 @@ defmodule CantellaWeb.MetadataLive do
   end
 
   defp your_tags(%{tagging: t}), do: t.conflicts.count + t.ready.count + t.unwritten.count > 0
+
+  defp in_order(groups), do: for({group, _} <- Completeness.groups(), do: {group, groups[group]})
+
+  defp group_name(:release), do: "Release"
+  defp group_name(:edition), do: "Edition details"
+  defp group_name(:track), do: "Tracks"
+  defp group_name(:link), do: "Links"
+
+  defp field_name(:musicbrainz), do: "MusicBrainz release"
+  defp field_name(:discogs), do: "Discogs release"
+  defp field_name(field), do: Cantella.Tagging.label(field)
+
+  defp percent(_part, 0), do: "0%"
+  defp percent(part, whole), do: "#{round(part * 100 / whole)}%"
 
   defp hinted(%{ok?: true, result: %{count: count}}), do: count
   defp hinted(_async), do: 0
