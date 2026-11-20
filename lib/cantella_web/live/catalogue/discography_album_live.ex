@@ -178,21 +178,13 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
         />
 
         <div class="flex flex-col gap-6 sm:flex-row sm:items-end">
-          <div class="relative size-48 shrink-0 overflow-hidden rounded-2xl bg-base-300 shadow-xl sm:size-56">
-            <img
-              :if={@entry.item.thumb}
-              src={@entry.item.thumb}
-              alt={@entry.item.title}
-              referrerpolicy="no-referrer"
-              class={["size-full object-cover", !@collected && "grayscale"]}
-            />
-            <div
-              :if={!@entry.item.thumb}
-              class="grid size-full place-items-center text-base-content/30"
-            >
-              <.icon name="hero-musical-note" class="size-1/3" />
-            </div>
-          </div>
+          <.cover
+            src={@entry.item.thumb}
+            alt={@entry.item.title}
+            media={@media}
+            dimmed={!@collected}
+            class="size-48 shrink-0 shadow-xl sm:size-56"
+          />
 
           <div class="min-w-0 flex-1 space-y-2">
             <p class="text-xs font-semibold uppercase tracking-wider text-muted">
@@ -209,9 +201,6 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
               <span :if={@entry.item.year} class="text-muted">· {@entry.item.year}</span>
             </p>
             <div class="flex flex-wrap items-center gap-2 pt-1">
-              <span :if={@collected} id="album-collected" class="badge badge-success badge-soft gap-1">
-                <.icon name="hero-check-mini" class="size-3.5" /> On your shelf
-              </span>
               <span :if={!@collected} id="album-missing" class="badge badge-ghost">
                 Not in your library
               </span>

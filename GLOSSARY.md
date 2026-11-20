@@ -19,7 +19,7 @@ What tells one Release apart from other editions: label, catalogue number, barco
 _Avoid_: Pressing info, release info
 
 **Release Group**:
-An album, EP or single across all of its editions, such as Blackjazz whatever the label, country or format. Each Release belongs to one Release Group.
+An album, EP or single across all of its editions, such as Blackjazz whatever the label, country or format. Each Release belongs to one Release Group. A Release Group may be listed in the Discography with none of its Releases held.
 _Avoid_: Master, album (when meaning a specific edition)
 
 **Discography**:

@@ -15,8 +15,7 @@ defmodule CantellaWeb.ReleaseComponents do
   attr :release, :map, required: true
   attr :discs, :list, required: true
   attr :upgrade, :map, default: nil
-  attr :collection_edition, :boolean, default: false
-  attr :collection_media, :list, default: []
+  attr :collection_media, :list, default: [], doc: "this edition's Discogs media, on the cover"
   attr :collection_others, :list, default: []
   attr :can_edit, :boolean, required: true
 
@@ -28,6 +27,7 @@ defmodule CantellaWeb.ReleaseComponents do
         hash={@release.artwork_hash}
         alt={@release.title}
         file_types={@release.file_types}
+        media={@collection_media}
         class="w-48 shrink-0 shadow-lg sm:w-56"
       />
       <div class="min-w-0 space-y-1">
@@ -67,17 +67,13 @@ defmodule CantellaWeb.ReleaseComponents do
           </button>
         </p>
         <p
-          :if={@collection_edition or @collection_others != []}
+          :if={@collection_others != []}
           id="your-discogs-note"
           class="text-sm text-subtle"
         >
           <.icon name="hero-circle-stack" class="size-4 align-text-bottom" />
           <.link navigate={~p"/your-discogs"} class="hover:underline">
-            <span :if={@collection_edition} id="your-discogs-this-edition">
-              In your Discogs collection{if @collection_media != [],
-                do: ": #{Enum.join(@collection_media, ", ")}"}.
-            </span>
-            <span :if={@collection_others != []} id="your-discogs-other-editions">
+            <span id="your-discogs-other-editions">
               You also own this on {Enum.join(@collection_others, ", ")}.
             </span>
           </.link>

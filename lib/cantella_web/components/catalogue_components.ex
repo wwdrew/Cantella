@@ -3,11 +3,19 @@ defmodule CantellaWeb.CatalogueComponents do
   use CantellaWeb, :html
 
   attr :hash, :string, default: nil, doc: "the Release's artwork hash"
+  attr :src, :string, default: nil, doc: "a remote cover URL when there is no hash yet"
   attr :alt, :string, required: true
-  attr :class, :string, default: nil
+  attr :class, :any, default: nil
   attr :file_types, :list, default: [], doc: "a Release's file types, shown as badges"
+  attr :media, :list, default: [], doc: "Discogs collection media, shown beside the file types"
   attr :linked, :list, default: [], doc: "the sources it's linked to, marked top right"
+  attr :dimmed, :boolean, default: false, doc: "grey out when not held"
 
+  @doc """
+  A square cover: local artwork, a remote thumb, or a placeholder. Bottom
+  right clusters what's held — collection media on the right, file types
+  to their left.
+  """
   def cover(assigns) do
     ~H"""
     <div class={["relative aspect-square overflow-hidden rounded-box bg-base-300", @class]}>
@@ -16,13 +24,41 @@ defmodule CantellaWeb.CatalogueComponents do
         src={~p"/artwork/#{@hash}"}
         alt={@alt}
         loading="lazy"
-        class="size-full object-cover"
+        class={["size-full object-cover", @dimmed && "opacity-40 grayscale"]}
       />
-      <div :if={!@hash} class="grid size-full place-items-center text-base-content/30">
+      <img
+        :if={!@hash && @src}
+        src={@src}
+        alt={@alt}
+        loading="lazy"
+        referrerpolicy="no-referrer"
+        class={["size-full object-cover", @dimmed && "opacity-40 grayscale"]}
+      />
+      <div
+        :if={!@hash && !@src}
+        class="grid size-full place-items-center text-base-content/30"
+      >
         <.icon name="hero-musical-note" class="size-1/3" />
       </div>
-      <.file_type_badges types={@file_types} />
+      <.cover_held file_types={@file_types} media={@media} />
       <.source_marks sources={@linked} />
+    </div>
+    """
+  end
+
+  attr :file_types, :list, default: []
+  attr :media, :list, default: []
+
+  # Bottom right: collection media on the right, file types to their left —
+  # what's on your shelf and what's in the library, read as one cluster.
+  defp cover_held(assigns) do
+    ~H"""
+    <div
+      :if={@file_types != [] or @media != []}
+      class="absolute inset-x-1.5 bottom-1.5 z-10 flex flex-row-reverse flex-wrap-reverse items-center gap-1"
+    >
+      <.media_icons media={@media} />
+      <.file_type_badges types={@file_types} />
     </div>
     """
   end
@@ -72,13 +108,10 @@ defmodule CantellaWeb.CatalogueComponents do
 
   attr :types, :list, required: true
 
-  # From the bottom right, growing leftwards, then wrapping upwards.
+  # Growing leftwards from the media icons, then wrapping upwards.
   defp file_type_badges(assigns) do
     ~H"""
-    <ul
-      :if={@types != []}
-      class="file-types absolute inset-x-1.5 bottom-1.5 flex flex-row-reverse flex-wrap-reverse gap-1"
-    >
+    <ul :if={@types != []} class="file-types flex flex-row-reverse flex-wrap-reverse gap-1">
       <li
         :for={type <- @types}
         data-format={type.format}
@@ -348,6 +381,7 @@ defmodule CantellaWeb.CatalogueComponents do
 
   attr :release, :map, required: true
   attr :show_artist, :boolean, default: true
+  attr :media, :list, default: [], doc: "Discogs collection media for the cover"
 
   def release_card(assigns) do
     ~H"""
@@ -356,6 +390,7 @@ defmodule CantellaWeb.CatalogueComponents do
         hash={@release.artwork_hash}
         alt={@release.title}
         file_types={@release.file_types}
+        media={@media}
         linked={@release.linked}
         class="cover-lift"
       />
@@ -376,6 +411,12 @@ defmodule CantellaWeb.CatalogueComponents do
   A Release Group in a grid: its one Release as a plain card, or, with
   several editions, one cover that opens to list them.
   """
+  def release_group_card(%{entry: %{releases: []}} = assigns) do
+    ~H"""
+    <%!-- Listed in Discography only: nothing held to show. --%>
+    """
+  end
+
   def release_group_card(%{entry: %{releases: [release]}} = assigns) do
     assigns = assign(assigns, :release, release)
 

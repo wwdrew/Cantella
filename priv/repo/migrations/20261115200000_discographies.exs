@@ -8,6 +8,7 @@ defmodule Cantella.Repo.Migrations.Discographies do
     end
 
     # A linked Artist's Discogs list as main artist, cached.
+    # Release Groups themselves hold the listed Discography entries.
     create table(:discogs_discographies, primary_key: false) do
       add :id, :binary_id, primary_key: true
       add :artist_id, references(:artists, type: :binary_id, on_delete: :delete_all), null: false
@@ -17,27 +18,6 @@ defmodule Cantella.Repo.Migrations.Discographies do
     end
 
     create unique_index(:discogs_discographies, [:artist_id])
-
-    create table(:discogs_items, primary_key: false) do
-      add :id, :binary_id, primary_key: true
-
-      add :discography_id,
-          references(:discogs_discographies, type: :binary_id, on_delete: :delete_all),
-          null: false
-
-      add :item_type, :string, null: false
-      add :discogs_id, :string, null: false
-      add :title, :string, null: false
-      add :year, :integer
-      add :thumb, :text
-      add :main_release_id, :string
-      add :kind, :string
-      add :official, :boolean
-      add :classified_at, :utc_datetime_usec
-      timestamps(type: :utc_datetime_usec)
-    end
-
-    create unique_index(:discogs_items, [:discography_id, :item_type, :discogs_id])
 
     # An Editor's answer for a Release the checklist couldn't match.
     create table(:discogs_matches, primary_key: false) do

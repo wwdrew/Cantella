@@ -125,6 +125,75 @@ defmodule Cantella.MergedDiscographyTest do
              entry(Checklist.checklist(viewer, artist().id), "Where the Ragged People Go")
   end
 
+  test "a Discogs release without a Master joins the MusicBrainz release group of the same title and year" do
+    # KGC's Dirty Bomb: Discogs never made a Master, MusicBrainz has no Master
+    # link; title and year must still make one checklist entry.
+    artist =
+      Repo.insert!(%Artist{name: "KGC", name_key: "kgc"})
+
+    for {source, id} <- [{"discogs", "691121"}, {"musicbrainz", "8fc609aa-kgc"}] do
+      Repo.insert!(%ExternalLink{
+        subject_type: "artist",
+        subject_id: artist.id,
+        source: source,
+        external_id: id,
+        name: "KGC",
+        status: :linked,
+        origin: :added
+      })
+    end
+
+    Repo.insert!(%Discogs.Discography{
+      artist_id: artist.id,
+      discogs_artist_id: "691121",
+      refreshed_at: DateTime.utc_now()
+    })
+
+    Repo.insert!(%MusicBrainz.Discography{
+      artist_id: artist.id,
+      musicbrainz_artist_id: "8fc609aa-kgc",
+      refreshed_at: DateTime.utc_now()
+    })
+
+    now = DateTime.utc_now()
+
+    :ok =
+      Cantella.Catalogue.Discographies.rebuild(artist.id,
+        discogs: [
+          %Discogs.Item{
+            item_type: "release",
+            discogs_id: "853831",
+            title: "Dirty Bomb",
+            year: 2006,
+            kind: :album,
+            official: true,
+            inserted_at: now
+          }
+        ],
+        musicbrainz: [
+          %{
+            mbid: "336c2772-dirty-bomb",
+            title: "Dirty Bomb",
+            year: 2006,
+            kind: :album,
+            discogs_master_id: nil,
+            inserted_at: now
+          }
+        ]
+      )
+
+    list = Checklist.checklist(scope_fixture(:viewer), artist.id)
+    assert [_] = Enum.filter(entries(list), &(&1.item.title == "Dirty Bomb"))
+
+    assert %{
+             item: %{item_type: "release", discogs_id: "853831"},
+             sources: ["discogs", "musicbrainz"],
+             only: nil
+           } = entry(list, "Dirty Bomb")
+
+    assert Cantella.Discover.album_score(list) == %{owned: 0, total: 1}
+  end
+
   test "an Artist linked on Discogs links on MusicBrainz through it", %{tmp_dir: dir} do
     connect_discogs()
     stub_discogs()

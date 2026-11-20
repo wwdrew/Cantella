@@ -52,19 +52,19 @@ defmodule Cantella.Catalogue.Browse do
   end
 
   @doc """
-  A page of Release Groups, by album artist then year: each `%{group,
-  releases}`, its Releases earliest first with their file types.
+  A page of Release Groups you hold, by album artist then year: each
+  `%{group, releases}`, its Releases earliest first with their file types.
   """
   def list_release_groups(%Scope{} = scope, opts \\ []) do
     with :ok <- Authorization.authorize(scope, :view_library) do
       query =
-        from g in ReleaseGroup,
-          left_join: a in assoc(g, :artist),
-          order_by: [
-            fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name),
-            g.year,
-            g.title
-          ]
+        from(g in ReleaseGroup, as: :group, left_join: a in assoc(g, :artist))
+        |> album_files(nil, nil)
+        |> order_by([group: g, artist: a], [
+          fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name),
+          g.year,
+          g.title
+        ])
 
       page = paginate(query, opts)
       ids = Enum.map(page.entries, & &1.id)
@@ -219,8 +219,8 @@ defmodule Cantella.Catalogue.Browse do
     where(query, [group: g, artist: a], ilike(g.title, ^like) or ilike(a.name, ^like))
   end
 
-  defp album_files(query, nil, nil), do: query
-
+  # Albums you hold: a Release Group listed only in the Discography (no
+  # Releases yet) must not appear. Family/root narrow which files count.
   defp album_files(query, family, root) do
     files =
       from r in Release,

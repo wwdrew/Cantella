@@ -358,7 +358,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     end
 
     assign(socket,
-      collection_edition: Enum.any?(rows, &(&1.status == :edition)),
       collection_media: media.(:edition),
       collection_others: media.(:album)
     )
@@ -437,7 +436,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         release={@release}
         discs={@discs}
         upgrade={@upgrade}
-        collection_edition={@collection_edition}
         collection_media={@collection_media}
         collection_others={@collection_others}
         can_edit={Authorization.can?(@current_scope, :edit_library)}

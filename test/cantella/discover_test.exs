@@ -9,7 +9,8 @@ defmodule Cantella.DiscoverTest do
   alias Cantella.{Discover, Library}
   alias Cantella.Acquisition.Wanting
   alias Cantella.Catalogue.Artist
-  alias Cantella.Discogs.{Checklist, Item}
+  alias Cantella.Catalogue.ReleaseGroup
+  alias Cantella.Discogs.Checklist
 
   @moduletag :tmp_dir
 
@@ -51,10 +52,13 @@ defmodule Cantella.DiscoverTest do
   # As if the list was first fetched yesterday, and a refresh since found these.
   defp appeared!(titles) do
     yesterday = DateTime.add(DateTime.utc_now(), -1, :day)
-    Repo.update_all(Item, set: [inserted_at: yesterday])
 
-    Repo.update_all(from(i in Item, where: i.title in ^titles),
-      set: [inserted_at: DateTime.utc_now()]
+    Repo.update_all(from(g in ReleaseGroup, where: g.listed == true),
+      set: [first_seen_at: yesterday]
+    )
+
+    Repo.update_all(from(g in ReleaseGroup, where: g.listed == true and g.title in ^titles),
+      set: [first_seen_at: DateTime.utc_now()]
     )
   end
 

@@ -159,21 +159,23 @@ defmodule CantellaWeb.YourDiscogsLiveTest do
 
       assert has_element?(
                artist,
-               "#item-master-227594-collection",
-               "In your collection: CD, Vinyl"
+               ~s(#item-master-227594 .media-icons li[data-media="cd"])
              )
+
+      assert has_element?(
+               artist,
+               ~s(#item-master-227594 .media-icons li[data-media="vinyl"])
+             )
+
+      refute has_element?(artist, "#item-master-227594-collection")
 
       assert has_element?(artist, "#item-master-227594-wantlist", "On your wantlist")
 
       blackjazz = Repo.get_by!(Release, title: "Blackjazz")
       {:ok, release, _html} = live(conn, ~p"/releases/#{blackjazz.id}")
 
-      assert has_element?(
-               release,
-               "#your-discogs-this-edition",
-               "In your Discogs collection: CD."
-             )
-
+      assert has_element?(release, ~s(.media-icons li[data-media="cd"]))
+      refute has_element?(release, "#your-discogs-this-edition")
       assert has_element?(release, "#your-discogs-other-editions", "You also own this on Vinyl.")
 
       one = Repo.get_by!(Release, title: "One One One")
@@ -260,7 +262,8 @@ defmodule CantellaWeb.YourDiscogsLiveTest do
       # Headings aren't tracks.
       assert has_element?(page, "#version-tracks li", "Exit Sun")
       refute has_element?(page, "#version-tracks li", "Bonus")
-      assert has_element?(page, "#version-collected", "On your shelf")
+      assert has_element?(page, ~s(#version-hero .media-icons li[data-media="cd"]))
+      refute has_element?(page, "#version-collected")
       assert has_element?(page, "#version-copies", "Shelf")
 
       assert has_element?(
