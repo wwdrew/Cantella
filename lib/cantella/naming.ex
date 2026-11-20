@@ -105,6 +105,8 @@ defmodule Cantella.Naming do
       "barcode" => release.barcode,
       "media" => release.media,
       "releasecountry" => release.country,
+      "releasetype" => values.release_type,
+      "releasestatus" => values.release_status,
       "musicbrainz_albumid" => release.musicbrainz_id,
       "_multiartist" =>
         if(release.tracks |> Enum.map(& &1.artist_id) |> Enum.uniq() |> length() > 1, do: "1"),

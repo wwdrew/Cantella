@@ -13,17 +13,8 @@ defmodule Cantella.Conversion.Tags do
   alias Cantella.Tagging.Profile
 
   # Common tags beyond the editable fields: Vorbis, ID3v2.4, MP4.
+  # release_type / release_status live in Profile now.
   @extras %{
-    release_status: [
-      "RELEASESTATUS",
-      "TXXX:MusicBrainz Album Status",
-      "----:com.apple.iTunes:MusicBrainz Album Status"
-    ],
-    release_type: [
-      "RELEASETYPE",
-      "TXXX:MusicBrainz Album Type",
-      "----:com.apple.iTunes:MusicBrainz Album Type"
-    ],
     script: ["SCRIPT", "TXXX:SCRIPT", "----:com.apple.iTunes:SCRIPT"],
     asin: ["ASIN", "TXXX:ASIN", "----:com.apple.iTunes:ASIN"]
   }

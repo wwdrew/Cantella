@@ -140,6 +140,17 @@ defmodule Cantella.NamingTest do
              )
   end
 
+  test "release type and status from file tags", %{blackjazz: r, exit_sun: t} do
+    file = %AudioFile{
+      id: Ecto.UUID.generate(),
+      relative_path: "typed.flac",
+      tags: %{"RELEASETYPE" => ["album", "live"], "RELEASESTATUS" => ["official"]}
+    }
+
+    assert {:ok, "album; live/official/Exit Sun.flac"} =
+             Naming.path("%releasetype%/%releasestatus%/%title%", vars(r, t, file), ".flac")
+  end
+
   test "a Storage Root's own pattern, else the library's" do
     import Cantella.AccountsFixtures
     admin = scope_fixture(:admin)

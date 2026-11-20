@@ -13,9 +13,10 @@ defmodule Cantella.MusicBrainz.Facts do
   @doc false
   # What a MusicBrainz release says of a Release, as standard tags hold
   # it: its first label and catalogue number, barcode, media, country,
-  # and its IDs. Unknown values are left out.
+  # type, status, and its IDs. Unknown values are left out.
   def facts(release) do
     label_info = List.first(release["label-info"] || []) || %{}
+    group = release["release-group"] || %{}
 
     credited =
       case release["artist-credit"] do
@@ -33,8 +34,10 @@ defmodule Cantella.MusicBrainz.Facts do
       "media" => (release["media"] || []) |> Enum.map(& &1["format"]) |> Enum.find(& &1),
       "country" => release["country"],
       "date" => release["date"],
+      "release_status" => downcase(release["status"]),
+      "release_type" => release_type(group),
       "release_mbid" => release["id"],
-      "release_group_mbid" => get_in(release, ["release-group", "id"]),
+      "release_group_mbid" => group["id"],
       "album_artist_mbid" => credited,
       "album" => release["title"],
       "album_artist" => credit(release["artist-credit"]),
@@ -43,6 +46,23 @@ defmodule Cantella.MusicBrainz.Facts do
     }
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
   end
+
+  # Picard writes primary + secondary types lowercase, joined with "; ".
+  defp release_type(group) do
+    types =
+      [group["primary-type"] | List.wrap(group["secondary-types"])]
+      |> Enum.map(&downcase/1)
+      |> Enum.reject(&is_nil/1)
+
+    case types do
+      [] -> nil
+      list -> Enum.join(list, "; ")
+    end
+  end
+
+  defp downcase(nil), do: nil
+  defp downcase(text) when is_binary(text), do: String.downcase(text)
+  defp downcase(_), do: nil
 
   # An artist credit as a tag gives it: each credited name and its join.
   defp credit(nil), do: nil
