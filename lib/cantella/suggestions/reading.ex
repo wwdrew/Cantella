@@ -15,6 +15,7 @@ defmodule Cantella.Suggestions.Reading do
   @fields [
     :album,
     :album_artist,
+    :album_artist_sort,
     :date,
     :label,
     :catalog_number,
@@ -34,7 +35,7 @@ defmodule Cantella.Suggestions.Reading do
     :release_group_mbid,
     :album_artist_mbid
   ]
-  @track_fields [:title, :artist, :track, :disc]
+  @track_fields [:title, :artist, :artist_sort, :track, :disc]
 
   @doc """
   A Release's Suggested values: `%{field, ours, theirs, kind, sources,
@@ -272,7 +273,7 @@ defmodule Cantella.Suggestions.Reading do
   end
 
   # The Release's Tracks with what their files say: `%{track, title,
-  # artist, track_number, disc}`, from the first present file.
+  # artist, artist_sort, track_number, disc}`, from the first present file.
   defp our_tracks(release) do
     Repo.all(
       from t in Cantella.Catalogue.Track,
@@ -290,6 +291,7 @@ defmodule Cantella.Suggestions.Reading do
         track: track,
         title: fields.title,
         artist: fields.artist,
+        artist_sort: fields.artist_sort,
         track_number: fields.track_number,
         disc: fields.disc_number
       }
@@ -367,6 +369,8 @@ defmodule Cantella.Suggestions.Reading do
   defp ours(release, :album), do: release.title
   defp ours(%{artist: %{name: name}}, :album_artist), do: name
   defp ours(_release, :album_artist), do: nil
+  defp ours(%{artist: %{sort_name: sort}}, :album_artist_sort), do: sort
+  defp ours(_release, :album_artist_sort), do: nil
   defp ours(release, :release_mbid), do: release.musicbrainz_id
   defp ours(%{artist: %{musicbrainz_id: mbid}}, :album_artist_mbid), do: mbid
   defp ours(_release, :album_artist_mbid), do: nil
@@ -378,6 +382,7 @@ defmodule Cantella.Suggestions.Reading do
     %{
       album: facts["album"],
       album_artist: facts["album_artist"],
+      album_artist_sort: facts["album_artist_sort"],
       date: facts["date"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],
@@ -395,6 +400,7 @@ defmodule Cantella.Suggestions.Reading do
     %{
       album: facts["album"],
       album_artist: facts["album_artist"],
+      album_artist_sort: facts["album_artist_sort"],
       date: facts["date"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],

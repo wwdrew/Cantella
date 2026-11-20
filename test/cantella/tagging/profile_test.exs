@@ -12,14 +12,18 @@ defmodule Cantella.Tagging.ProfileTest do
   @changes %{
     title: "Fisheye",
     artist: "Shining",
+    artist_sort: "Shining",
     album: "Blackjazz",
     album_artist: "Shining",
+    album_artist_sort: "Shining",
     date: "2010-01-25",
     original_date: "2010",
     genre: ["Jazz Metal", "Avant-garde"],
     compilation: false,
     track: {2, 9},
     disc: {1, 1},
+    composer: "Jørgen Munkeby",
+    isrc: "NO-X00-10-00002",
     label: "Indie Recordings",
     catalog_number: "INDIE045CD",
     barcode: "7090014384515",
@@ -44,8 +48,10 @@ defmodule Cantella.Tagging.ProfileTest do
       assert %{
                title: "Fisheye",
                artist: "Shining",
+               artist_sort: "Shining",
                album: "Blackjazz",
                album_artist: "Shining",
+               album_artist_sort: "Shining",
                date: "2010-01-25",
                original_date: "2010",
                genre: ["Jazz Metal", "Avant-garde"],
@@ -54,6 +60,8 @@ defmodule Cantella.Tagging.ProfileTest do
                track_total: 9,
                disc_number: 1,
                disc_total: 1,
+               composer: "Jørgen Munkeby",
+               isrc: "NOX001000002",
                label: "Indie Recordings",
                catalog_number: "INDIE045CD",
                barcode: "7090014384515",
@@ -127,5 +135,13 @@ defmodule Cantella.Tagging.ProfileTest do
     assert %{notices: [notice]} = Profile.instructions("mp4", %{genre: ["Jazz", "Metal"]})
     assert notice =~ "Jazz; Metal"
     assert %{notices: []} = Profile.instructions("vorbis", %{genre: ["Jazz", "Metal"]})
+  end
+
+  test "ISRC is normalised on write and read" do
+    assert %{set: %{"ISRC" => ["GBUM71505078"]}} =
+             Profile.instructions("vorbis", %{isrc: "gb-um7-15-05078"})
+
+    assert TagFields.extract(%{"TSRC" => ["GB-UM7-15-05078"]}).isrc == "GBUM71505078"
+    assert TagFields.extract(%{"ISRC" => ["not-an-isrc"]}).isrc == nil
   end
 end

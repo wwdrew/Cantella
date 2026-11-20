@@ -18,7 +18,19 @@ defmodule Cantella.Tagging.Locks do
   alias Cantella.Catalogue.Release
   alias Cantella.Tagging.FieldLock
 
-  @track_fields [:title, :artist, :track, :disc, :recording_mbid, :acoustid_id]
+  @track_fields [
+    :title,
+    :artist,
+    :artist_sort,
+    :composer,
+    :isrc,
+    :track,
+    :disc,
+    :recording_mbid,
+    :release_track_mbid,
+    :artist_mbid,
+    :acoustid_id
+  ]
 
   @doc "A Track's own fields that can be locked."
   def track_fields, do: @track_fields

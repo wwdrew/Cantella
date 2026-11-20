@@ -6,9 +6,16 @@ defmodule Cantella.Tagging.Fields do
   alias Cantella.Library.AudioFile
   alias Cantella.Tagging.Pending
 
-  @release_fields [:album, :album_artist, :date, :original_date, :genre, :compilation] ++
-                    TagFields.edition_fields()
-  @track_fields [:title, :artist, :track, :disc]
+  @release_fields [
+                    :album,
+                    :album_artist,
+                    :album_artist_sort,
+                    :date,
+                    :original_date,
+                    :genre,
+                    :compilation
+                  ] ++ TagFields.edition_fields()
+  @track_fields [:title, :artist, :artist_sort, :composer, :isrc, :track, :disc]
   # The release-level MusicBrainz IDs: not edited by hand, but a move
   # brings them into line with the Release the files join.
   @id_fields [
@@ -19,7 +26,7 @@ defmodule Cantella.Tagging.Fields do
     :discogs_master_id
   ]
   # A Track's own IDs: never edited by hand, only accepted as Suggested values.
-  @track_id_fields [:recording_mbid, :acoustid_id]
+  @track_id_fields [:recording_mbid, :release_track_mbid, :artist_mbid, :acoustid_id]
 
   def release_fields, do: @release_fields
   def track_fields, do: @track_fields
@@ -32,12 +39,16 @@ defmodule Cantella.Tagging.Fields do
   @labels %{
     album: "title",
     album_artist: "album artist",
+    album_artist_sort: "album artist sort",
     date: "release date",
     original_date: "original date",
     genre: "genre",
     compilation: "compilation",
     title: "track title",
     artist: "track artist",
+    artist_sort: "artist sort",
+    composer: "composer",
+    isrc: "ISRC",
     track: "track number",
     disc: "disc number",
     release_mbid: "MusicBrainz album ID",
@@ -46,6 +57,8 @@ defmodule Cantella.Tagging.Fields do
     discogs_release_id: "Discogs release ID",
     discogs_master_id: "Discogs Master ID",
     recording_mbid: "MusicBrainz recording ID",
+    release_track_mbid: "MusicBrainz release track ID",
+    artist_mbid: "MusicBrainz artist ID",
     acoustid_id: "AcoustID ID",
     label: "label",
     catalog_number: "catalogue number",
@@ -84,12 +97,16 @@ defmodule Cantella.Tagging.Fields do
     %{
       album: f.album,
       album_artist: f.album_artist,
+      album_artist_sort: f.album_artist_sort,
       date: f.date,
       original_date: f.original_date,
       genre: f.genre,
       compilation: f.compilation,
       title: f.title,
       artist: f.artist,
+      artist_sort: f.artist_sort,
+      composer: f.composer,
+      isrc: f.isrc,
       track: {f.track_number, f.track_total},
       disc: {f.disc_number, f.disc_total},
       release_mbid: f.release_mbid,
@@ -98,6 +115,8 @@ defmodule Cantella.Tagging.Fields do
       discogs_release_id: f.discogs_release_id,
       discogs_master_id: f.discogs_master_id,
       recording_mbid: f.recording_mbid,
+      release_track_mbid: f.release_track_mbid,
+      artist_mbid: f.artist_mbid,
       acoustid_id: f.acoustid_id
     }
     |> Map.merge(Map.take(f, TagFields.edition_fields()))

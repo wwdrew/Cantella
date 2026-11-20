@@ -21,11 +21,18 @@ defmodule Cantella.Catalogue.TagFields do
     compilation: ["compilation", "tcmp", "cpil"],
     artist_sort: ["artistsort", "tsop", "soar"],
     album_artist_sort: ["albumartistsort", "tso2", "soaa"],
+    composer: ["composer", "tcom", "©wrt"],
+    isrc: ["isrc", "tsrc", "----:com.apple.itunes:isrc"],
     acoustid_id: ["acoustid_id", "txxx:acoustid id", "----:com.apple.itunes:acoustid id"],
     recording_mbid: [
       "musicbrainz_trackid",
       "ufid:http://musicbrainz.org",
       "----:com.apple.itunes:musicbrainz track id"
+    ],
+    release_track_mbid: [
+      "musicbrainz_releasetrackid",
+      "txxx:musicbrainz release track id",
+      "----:com.apple.itunes:musicbrainz release track id"
     ],
     release_mbid: [
       "musicbrainz_albumid",
@@ -112,7 +119,10 @@ defmodule Cantella.Catalogue.TagFields do
           compilation: boolean(),
           artist_sort: String.t() | nil,
           album_artist_sort: String.t() | nil,
+          composer: String.t() | nil,
+          isrc: String.t() | nil,
           recording_mbid: String.t() | nil,
+          release_track_mbid: String.t() | nil,
           release_mbid: String.t() | nil,
           release_group_mbid: String.t() | nil,
           artist_mbid: String.t() | nil,
@@ -153,7 +163,10 @@ defmodule Cantella.Catalogue.TagFields do
       compilation: get.(:compilation) in ["1", "true", "yes"],
       artist_sort: get.(:artist_sort),
       album_artist_sort: get.(:album_artist_sort),
+      composer: get.(:composer),
+      isrc: isrc(get.(:isrc)),
       recording_mbid: mbid(get.(:recording_mbid)),
+      release_track_mbid: mbid(get.(:release_track_mbid)),
       release_mbid: mbid(get.(:release_mbid)),
       release_group_mbid: mbid(get.(:release_group_mbid)),
       artist_mbid: mbid(get.(:artist_mbid)),
@@ -305,5 +318,13 @@ defmodule Cantella.Catalogue.TagFields do
   defp mbid(value) do
     value = String.downcase(value)
     if Regex.match?(@uuid, value), do: value
+  end
+
+  # CC-XXX-YY-NNNNN without hyphens; other tools leave dashes in.
+  defp isrc(nil), do: nil
+
+  defp isrc(value) do
+    cleaned = value |> String.replace("-", "") |> String.trim() |> String.upcase()
+    if Regex.match?(~r/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/, cleaned), do: cleaned
   end
 end

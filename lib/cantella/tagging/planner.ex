@@ -71,7 +71,7 @@ defmodule Cantella.Tagging.Planner do
     changed =
       for field <-
             Fields.release_fields() ++
-              [:title, :artist] ++
+              (Fields.track_fields() -- [:track, :disc]) ++
               Fields.id_fields() ++
               Fields.track_id_fields(),
           not Fields.same_value?(wanted[field], current[field]),
