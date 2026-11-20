@@ -19,25 +19,22 @@ defmodule Cantella.MusicBrainz do
   alias Cantella.{Authorization, ExternalLink, Repo, Settings}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Artist, Release}
-  alias Cantella.MusicBrainz.{Client, Discographies, Editions, Worker}
+  alias Cantella.MusicBrainz.{Client, Connection, Discographies, Editing, Editions, Worker}
 
-  @pubsub Cantella.PubSub
-  @topic "musicbrainz"
   @source "musicbrainz"
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
   @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings"
 
   ## Connection
 
-  @doc "The contact MusicBrainz is told, or nil when MusicBrainz isn't switched on."
-  def contact do
-    case Application.get_env(:cantella, :musicbrainz_contact) do
-      contact when is_binary(contact) and contact != "" -> contact
-      _ -> nil
-    end
-  end
-
-  def configured?, do: contact() != nil
+  defdelegate contact(), to: Connection
+  defdelegate configured?(), to: Connection
+  defdelegate status(), to: Connection
+  defdelegate queued(), to: Connection
+  defdelegate failing?(), to: Connection
+  defdelegate failing?(status), to: Connection
+  defdelegate subscribe(), to: Connection
+  defdelegate broadcast(), to: Connection
 
   @doc "At startup: looks for anything new to link. Waits for the next start while migrations are pending."
   def connect do
@@ -47,34 +44,6 @@ defmodule Cantella.MusicBrainz do
 
   defp migrated? do
     Ecto.Migrator.migrations(Repo) |> Enum.all?(fn {status, _, _} -> status == :up end)
-  end
-
-  @doc "The connection as last seen: the last answer, and since when MusicBrainz hasn't answered."
-  def status do
-    stored = Settings.get("musicbrainz_status", %{})
-
-    %{
-      configured: configured?(),
-      contact: contact(),
-      last_ok_at: datetime(stored["last_ok_at"]),
-      failing_since: datetime(stored["failing_since"])
-    }
-  end
-
-  @doc "MusicBrainz requests waiting to go."
-  def queued do
-    Repo.aggregate(
-      from(j in Oban.Job,
-        where: j.queue == "musicbrainz" and j.state in ["available", "scheduled", "retryable"]
-      ),
-      :count
-    )
-  end
-
-  @doc "Whether Admins should hear about the connection: failing for over an hour."
-  def failing?(status \\ status()) do
-    status.configured and status.failing_since != nil and
-      DateTime.diff(DateTime.utc_now(), status.failing_since) > 3600
   end
 
   @doc false
@@ -95,14 +64,7 @@ defmodule Cantella.MusicBrainz do
       end
 
     Settings.put("musicbrainz_status", Map.merge(before, changes))
-    if before["failing_since"] != changes["failing_since"], do: broadcast()
-  end
-
-  defp datetime(nil), do: nil
-
-  defp datetime(iso) do
-    {:ok, dt, _} = DateTime.from_iso8601(iso)
-    dt
+    if before["failing_since"] != changes["failing_since"], do: Connection.broadcast()
   end
 
   ## Jobs
@@ -203,7 +165,7 @@ defmodule Cantella.MusicBrainz do
 
     Editions.queue_unsearched(Enum.map(tagged, &elem(&1, 0)))
     Discographies.queue_due()
-    broadcast()
+    Connection.broadcast()
   end
 
   # Album artists whose tags carry a MusicBrainz ID with no link yet, not
@@ -234,7 +196,7 @@ defmodule Cantella.MusicBrainz do
         {:ok, found} ->
           from_tags("release", release.id, mbid, found["title"], details(found))
           link_credited_artist(release.artist, found["artist-credit"] || [])
-          broadcast()
+          Connection.broadcast()
 
         {:error, :not_found} ->
           insert_link!("release", release.id, mbid, nil, :not_found, :tags)
@@ -367,7 +329,7 @@ defmodule Cantella.MusicBrainz do
       link = insert_link!("artist", artist_id, mbid, name, :linked, :added, scope.user.id)
       Discographies.queue(artist_id)
       Discographies.queue_cross_link(artist_id, @source)
-      broadcast()
+      Connection.broadcast()
       {:ok, link}
     end
   end
@@ -380,13 +342,14 @@ defmodule Cantella.MusicBrainz do
              Repo.get_by(ExternalLink, subject("artist", artist_id) ++ [external_id: mbid]) do
       insert_link!("artist", artist_id, mbid, name, :linked, :crossed)
       Discographies.queue(artist_id)
-      broadcast()
+      Connection.broadcast()
     end
 
     :ok
   end
 
-  defp insert_link!(type, subject_id, id, name, status, origin, user_id \\ nil) do
+  @doc false
+  def insert_link!(type, subject_id, id, name, status, origin, user_id \\ nil) do
     Repo.insert!(%ExternalLink{
       subject_type: type,
       subject_id: subject_id,
@@ -413,11 +376,11 @@ defmodule Cantella.MusicBrainz do
 
           release = Repo.get(Release, link.subject_id) |> Repo.preload(:artist)
           if release, do: link_credited_artist(release.artist, found["artist-credit"] || [])
-          broadcast()
+          Connection.broadcast()
 
         {:error, :not_found} ->
           link |> Ecto.Changeset.change(status: :not_found) |> Repo.update!()
-          broadcast()
+          Connection.broadcast()
 
         error ->
           error
@@ -426,6 +389,9 @@ defmodule Cantella.MusicBrainz do
       _ -> :ok
     end
   end
+
+  @doc false
+  def subject(type, id), do: [subject_type: type, subject_id: id, source: @source]
 
   ## Reading
 
@@ -484,107 +450,11 @@ defmodule Cantella.MusicBrainz do
 
   ## Editing
 
-  @doc """
-  Links a Release to a pasted MusicBrainz release link, such as
-  `https://musicbrainz.org/release/09607242-9d17-3800-99f9-dd1933b49121`.
-  """
-  def add_release_link(%Scope{} = scope, release_id, text) do
-    with :ok <- Authorization.authorize(scope, :edit_library),
-         :ok <- connected(),
-         [_, id] <- Regex.run(~r"musicbrainz\.org/release/([0-9a-f-]{36})", text || "") do
-      link_release_by_user(scope, release_id, id, nil, :added)
-    else
-      nil -> {:error, "That isn't a MusicBrainz release link."}
-      error -> error
-    end
-  end
-
-  @doc false
-  # An Editor's link of a Release: what MusicBrainz says of it comes after.
-  def link_release_by_user(scope, release_id, id, name, origin) do
-    if linked("release", release_id) do
-      {:error, "This Release is already linked."}
-    else
-      link =
-        case Repo.get_by(ExternalLink, subject("release", release_id) ++ [external_id: id]) do
-          nil ->
-            insert_link!("release", release_id, id, name, :linked, origin, scope.user.id)
-
-          link ->
-            link
-            |> Ecto.Changeset.change(
-              status: :linked,
-              origin: origin,
-              user_id: scope.user.id,
-              name: name || link.name
-            )
-            |> Repo.update!()
-        end
-
-      queue(%{"task" => "release_details", "link_id" => link.id}, "MusicBrainz · read a release")
-      broadcast()
-      {:ok, link}
-    end
-  end
-
-  @doc "Unlinks; the link is remembered as rejected, so nothing makes it again."
-  def unlink(%Scope{} = scope, link_id) do
-    with :ok <- Authorization.authorize(scope, :edit_library),
-         %ExternalLink{status: :linked, source: @source} = link <- Repo.get(ExternalLink, link_id) do
-      link |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id) |> Repo.update!()
-      broadcast()
-    else
-      %ExternalLink{} -> :ok
-      nil -> {:error, :not_found}
-      error -> error
-    end
-  end
-
-  @doc """
-  Settles a conflict: `:use` the link the tags ask for in place of the
-  current one, or `:keep` the current one and reject the tags' link.
-  """
-  def resolve(%Scope{} = scope, link_id, choice) when choice in [:use, :keep] do
-    with :ok <- Authorization.authorize(scope, :edit_library),
-         %ExternalLink{status: :conflict, source: @source} = link <-
-           Repo.get(ExternalLink, link_id) do
-      Repo.transaction(fn ->
-        if choice == :use do
-          if current = linked(link.subject_type, link.subject_id) do
-            current
-            |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id)
-            |> Repo.update!()
-          end
-
-          link |> Ecto.Changeset.change(status: :linked) |> Repo.update!()
-        else
-          link
-          |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id)
-          |> Repo.update!()
-        end
-      end)
-
-      broadcast()
-    else
-      nil -> {:error, :not_found}
-      %ExternalLink{} -> :ok
-      error -> error
-    end
-  end
-
-  @doc false
-  def reject_or_insert!(type, subject_id, id, name, scope) do
-    case Repo.get_by(ExternalLink, subject(type, subject_id) ++ [external_id: id]) do
-      nil -> insert_link!(type, subject_id, id, name, :rejected, :candidate, scope.user.id)
-      %ExternalLink{status: :linked} = link -> link
-      link -> link |> Ecto.Changeset.change(status: :rejected) |> Repo.update!()
-    end
-  end
-
-  defp connected,
-    do: if(configured?(), do: :ok, else: {:error, "MusicBrainz isn't switched on."})
-
-  defp subject(type, id), do: [subject_type: type, subject_id: id, source: @source]
+  defdelegate add_release_link(scope, release_id, text), to: Editing
+  defdelegate link_release_by_user(scope, release_id, id, name, origin), to: Editing
+  defdelegate unlink(scope, link_id), to: Editing
+  defdelegate resolve(scope, link_id, choice), to: Editing
+  defdelegate reject_or_insert!(type, subject_id, id, name, scope), to: Editing
 
   @doc "Removes links whose Artist or Release is gone."
   def remove_orphans! do
@@ -598,18 +468,6 @@ defmodule Cantella.MusicBrainz do
       )
     end
 
-    :ok
-  end
-
-  ## Updates
-
-  def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
-
-  @doc false
-  def broadcast do
-    Phoenix.PubSub.broadcast(@pubsub, @topic, {:musicbrainz, :changed})
-    # Links may have changed, so may the edition covers to fetch.
-    Cantella.Artwork.queue_sources_due()
     :ok
   end
 end
