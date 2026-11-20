@@ -216,8 +216,6 @@ defmodule Cantella.Suggestions.Reading do
     end
   end
 
-  @track_fields [:title, :artist, :track, :disc]
-
   @doc """
   What linked sources say differently of a Release's Tracks, matched by
   disc and number (or, where the files number none, by order): each
