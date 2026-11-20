@@ -41,7 +41,7 @@ defmodule CantellaWeb.SuggestionComponents do
             <span class="w-[calc(9rem+1.5rem)] shrink-0 capitalize text-subtle">
               {label(s.field)}
             </span>
-            <span :if={s.ours} class="font-medium">{s.ours}</span>
+            <span :if={s.ours} class="font-medium">{shown(s.field, s.ours)}</span>
             <span class="text-faint">
               {if s.ours, do: "· the sources disagree:", else: "the sources disagree:"}
             </span>
@@ -56,7 +56,7 @@ defmodule CantellaWeb.SuggestionComponents do
                 value={hd(option.sources)}
                 class="radio radio-xs"
               />
-              <span class="font-medium">{option.value}</span>
+              <span class="font-medium">{shown(s.field, option.value)}</span>
               <span class="text-xs text-faint">({sources(option.sources)})</span>
             </label>
           <% else %>
@@ -75,13 +75,13 @@ defmodule CantellaWeb.SuggestionComponents do
             <%= if s.kind == :gap do %>
               <span>
                 <span class="text-faint">add</span>
-                <span class="font-medium">{s.theirs}</span>
+                <span class="font-medium">{shown(s.field, s.theirs)}</span>
               </span>
             <% else %>
               <span>
-                <span class="font-medium">{s.ours}</span>
+                <span class="font-medium">{shown(s.field, s.ours)}</span>
                 <span class="text-faint">· {sources(s.sources)} says</span>
-                <span class="font-medium">{s.theirs}</span>
+                <span class="font-medium">{shown(s.field, s.theirs)}</span>
               </span>
             <% end %>
           <% end %>
@@ -177,7 +177,9 @@ defmodule CantellaWeb.SuggestionComponents do
     <div id={@id} data-kind={@suggestion.kind} class="flex flex-wrap items-center gap-2 pl-4 text-sm">
       <%= if @suggestion.kind == :conflict do %>
         <span class="w-32 shrink-0 capitalize text-subtle">{label(@suggestion.field)}</span>
-        <span :if={@suggestion.ours} class="font-medium">{@suggestion.ours}</span>
+        <span :if={@suggestion.ours} class="font-medium">
+          {shown(@suggestion.field, @suggestion.ours)}
+        </span>
         <span class="text-faint">the sources disagree:</span>
         <label
           :for={option <- @suggestion.options}
@@ -190,7 +192,7 @@ defmodule CantellaWeb.SuggestionComponents do
             value={hd(option.sources)}
             class="radio radio-xs"
           />
-          <span class="font-medium">{option.value}</span>
+          <span class="font-medium">{shown(@suggestion.field, option.value)}</span>
           <span class="text-xs text-faint">({sources(option.sources)})</span>
         </label>
       <% else %>
@@ -208,12 +210,12 @@ defmodule CantellaWeb.SuggestionComponents do
         </label>
         <span :if={@suggestion.kind == :gap}>
           <span class="text-faint">add</span>
-          <span class="font-medium">{@suggestion.theirs}</span>
+          <span class="font-medium">{shown(@suggestion.field, @suggestion.theirs)}</span>
         </span>
         <span :if={@suggestion.kind == :differs}>
-          <span class="font-medium">{@suggestion.ours}</span>
+          <span class="font-medium">{shown(@suggestion.field, @suggestion.ours)}</span>
           <span class="text-faint">· {sources(@suggestion.sources)} says</span>
-          <span class="font-medium">{@suggestion.theirs}</span>
+          <span class="font-medium">{shown(@suggestion.field, @suggestion.theirs)}</span>
         </span>
       <% end %>
       <button
@@ -239,6 +241,8 @@ defmodule CantellaWeb.SuggestionComponents do
 
   defp label(:track_ids), do: "track IDs"
   defp label(field), do: Tagging.label(field)
+
+  defp shown(field, value), do: Tagging.shown(field, value)
 
   defp sources(sources), do: Enum.map_join(sources, " and ", &Suggestions.source_name/1)
 

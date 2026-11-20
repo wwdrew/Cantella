@@ -18,6 +18,7 @@ defmodule Cantella.Suggestions.Reading do
     :album_artist,
     :album_artist_sort,
     :date,
+    :genre,
     :release_type,
     :release_status,
     :label,
@@ -455,8 +456,8 @@ defmodule Cantella.Suggestions.Reading do
   defp their_track_value(theirs, :disc), do: theirs["disc"]
   defp their_track_value(theirs, field), do: theirs[to_string(field)]
 
-  # Release type/status live only in file tags, not on the Release row.
-  @file_fields [:release_type, :release_status]
+  # These live only in file tags, not on the Release row.
+  @file_fields [:genre, :release_type, :release_status]
 
   defp ours(release, :album), do: release.title
   defp ours(%{artist: %{name: name}}, :album_artist), do: name
@@ -481,10 +482,13 @@ defmodule Cantella.Suggestions.Reading do
     |> Enum.map(&(TagFields.extract(&1 || %{}) |> Map.get(field)))
     |> Enum.uniq()
     |> case do
-      [value] -> value
+      [value] -> blank_file_value(field, value)
       _ -> nil
     end
   end
+
+  defp blank_file_value(:genre, []), do: nil
+  defp blank_file_value(_field, value), do: value
 
   defp theirs(%ExternalLink{source: "discogs"} = link) do
     facts = link.details["facts"] || %{}
@@ -494,6 +498,7 @@ defmodule Cantella.Suggestions.Reading do
       album_artist: facts["album_artist"],
       album_artist_sort: facts["album_artist_sort"],
       date: facts["date"],
+      genre: facts["genre"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],
       barcode: facts["barcode"],
@@ -547,10 +552,21 @@ defmodule Cantella.Suggestions.Reading do
 
   # Every source's differing value, as "Keep mine" remembers them.
   defp signature(differing),
-    do: differing |> Enum.sort() |> Enum.map_join("\n", fn {s, v} -> "#{s}=#{v}" end)
+    do:
+      differing
+      |> Enum.sort()
+      |> Enum.map_join("\n", fn {s, v} -> "#{s}=#{sig_value(v)}" end)
+
+  defp sig_value(v) when is_list(v), do: Enum.join(v, ";")
+  defp sig_value(v), do: to_string(v)
 
   defp kept?(nil, _ours, _differing), do: false
-  defp kept?(kept, ours, differing), do: kept.ours == ours and kept.theirs == signature(differing)
+
+  defp kept?(kept, ours, differing),
+    do: kept.ours == kept_ours(ours) and kept.theirs == signature(differing)
+
+  defp kept_ours(nil), do: nil
+  defp kept_ours(ours), do: sig_value(ours)
 
   @doc """
   Releases linked releases put in one album (one Discogs Master, one

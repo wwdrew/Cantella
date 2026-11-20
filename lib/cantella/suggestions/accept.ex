@@ -15,6 +15,7 @@ defmodule Cantella.Suggestions.Accept do
     :album_artist,
     :album_artist_sort,
     :date,
+    :genre,
     :release_type,
     :release_status,
     :label,
@@ -205,12 +206,22 @@ defmodule Cantella.Suggestions.Accept do
     with :ok <- Authorization.authorize(scope, :edit_library),
          %Release{} = release <- Repo.get(Release, release_id),
          %{} = suggestion <- Enum.find(Suggestions.for_release(release), &(&1.field == field)) do
-      kept!(scope, release.id, to_string(field), suggestion.ours, suggestion.signature)
+      kept!(
+        scope,
+        release.id,
+        to_string(field),
+        kept_ours(suggestion.ours),
+        suggestion.signature
+      )
     else
       nil -> {:error, :not_found}
       error -> error
     end
   end
+
+  defp kept_ours(nil), do: nil
+  defp kept_ours(ours) when is_list(ours), do: Enum.join(ours, ";")
+  defp kept_ours(ours), do: to_string(ours)
 
   defp kept!(scope, release_id, field, ours, signature) do
     Repo.insert!(

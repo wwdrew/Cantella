@@ -5,8 +5,8 @@ defmodule Cantella.Discogs.Facts do
   @doc false
   # What a Discogs release says of a Release, as standard tags hold it:
   # its first label and catalogue number, barcode, media, country code,
-  # Master, title, credited artist, date and tracklist. Unknown values are
-  # left out.
+  # Master, title, credited artist, date, genres (styles, else genres)
+  # and tracklist. Unknown values are left out.
   def facts(release) do
     label = List.first(release["labels"] || []) || %{}
 
@@ -30,9 +30,22 @@ defmodule Cantella.Discogs.Facts do
       "album" => release["title"],
       "album_artist" => credit(release["artists"]),
       "date" => date(release["released"]),
+      "genre" => genres(release),
       "tracks" => tracklist(release["tracklist"], credit(release["artists"]))
     }
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
+  end
+
+  # Styles are the useful Discogs genre tags; genres alone when styles lack.
+  defp genres(release) do
+    styles = Enum.reject(List.wrap(release["styles"]), &(&1 in [nil, ""]))
+    broad = Enum.reject(List.wrap(release["genres"]), &(&1 in [nil, ""]))
+
+    case {styles, broad} do
+      {[], []} -> nil
+      {[], genres} -> genres
+      {styles, _} -> styles
+    end
   end
 
   @doc false
