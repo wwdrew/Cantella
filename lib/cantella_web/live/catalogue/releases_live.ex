@@ -24,7 +24,12 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Cantella.Catalogue.Grouping.subscribe()
+    if connected?(socket) do
+      Cantella.Catalogue.Grouping.subscribe()
+      Library.subscribe_scans()
+      Cantella.Activity.subscribe()
+    end
+
     scope = socket.assigns.current_scope
     {:ok, roots} = Library.list_storage_roots(scope)
     {:ok, families} = Catalogue.album_families(scope)
@@ -38,7 +43,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
        roots: roots,
        families: families,
        totals: totals,
-       limit: @step
+       limit: @step,
+       refresh?: false
      )}
   end
 
@@ -80,7 +86,29 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     do: Enum.find(allowed, default, &(Atom.to_string(&1) == value))
 
   @impl true
-  def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:release_groups, :changed}, socket), do: {:noreply, soft_reload(socket)}
+  def handle_info({:scan, _}, socket), do: schedule_reload(socket)
+  def handle_info(:activity_changed, socket), do: schedule_reload(socket)
+  def handle_info({:progress, _, _}, socket), do: schedule_reload(socket)
+  def handle_info(:reload, socket), do: {:noreply, soft_reload(assign(socket, :refresh?, false))}
+  def handle_info(_other, socket), do: {:noreply, socket}
+
+  defp schedule_reload(%{assigns: %{refresh?: true}} = socket), do: {:noreply, socket}
+
+  defp schedule_reload(socket) do
+    Process.send_after(self(), :reload, 1_200)
+    {:noreply, assign(socket, :refresh?, true)}
+  end
+
+  defp soft_reload(socket) do
+    scope = socket.assigns.current_scope
+    {:ok, families} = Catalogue.album_families(scope)
+    {:ok, totals} = Catalogue.album_totals(scope)
+
+    socket
+    |> assign(families: families, totals: totals, limit: max(socket.assigns.limit, @step))
+    |> load()
+  end
 
   @impl true
   def handle_event("select-mode", _params, socket),

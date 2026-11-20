@@ -313,6 +313,23 @@ defmodule Cantella.DiscogsTest do
       Discogs.connect()
       assert Discogs.queued() == 0
     end
+
+    test "requests use DISCOGS_TOKEN from the environment, not Settings" do
+      # A thinning once read Settings["discogs_token"], which is never written —
+      # every call then went out with a blank token and Discogs refused it.
+      Application.put_env(:cantella, :discogs_token, "env-token")
+      Cantella.Settings.put("discogs_token", "settings-token")
+
+      stub_discogs(fn conn ->
+        assert Plug.Conn.get_req_header(conn, "authorization") ==
+                 ["Discogs token=env-token"]
+
+        Req.Test.json(conn, %{"username" => "drew", "id" => 1})
+      end)
+
+      assert {:ok, %{"username" => "drew"}} = Discogs.get("/oauth/identity")
+      refute Discogs.status().refused
+    end
   end
 
   test "a Compilation format or Various artist sets the compilation fact" do
