@@ -301,7 +301,8 @@ defmodule Cantella.AcoustIDTest do
     test "an Editor places it on a release AcoustID listed", %{
       editor: editor,
       audio_file: audio_file,
-      print: print
+      print: print,
+      root: root
     } do
       release_mbid = blackjazz_cd()
       assert {:ok, _change} = AcoustID.place(editor, print.id, release_mbid)
@@ -316,6 +317,15 @@ defmodule Cantella.AcoustIDTest do
 
       Oban.drain_queue(queue: :tags)
       assert %{unplaced: %{count: 0}} = AcoustID.attention(editor)
+
+      # Matching + MB facts write Picard-complete tags on place.
+      {:ok, %{tags: tags}} =
+        Cantella.Media.Mutagen.read(Path.join(root.path, audio_file.relative_path))
+
+      fields = Cantella.Catalogue.TagFields.extract(tags)
+      assert fields.composer == "Jørgen Munkeby"
+      assert fields.language == "eng"
+      assert fields.script == "Latn"
     end
   end
 
