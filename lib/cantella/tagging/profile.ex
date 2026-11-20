@@ -9,12 +9,16 @@ defmodule Cantella.Tagging.Profile do
   | artist | ARTIST | TPE1 | ©ART |
   | album | ALBUM | TALB | ©alb |
   | album_artist | ALBUMARTIST | TPE2 | aART |
+  | album_artist_sort | ALBUMARTISTSORT | TSO2 | soaa |
   | date | DATE | TDRC | ©day |
   | original_date | ORIGINALDATE | TDOR | ----:com.apple.iTunes:ORIGINALDATE |
   | genre | GENRE, one per genre | TCON, several values | ©gen, one `; `-joined value |
   | compilation | COMPILATION=1 | TCMP=1 | cpil |
   | track | TRACKNUMBER, TRACKTOTAL | TRCK n/total | trkn |
   | disc | DISCNUMBER, DISCTOTAL | TPOS n/total | disk |
+  | artist_sort | ARTISTSORT | TSOP | soar |
+  | composer | COMPOSER | TCOM | ©wrt |
+  | isrc | ISRC | TSRC | ----:com.apple.iTunes:ISRC |
   | release_mbid | MUSICBRAINZ_ALBUMID | TXXX:MusicBrainz Album Id | ----:com.apple.iTunes:MusicBrainz Album Id |
   | release_group_mbid | MUSICBRAINZ_RELEASEGROUPID | TXXX:MusicBrainz Release Group Id | ----:com.apple.iTunes:MusicBrainz Release Group Id |
   | album_artist_mbid | MUSICBRAINZ_ALBUMARTISTID | TXXX:MusicBrainz Album Artist Id | ----:com.apple.iTunes:MusicBrainz Album Artist Id |
@@ -26,6 +30,8 @@ defmodule Cantella.Tagging.Profile do
   | discogs_release_id | DISCOGS_RELEASE_ID | TXXX:DISCOGS_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_RELEASE_ID |
   | discogs_master_id | DISCOGS_MASTER_RELEASE_ID | TXXX:DISCOGS_MASTER_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID |
   | recording_mbid | MUSICBRAINZ_TRACKID | UFID:http://musicbrainz.org | ----:com.apple.iTunes:MusicBrainz Track Id |
+  | release_track_mbid | MUSICBRAINZ_RELEASETRACKID | TXXX:MusicBrainz Release Track Id | ----:com.apple.iTunes:MusicBrainz Release Track Id |
+  | artist_mbid | MUSICBRAINZ_ARTISTID | TXXX:MusicBrainz Artist Id | ----:com.apple.iTunes:MusicBrainz Artist Id |
   | acoustid_id | ACOUSTID_ID | TXXX:Acoustid Id | ----:com.apple.iTunes:Acoustid Id |
 
   Picard has no Discogs tags; these are the names Discogs taggers use.
@@ -38,10 +44,11 @@ defmodule Cantella.Tagging.Profile do
   removes the field. `track` and `disc` take `{number, total}`.
   """
 
-  @fields ~w(title artist album album_artist date original_date genre compilation track disc
+  @fields ~w(title artist artist_sort album album_artist album_artist_sort date original_date
+             genre compilation track disc composer isrc
              release_mbid release_group_mbid album_artist_mbid
              label catalog_number barcode media country discogs_release_id discogs_master_id
-             recording_mbid acoustid_id)a
+             recording_mbid release_track_mbid artist_mbid acoustid_id)a
   def fields, do: @fields
 
   @writable [:flac, :mp3, :m4a, :ogg, :opus]
@@ -59,14 +66,18 @@ defmodule Cantella.Tagging.Profile do
   @vorbis %{
     title: ["TITLE"],
     artist: ["ARTIST"],
+    artist_sort: ["ARTISTSORT"],
     album: ["ALBUM"],
     album_artist: ["ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST"],
+    album_artist_sort: ["ALBUMARTISTSORT"],
     date: ["DATE"],
     original_date: ["ORIGINALDATE"],
     genre: ["GENRE"],
     compilation: ["COMPILATION"],
     track: ["TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS"],
     disc: ["DISCNUMBER", "DISCTOTAL", "TOTALDISCS"],
+    composer: ["COMPOSER"],
+    isrc: ["ISRC"],
     release_mbid: ["MUSICBRAINZ_ALBUMID"],
     release_group_mbid: ["MUSICBRAINZ_RELEASEGROUPID"],
     album_artist_mbid: ["MUSICBRAINZ_ALBUMARTISTID"],
@@ -86,20 +97,26 @@ defmodule Cantella.Tagging.Profile do
     discogs_release_id: ["DISCOGS_RELEASE_ID"],
     discogs_master_id: ["DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["MUSICBRAINZ_TRACKID"],
+    release_track_mbid: ["MUSICBRAINZ_RELEASETRACKID"],
+    artist_mbid: ["MUSICBRAINZ_ARTISTID"],
     acoustid_id: ["ACOUSTID_ID"]
   }
 
   @id3 %{
     title: ["TIT2"],
     artist: ["TPE1"],
+    artist_sort: ["TSOP"],
     album: ["TALB"],
     album_artist: ["TPE2"],
+    album_artist_sort: ["TSO2"],
     date: ["TDRC", "TYER", "TDAT"],
     original_date: ["TDOR"],
     genre: ["TCON"],
     compilation: ["TCMP"],
     track: ["TRCK"],
     disc: ["TPOS"],
+    composer: ["TCOM"],
+    isrc: ["TSRC"],
     release_mbid: ["TXXX:MusicBrainz Album Id"],
     release_group_mbid: ["TXXX:MusicBrainz Release Group Id"],
     album_artist_mbid: ["TXXX:MusicBrainz Album Artist Id"],
@@ -116,20 +133,26 @@ defmodule Cantella.Tagging.Profile do
     discogs_release_id: ["TXXX:DISCOGS_RELEASE_ID"],
     discogs_master_id: ["TXXX:DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["UFID:http://musicbrainz.org"],
+    release_track_mbid: ["TXXX:MusicBrainz Release Track Id"],
+    artist_mbid: ["TXXX:MusicBrainz Artist Id"],
     acoustid_id: ["TXXX:Acoustid Id"]
   }
 
   @mp4 %{
     title: ["©nam"],
     artist: ["©ART"],
+    artist_sort: ["soar"],
     album: ["©alb"],
     album_artist: ["aART"],
+    album_artist_sort: ["soaa"],
     date: ["©day"],
     original_date: ["----:com.apple.iTunes:ORIGINALDATE"],
     genre: ["©gen"],
     compilation: ["cpil"],
     track: ["trkn"],
     disc: ["disk"],
+    composer: ["©wrt"],
+    isrc: ["----:com.apple.iTunes:ISRC"],
     release_mbid: ["----:com.apple.iTunes:MusicBrainz Album Id"],
     release_group_mbid: ["----:com.apple.iTunes:MusicBrainz Release Group Id"],
     album_artist_mbid: ["----:com.apple.iTunes:MusicBrainz Album Artist Id"],
@@ -141,6 +164,8 @@ defmodule Cantella.Tagging.Profile do
     discogs_release_id: ["----:com.apple.iTunes:DISCOGS_RELEASE_ID"],
     discogs_master_id: ["----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["----:com.apple.iTunes:MusicBrainz Track Id"],
+    release_track_mbid: ["----:com.apple.iTunes:MusicBrainz Release Track Id"],
+    artist_mbid: ["----:com.apple.iTunes:MusicBrainz Artist Id"],
     acoustid_id: ["----:com.apple.iTunes:Acoustid Id"]
   }
 
@@ -236,6 +261,11 @@ defmodule Cantella.Tagging.Profile do
       put(acc, "ALBUMARTIST", [value])
       | delete: acc.delete ++ ["ALBUM ARTIST", "ALBUM_ARTIST"]
     }
+
+  defp apply_change(acc, tag_format, :isrc, value) do
+    cleaned = value |> String.replace("-", "") |> String.trim() |> String.upcase()
+    put(acc, hd(keys(tag_format, :isrc)), [cleaned])
+  end
 
   defp apply_change(acc, tag_format, field, value),
     do: put(acc, hd(keys(tag_format, field)), [value])

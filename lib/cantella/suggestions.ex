@@ -25,6 +25,7 @@ defmodule Cantella.Suggestions do
   @fields [
     :album,
     :album_artist,
+    :album_artist_sort,
     :date,
     :label,
     :catalog_number,

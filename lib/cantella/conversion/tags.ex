@@ -14,20 +14,6 @@ defmodule Cantella.Conversion.Tags do
 
   # Common tags beyond the editable fields: Vorbis, ID3v2.4, MP4.
   @extras %{
-    artist_sort: ["ARTISTSORT", "TSOP", "soar"],
-    album_artist_sort: ["ALBUMARTISTSORT", "TSO2", "soaa"],
-    composer: ["COMPOSER", "TCOM", "©wrt"],
-    isrc: ["ISRC", "TSRC", "----:com.apple.iTunes:ISRC"],
-    artist_mbid: [
-      "MUSICBRAINZ_ARTISTID",
-      "TXXX:MusicBrainz Artist Id",
-      "----:com.apple.iTunes:MusicBrainz Artist Id"
-    ],
-    release_track_mbid: [
-      "MUSICBRAINZ_RELEASETRACKID",
-      "TXXX:MusicBrainz Release Track Id",
-      "----:com.apple.iTunes:MusicBrainz Release Track Id"
-    ],
     release_status: [
       "RELEASESTATUS",
       "TXXX:MusicBrainz Album Status",

@@ -60,7 +60,13 @@ defmodule Cantella.MusicBrainzFixtures do
     end
   end
 
-  defp credit, do: [%{"name" => "Shining", "artist" => %{"id" => @shining, "name" => "Shining"}}]
+  defp credit,
+    do: [
+      %{
+        "name" => "Shining",
+        "artist" => %{"id" => @shining, "name" => "Shining", "sort-name" => "Shining"}
+      }
+    ]
 
   defp release(id, attrs) do
     Map.merge(

@@ -38,6 +38,7 @@ defmodule Cantella.MusicBrainz.Facts do
       "album_artist_mbid" => credited,
       "album" => release["title"],
       "album_artist" => credit(release["artist-credit"]),
+      "album_artist_sort" => sort_credit(release["artist-credit"]),
       "tracks" => tracks(release)
     }
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
@@ -54,15 +55,39 @@ defmodule Cantella.MusicBrainz.Facts do
         &((&1["name"] || get_in(&1, ["artist", "name"])) <> (&1["joinphrase"] || ""))
       )
 
+  # Sort names as tags hold them: each artist's sort-name and its join.
+  defp sort_credit(nil), do: nil
+  defp sort_credit([]), do: nil
+
+  defp sort_credit(credits) do
+    value =
+      Enum.map_join(
+        credits,
+        &((get_in(&1, ["artist", "sort-name"]) ||
+             &1["name"] ||
+             get_in(&1, ["artist", "name"]) ||
+             "") <> (&1["joinphrase"] || ""))
+      )
+
+    if value == "", do: nil, else: value
+  end
+
   # Every track, by disc and number on that disc.
   defp tracks(release) do
     for medium <- release["media"] || [], track <- medium["tracks"] || [] do
+      artists = track["artist-credit"] || release["artist-credit"]
+
       %{
         "disc" => medium["position"] || 1,
         "number" => track["position"],
         "title" => track["title"],
-        "artist" => credit(track["artist-credit"]) || credit(release["artist-credit"])
+        "artist" => credit(track["artist-credit"]) || credit(release["artist-credit"]),
+        "artist_sort" => sort_credit(artists),
+        "artist_mbid" => get_in(List.first(artists || []) || %{}, ["artist", "id"]),
+        "release_track_mbid" => track["id"],
+        "recording_mbid" => get_in(track, ["recording", "id"])
       }
+      |> Map.reject(fn {_k, v} -> v in [nil, ""] end)
     end
   end
 

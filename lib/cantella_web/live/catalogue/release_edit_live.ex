@@ -269,6 +269,9 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
                   <th class="w-16">Track</th>
                   <th>Title</th>
                   <th>Artist</th>
+                  <th>Artist sort</th>
+                  <th>Composer</th>
+                  <th class="w-36">ISRC</th>
                 </tr>
               </thead>
               <tbody>
@@ -276,7 +279,20 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
                   :for={%{track: track, values: values} <- @editor.tracks}
                   id={"edit-track-#{track.id}"}
                 >
-                  <td :for={field <- [:disc, :track, :title, :artist]} class="align-top">
+                  <td
+                    :for={
+                      field <- [
+                        :disc,
+                        :track,
+                        :title,
+                        :artist,
+                        :artist_sort,
+                        :composer,
+                        :isrc
+                      ]
+                    }
+                    class="align-top"
+                  >
                     <input
                       type="text"
                       name={"tracks[#{track.id}][#{field}]"}
@@ -286,6 +302,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
                       class={[
                         "input input-sm w-full",
                         field in [:disc, :track] && "tabular-nums",
+                        field == :isrc && "font-mono uppercase",
                         track_locked?(@locks, track.id, field) && "input-disabled"
                       ]}
                     />
