@@ -14,109 +14,45 @@ defmodule Cantella.Tagging do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Catalogue, Library, Repo}
+  alias Cantella.{Authorization, Catalogue, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Catalogue.{Release, TagFields}
-  alias Cantella.Library.{AudioFile, FileType}
-  alias Cantella.Tagging.{Pending, Profile, TagChange, TagChangeFile, TagWriteWorker, Writer}
+  alias Cantella.Catalogue.Release
+  alias Cantella.Library.FileType
 
-  @pubsub Cantella.PubSub
-
-  @release_fields [:album, :album_artist, :date, :original_date, :genre, :compilation] ++
-                    TagFields.edition_fields()
-  @track_fields [:title, :artist, :track, :disc]
-  # The release-level MusicBrainz IDs: not edited by hand, but a move
-  # brings them into line with the Release the files join.
-  @id_fields [
-    :release_mbid,
-    :release_group_mbid,
-    :album_artist_mbid,
-    :discogs_release_id,
-    :discogs_master_id
-  ]
-  # A Track's own IDs: never edited by hand, only accepted as Suggested values.
-  @track_id_fields [:recording_mbid, :acoustid_id]
-  def release_fields, do: @release_fields
-  def track_fields, do: @track_fields
-  def id_fields, do: @id_fields
-
-  @doc "Every field, in the order they're shown."
-  def fields, do: @release_fields ++ @track_fields ++ @id_fields ++ @track_id_fields
-
-  @labels %{
-    album: "title",
-    album_artist: "album artist",
-    date: "release date",
-    original_date: "original date",
-    genre: "genre",
-    compilation: "compilation",
-    title: "track title",
-    artist: "track artist",
-    track: "track number",
-    disc: "disc number",
-    release_mbid: "MusicBrainz album ID",
-    release_group_mbid: "MusicBrainz release group ID",
-    album_artist_mbid: "MusicBrainz album artist ID",
-    discogs_release_id: "Discogs release ID",
-    discogs_master_id: "Discogs Master ID",
-    recording_mbid: "MusicBrainz recording ID",
-    acoustid_id: "AcoustID ID",
-    label: "label",
-    catalog_number: "catalogue number",
-    barcode: "barcode",
-    media: "media",
-    country: "country",
-    front_cover: "front cover"
+  alias Cantella.Tagging.{
+    Fields,
+    History,
+    Pending,
+    Profile,
+    TagChange,
+    TagChangeFile,
+    TagWriteWorker,
+    Unwritten,
+    Writer
   }
-  def label(field) when is_atom(field), do: Map.fetch!(@labels, field)
 
-  # As stored: a field's name, or a tag key as the file names it (a Copy
-  # update), shown as it is.
-  def label(field) when is_binary(field) do
-    case Enum.find(Map.keys(@labels), &(Atom.to_string(&1) == field)) do
-      nil -> field
-      atom -> label(atom)
-    end
-  end
+  defdelegate release_fields(), to: Fields
+  defdelegate track_fields(), to: Fields
+  defdelegate id_fields(), to: Fields
+  defdelegate fields(), to: Fields
+  defdelegate label(field), to: Fields
+  defdelegate file_values(file), to: Fields
+  defdelegate tag_values(file), to: Fields
+  defdelegate shown(field, value), to: Fields
+  defdelegate same_value?(a, b), to: Fields
 
-  ## Reading
+  defdelegate unwritten(opts), to: Unwritten
+  defdelegate attention(), to: Unwritten
+  defdelegate write_unwritten(scope, ids), to: Unwritten
+  defdelegate discard(scope, ids), to: Unwritten
 
-  @doc """
-  The editable field values of an Audio File: its tags, with any Tag
-  Changes it doesn't have yet applied.
-  """
-  def file_values(%AudioFile{tags: tags} = file),
-    do:
-      (tags || %{})
-      |> TagFields.extract()
-      |> TagFields.apply_edits(Pending.edits(file.id))
-      |> values()
-
-  @doc "The editable field values in an Audio File's tags alone, as they are on disk."
-  def tag_values(%AudioFile{tags: tags}), do: (tags || %{}) |> TagFields.extract() |> values()
-
-  defp values(f) do
-    %{
-      album: f.album,
-      album_artist: f.album_artist,
-      date: f.date,
-      original_date: f.original_date,
-      genre: f.genre,
-      compilation: f.compilation,
-      title: f.title,
-      artist: f.artist,
-      track: {f.track_number, f.track_total},
-      disc: {f.disc_number, f.disc_total},
-      release_mbid: f.release_mbid,
-      release_group_mbid: f.release_group_mbid,
-      album_artist_mbid: f.album_artist_mbid,
-      discogs_release_id: f.discogs_release_id,
-      discogs_master_id: f.discogs_master_id,
-      recording_mbid: f.recording_mbid,
-      acoustid_id: f.acoustid_id
-    }
-    |> Map.merge(Map.take(f, TagFields.edition_fields()))
-  end
+  defdelegate list_changes(scope), to: History
+  defdelegate list_changes(scope, opts), to: History
+  defdelegate get_change!(id), to: History
+  defdelegate latest_change(release_id), to: History
+  defdelegate subscribe(release_id), to: History
+  defdelegate broadcast_change(change), to: History
+  defdelegate subscribe_artist(artist_id), to: History
 
   @doc """
   What the editor shows for a Release: each field's value from the best
@@ -130,13 +66,13 @@ defmodule Cantella.Tagging do
 
       tracks =
         Enum.map(release.tracks, fn track ->
-          %{track: track, values: field_values(present(track.audio_files), @track_fields)}
+          %{track: track, values: field_values(present(track.audio_files), Fields.track_fields())}
         end)
 
       {:ok,
        %{
          release: release,
-         values: field_values(files, @release_fields ++ @id_fields),
+         values: field_values(files, Fields.release_fields() ++ Fields.id_fields()),
          tracks: tracks,
          other_tags: other_tags(files)
        }}
@@ -149,7 +85,7 @@ defmodule Cantella.Tagging do
   Release must have its Tracks and their Audio Files loaded.
   """
   def release_values(%Release{} = release),
-    do: field_values(present_files(release), @release_fields ++ @id_fields)
+    do: field_values(present_files(release), Fields.release_fields() ++ Fields.id_fields())
 
   # field => %{value: best Copy's value, variants: [{value, [files]}]}
   defp field_values(files, fields) do
@@ -255,8 +191,12 @@ defmodule Cantella.Tagging do
       |> Map.merge(Map.drop(track_edits, [:track, :disc]))
 
     changed =
-      for field <- @release_fields ++ [:title, :artist] ++ @id_fields ++ @track_id_fields,
-          normal(wanted[field]) != normal(current[field]),
+      for field <-
+            Fields.release_fields() ++
+              [:title, :artist] ++
+              Fields.id_fields() ++
+              Fields.track_id_fields(),
+          not same_value?(wanted[field], current[field]),
           into: %{},
           do: {field, wanted[field]}
 
@@ -302,11 +242,11 @@ defmodule Cantella.Tagging do
   @doc false
   # Which entries can be written now, which can't and why, and the notices.
   def split_writable(entries) do
-    writable_roots = entries |> Enum.map(& &1.file) |> writable_roots()
+    writable_roots = entries |> Enum.map(& &1.file) |> Unwritten.writable_roots()
 
     {unwritable, writable} =
       entries
-      |> Enum.map(&Map.put(&1, :reason, unwritable_reason(&1.file, writable_roots)))
+      |> Enum.map(&Map.put(&1, :reason, Unwritten.unwritable_reason(&1.file, writable_roots)))
       |> Enum.split_with(& &1.reason)
 
     %{files: writable, unwritable: unwritable, notices: notices(writable)}
@@ -340,26 +280,6 @@ defmodule Cantella.Tagging do
     Map.new(numbers, fn {id, {n, disc}} ->
       {id, %{track: n, disc: disc, track_total: track_totals[disc], disc_total: disc_total}}
     end)
-  end
-
-  defp unwritable_reason(file, writable_roots) do
-    cond do
-      file.missing_since -> "Missing"
-      is_nil(file.audio_hash) -> "No Tag Snapshot"
-      not MapSet.member?(writable_roots, file.storage_root_id) -> "Its Storage Root is read-only"
-      true -> nil
-    end
-  end
-
-  defp writable_roots(files) do
-    files
-    |> Enum.map(& &1.storage_root_id)
-    |> Enum.uniq()
-    |> Enum.filter(fn id ->
-      root = Library.get_storage_root(id)
-      root && Library.check_storage_root(root).status == :ok
-    end)
-    |> MapSet.new()
   end
 
   defp notices(entries) do
@@ -432,7 +352,7 @@ defmodule Cantella.Tagging do
         end)
 
       Cantella.Activity.broadcast_change()
-      broadcast(change)
+      History.broadcast(change)
       {:ok, change}
     end
   end
@@ -481,7 +401,7 @@ defmodule Cantella.Tagging do
 
       change ->
         change = change |> Ecto.Changeset.change(status: :running) |> Repo.update!()
-        broadcast(change)
+        History.broadcast(change)
 
         # An Artwork Change's folder images go first: they're kept either way.
         change = Cantella.Artwork.Folder.perform_change(change)
@@ -502,16 +422,16 @@ defmodule Cantella.Tagging do
             {:error, message} -> fail!(change_file, message)
           end
 
-          broadcast(change)
+          History.broadcast(change)
         end)
 
         if change.kind == :artist_edit and change.artist_id,
           do: Catalogue.rename_artist!(change.artist_id, change.details["name"])
 
-        Enum.each(affected_releases(change), &Catalogue.recatalogue_release!/1)
+        Enum.each(Unwritten.affected_releases(change), &Catalogue.recatalogue_release!/1)
         change = change |> Ecto.Changeset.change(status: :completed) |> Repo.update!()
-        Enum.each(affected_releases(change), &Cantella.ReplayGain.refresh_status/1)
-        broadcast(change)
+        Enum.each(Unwritten.affected_releases(change), &Cantella.ReplayGain.refresh_status/1)
+        History.broadcast(change)
         :ok
     end
   end
@@ -520,268 +440,6 @@ defmodule Cantella.Tagging do
   defp fail!(change_file, message) do
     change_file |> Ecto.Changeset.change(status: :unwritten, error: message) |> Repo.update!()
   end
-
-  defp affected_releases(change) do
-    from_files =
-      Repo.all(
-        from f in TagChangeFile,
-          join: a in AudioFile,
-          on: a.id == f.audio_file_id,
-          join: t in Cantella.Catalogue.Track,
-          on: t.id == a.track_id,
-          where: f.tag_change_id == ^change.id,
-          distinct: true,
-          select: t.release_id
-      )
-
-    Enum.uniq(List.wrap(change.release_id) ++ from_files)
-  end
-
-  ## Unwritten Tag Changes
-
-  @doc """
-  The Unwritten Tag Changes (and conflicts) for a Release or an Audio File,
-  oldest first, each with its file and whether it could be written now.
-  Never written without an Editor asking (ADR-0009).
-  """
-  def unwritten(release_id: release_id) do
-    on_release =
-      from a in AudioFile,
-        join: t in Catalogue.Track,
-        on: t.id == a.track_id,
-        where: t.release_id == ^release_id,
-        select: a.id
-
-    unwritten_where(
-      dynamic([f, c], c.release_id == ^release_id or f.audio_file_id in subquery(on_release))
-    )
-  end
-
-  def unwritten(audio_file_id: file_id),
-    do: unwritten_where(dynamic([f], f.audio_file_id == ^file_id))
-
-  def unwritten(tag_change_id: change_id),
-    do: unwritten_where(dynamic([f], f.tag_change_id == ^change_id))
-
-  defp unwritten_where(condition) do
-    change_files =
-      Repo.all(
-        from f in TagChangeFile,
-          join: c in assoc(f, :tag_change),
-          where: f.status in [:unwritten, :conflict],
-          where: ^condition,
-          order_by: f.inserted_at,
-          preload: [:tag_change, audio_file: :storage_root]
-      )
-
-    writable = change_files |> Enum.map(& &1.audio_file) |> writable_roots()
-    Enum.map(change_files, &%{change_file: &1, ready?: ready?(&1, writable)})
-  end
-
-  defp ready?(%TagChangeFile{status: :conflict}, _writable), do: false
-
-  defp ready?(%TagChangeFile{audio_file: file}, writable),
-    do: is_nil(unwritable_reason(file, writable))
-
-  @doc """
-  Counts for Needs attention: Unwritten Tag Changes that can't be written
-  yet, ones that could be written now, and conflicts; each with a few of
-  their Audio Files.
-  """
-  def attention do
-    all =
-      Repo.all(
-        from f in TagChangeFile,
-          where: f.status in [:unwritten, :conflict],
-          preload: [audio_file: :storage_root]
-      )
-
-    writable = all |> Enum.map(& &1.audio_file) |> writable_roots()
-
-    groups =
-      Enum.group_by(all, fn
-        %{status: :conflict} -> :conflicts
-        change_file -> if ready?(change_file, writable), do: :ready, else: :unwritten
-      end)
-
-    Map.new([:unwritten, :ready, :conflicts], fn key ->
-      files = groups |> Map.get(key, []) |> Enum.map(& &1.audio_file) |> Enum.uniq_by(& &1.id)
-      {key, %{count: length(files), examples: Enum.take(files, 3)}}
-    end)
-  end
-
-  @doc """
-  Writes the given Unwritten Tag Changes (or conflicts, keeping the edit)
-  now, as an Editor asked. Files that still can't take them stay unwritten.
-  """
-  def write_unwritten(%Scope{} = scope, change_file_ids) do
-    with :ok <- Authorization.authorize(scope, :edit_library) do
-      {_, rows} =
-        Repo.update_all(
-          from(f in TagChangeFile,
-            where: f.id in ^change_file_ids and f.status in [:unwritten, :conflict],
-            select: f.tag_change_id
-          ),
-          set: [status: :pending, error: nil, updated_at: DateTime.utc_now()]
-        )
-
-      for change_id <- Enum.uniq(rows) do
-        change = Repo.get!(TagChange, change_id) |> Repo.preload(:release)
-        title = (change.release && change.release.title) || change.summary
-
-        {:ok, _job} =
-          %{tag_change_id: change.id}
-          |> TagWriteWorker.new(meta: %{label: "Write tags · #{title}"})
-          |> Oban.insert()
-
-        broadcast(change)
-      end
-
-      Cantella.Activity.broadcast_change()
-      {:ok, length(rows)}
-    end
-  end
-
-  @doc """
-  Drops the given Unwritten Tag Changes: the files keep the tags they have,
-  and the catalogue goes back to them.
-  """
-  def discard(%Scope{} = scope, change_file_ids) do
-    with :ok <- Authorization.authorize(scope, :edit_library) do
-      {_, rows} =
-        Repo.update_all(
-          from(f in TagChangeFile,
-            where: f.id in ^change_file_ids and f.status in [:unwritten, :conflict],
-            select: f.tag_change_id
-          ),
-          set: [status: :discarded, updated_at: DateTime.utc_now()]
-        )
-
-      for change <- Repo.all(from c in TagChange, where: c.id in ^Enum.uniq(rows)) do
-        Enum.each(affected_releases(change), &Catalogue.recatalogue_release!/1)
-        broadcast(change)
-      end
-
-      {:ok, length(rows)}
-    end
-  end
-
-  ## Reading changes
-
-  @doc """
-  A page of Tag Changes, newest first, with their files' statuses.
-  `filter: :unwritten` keeps those with files still waiting (unwritten or
-  in conflict).
-  """
-  def list_changes(%Scope{} = scope, opts \\ []) do
-    with :ok <- Authorization.authorize(scope, :view_library) do
-      per_page = 50
-      page = max(Keyword.get(opts, :page, 1), 1)
-      query = from c in TagChange, order_by: [desc: c.inserted_at]
-
-      query =
-        case opts[:filter] do
-          :unwritten ->
-            waiting =
-              from f in TagChangeFile,
-                where: f.status in [:unwritten, :conflict],
-                select: f.tag_change_id
-
-            where(query, [c], c.id in subquery(waiting))
-
-          _ ->
-            query
-        end
-
-      total = Repo.aggregate(query, :count)
-
-      entries =
-        Repo.all(
-          from c in query,
-            offset: ^((page - 1) * per_page),
-            limit: ^per_page,
-            preload: [:user, :files]
-        )
-
-      {:ok,
-       %{
-         entries: entries,
-         page: page,
-         total_pages: max(div(total + per_page - 1, per_page), 1),
-         total: total
-       }}
-    end
-  end
-
-  @doc "A Tag Change with its files, each with its Audio File."
-  def get_change!(id),
-    do: TagChange |> Repo.get!(id) |> Repo.preload([:user, files: [audio_file: :storage_root]])
-
-  @doc "The Release's most recent Tag Change (or Move into it), or nil."
-  def latest_change(release_id) do
-    Repo.one(
-      from c in TagChange,
-        where:
-          c.release_id == ^release_id or
-            (c.kind == :move and fragment("?->>'to' = ?", c.details, ^release_id)),
-        order_by: [desc: c.inserted_at],
-        limit: 1,
-        preload: [:files]
-    )
-  end
-
-  @doc "Subscribes to `{:tag_change, change}` for a Release's Tag Changes."
-  def subscribe(release_id), do: Phoenix.PubSub.subscribe(@pubsub, topic(release_id))
-
-  @doc false
-  def broadcast_change(change), do: broadcast(change)
-
-  defp broadcast(%TagChange{} = change) do
-    if change.release_id,
-      do: Phoenix.PubSub.broadcast(@pubsub, topic(change.release_id), {:tag_change, change})
-
-    # A Move also shows on the Release it moved tracks to.
-    if change.kind == :move and change.details["to"],
-      do: Phoenix.PubSub.broadcast(@pubsub, topic(change.details["to"]), {:tag_change, change})
-
-    if change.artist_id,
-      do: Phoenix.PubSub.broadcast(@pubsub, artist_topic(change.artist_id), {:tag_change, change})
-
-    :ok
-  end
-
-  @doc "Subscribes to `{:tag_change, change}` for Tag Changes made on an Artist."
-  def subscribe_artist(artist_id), do: Phoenix.PubSub.subscribe(@pubsub, artist_topic(artist_id))
-
-  defp artist_topic(artist_id), do: "tag_changes:artist:#{artist_id}"
-
-  defp topic(release_id), do: "tag_changes:#{release_id}"
-
-  ## Values
-
-  @doc "A field value as shown to people."
-  def shown(_field, nil), do: nil
-  def shown(:genre, []), do: nil
-  def shown(:genre, genres), do: Enum.join(genres, ", ")
-  def shown(:compilation, true), do: "Yes"
-  def shown(:compilation, false), do: "No"
-  def shown(field, {nil, _}) when field in [:track, :disc], do: nil
-  def shown(field, {n, nil}) when field in [:track, :disc], do: "#{n}"
-  def shown(field, {n, total}) when field in [:track, :disc], do: "#{n} of #{total}"
-  def shown(_field, value), do: to_string(value)
-
-  @doc "Whether two field values are the same, ignoring blanks and spacing."
-  def same_value?(a, b), do: normal(a) == normal(b)
-
-  defp normal(value) when is_binary(value), do: String.trim(value) |> blank()
-
-  defp normal(value) when is_list(value),
-    do: value |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == "")) |> blank()
-
-  defp normal(value), do: value
-
-  defp blank(value) when value in ["", []], do: nil
-  defp blank(value), do: value
 
   defp present_files(release),
     do: for(track <- release.tracks, file <- present(track.audio_files), do: file)
