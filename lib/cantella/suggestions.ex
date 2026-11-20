@@ -47,6 +47,9 @@ defmodule Cantella.Suggestions do
   @doc "The fields a source can suggest, in the order they're shown."
   def fields, do: @fields
 
+  @doc "Track fields Fill and Accept can take from linked sources."
+  def track_fields, do: Reading.track_fields()
+
   @doc "A source's name, as shown."
   defdelegate source_name(source), to: Editions
 

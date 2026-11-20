@@ -151,4 +151,25 @@ defmodule Cantella.TrackSuggestionsTest do
     :ok = Suggestions.keep(editor, cd.id, "track:#{madness.id}:title")
     refute Map.has_key?(changes(cd), {"Madness", :title})
   end
+
+  test "Fill empty fields includes agreed Track gaps", %{cd: cd, editor: editor, root: root} do
+    {:ok, fillable} = Suggestions.fillable(editor)
+    %{gaps: gaps} = Enum.find(fillable, &(&1.release.id == cd.id))
+
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz"], track_edits: edits} =
+             Enum.find(gaps, &(&1.field == :composer))
+
+    assert map_size(edits) >= 2
+
+    assert %{kind: :gap, theirs: "NO2EU1001010", track_edits: _} =
+             Enum.find(gaps, &(&1.field == :isrc))
+
+    {:ok, 1} = Suggestions.fill(editor, %{cd.id => [:composer, :isrc]})
+    Oban.drain_queue(queue: :tags)
+
+    {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "cd/1.flac"))
+    tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+    assert tags["composer"] == ["Jørgen Munkeby"]
+    assert tags["isrc"] == ["NO2EU1001010"]
+  end
 end
