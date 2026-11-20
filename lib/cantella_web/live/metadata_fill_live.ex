@@ -1,8 +1,8 @@
 defmodule CantellaWeb.MetadataFillLive do
   @moduledoc """
-  Fill empty fields where sources agree (#150): every field a Release's
-  files leave empty that linked sources agree on, each ticked to start.
-  An Editor unticks any, then writes them: one Tag Change per Release.
+  Fill where sources agree (#150): fields the files leave empty or hold
+  differently, when every linked source gives the same value. Each ticked
+  to start; an Editor unticks any, then writes: one Tag Change per Release.
   """
   use CantellaWeb, :live_view
 
@@ -17,7 +17,8 @@ defmodule CantellaWeb.MetadataFillLive do
     chosen =
       MapSet.new(for %{release: r, gaps: gaps} <- fillable, g <- gaps, do: key(r.id, g.field))
 
-    {:ok, assign(socket, page_title: "Fill empty fields", fillable: fillable, chosen: chosen)}
+    {:ok,
+     assign(socket, page_title: "Fill where sources agree", fillable: fillable, chosen: chosen)}
   end
 
   defp key(release_id, field), do: "#{release_id}:#{field}"
@@ -29,9 +30,9 @@ defmodule CantellaWeb.MetadataFillLive do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
-        Fill empty fields where sources agree
+        Fill where sources agree
         <:subtitle>
-          Only fields your files leave empty, where every linked source gives the same value.
+          Empty fields and values that differ from every linked source's agreed answer.
           Untick any you don't want; nothing is written until you confirm.
         </:subtitle>
         <:actions>
@@ -40,7 +41,7 @@ defmodule CantellaWeb.MetadataFillLive do
       </.header>
 
       <.empty :if={@fillable == []} id="fill-empty">
-        No empty fields that sources agree on.
+        No fields that sources agree on.
       </.empty>
 
       <form
@@ -76,7 +77,10 @@ defmodule CantellaWeb.MetadataFillLive do
                     {label(gap.field)}
                   </span>
                   <span class="min-w-0 flex-1">
-                    {gap.theirs}
+                    <span :if={gap.kind == :differs and gap.ours not in [nil, ""]} class="text-muted">
+                      {Tagging.shown(gap.field, gap.ours)} →
+                    </span>
+                    {Tagging.shown(gap.field, gap.theirs) || gap.theirs}
                     <span class="text-xs text-muted">
                       · {Enum.map_join(gap.sources, " and ", &Suggestions.source_name/1)}
                     </span>
