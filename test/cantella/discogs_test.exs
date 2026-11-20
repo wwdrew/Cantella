@@ -314,4 +314,30 @@ defmodule Cantella.DiscogsTest do
       assert Discogs.queued() == 0
     end
   end
+
+  test "a Compilation format or Various artist sets the compilation fact" do
+    assert Cantella.Discogs.Facts.facts(%{
+             "title" => "Sampler",
+             "artists" => [%{"name" => "Shining"}],
+             "formats" => [%{"name" => "CD", "descriptions" => ["Compilation"]}],
+             "tracklist" => []
+           })["compilation"] == true
+
+    assert Cantella.Discogs.Facts.facts(%{
+             "title" => "Hits",
+             "artists" => [%{"name" => "Various Artists"}],
+             "formats" => [%{"name" => "CD", "descriptions" => ["Album"]}],
+             "tracklist" => []
+           })["compilation"] == true
+
+    refute Map.has_key?(
+             Cantella.Discogs.Facts.facts(%{
+               "title" => "Blackjazz",
+               "artists" => [%{"name" => "Shining"}],
+               "formats" => [%{"name" => "CD", "descriptions" => ["Album"]}],
+               "tracklist" => []
+             }),
+             "compilation"
+           )
+  end
 end

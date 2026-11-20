@@ -37,6 +37,7 @@ defmodule Cantella.MusicBrainz.Facts do
       "original_date" => blank(group["first-release-date"]),
       "release_status" => downcase(release["status"]),
       "release_type" => release_type(group),
+      "compilation" => if(compilation?(group, release), do: true),
       "release_mbid" => release["id"],
       "release_group_mbid" => group["id"],
       "album_artist_mbid" => credited,
@@ -59,6 +60,20 @@ defmodule Cantella.MusicBrainz.Facts do
       [] -> nil
       list -> Enum.join(list, "; ")
     end
+  end
+
+  # Picard sets COMPILATION when the release group is a Compilation, or
+  # Various Artists is the only credit.
+  @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
+
+  defp compilation?(group, release) do
+    types = [group["primary-type"] | List.wrap(group["secondary-types"])]
+
+    "Compilation" in types or
+      match?(
+        [%{"artist" => %{"id" => @various_artists_mbid}}],
+        release["artist-credit"]
+      )
   end
 
   defp downcase(nil), do: nil

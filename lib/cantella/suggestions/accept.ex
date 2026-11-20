@@ -17,6 +17,7 @@ defmodule Cantella.Suggestions.Accept do
     :date,
     :original_date,
     :genre,
+    :compilation,
     :release_type,
     :release_status,
     :label,
@@ -222,6 +223,8 @@ defmodule Cantella.Suggestions.Accept do
 
   defp kept_ours(nil), do: nil
   defp kept_ours(ours) when is_list(ours), do: Enum.join(ours, ";")
+  defp kept_ours(true), do: "true"
+  defp kept_ours(false), do: "false"
   defp kept_ours(ours), do: to_string(ours)
 
   defp kept!(scope, release_id, field, ours, signature) do
