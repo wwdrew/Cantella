@@ -27,6 +27,8 @@ defmodule Cantella.Tagging.Profile do
   | barcode | BARCODE | TXXX:BARCODE | ----:com.apple.iTunes:BARCODE |
   | media | MEDIA | TMED | ----:com.apple.iTunes:MEDIA |
   | country | RELEASECOUNTRY | TXXX:MusicBrainz Album Release Country | ----:com.apple.iTunes:MusicBrainz Album Release Country |
+  | release_type | RELEASETYPE, one per type | TXXX:MusicBrainz Album Type | ----:com.apple.iTunes:MusicBrainz Album Type |
+  | release_status | RELEASESTATUS | TXXX:MusicBrainz Album Status | ----:com.apple.iTunes:MusicBrainz Album Status |
   | discogs_release_id | DISCOGS_RELEASE_ID | TXXX:DISCOGS_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_RELEASE_ID |
   | discogs_master_id | DISCOGS_MASTER_RELEASE_ID | TXXX:DISCOGS_MASTER_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID |
   | recording_mbid | MUSICBRAINZ_TRACKID | UFID:http://musicbrainz.org | ----:com.apple.iTunes:MusicBrainz Track Id |
@@ -45,7 +47,7 @@ defmodule Cantella.Tagging.Profile do
   """
 
   @fields ~w(title artist artist_sort album album_artist album_artist_sort date original_date
-             genre compilation track disc composer isrc
+             genre compilation track disc composer isrc release_type release_status
              release_mbid release_group_mbid album_artist_mbid
              label catalog_number barcode media country discogs_release_id discogs_master_id
              recording_mbid release_track_mbid artist_mbid acoustid_id)a
@@ -94,6 +96,8 @@ defmodule Cantella.Tagging.Profile do
     barcode: ["BARCODE", "UPC", "EAN"],
     media: ["MEDIA", "SOURCEMEDIA"],
     country: ["RELEASECOUNTRY"],
+    release_type: ["RELEASETYPE"],
+    release_status: ["RELEASESTATUS"],
     discogs_release_id: ["DISCOGS_RELEASE_ID"],
     discogs_master_id: ["DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["MUSICBRAINZ_TRACKID"],
@@ -130,6 +134,8 @@ defmodule Cantella.Tagging.Profile do
     barcode: ["TXXX:BARCODE", "TXXX:UPC", "TXXX:EAN"],
     media: ["TMED", "TXXX:MEDIA"],
     country: ["TXXX:MusicBrainz Album Release Country", "TXXX:RELEASECOUNTRY"],
+    release_type: ["TXXX:MusicBrainz Album Type"],
+    release_status: ["TXXX:MusicBrainz Album Status"],
     discogs_release_id: ["TXXX:DISCOGS_RELEASE_ID"],
     discogs_master_id: ["TXXX:DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["UFID:http://musicbrainz.org"],
@@ -161,6 +167,8 @@ defmodule Cantella.Tagging.Profile do
     barcode: ["----:com.apple.iTunes:BARCODE", "----:com.apple.iTunes:UPC"],
     media: ["----:com.apple.iTunes:MEDIA"],
     country: ["----:com.apple.iTunes:MusicBrainz Album Release Country"],
+    release_type: ["----:com.apple.iTunes:MusicBrainz Album Type"],
+    release_status: ["----:com.apple.iTunes:MusicBrainz Album Status"],
     discogs_release_id: ["----:com.apple.iTunes:DISCOGS_RELEASE_ID"],
     discogs_master_id: ["----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["----:com.apple.iTunes:MusicBrainz Track Id"],
@@ -255,6 +263,12 @@ defmodule Cantella.Tagging.Profile do
 
   defp apply_change(acc, tag_format, :genre, genres),
     do: put(acc, hd(keys(tag_format, :genre)), genres)
+
+  # Picard writes each release type as its own Vorbis value.
+  defp apply_change(acc, "vorbis", :release_type, value) when is_binary(value) do
+    types = value |> String.split(";") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
+    put(acc, hd(keys("vorbis", :release_type)), types)
+  end
 
   defp apply_change(acc, "vorbis", :album_artist, value),
     do: %{

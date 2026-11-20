@@ -6,7 +6,8 @@ defmodule Cantella.Suggestions.Reading do
 
   alias Cantella.{Authorization, Editions, ExternalLink, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Catalogue.{Release, ReleaseGroupChoice}
+  alias Cantella.Catalogue.{Release, ReleaseGroupChoice, TagFields, Track}
+  alias Cantella.Library.AudioFile
   alias Cantella.Suggestions.KeptValue
   alias Cantella.Tagging.Locks
 
@@ -17,6 +18,8 @@ defmodule Cantella.Suggestions.Reading do
     :album_artist,
     :album_artist_sort,
     :date,
+    :release_type,
+    :release_status,
     :label,
     :catalog_number,
     :barcode,
@@ -452,6 +455,9 @@ defmodule Cantella.Suggestions.Reading do
   defp their_track_value(theirs, :disc), do: theirs["disc"]
   defp their_track_value(theirs, field), do: theirs[to_string(field)]
 
+  # Release type/status live only in file tags, not on the Release row.
+  @file_fields [:release_type, :release_status]
+
   defp ours(release, :album), do: release.title
   defp ours(%{artist: %{name: name}}, :album_artist), do: name
   defp ours(_release, :album_artist), do: nil
@@ -460,7 +466,25 @@ defmodule Cantella.Suggestions.Reading do
   defp ours(release, :release_mbid), do: release.musicbrainz_id
   defp ours(%{artist: %{musicbrainz_id: mbid}}, :album_artist_mbid), do: mbid
   defp ours(_release, :album_artist_mbid), do: nil
+  defp ours(release, field) when field in @file_fields, do: file_field(release.id, field)
   defp ours(release, field), do: Map.get(release, field)
+
+  defp file_field(release_id, field) do
+    Repo.all(
+      from f in AudioFile,
+        join: t in Track,
+        on: f.track_id == t.id,
+        where: t.release_id == ^release_id and is_nil(f.missing_since),
+        select: f.tags,
+        limit: 40
+    )
+    |> Enum.map(&(TagFields.extract(&1 || %{}) |> Map.get(field)))
+    |> Enum.uniq()
+    |> case do
+      [value] -> value
+      _ -> nil
+    end
+  end
 
   defp theirs(%ExternalLink{source: "discogs"} = link) do
     facts = link.details["facts"] || %{}
@@ -488,6 +512,8 @@ defmodule Cantella.Suggestions.Reading do
       album_artist: facts["album_artist"],
       album_artist_sort: facts["album_artist_sort"],
       date: facts["date"],
+      release_type: facts["release_type"],
+      release_status: facts["release_status"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],
       barcode: facts["barcode"],

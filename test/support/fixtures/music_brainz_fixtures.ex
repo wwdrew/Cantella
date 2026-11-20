@@ -81,7 +81,9 @@ defmodule Cantella.MusicBrainzFixtures do
         "artist-credit" => credit(),
         "release-group" => %{
           "id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",
-          "title" => "Blackjazz"
+          "title" => "Blackjazz",
+          "primary-type" => "Album",
+          "secondary-types" => []
         },
         "label-info" => [],
         "media" => []
@@ -159,7 +161,12 @@ defmodule Cantella.MusicBrainzFixtures do
       "date" => "2024-03-01",
       "country" => "NO",
       "barcode" => "3617387955389",
-      "release-group" => %{"id" => "8f0c1e7a-0000-4000-8000-000000000002"},
+      "release-group" => %{
+        "id" => "8f0c1e7a-0000-4000-8000-000000000002",
+        "title" => "Blackjazz Live at the Heavy Water Plant",
+        "primary-type" => "Album",
+        "secondary-types" => ["Live"]
+      },
       "label-info" => [
         %{"catalog-number" => "[none]", "label" => %{"name" => "Indie Recordings"}}
       ],

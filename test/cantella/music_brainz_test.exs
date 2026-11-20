@@ -82,6 +82,8 @@ defmodule Cantella.MusicBrainzTest do
                "barcode" => "7090014381281",
                "media" => "CD",
                "country" => "NO",
+               "release_type" => "album",
+               "release_status" => "official",
                "release_group_mbid" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",
                "album_artist_mbid" => _
              } = details["facts"]
@@ -104,6 +106,8 @@ defmodule Cantella.MusicBrainzTest do
 
       assert id == hwp()
       assert details["facts"]["media"] == "Digital Media"
+      assert details["facts"]["release_type"] == "album; live"
+      assert details["facts"]["release_status"] == "official"
       assert details["discogs_release_id"] == "30001"
       assert %{outcome: :linked} = Editions.search_for(hwp.id, "musicbrainz")
     end
