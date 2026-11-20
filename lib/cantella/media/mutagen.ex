@@ -58,10 +58,11 @@ defmodule Cantella.Media.Mutagen do
   @doc """
   Changes the tags of the file at `path` in place: deletes the `delete`
   keys, then sets each key in `set` to its values. `tag_format` is
-  `"vorbis"`, `"id3"` (saved as ID3v2.4, ADR-0002) or `"mp4"`. When
-  `pictures` is a list (`%{"type", "mime", "description", "file"}`, the
-  image read from `file`), the file's pictures become exactly those. Callers
-  write to a copy and verify it before it replaces the real file.
+  `"vorbis"`, `"id3"` (saved as ID3v2.4, ADR-0002; also WAV/AIFF), `"mp4"`,
+  or `"ape"` (WavPack). When `pictures` is a list
+  (`%{"type", "mime", "description", "file"}`, the image read from `file`),
+  the file's pictures become exactly those. Callers write to a copy and
+  verify it before it replaces the real file.
   """
   @spec write(GenServer.server(), String.t(), String.t(), map(), [String.t()], [map()] | nil) ::
           :ok | {:error, String.t()}

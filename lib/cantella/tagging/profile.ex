@@ -3,42 +3,42 @@ defmodule Cantella.Tagging.Profile do
   How each editable field is stored in each tag format (ADR-0009), with the
   names other players expect, following MusicBrainz Picard:
 
-  | Field | Vorbis comments (FLAC, Ogg) | ID3v2.4 (MP3) | MP4 (M4A) |
-  |---|---|---|---|
-  | title | TITLE | TIT2 | ©nam |
-  | artist | ARTIST | TPE1 | ©ART |
-  | album | ALBUM | TALB | ©alb |
-  | album_artist | ALBUMARTIST | TPE2 | aART |
-  | album_artist_sort | ALBUMARTISTSORT | TSO2 | soaa |
-  | date | DATE | TDRC | ©day |
-  | original_date | ORIGINALDATE | TDOR | ----:com.apple.iTunes:ORIGINALDATE |
-  | genre | GENRE, one per genre | TCON, several values | ©gen, one `; `-joined value |
-  | compilation | COMPILATION=1 | TCMP=1 | cpil |
-  | track | TRACKNUMBER, TRACKTOTAL | TRCK n/total | trkn |
-  | disc | DISCNUMBER, DISCTOTAL | TPOS n/total | disk |
-  | artist_sort | ARTISTSORT | TSOP | soar |
-  | composer | COMPOSER | TCOM | ©wrt |
-  | discsubtitle | DISCSUBTITLE | TSST | ----:com.apple.iTunes:DISCSUBTITLE |
-  | comment | COMMENT | COMM | ©cmt |
-  | isrc | ISRC | TSRC | ----:com.apple.iTunes:ISRC |
-  | release_mbid | MUSICBRAINZ_ALBUMID | TXXX:MusicBrainz Album Id | ----:com.apple.iTunes:MusicBrainz Album Id |
-  | release_group_mbid | MUSICBRAINZ_RELEASEGROUPID | TXXX:MusicBrainz Release Group Id | ----:com.apple.iTunes:MusicBrainz Release Group Id |
-  | album_artist_mbid | MUSICBRAINZ_ALBUMARTISTID | TXXX:MusicBrainz Album Artist Id | ----:com.apple.iTunes:MusicBrainz Album Artist Id |
-  | label | LABEL | TPUB | ----:com.apple.iTunes:LABEL |
-  | catalog_number | CATALOGNUMBER | TXXX:CATALOGNUMBER | ----:com.apple.iTunes:CATALOGNUMBER |
-  | barcode | BARCODE | TXXX:BARCODE | ----:com.apple.iTunes:BARCODE |
-  | media | MEDIA | TMED | ----:com.apple.iTunes:MEDIA |
-  | country | RELEASECOUNTRY | TXXX:MusicBrainz Album Release Country | ----:com.apple.iTunes:MusicBrainz Album Release Country |
-  | release_type | RELEASETYPE, one per type | TXXX:MusicBrainz Album Type | ----:com.apple.iTunes:MusicBrainz Album Type |
-  | release_status | RELEASESTATUS | TXXX:MusicBrainz Album Status | ----:com.apple.iTunes:MusicBrainz Album Status |
-  | language | LANGUAGE | TLAN | ----:com.apple.iTunes:LANGUAGE |
-  | script | SCRIPT | TXXX:SCRIPT | ----:com.apple.iTunes:SCRIPT |
-  | discogs_release_id | DISCOGS_RELEASE_ID | TXXX:DISCOGS_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_RELEASE_ID |
-  | discogs_master_id | DISCOGS_MASTER_RELEASE_ID | TXXX:DISCOGS_MASTER_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID |
-  | recording_mbid | MUSICBRAINZ_TRACKID | UFID:http://musicbrainz.org | ----:com.apple.iTunes:MusicBrainz Track Id |
-  | release_track_mbid | MUSICBRAINZ_RELEASETRACKID | TXXX:MusicBrainz Release Track Id | ----:com.apple.iTunes:MusicBrainz Release Track Id |
-  | artist_mbid | MUSICBRAINZ_ARTISTID | TXXX:MusicBrainz Artist Id | ----:com.apple.iTunes:MusicBrainz Artist Id |
-  | acoustid_id | ACOUSTID_ID | TXXX:Acoustid Id | ----:com.apple.iTunes:Acoustid Id |
+  | Field | Vorbis (FLAC, Ogg) | ID3v2.4 (MP3, WAV, AIFF) | MP4 (M4A) | APEv2 (WavPack) |
+  |---|---|---|---|---|
+  | title | TITLE | TIT2 | ©nam | Title |
+  | artist | ARTIST | TPE1 | ©ART | Artist |
+  | album | ALBUM | TALB | ©alb | Album |
+  | album_artist | ALBUMARTIST | TPE2 | aART | Album Artist |
+  | album_artist_sort | ALBUMARTISTSORT | TSO2 | soaa | ALBUMARTISTSORT |
+  | date | DATE | TDRC | ©day | Year |
+  | original_date | ORIGINALDATE | TDOR | ----:com.apple.iTunes:ORIGINALDATE | ORIGINALYEAR |
+  | genre | GENRE, one per genre | TCON, several values | ©gen, one `; `-joined value | Genre, one per genre |
+  | compilation | COMPILATION=1 | TCMP=1 | cpil | Compilation=1 |
+  | track | TRACKNUMBER, TRACKTOTAL | TRCK n/total | trkn | Track n/total |
+  | disc | DISCNUMBER, DISCTOTAL | TPOS n/total | disk | Disc n/total |
+  | artist_sort | ARTISTSORT | TSOP | soar | ARTISTSORT |
+  | composer | COMPOSER | TCOM | ©wrt | Composer |
+  | discsubtitle | DISCSUBTITLE | TSST | ----:com.apple.iTunes:DISCSUBTITLE | DiscSubtitle |
+  | comment | COMMENT | COMM | ©cmt | Comment |
+  | isrc | ISRC | TSRC | ----:com.apple.iTunes:ISRC | ISRC |
+  | release_mbid | MUSICBRAINZ_ALBUMID | TXXX:MusicBrainz Album Id | ----:com.apple.iTunes:MusicBrainz Album Id | MUSICBRAINZ_ALBUMID |
+  | release_group_mbid | MUSICBRAINZ_RELEASEGROUPID | TXXX:MusicBrainz Release Group Id | ----:com.apple.iTunes:MusicBrainz Release Group Id | MUSICBRAINZ_RELEASEGROUPID |
+  | album_artist_mbid | MUSICBRAINZ_ALBUMARTISTID | TXXX:MusicBrainz Album Artist Id | ----:com.apple.iTunes:MusicBrainz Album Artist Id | MUSICBRAINZ_ALBUMARTISTID |
+  | label | LABEL | TPUB | ----:com.apple.iTunes:LABEL | Label |
+  | catalog_number | CATALOGNUMBER | TXXX:CATALOGNUMBER | ----:com.apple.iTunes:CATALOGNUMBER | CatalogNumber |
+  | barcode | BARCODE | TXXX:BARCODE | ----:com.apple.iTunes:BARCODE | Barcode |
+  | media | MEDIA | TMED | ----:com.apple.iTunes:MEDIA | Media |
+  | country | RELEASECOUNTRY | TXXX:MusicBrainz Album Release Country | ----:com.apple.iTunes:MusicBrainz Album Release Country | RELEASECOUNTRY |
+  | release_type | RELEASETYPE, one per type | TXXX:MusicBrainz Album Type | ----:com.apple.iTunes:MusicBrainz Album Type | MUSICBRAINZ_ALBUMTYPE |
+  | release_status | RELEASESTATUS | TXXX:MusicBrainz Album Status | ----:com.apple.iTunes:MusicBrainz Album Status | MUSICBRAINZ_ALBUMSTATUS |
+  | language | LANGUAGE | TLAN | ----:com.apple.iTunes:LANGUAGE | Language |
+  | script | SCRIPT | TXXX:SCRIPT | ----:com.apple.iTunes:SCRIPT | Script |
+  | discogs_release_id | DISCOGS_RELEASE_ID | TXXX:DISCOGS_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_RELEASE_ID | DISCOGS_RELEASE_ID |
+  | discogs_master_id | DISCOGS_MASTER_RELEASE_ID | TXXX:DISCOGS_MASTER_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID | DISCOGS_MASTER_RELEASE_ID |
+  | recording_mbid | MUSICBRAINZ_TRACKID | UFID:http://musicbrainz.org | ----:com.apple.iTunes:MusicBrainz Track Id | MUSICBRAINZ_TRACKID |
+  | release_track_mbid | MUSICBRAINZ_RELEASETRACKID | TXXX:MusicBrainz Release Track Id | ----:com.apple.iTunes:MusicBrainz Release Track Id | MUSICBRAINZ_RELEASETRACKID |
+  | artist_mbid | MUSICBRAINZ_ARTISTID | TXXX:MusicBrainz Artist Id | ----:com.apple.iTunes:MusicBrainz Artist Id | MUSICBRAINZ_ARTISTID |
+  | acoustid_id | ACOUSTID_ID | TXXX:Acoustid Id | ----:com.apple.iTunes:Acoustid Id | ACOUSTID_ID |
 
   Picard has no Discogs tags; these are the names Discogs taggers use.
 
@@ -58,7 +58,7 @@ defmodule Cantella.Tagging.Profile do
              recording_mbid release_track_mbid artist_mbid acoustid_id)a
   def fields, do: @fields
 
-  @writable [:flac, :mp3, :m4a, :ogg, :opus]
+  @writable [:flac, :mp3, :m4a, :ogg, :opus, :wav, :aiff, :wv]
 
   @doc "Whether Cantella can write tags for this file format yet."
   def writable_format?(format) when format in @writable, do: true
@@ -66,8 +66,9 @@ defmodule Cantella.Tagging.Profile do
 
   @doc "The tag format a file of `format` is written in, or nil when not writable."
   def tag_format(format) when format in [:flac, :ogg, :opus], do: "vorbis"
-  def tag_format(:mp3), do: "id3"
+  def tag_format(format) when format in [:mp3, :wav, :aiff], do: "id3"
   def tag_format(:m4a), do: "mp4"
+  def tag_format(:wv), do: "ape"
   def tag_format(_format), do: nil
 
   @vorbis %{
@@ -194,10 +195,57 @@ defmodule Cantella.Tagging.Profile do
     acoustid_id: ["----:com.apple.iTunes:Acoustid Id"]
   }
 
+  # Picard APEv2 names: Title Case for common fields, UPPER for MusicBrainz IDs.
+  @ape %{
+    title: ["Title"],
+    artist: ["Artist"],
+    artist_sort: ["ARTISTSORT"],
+    album: ["Album"],
+    album_artist: ["Album Artist", "ALBUMARTIST", "ALBUM ARTIST", "ALBUM_ARTIST"],
+    album_artist_sort: ["ALBUMARTISTSORT"],
+    date: ["Year", "RELEASEDATE", "Date"],
+    original_date: ["ORIGINALYEAR", "ORIGINALDATE"],
+    genre: ["Genre"],
+    compilation: ["Compilation"],
+    track: ["Track", "Tracktotal", "Totaltracks", "TRACKNUMBER", "TRACKTOTAL"],
+    disc: ["Disc", "Disctotal", "Totaldiscs", "DISCNUMBER", "DISCTOTAL"],
+    composer: ["Composer"],
+    discsubtitle: ["DiscSubtitle", "SetSubtitle"],
+    comment: ["Comment"],
+    isrc: ["ISRC"],
+    release_mbid: ["MUSICBRAINZ_ALBUMID"],
+    release_group_mbid: ["MUSICBRAINZ_RELEASEGROUPID"],
+    album_artist_mbid: ["MUSICBRAINZ_ALBUMARTISTID"],
+    label: ["Label", "Organization", "Publisher"],
+    catalog_number: [
+      "CatalogNumber",
+      "CATALOGNUMBER",
+      "Catalog #",
+      "Catalogue #",
+      "Catalog Number",
+      "Catalogue Number",
+      "CATNO"
+    ],
+    barcode: ["Barcode", "UPC", "EAN"],
+    media: ["Media", "SourceMedia"],
+    country: ["RELEASECOUNTRY"],
+    release_type: ["MUSICBRAINZ_ALBUMTYPE", "RELEASETYPE"],
+    release_status: ["MUSICBRAINZ_ALBUMSTATUS", "RELEASESTATUS"],
+    language: ["Language"],
+    script: ["Script"],
+    discogs_release_id: ["DISCOGS_RELEASE_ID"],
+    discogs_master_id: ["DISCOGS_MASTER_RELEASE_ID"],
+    recording_mbid: ["MUSICBRAINZ_TRACKID"],
+    release_track_mbid: ["MUSICBRAINZ_RELEASETRACKID"],
+    artist_mbid: ["MUSICBRAINZ_ARTISTID"],
+    acoustid_id: ["ACOUSTID_ID", "Acoustid_Id"]
+  }
+
   @doc "Every tag key that holds `field` in `tag_format`, the written one first."
   def keys("vorbis", field), do: Map.fetch!(@vorbis, field)
   def keys("id3", field), do: Map.fetch!(@id3, field)
   def keys("mp4", field), do: Map.fetch!(@mp4, field)
+  def keys("ape", field), do: Map.fetch!(@ape, field)
 
   @doc "Whether a tag key (any case) holds one of the editable fields."
   def editable_key?(nil, _key), do: false
@@ -252,9 +300,12 @@ defmodule Cantella.Tagging.Profile do
   defp apply_change(acc, "vorbis", :disc, {n, total}),
     do: numbered(acc, ["DISCNUMBER", "DISCTOTAL"], ["TOTALDISCS"], n, total)
 
-  defp apply_change(acc, "id3", field, {n, total}) when field in [:track, :disc] do
+  defp apply_change(acc, tag_format, field, {n, total})
+       when tag_format in ["id3", "ape"] and field in [:track, :disc] do
     value = if total, do: "#{n}/#{total}", else: "#{n}"
-    put(acc, hd(keys("id3", field)), [value])
+    # APE also drops Tracktotal/Disctotal aliases; ID3 only has the n/total frame.
+    others = tl(keys(tag_format, field))
+    %{put(acc, hd(keys(tag_format, field)), [value]) | delete: acc.delete ++ others}
   end
 
   defp apply_change(acc, "mp4", field, {n, total}) when field in [:track, :disc],
@@ -262,6 +313,9 @@ defmodule Cantella.Tagging.Profile do
 
   defp apply_change(acc, "id3", :date, value),
     do: %{put(acc, "TDRC", [value]) | delete: acc.delete ++ ["TYER", "TDAT"]}
+
+  defp apply_change(acc, "ape", :date, value),
+    do: %{put(acc, "Year", [value]) | delete: acc.delete ++ ["RELEASEDATE", "Date"]}
 
   defp apply_change(acc, tag_format, :compilation, true),
     do: put(acc, hd(keys(tag_format, :compilation)), ["1"])
@@ -281,16 +335,24 @@ defmodule Cantella.Tagging.Profile do
   defp apply_change(acc, tag_format, :genre, genres),
     do: put(acc, hd(keys(tag_format, :genre)), genres)
 
-  # Picard writes each release type as its own Vorbis value.
-  defp apply_change(acc, "vorbis", :release_type, value) when is_binary(value) do
+  # Picard writes each release type as its own Vorbis / APE value.
+  defp apply_change(acc, tag_format, :release_type, value)
+       when tag_format in ["vorbis", "ape"] and is_binary(value) do
     types = value |> String.split(";") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
-    put(acc, hd(keys("vorbis", :release_type)), types)
+    put(acc, hd(keys(tag_format, :release_type)), types)
   end
 
   defp apply_change(acc, "vorbis", :album_artist, value),
     do: %{
       put(acc, "ALBUMARTIST", [value])
       | delete: acc.delete ++ ["ALBUM ARTIST", "ALBUM_ARTIST"]
+    }
+
+  defp apply_change(acc, "ape", :album_artist, value),
+    do: %{
+      put(acc, "Album Artist", [value])
+      | # APEv2 keys are case-insensitive: "ALBUM ARTIST" is the same as "Album Artist".
+        delete: acc.delete ++ ["ALBUMARTIST", "ALBUM_ARTIST"]
     }
 
   defp apply_change(acc, tag_format, :isrc, value) do

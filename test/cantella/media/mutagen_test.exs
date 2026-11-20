@@ -17,6 +17,7 @@ defmodule Cantella.Media.MutagenTest do
     flac = audio_file!(Path.join(dir, "a.flac"), tags: tags)
     mp3 = audio_file!(Path.join(dir, "a.mp3"), tags: tags)
     m4a = audio_file!(Path.join(dir, "a.m4a"), tags: tags)
+    wv = audio_file!(Path.join(dir, "a.wv"), tags: tags)
 
     # ffmpeg writes Vorbis keys in lower case; they're kept as written.
     assert {:ok, %{tag_format: "Vorbis comments", tags: %{"title" => ["Speed of Life"]}}} =
@@ -31,6 +32,15 @@ defmodule Cantella.Media.MutagenTest do
 
     assert {:ok, %{tag_format: "MP4", tags: %{"©nam" => ["Speed of Life"]}}} =
              Mutagen.read(reader, m4a)
+
+    # WavPack / APEv2: ffmpeg also lowercases; a write uses Picard's Title Case.
+    assert {:ok, %{tag_format: "APEv2", tags: %{"title" => ["Speed of Life"]}}} =
+             Mutagen.read(reader, wv)
+
+    :ok = Mutagen.write(reader, wv, "ape", %{"Title" => ["Heroes"]}, ["title"])
+
+    assert {:ok, %{tag_format: "APEv2", tags: %{"Title" => ["Heroes"]}}} =
+             Mutagen.read(reader, wv)
   end
 
   test "summarises pictures instead of returning their bytes", %{reader: reader, tmp_dir: dir} do

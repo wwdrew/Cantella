@@ -11,11 +11,11 @@ defmodule Cantella.Catalogue.TagFields do
     artist: ["artist", "tpe1", "©art"],
     album_artist: ["albumartist", "album artist", "album_artist", "tpe2", "aart"],
     album: ["album", "talb", "©alb"],
-    track: ["tracknumber", "trck", "trkn"],
+    track: ["tracknumber", "track", "trck", "trkn"],
     track_total: ["tracktotal", "totaltracks"],
-    disc: ["discnumber", "tpos", "disk"],
+    disc: ["discnumber", "disc", "tpos", "disk"],
     disc_total: ["disctotal", "totaldiscs"],
-    date: ["date", "tdrc", "tyer", "©day", "year"],
+    date: ["date", "tdrc", "tyer", "©day", "year", "releasedate"],
     original_date: ["originaldate", "tdor", "----:com.apple.itunes:originaldate", "originalyear"],
     genre: ["genre", "tcon", "©gen"],
     compilation: ["compilation", "tcmp", "cpil"],
@@ -111,11 +111,13 @@ defmodule Cantella.Catalogue.TagFields do
     ],
     release_type: [
       "releasetype",
+      "musicbrainz_albumtype",
       "txxx:musicbrainz album type",
       "----:com.apple.itunes:musicbrainz album type"
     ],
     release_status: [
       "releasestatus",
+      "musicbrainz_albumstatus",
       "txxx:musicbrainz album status",
       "----:com.apple.itunes:musicbrainz album status"
     ],

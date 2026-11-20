@@ -5,7 +5,9 @@ defmodule Cantella.Library.WavFormatsTest do
   import Cantella.AudioFixtures
 
   alias Cantella.{Catalogue, Library, Tagging, TagSnapshots}
+  alias Cantella.Catalogue.TagFields
   alias Cantella.Library.AudioFile
+  alias Cantella.Media.Mutagen
   alias Cantella.Tagging.Profile
 
   @moduletag :tmp_dir
@@ -19,10 +21,22 @@ defmodule Cantella.Library.WavFormatsTest do
         path: dir
       })
 
-    tags = %{artist: "Shining", album: "Blackjazz", title: "Fisheye"}
-    audio_file!(Path.join(dir, "Blackjazz/01.wav"), tags: Map.put(tags, :track, "1"))
-    audio_file!(Path.join(dir, "Blackjazz/02.aiff"), tags: Map.put(tags, :track, "2"))
-    audio_file!(Path.join(dir, "Blackjazz/03.wv"), tags: Map.put(tags, :track, "3"))
+    # ffmpeg leaves WAV/AIFF without mutagen-readable tags; write ID3/APE so
+    # Scan catalogues them the same way as FLAC.
+    for {name, format, n} <- [{"01.wav", :wav, 1}, {"02.aiff", :aiff, 2}, {"03.wv", :wv, 3}] do
+      path = audio_file!(Path.join(dir, "Blackjazz/#{name}"))
+      tag_format = Profile.tag_format(format)
+
+      %{set: set, delete: delete} =
+        Profile.instructions(tag_format, %{
+          artist: "Shining",
+          album: "Blackjazz",
+          title: "Fisheye",
+          track: {n, 3}
+        })
+
+      :ok = Mutagen.write(path, tag_format, set, delete)
+    end
 
     {:ok, _} = Library.start_scan(admin, root)
     Oban.drain_queue(queue: :scans)
@@ -38,7 +52,7 @@ defmodule Cantella.Library.WavFormatsTest do
       assert file.audio_hash
       assert %{container: container} = TagSnapshots.get_baseline(file)
       assert container in [:wav, :aiff, :wv]
-      refute Profile.writable_format?(file.format)
+      assert Profile.writable_format?(file.format)
     end
 
     {:ok, %{entries: [release]}} = Catalogue.list_releases(admin)
@@ -46,9 +60,23 @@ defmodule Cantella.Library.WavFormatsTest do
 
     editor = scope_fixture(:editor)
     {:ok, full} = Catalogue.get_release(editor, release.id)
-    {:ok, plan} = Tagging.plan(editor, full, %{release: %{"title" => "Renamed"}, tracks: %{}})
-    assert plan.files == []
-    assert Enum.all?(plan.unwritable, &String.contains?(&1.reason, "isn't supported yet"))
+    audio_hashes = Map.new(files, &{&1.id, &1.audio_hash})
+
+    {:ok, plan} =
+      Tagging.plan(editor, full, %{release: %{album_artist: "Shining"}, tracks: %{}})
+
+    assert length(plan.files) == 3
+    assert plan.unwritable == []
+    {:ok, change} = Tagging.create_change(editor, full, plan)
+    Oban.drain_queue(queue: :tags)
+    change = Repo.preload(Repo.reload!(change), :files)
+    assert change.status == :completed
+    assert Enum.all?(change.files, &(&1.status == :written))
+
+    for file <- Repo.all(from f in AudioFile, order_by: f.relative_path) do
+      assert file.audio_hash == audio_hashes[file.id]
+      assert TagFields.extract(file.tags).album_artist == "Shining"
+    end
   end
 
   test "an untagged WAV still gets a Recording and an audio hash", %{tmp_dir: dir} do
