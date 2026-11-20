@@ -16,14 +16,23 @@ defmodule Cantella.MusicBrainz do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, ExternalLink, Repo, Settings}
-  alias Cantella.Accounts.Scope
+  alias Cantella.{ExternalLink, Repo, Settings}
   alias Cantella.Catalogue.{Artist, Release}
-  alias Cantella.MusicBrainz.{Client, Connection, Discographies, Editing, Editions, Worker}
+
+  alias Cantella.MusicBrainz.{
+    Client,
+    Connection,
+    Discographies,
+    Editing,
+    Editions,
+    Facts,
+    Links,
+    Queries,
+    Worker
+  }
 
   @source "musicbrainz"
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
-  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings"
 
   ## Connection
 
@@ -88,8 +97,8 @@ defmodule Cantella.MusicBrainz do
 
   @doc false
   def perform(%{"task" => "sweep"}), do: sweep()
-  def perform(%{"task" => "link_release", "release_id" => id}), do: link_release(id)
-  def perform(%{"task" => "release_details", "link_id" => id}), do: release_details(id)
+  def perform(%{"task" => "link_release", "release_id" => id}), do: Links.link_release(id)
+  def perform(%{"task" => "release_details", "link_id" => id}), do: Links.release_details(id)
 
   def perform(%{"task" => "match_edition", "release_id" => id} = args),
     do: Editions.perform(id, args["asked"] == true)
@@ -149,7 +158,7 @@ defmodule Cantella.MusicBrainz do
     end
 
     for artist <- tagged_artists(),
-        do: from_tags("artist", artist.id, artist.musicbrainz_id, artist.name)
+        do: Links.from_tags("artist", artist.id, artist.musicbrainz_id, artist.name)
 
     for link <-
           Repo.all(
@@ -188,265 +197,21 @@ defmodule Cantella.MusicBrainz do
 
   ## Linking from tags
 
-  defp link_release(release_id) do
-    with %Release{musicbrainz_id: mbid} = release when is_binary(mbid) <-
-           Repo.get(Release, release_id) |> Repo.preload(:artist),
-         nil <- Repo.get_by(ExternalLink, subject("release", release_id) ++ [external_id: mbid]) do
-      case get("/release/#{mbid}", inc: @release_inc) do
-        {:ok, found} ->
-          from_tags("release", release.id, mbid, found["title"], details(found))
-          link_credited_artist(release.artist, found["artist-credit"] || [])
-          Connection.broadcast()
-
-        {:error, :not_found} ->
-          insert_link!("release", release.id, mbid, nil, :not_found, :tags)
-          :ok
-
-        error ->
-          error
-      end
-    else
-      _ -> :ok
-    end
-  end
-
-  @doc false
-  # What a link keeps of a MusicBrainz release: its facts, and the Discogs
-  # release it names.
-  def details(release) do
-    %{"facts" => facts(release), "discogs_release_id" => discogs_release_id(release)}
-    |> Map.reject(fn {_key, value} -> is_nil(value) end)
-  end
-
-  @doc false
-  # What a MusicBrainz release says of a Release, as standard tags hold
-  # it: its first label and catalogue number, barcode, media, country,
-  # and its IDs. Unknown values are left out.
-  def facts(release) do
-    label_info = List.first(release["label-info"] || []) || %{}
-
-    credited =
-      case release["artist-credit"] do
-        [%{"artist" => %{"id" => id}}] -> id
-        _ -> nil
-      end
-
-    %{
-      "label" => get_in(label_info, ["label", "name"]),
-      "catalog_number" =>
-        if(String.downcase(label_info["catalog-number"] || "[none]") != "[none]",
-          do: label_info["catalog-number"]
-        ),
-      "barcode" => release["barcode"],
-      "media" => (release["media"] || []) |> Enum.map(& &1["format"]) |> Enum.find(& &1),
-      "country" => release["country"],
-      "date" => release["date"],
-      "release_mbid" => release["id"],
-      "release_group_mbid" => get_in(release, ["release-group", "id"]),
-      "album_artist_mbid" => credited,
-      "album" => release["title"],
-      "album_artist" => credit(release["artist-credit"]),
-      "tracks" => tracks(release)
-    }
-    |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
-  end
-
-  # An artist credit as a tag gives it: each credited name and its join.
-  defp credit(nil), do: nil
-  defp credit([]), do: nil
-
-  defp credit(credits),
-    do:
-      Enum.map_join(
-        credits,
-        &((&1["name"] || get_in(&1, ["artist", "name"])) <> (&1["joinphrase"] || ""))
-      )
-
-  # Every track, by disc and number on that disc.
-  defp tracks(release) do
-    for medium <- release["media"] || [], track <- medium["tracks"] || [] do
-      %{
-        "disc" => medium["position"] || 1,
-        "number" => track["position"],
-        "title" => track["title"],
-        "artist" => credit(track["artist-credit"]) || credit(release["artist-credit"])
-      }
-    end
-  end
-
-  defp discogs_release_id(release) do
-    Enum.find_value(release["relations"] || [], fn
-      %{"type" => "discogs", "url" => %{"resource" => url}} ->
-        case Regex.run(~r{discogs\.com/release/(\d+)}, url) do
-          [_, id] -> id
-          nil -> nil
-        end
-
-      _ ->
-        nil
-    end)
-  end
-
-  @doc false
-  # Links the Release's Artist to the MusicBrainz release's credited
-  # artist of the same name, unless that was already looked at.
-  def link_credited_artist(nil, _credits), do: :ok
-  def link_credited_artist(%Artist{musicbrainz_id: @various_artists_mbid}, _credits), do: :ok
-
-  def link_credited_artist(artist, credits) do
-    case Enum.find(
-           credits,
-           &(Cantella.Catalogue.key(&1["name"] || get_in(&1, ["artist", "name"])) ==
-               Cantella.Catalogue.key(artist.name))
-         ) do
-      %{"artist" => %{"id" => id, "name" => name}} ->
-        unless Repo.get_by(ExternalLink, subject("artist", artist.id) ++ [external_id: id]),
-          do: from_tags("artist", artist.id, id, name)
-
-        :ok
-
-      _ ->
-        :ok
-    end
-  end
-
-  # Linked, or a conflict when something else already is.
-  defp from_tags(type, subject_id, id, name, details \\ %{}) do
-    status = if linked(type, subject_id), do: :conflict, else: :linked
-    link = insert_link!(type, subject_id, id, name, status, :tags)
-
-    if type == "artist" and status == :linked do
-      Discographies.queue(subject_id)
-      Discographies.queue_cross_link(subject_id, @source)
-    end
-
-    link |> Ecto.Changeset.change(details: details) |> Repo.update!()
-  end
-
-  @doc "Links an Artist an Editor added from a MusicBrainz search (#122)."
-  def link_added_artist(%Scope{} = scope, artist_id, mbid, name) do
-    with :ok <- Authorization.authorize(scope, :edit_library) do
-      link = insert_link!("artist", artist_id, mbid, name, :linked, :added, scope.user.id)
-      Discographies.queue(artist_id)
-      Discographies.queue_cross_link(artist_id, @source)
-      Connection.broadcast()
-      {:ok, link}
-    end
-  end
-
-  @doc false
-  # Links an Artist through Discogs's side, unless it's linked or this
-  # artist was turned down.
-  def cross_link_artist(artist_id, mbid, name) do
-    unless linked("artist", artist_id) ||
-             Repo.get_by(ExternalLink, subject("artist", artist_id) ++ [external_id: mbid]) do
-      insert_link!("artist", artist_id, mbid, name, :linked, :crossed)
-      Discographies.queue(artist_id)
-      Connection.broadcast()
-    end
-
-    :ok
-  end
-
-  @doc false
-  def insert_link!(type, subject_id, id, name, status, origin, user_id \\ nil) do
-    Repo.insert!(%ExternalLink{
-      subject_type: type,
-      subject_id: subject_id,
-      source: @source,
-      external_id: id,
-      name: name,
-      status: status,
-      origin: origin,
-      user_id: user_id
-    })
-  end
-
-  defp release_details(link_id) do
-    with %ExternalLink{status: :linked, subject_type: "release"} = link <-
-           Repo.get(ExternalLink, link_id) do
-      case get("/release/#{link.external_id}", inc: @release_inc) do
-        {:ok, found} ->
-          link
-          |> Ecto.Changeset.change(
-            name: link.name || found["title"],
-            details: Map.merge(link.details, details(found))
-          )
-          |> Repo.update!()
-
-          release = Repo.get(Release, link.subject_id) |> Repo.preload(:artist)
-          if release, do: link_credited_artist(release.artist, found["artist-credit"] || [])
-          Connection.broadcast()
-
-        {:error, :not_found} ->
-          link |> Ecto.Changeset.change(status: :not_found) |> Repo.update!()
-          Connection.broadcast()
-
-        error ->
-          error
-      end
-    else
-      _ -> :ok
-    end
-  end
-
-  @doc false
-  def subject(type, id), do: [subject_type: type, subject_id: id, source: @source]
+  defdelegate details(release), to: Facts
+  defdelegate facts(release), to: Facts
+  defdelegate link_credited_artist(artist, credits), to: Links
+  defdelegate link_added_artist(scope, artist_id, mbid, name), to: Links
+  defdelegate cross_link_artist(artist_id, mbid, name), to: Links
+  defdelegate insert_link!(type, subject_id, id, name, status, origin), to: Links
+  defdelegate insert_link!(type, subject_id, id, name, status, origin, user_id), to: Links
+  defdelegate subject(type, id), to: Links
 
   ## Reading
 
-  @doc "The MusicBrainz link in place for an Artist (`\"artist\"`) or Release (`\"release\"`)."
-  def linked(type, subject_id),
-    do:
-      Repo.one(
-        from l in ExternalLink,
-          where: ^subject(type, subject_id),
-          where: l.status == :linked,
-          preload: :user
-      )
-
-  @doc "A link the tags ask for while another is in place."
-  def conflict(type, subject_id),
-    do:
-      Repo.one(
-        from l in ExternalLink,
-          where: ^subject(type, subject_id),
-          where: l.status == :conflict,
-          limit: 1
-      )
-
-  @doc "A MusicBrainz page for a link or edition Candidate."
-  def url(%ExternalLink{subject_type: type, external_id: id}),
-    do: "https://musicbrainz.org/#{type}/#{id}"
-
-  def url(%Cantella.Editions.Candidate{external_id: id}),
-    do: "https://musicbrainz.org/release/#{id}"
-
-  @doc """
-  What needs attention: Releases whose edition waits for an Editor, links
-  the tags ask for while another is in place, and (for Admins) a failing
-  connection.
-  """
-  def attention(scope) do
-    can_edit = Authorization.can?(scope, :edit_library)
-    editions = if can_edit, do: Cantella.Editions.attention(@source), else: []
-
-    conflicts =
-      if can_edit,
-        do:
-          Repo.all(
-            from l in ExternalLink,
-              where: l.source == @source and l.status == :conflict,
-              order_by: l.inserted_at
-          ),
-        else: []
-
-    %{
-      editions: %{count: length(editions), examples: Enum.take(editions, 3)},
-      conflicts: %{count: length(conflicts), examples: Enum.take(conflicts, 3)},
-      failing: Authorization.can?(scope, :manage_settings) and failing?()
-    }
-  end
+  defdelegate linked(type, subject_id), to: Queries
+  defdelegate conflict(type, subject_id), to: Queries
+  defdelegate url(link), to: Queries
+  defdelegate attention(scope), to: Queries
 
   ## Editing
 
