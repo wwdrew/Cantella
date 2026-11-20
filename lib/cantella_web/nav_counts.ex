@@ -1,10 +1,9 @@
 defmodule CantellaWeb.NavCounts do
   @moduledoc """
-  The counts beside the sidebar's items (#169): how many Artists and
-  albums, what's in your Discogs collection, what's Wanted, and how many
-  Downloads are under way. Counted once as each page mounts, so moving
-  around keeps them current without counting on every redraw. Discover's
-  count is its own sticky LiveView, as it's slower to work out.
+  The counts beside the sidebar's items (#169): what's in your Discogs
+  collection, what's Wanted, and how many Downloads are under way.
+  Counted once as each page mounts. Artists, Albums and Discover each
+  have their own sticky LiveView, so they climb live as the library grows.
   """
 
   import Ecto.Query
@@ -12,7 +11,6 @@ defmodule CantellaWeb.NavCounts do
 
   alias Cantella.{Authorization, Repo}
   alias Cantella.Acquisition.{Download, Wanted}
-  alias Cantella.Catalogue.Release
 
   def on_mount(:default, _params, _session, socket) do
     scope = socket.assigns[:current_scope]
@@ -22,11 +20,9 @@ defmodule CantellaWeb.NavCounts do
       else: {:cont, assign(socket, :nav, %{})}
   end
 
-  @doc "`%{artists, albums, discogs, wanted, downloads}`; a count is nil when there's nothing to show."
+  @doc "`%{discogs, wanted, downloads}`; a count is nil when there's nothing to show."
   def counts(scope) do
     %{
-      artists: Repo.aggregate(Cantella.Catalogue.listed_artists(), :count),
-      albums: Repo.aggregate(Release, :count),
       discogs: discogs(scope),
       wanted:
         Repo.aggregate(

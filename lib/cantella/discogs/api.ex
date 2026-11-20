@@ -8,8 +8,10 @@ defmodule Cantella.Discogs.API do
   @doc false
   def get(path, params \\ [], opts \\ []), do: request(path, params, opts)
 
+  # Same source as Connection.token/0: DISCOGS_TOKEN via Application env.
+  # (Not Settings — that key is never written.)
   defp token do
-    case Settings.get("discogs_token") do
+    case Application.get_env(:cantella, :discogs_token) do
       token when is_binary(token) and token != "" -> token
       _ -> nil
     end

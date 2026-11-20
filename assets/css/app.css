@@ -233,6 +233,44 @@
   }
 }
 
+/* Sidebar library counts (#169): climb as a Scan catalogues, glow while building. */
+@keyframes nav-count-pop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes nav-building-sheen {
+  0%,
+  100% {
+    background-position: 100% 0;
+  }
+  50% {
+    background-position: 0 0;
+  }
+}
+
+.nav-count-pop {
+  animation: nav-count-pop 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+a.nav-building {
+  color: var(--color-primary);
+  background-image: linear-gradient(
+    110deg,
+    transparent 30%,
+    color-mix(in oklab, var(--color-primary) 14%, transparent) 48%,
+    transparent 66%
+  );
+  background-size: 220% 100%;
+  animation: nav-building-sheen 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-rise,
   .animate-grow-x,
@@ -242,5 +280,9 @@
   }
   .cover-lift:hover {
     transform: none;
+  }
+  .nav-count-pop,
+  a.nav-building {
+    animation: none;
   }
 }

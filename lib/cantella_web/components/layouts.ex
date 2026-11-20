@@ -172,9 +172,16 @@ defmodule CantellaWeb.Layouts do
             icon="hero-user-group"
             navigate={~p"/artists"}
             active={@view in [CantellaWeb.Catalogue.ArtistsLive, CantellaWeb.Catalogue.ArtistLive]}
-            count={@nav[:artists]}
           >
             Artists
+            <:badge :if={@socket}>
+              {live_render(@socket, CantellaWeb.LibraryCountLive,
+                id: "nav-count-artists-live",
+                session: %{"kind" => "artists"},
+                sticky: true,
+                container: {:span, class: "contents"}
+              )}
+            </:badge>
           </.nav_item>
           <.nav_item
             label="Albums"
@@ -182,9 +189,16 @@ defmodule CantellaWeb.Layouts do
             icon="hero-rectangle-stack"
             navigate={~p"/releases"}
             active={@view in [CantellaWeb.Catalogue.ReleasesLive, CantellaWeb.Catalogue.ReleaseLive]}
-            count={@nav[:albums]}
           >
             Albums
+            <:badge :if={@socket}>
+              {live_render(@socket, CantellaWeb.LibraryCountLive,
+                id: "nav-count-albums-live",
+                session: %{"kind" => "albums"},
+                sticky: true,
+                container: {:span, class: "contents"}
+              )}
+            </:badge>
           </.nav_item>
           <.nav_item
             label="Your Discogs"

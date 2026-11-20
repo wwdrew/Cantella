@@ -22,6 +22,12 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
 
   @impl true
   def mount(_params, _session, socket) do
+    if connected?(socket) do
+      Cantella.Library.subscribe_scans()
+      Cantella.Catalogue.Grouping.subscribe()
+      Cantella.Activity.subscribe()
+    end
+
     %{candidates: %{count: waiting}} = Cantella.Discogs.attention(socket.assigns.current_scope)
 
     {:ok,
@@ -31,8 +37,32 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
        discogs_waiting: waiting,
        limit: @step,
        scores: %{},
-       can_edit: Cantella.Authorization.can?(socket.assigns.current_scope, :edit_library)
+       can_edit: Cantella.Authorization.can?(socket.assigns.current_scope, :edit_library),
+       refresh?: false
      )}
+  end
+
+  @impl true
+  def handle_info({:release_groups, :changed}, socket), do: {:noreply, soft_reload(socket)}
+
+  def handle_info({:scan, _}, socket), do: schedule_reload(socket)
+  def handle_info(:activity_changed, socket), do: schedule_reload(socket)
+  def handle_info({:progress, _, _}, socket), do: schedule_reload(socket)
+  def handle_info(:reload, socket), do: {:noreply, soft_reload(assign(socket, :refresh?, false))}
+  def handle_info(_other, socket), do: {:noreply, socket}
+
+  defp schedule_reload(%{assigns: %{refresh?: true}} = socket), do: {:noreply, socket}
+
+  defp schedule_reload(socket) do
+    Process.send_after(self(), :reload, 1_200)
+    {:noreply, assign(socket, :refresh?, true)}
+  end
+
+  defp soft_reload(socket) do
+    # Keep the scroll window; drop cached rings so new Artists get scored.
+    socket
+    |> assign(scores: %{}, limit: max(socket.assigns.limit, @step))
+    |> load()
   end
 
   @impl true
