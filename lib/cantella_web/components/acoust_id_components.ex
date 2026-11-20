@@ -1,0 +1,101 @@
+defmodule CantellaWeb.AcoustIDComponents do
+  @moduledoc """
+  Doubtful AcoustID matches: pick which MusicBrainz recording the audio
+  is, or None of these.
+  """
+  use CantellaWeb, :html
+
+  attr :id, :string, required: true
+  attr :row, :map, required: true
+  attr :title, :boolean, default: true
+
+  def doubtful_picker(assigns) do
+    ~H"""
+    <section id={@id} class="space-y-3 panel">
+      <h2 :if={@title} class="text-sm font-semibold">Which recording is this?</h2>
+      <h2 :if={!@title} class="font-semibold">
+        <.link
+          :if={@row.release}
+          navigate={~p"/releases/#{@row.release.id}"}
+          class="hover:underline"
+        >
+          {heading(@row)}
+        </.link>
+        <span :if={!@row.release}>{heading(@row)}</span>
+        <span :if={@row.fingerprint.score} class="text-xs font-normal text-muted">
+          · best score {percent(@row.fingerprint.score)}
+        </span>
+      </h2>
+
+      <p :if={@row.file} class="text-xs text-muted truncate" title={@row.file.relative_path}>
+        <.link navigate={~p"/library/files/#{@row.file.id}"} class="hover:underline">
+          {@row.file.relative_path}
+        </.link>
+      </p>
+
+      <ul class="space-y-2">
+        <li
+          :for={alt <- @row.fingerprint.alternatives}
+          id={"acoustid-alt-#{@row.fingerprint.id}-#{alt["recording_id"]}"}
+          class="flex items-start gap-3"
+        >
+          <div class="min-w-0 flex-1 text-sm">
+            <p>
+              <a
+                href={"https://musicbrainz.org/recording/#{alt["recording_id"]}"}
+                target="_blank"
+                rel="noopener"
+                class="link font-medium"
+              >
+                {alt["title"] || "Untitled recording"}
+              </a>
+              <span class="text-xs text-subtle">· {percent(alt["score"])}</span>
+            </p>
+            <p :if={release_titles(alt) != []} class="text-xs text-muted line-clamp-2">
+              On {Enum.join(Enum.take(release_titles(alt), 3), ", ")}
+              <span :if={length(release_titles(alt)) > 3}>
+                · and {length(release_titles(alt)) - 3} more
+              </span>
+            </p>
+          </div>
+          <button
+            phx-click="acoustid-confirm"
+            phx-value-id={@row.fingerprint.id}
+            phx-value-recording={alt["recording_id"]}
+            class="btn btn-sm"
+          >
+            This one
+          </button>
+        </li>
+      </ul>
+
+      <button
+        id={"#{@id}-dismiss"}
+        phx-click="acoustid-dismiss"
+        phx-value-id={@row.fingerprint.id}
+        class="btn btn-sm btn-ghost"
+      >
+        None of these
+      </button>
+    </section>
+    """
+  end
+
+  defp heading(%{track: %{title: title}, release: %{title: album}})
+       when is_binary(title) and is_binary(album),
+       do: "#{album} · #{title}"
+
+  defp heading(%{track: %{title: title}}) when is_binary(title), do: title
+  defp heading(%{release: %{title: album}}) when is_binary(album), do: album
+  defp heading(%{file: %{relative_path: path}}) when is_binary(path), do: Path.basename(path)
+  defp heading(_), do: "Unknown audio"
+
+  defp release_titles(%{"releases" => releases}) when is_list(releases),
+    do: for(%{"title" => title} <- releases, is_binary(title), do: title)
+
+  defp release_titles(_), do: []
+
+  defp percent(nil), do: "—"
+  defp percent(score) when is_float(score), do: "#{round(score * 100)}%"
+  defp percent(_), do: "—"
+end

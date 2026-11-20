@@ -45,7 +45,7 @@ _Avoid_: Suggestion, match
 A User's choice to track every edition of a Release Group rather than just the Release Group. Set for the whole library, an artist or a Release Group; the most specific setting wins.
 
 **Fingerprint**:
-A compact description of a Recording's sound, made from an Audio File on this machine. Copies of the same audio share one. Looked up in AcoustID, a sure match names the MusicBrainz Recording; anything less identifies nothing.
+A compact description of a Recording's sound, made from an Audio File on this machine. Copies of the same audio share one. Looked up in AcoustID, a sure match names the MusicBrainz Recording; anything less keeps the alternatives for an Editor to confirm or dismiss.
 _Avoid_: Hash (that's the Audio Payload's identity, not its sound)
 
 **Track**:

@@ -129,14 +129,47 @@ defmodule Cantella.AcoustIDTest do
       exit_sun = Repo.get_by!(Track, title: "Exit Sun") |> Repo.preload(:recording)
       assert exit_sun.recording.musicbrainz_id == nil
 
-      assert %{outcome: :doubtful} =
+      assert %{outcome: :doubtful, alternatives: alternatives} =
                Repo.get_by!(Fingerprint, audio_hash: hash(root, "hwp/2.flac"))
+
+      assert Enum.map(alternatives, & &1["recording_id"]) |> Enum.sort() ==
+               Enum.sort([@madness, @madness_live])
 
       intro = Repo.get_by!(Track, title: "Intro") |> Repo.preload(:recording)
       assert intro.recording.musicbrainz_id == nil
 
-      assert %{outcome: :unknown} =
+      assert %{outcome: :unknown, alternatives: []} =
                Repo.get_by!(Fingerprint, audio_hash: hash(root, "london/1.flac"))
+    end
+
+    test "an Editor confirms a doubtful match, joining the Track to that Recording", %{
+      root: root,
+      editor: editor
+    } do
+      print = Repo.get_by!(Fingerprint, audio_hash: hash(root, "hwp/2.flac"))
+      assert %{doubtful: %{count: 1}} = AcoustID.attention(editor)
+      assert %{doubtful: %{count: 0}} = AcoustID.attention(scope_fixture(:viewer))
+
+      {:ok, _} = AcoustID.confirm(editor, print.id, @madness_live)
+      Oban.drain_queue(queue: :catalogue)
+
+      exit_sun = Repo.get_by!(Track, title: "Exit Sun") |> Repo.preload(:recording)
+      assert exit_sun.recording.musicbrainz_id == @madness_live
+
+      assert %{outcome: :identified, recording_mbid: @madness_live, alternatives: []} =
+               Repo.reload!(print)
+
+      assert %{doubtful: %{count: 0}} = AcoustID.attention(editor)
+    end
+
+    test "None of these dismisses the alternatives", %{root: root, editor: editor} do
+      print = Repo.get_by!(Fingerprint, audio_hash: hash(root, "hwp/2.flac"))
+      assert :ok = AcoustID.dismiss(editor, print.id)
+      assert %{dismissed_at: %DateTime{}} = Repo.reload!(print)
+      assert %{doubtful: %{count: 0}} = AcoustID.attention(editor)
+
+      exit_sun = Repo.get_by!(Track, title: "Exit Sun") |> Repo.preload(:recording)
+      assert exit_sun.recording.musicbrainz_id == nil
     end
 
     test "each audio is fingerprinted once, shared by its copies", %{tmp_dir: dir} do

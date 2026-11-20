@@ -249,6 +249,22 @@ defmodule CantellaWeb.AttentionComponents do
 
   attr :acoustid, :any, required: true
 
+  def acoustid_doubtful(assigns) do
+    ~H"""
+    <.attention
+      :if={@acoustid.doubtful.count > 0}
+      id="attention-acoustid-doubtful"
+      icon="hero-question-mark-circle"
+      count={@acoustid.doubtful.count}
+      title="Recordings to identify"
+      detail={"AcoustID wasn't sure which these are: #{doubtful_names(@acoustid.doubtful)}."}
+      navigate={~p"/library/acoustid"}
+    />
+    """
+  end
+
+  attr :acoustid, :any, required: true
+
   def acoustid_failing(assigns) do
     ~H"""
     <.attention
@@ -384,6 +400,26 @@ defmodule CantellaWeb.AttentionComponents do
     names = Enum.map_join(examples, ", ", & &1.name)
     if count > length(examples), do: "#{names} and #{count - length(examples)} more", else: names
   end
+
+  defp doubtful_names(%{count: count, examples: examples}) do
+    names = Enum.map_join(examples, ", ", &doubtful_label/1)
+
+    if count > length(examples),
+      do: "#{names} and #{count - length(examples)} more",
+      else: names
+  end
+
+  defp doubtful_label(%{track: %{title: title}, release: %{title: album}})
+       when is_binary(title) and is_binary(album),
+       do: "#{album} · #{title}"
+
+  defp doubtful_label(%{track: %{title: title}}) when is_binary(title), do: title
+  defp doubtful_label(%{release: %{title: album}}) when is_binary(album), do: album
+
+  defp doubtful_label(%{file: %{relative_path: path}}) when is_binary(path),
+    do: Path.basename(path)
+
+  defp doubtful_label(_), do: "unknown audio"
 
   defp subject_path(%{subject_type: "artist", subject_id: id}), do: ~p"/artists/#{id}"
   defp subject_path(%{subject_type: "release", subject_id: id}), do: ~p"/releases/#{id}"

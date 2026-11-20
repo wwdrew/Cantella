@@ -58,6 +58,7 @@ defmodule CantellaWeb.Router do
       live "/settings/you", Settings.YourSettingsLive
       live "/library/files", Library.AudioFilesLive
       live "/library/files/:id", Library.AudioFileLive
+      live "/library/acoustid", Catalogue.AcoustIDDoubtfulLive
       live "/artists", Catalogue.ArtistsLive
       live "/artists/discogs", Catalogue.DiscogsCandidatesLive
       live "/artists/:id", Catalogue.ArtistLive
