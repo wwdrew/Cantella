@@ -22,11 +22,37 @@ defmodule Cantella.SuggestionsSourcesTest do
           "country" => "NO",
           "barcode" => "7090014381281",
           "artist-credit" => [
-            %{"name" => "Shining", "artist" => %{"id" => shining(), "name" => "Shining"}}
+            %{
+              "name" => "Shining",
+              "artist" => %{
+                "id" => shining(),
+                "name" => "Shining",
+                "sort-name" => "Shining"
+              }
+            }
           ],
           "release-group" => %{"id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c"},
           "label-info" => [%{"catalog-number" => "INDIE045CD", "label" => %{"name" => label}}],
-          "media" => [%{"format" => "CD"}]
+          "media" => [
+            %{
+              "format" => "CD",
+              "position" => 1,
+              "tracks" => [
+                %{
+                  "id" => "aaaaaaaa-0000-4000-8000-000000000001",
+                  "position" => 1,
+                  "title" => "T1",
+                  "recording" => %{"id" => madness()}
+                },
+                %{
+                  "id" => "aaaaaaaa-0000-4000-8000-000000000002",
+                  "position" => 2,
+                  "title" => "T2",
+                  "recording" => %{"id" => fisheye()}
+                }
+              ]
+            }
+          ]
         })
       else
         Cantella.MusicBrainzFixtures.answer(conn)
@@ -107,6 +133,14 @@ defmodule Cantella.SuggestionsSourcesTest do
     # Already in the files.
     refute Map.has_key?(s, :release_mbid)
     refute Map.has_key?(s, :discogs_release_id)
+
+    assert %{kind: :gap, sources: ["musicbrainz"], tracks: tracks} = s.track_ids
+    assert map_size(tracks) == 2
+
+    assert Enum.all?(Map.values(tracks), fn edits ->
+             Map.has_key?(edits, :recording_mbid) and Map.has_key?(edits, :release_track_mbid) and
+               Map.has_key?(edits, :artist_mbid)
+           end)
   end
 
   test "sources that disagree make a conflict to pick from; Keep mine covers both", %{

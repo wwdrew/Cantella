@@ -142,10 +142,16 @@ defmodule Cantella.FingerprintEditionsTest do
   end
 
   test "editions the details can't tell apart wait for an Editor, marked as the same recordings" do
-    search = Editions.search_for(release("Animal").id, "musicbrainz")
+    animal = release("Animal")
+    search = Editions.search_for(animal.id, "musicbrainz")
     assert Editions.waiting?(search)
     assert Enum.map(search.candidates, & &1.external_id) == [@animal_cd, @animal_web]
     assert Enum.all?(search.candidates, &("recordings" in &1.agrees))
+
+    mapping = Editions.mapping_preview(animal.id, hd(search.candidates))
+    assert mapping.matched == 2
+    assert mapping.total == 2
+    assert Enum.all?(mapping.rows, & &1.by_sound)
   end
 
   test "audio AcoustID doesn't know falls back to searching" do

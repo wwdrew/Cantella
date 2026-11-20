@@ -25,7 +25,7 @@ defmodule CantellaWeb.AcoustIDLiveTest do
       assert has_element?(
                page,
                "#suggested-track_ids[data-kind=gap]",
-               "recording and AcoustID IDs for 2 tracks"
+               "IDs for 2 tracks"
              )
 
       assert has_element?(page, "#suggested-track_ids", "from AcoustID")

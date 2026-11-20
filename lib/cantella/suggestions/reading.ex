@@ -161,9 +161,10 @@ defmodule Cantella.Suggestions.Reading do
     )
   end
 
-  # The recording and AcoustID IDs AcoustID identified for Tracks whose
-  # files carry neither, as one gap: `tracks` is `track_id => edits`. A
-  # file's own recording ID always stands.
+  # Track identity IDs the files lack: AcoustID's recording and AcoustID
+  # IDs, and MusicBrainz's recording, release-track and artist IDs from
+  # the linked edition. One gap: `tracks` is `track_id => edits`. A file's
+  # own IDs always stand.
   @doc false
   def track_ids(release) do
     files =
@@ -180,19 +181,18 @@ defmodule Cantella.Suggestions.Reading do
       |> Enum.reject(&is_nil/1)
       |> Cantella.AcoustID.identified()
 
+    mb_by_track = mb_track_ids(release, files)
+
     tracks =
-      for {track_id, files} <- Enum.group_by(files, & &1.track_id),
-          print = Enum.find_value(files, &identified[&1.audio_hash]),
-          print != nil,
-          tagged = Enum.map(files, &Cantella.Catalogue.TagFields.extract(&1.tags || %{})),
+      for {track_id, track_files} <- Enum.group_by(files, & &1.track_id),
+          tagged = Enum.map(track_files, &Cantella.Catalogue.TagFields.extract(&1.tags || %{})),
           edits =
-            Map.reject(
-              %{
-                recording_mbid:
-                  if(Enum.all?(tagged, &is_nil(&1.recording_mbid)), do: print.recording_mbid),
-                acoustid_id: if(Enum.all?(tagged, &is_nil(&1.acoustid_id)), do: print.acoustid_id)
-              },
-              fn {_field, value} -> is_nil(value) end
+            Map.merge(
+              mb_id_edits(mb_by_track[track_id], tagged),
+              acoustid_id_edits(
+                Enum.find_value(track_files, &identified[&1.audio_hash]),
+                tagged
+              )
             ),
           edits != %{},
           into: %{},
@@ -201,20 +201,104 @@ defmodule Cantella.Suggestions.Reading do
     if tracks == %{} do
       []
     else
+      sources =
+        []
+        |> then(fn s -> if any_acoustid?(tracks, identified, files), do: s ++ ["acoustid"], else: s end)
+        |> then(fn s -> if any_mb?(tracks, mb_by_track), do: s ++ ["musicbrainz"], else: s end)
+
+      n = map_size(tracks)
+
       [
         %{
           field: @track_ids,
           kind: :gap,
           ours: nil,
-          theirs:
-            "recording and AcoustID IDs for #{length(Map.keys(tracks))} #{if map_size(tracks) == 1, do: "track", else: "tracks"}",
-          sources: ["acoustid"],
+          theirs: "IDs for #{n} #{if n == 1, do: "track", else: "tracks"}",
+          sources: sources,
           options: [],
           signature: "",
           tracks: tracks
         }
       ]
     end
+  end
+
+  defp acoustid_id_edits(nil, _tagged), do: %{}
+
+  defp acoustid_id_edits(print, tagged) do
+    Map.reject(
+      %{
+        recording_mbid:
+          if(Enum.all?(tagged, &is_nil(&1.recording_mbid)), do: print.recording_mbid),
+        acoustid_id: if(Enum.all?(tagged, &is_nil(&1.acoustid_id)), do: print.acoustid_id)
+      },
+      fn {_field, value} -> is_nil(value) end
+    )
+  end
+
+  defp mb_id_edits(nil, _tagged), do: %{}
+
+  defp mb_id_edits(theirs, tagged) do
+    Map.reject(
+      %{
+        recording_mbid:
+          if(Enum.all?(tagged, &is_nil(&1.recording_mbid)), do: theirs["recording_mbid"]),
+        release_track_mbid:
+          if(Enum.all?(tagged, &is_nil(&1.release_track_mbid)),
+            do: theirs["release_track_mbid"]
+          ),
+        artist_mbid: if(Enum.all?(tagged, &is_nil(&1.artist_mbid)), do: theirs["artist_mbid"])
+      },
+      fn {_field, value} -> is_nil(value) end
+    )
+  end
+
+  # MusicBrainz facts for this Release's Tracks, matched by disc and number.
+  defp mb_track_ids(release, files) do
+    case Enum.find(links([release.id])[release.id] || [], &(&1.source == "musicbrainz")) do
+      nil ->
+        %{}
+
+      link ->
+        theirs = link.details["facts"]["tracks"] || []
+
+        if theirs == [] do
+          %{}
+        else
+          ours =
+            files
+            |> Enum.group_by(& &1.track_id)
+            |> Enum.map(fn {track_id, track_files} ->
+              file = hd(track_files)
+              fields = Cantella.Catalogue.TagFields.extract(file.tags || %{})
+
+              %{
+                track: %{id: track_id},
+                track_number: fields.track_number,
+                disc: fields.disc_number
+              }
+            end)
+
+          match(ours, theirs)
+        end
+    end
+  end
+
+  defp any_acoustid?(tracks, identified, files) do
+    Enum.any?(tracks, fn {track_id, edits} ->
+      Map.has_key?(edits, :acoustid_id) or
+        (Map.has_key?(edits, :recording_mbid) and
+           Enum.any?(files, &(&1.track_id == track_id and identified[&1.audio_hash])))
+    end)
+  end
+
+  defp any_mb?(tracks, mb_by_track) do
+    Enum.any?(tracks, fn {track_id, edits} ->
+      mb = mb_by_track[track_id] || %{}
+
+      Map.has_key?(edits, :release_track_mbid) or Map.has_key?(edits, :artist_mbid) or
+        (Map.has_key?(edits, :recording_mbid) and is_binary(mb["recording_mbid"]))
+    end)
   end
 
   @doc """

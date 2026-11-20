@@ -106,16 +106,19 @@ defmodule Cantella.MusicBrainzFixtures do
           "track-count" => 9,
           "tracks" => [
             %{
+              "id" => "aaaaaaaa-0000-4000-8000-000000000001",
               "position" => 1,
               "title" => "The Madness and the Damage Done",
               "recording" => %{"id" => @madness, "title" => "The Madness and the Damage Done"}
             },
             %{
+              "id" => "aaaaaaaa-0000-4000-8000-000000000002",
               "position" => 2,
               "title" => "Fisheye",
               "recording" => %{"id" => @fisheye, "title" => "Fisheye"}
             },
             %{
+              "id" => "aaaaaaaa-0000-4000-8000-000000000003",
               "position" => 3,
               "title" => "Exit Sun",
               "recording" => %{
