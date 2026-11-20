@@ -216,6 +216,7 @@ defmodule Cantella.MusicBrainz.Editions do
 
   defp candidate(r) do
     label_info = r["label-info"] || []
+    facts = MusicBrainz.facts(r)
 
     %{
       external_id: r["id"],
@@ -240,7 +241,8 @@ defmodule Cantella.MusicBrainz.Editions do
             _ -> nil
           end,
       thumb: nil,
-      facts: MusicBrainz.facts(r),
+      facts: facts,
+      tracklist: facts["tracks"] || [],
       credits: r["artist-credit"] || []
     }
   end

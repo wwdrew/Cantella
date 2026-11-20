@@ -256,6 +256,7 @@ defmodule CantellaWeb.EditionComponents do
 
   defp agrees("recordings"), do: "Same recordings (AcoustID)"
   defp agrees("tracklist"), do: "Tracklist agrees"
+  defp agrees("lengths"), do: "Lengths agree"
   defp agrees(field), do: "#{detail_label(field)} agrees"
 
   defp detail_label("barcode"), do: "Barcode"
@@ -266,6 +267,7 @@ defmodule CantellaWeb.EditionComponents do
   defp detail_label("media"), do: "Media"
   defp detail_label("tracks"), do: "Track count"
   defp detail_label("tracklist"), do: "Tracklist"
+  defp detail_label("lengths"), do: "Lengths"
 
   defp release_url("discogs", candidate), do: Discogs.url(candidate)
   defp release_url("musicbrainz", candidate), do: MusicBrainz.url(candidate)

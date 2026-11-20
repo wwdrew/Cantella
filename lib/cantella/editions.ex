@@ -143,25 +143,43 @@ defmodule Cantella.Editions do
   # with (#66, decision 1).
   defp sure(ranked) do
     case Enum.filter(ranked, &hard?/1) do
-      [%{disagrees: []} = only] ->
-        only
+      [only] ->
+        if blocking_disagrees(only) == [], do: only
 
       _ ->
-        case Enum.filter(ranked, &("recordings" in &1.agrees and &1.disagrees == [])) do
+        case Enum.filter(
+               ranked,
+               &("recordings" in &1.agrees and blocking_disagrees(&1) == [])
+             ) do
           [only] -> only
           _ -> nil
         end
     end
   end
 
+  # Track lengths are evidence for the Editor, not a hard veto: Discogs
+  # durations are often rough, and short test files disagree with them.
+  defp blocking_disagrees(%{disagrees: disagrees}),
+    do: Enum.reject(disagrees, &(&1 == "lengths"))
+
+  @tolerance_ms 5_000
+
   @doc "What a Release says about itself, for comparing."
   def ours(release) do
     tracklist =
       Repo.all(
         from t in Track,
+          left_join: f in Cantella.Library.AudioFile,
+          on: f.track_id == t.id and is_nil(f.missing_since),
           where: t.release_id == ^release.id,
-          order_by: [t.disc_number, t.track_number, t.position_key],
-          select: %{disc: t.disc_number, number: t.track_number, title: t.title}
+          order_by: [t.disc_number, t.track_number, t.position_key, f.relative_path],
+          distinct: t.id,
+          select: %{
+            disc: t.disc_number,
+            number: t.track_number,
+            title: t.title,
+            duration_ms: f.duration_ms
+          }
       )
 
     %{
@@ -203,7 +221,8 @@ defmodule Cantella.Editions do
       {"year", agree(ours.year, [candidate.year])},
       {"media", agree(media(ours.media), Enum.map(candidate.formats, &media/1))},
       {"tracks", agree(ours.tracks, [candidate.tracks])},
-      {"tracklist", tracklist_agree(ours[:tracklist] || [], candidate[:tracklist])}
+      {"tracklist", tracklist_agree(ours[:tracklist] || [], candidate[:tracklist])},
+      {"lengths", lengths_agree(ours[:tracklist] || [], candidate[:tracklist])}
     ]
 
     Map.merge(candidate, %{
@@ -245,6 +264,31 @@ defmodule Cantella.Editions do
            end),
            do: :agree,
            else: :disagree
+    end
+  end
+
+  # Lengths when both sides have them, within five seconds. Soft evidence
+  # only (`blocking_disagrees/1`); never vetoes a barcode/catno match.
+  defp lengths_agree(ours, theirs) when ours == [] or theirs in [nil, []], do: :unknown
+
+  defp lengths_agree(ours, theirs) do
+    by_place =
+      Map.new(theirs, fn t ->
+        {{t["disc"] || t[:disc] || 1, t["number"] || t[:number]}, t}
+      end)
+
+    pairs =
+      for our <- ours,
+          theirs = by_place[{our.disc || 1, our.number}],
+          ours_ms = Map.get(our, :duration_ms),
+          theirs_ms = theirs["duration_ms"] || theirs[:duration_ms] || theirs["length_ms"],
+          is_integer(ours_ms) and is_integer(theirs_ms),
+          do: {ours_ms, theirs_ms}
+
+    cond do
+      pairs == [] -> :unknown
+      Enum.all?(pairs, fn {a, b} -> abs(a - b) <= @tolerance_ms end) -> :agree
+      true -> :disagree
     end
   end
 
