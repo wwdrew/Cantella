@@ -92,7 +92,8 @@ defmodule Cantella.MusicBrainz.Facts do
     if value == "", do: nil, else: value
   end
 
-  # Every track, by disc and number on that disc.
+  # Every track, by disc and number on that disc. Medium titles become
+  # discsubtitle (Picard).
   defp tracks(release) do
     for medium <- release["media"] || [], track <- medium["tracks"] || [] do
       artists = track["artist-credit"] || release["artist-credit"]
@@ -101,6 +102,7 @@ defmodule Cantella.MusicBrainz.Facts do
         "disc" => medium["position"] || 1,
         "number" => track["position"],
         "title" => track["title"],
+        "discsubtitle" => blank(medium["title"]),
         "artist" => credit(track["artist-credit"]) || credit(release["artist-credit"]),
         "artist_sort" => sort_credit(artists),
         "artist_mbid" => get_in(List.first(artists || []) || %{}, ["artist", "id"]),
@@ -110,6 +112,10 @@ defmodule Cantella.MusicBrainz.Facts do
       |> Map.reject(fn {_k, v} -> v in [nil, ""] end)
     end
   end
+
+  defp blank(nil), do: nil
+  defp blank(""), do: nil
+  defp blank(text) when is_binary(text), do: String.trim(text)
 
   defp discogs_release_id(release) do
     Enum.find_value(release["relations"] || [], fn

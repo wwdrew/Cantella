@@ -105,6 +105,7 @@ defmodule Cantella.MusicBrainzFixtures do
         %{
           "format" => "CD",
           "position" => 1,
+          "title" => "Blackjazz",
           "track-count" => 9,
           "tracks" => [
             %{

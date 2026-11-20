@@ -18,6 +18,8 @@ defmodule Cantella.Tagging.Profile do
   | disc | DISCNUMBER, DISCTOTAL | TPOS n/total | disk |
   | artist_sort | ARTISTSORT | TSOP | soar |
   | composer | COMPOSER | TCOM | ©wrt |
+  | discsubtitle | DISCSUBTITLE | TSST | ----:com.apple.iTunes:DISCSUBTITLE |
+  | comment | COMMENT | COMM | ©cmt |
   | isrc | ISRC | TSRC | ----:com.apple.iTunes:ISRC |
   | release_mbid | MUSICBRAINZ_ALBUMID | TXXX:MusicBrainz Album Id | ----:com.apple.iTunes:MusicBrainz Album Id |
   | release_group_mbid | MUSICBRAINZ_RELEASEGROUPID | TXXX:MusicBrainz Release Group Id | ----:com.apple.iTunes:MusicBrainz Release Group Id |
@@ -47,7 +49,8 @@ defmodule Cantella.Tagging.Profile do
   """
 
   @fields ~w(title artist artist_sort album album_artist album_artist_sort date original_date
-             genre compilation track disc composer isrc release_type release_status
+             genre compilation track disc composer discsubtitle comment isrc
+             release_type release_status
              release_mbid release_group_mbid album_artist_mbid
              label catalog_number barcode media country discogs_release_id discogs_master_id
              recording_mbid release_track_mbid artist_mbid acoustid_id)a
@@ -79,6 +82,8 @@ defmodule Cantella.Tagging.Profile do
     track: ["TRACKNUMBER", "TRACKTOTAL", "TOTALTRACKS"],
     disc: ["DISCNUMBER", "DISCTOTAL", "TOTALDISCS"],
     composer: ["COMPOSER"],
+    discsubtitle: ["DISCSUBTITLE", "SETSUBTITLE"],
+    comment: ["COMMENT", "DESCRIPTION"],
     isrc: ["ISRC"],
     release_mbid: ["MUSICBRAINZ_ALBUMID"],
     release_group_mbid: ["MUSICBRAINZ_RELEASEGROUPID"],
@@ -120,6 +125,8 @@ defmodule Cantella.Tagging.Profile do
     track: ["TRCK"],
     disc: ["TPOS"],
     composer: ["TCOM"],
+    discsubtitle: ["TSST", "TXXX:DISCSUBTITLE"],
+    comment: ["COMM"],
     isrc: ["TSRC"],
     release_mbid: ["TXXX:MusicBrainz Album Id"],
     release_group_mbid: ["TXXX:MusicBrainz Release Group Id"],
@@ -158,6 +165,8 @@ defmodule Cantella.Tagging.Profile do
     track: ["trkn"],
     disc: ["disk"],
     composer: ["©wrt"],
+    discsubtitle: ["----:com.apple.iTunes:DISCSUBTITLE"],
+    comment: ["©cmt"],
     isrc: ["----:com.apple.iTunes:ISRC"],
     release_mbid: ["----:com.apple.iTunes:MusicBrainz Album Id"],
     release_group_mbid: ["----:com.apple.iTunes:MusicBrainz Release Group Id"],

@@ -107,6 +107,8 @@ defmodule Cantella.Naming do
       "releasecountry" => release.country,
       "releasetype" => values.release_type,
       "releasestatus" => values.release_status,
+      "discsubtitle" => values.discsubtitle,
+      "comment" => values.comment,
       "musicbrainz_albumid" => release.musicbrainz_id,
       "_multiartist" =>
         if(release.tracks |> Enum.map(& &1.artist_id) |> Enum.uniq() |> length() > 1, do: "1"),

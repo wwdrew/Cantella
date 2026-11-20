@@ -88,6 +88,10 @@ defmodule Cantella.TrackSuggestionsTest do
     # Numbered by order, since the files' count and the sources' agree.
     assert %{kind: :gap, theirs: 3} = changes[{"Exit Sun", :track}]
 
+    # MusicBrainz medium title → discsubtitle.
+    assert %{kind: :gap, theirs: "Blackjazz", sources: ["musicbrainz"]} =
+             changes[{"Fisheye", :discsubtitle}]
+
     refute Map.has_key?(changes, {"Fisheye", :title})
   end
 

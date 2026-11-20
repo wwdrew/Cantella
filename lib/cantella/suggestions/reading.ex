@@ -39,7 +39,7 @@ defmodule Cantella.Suggestions.Reading do
     :release_group_mbid,
     :album_artist_mbid
   ]
-  @track_fields [:title, :artist, :artist_sort, :track, :disc]
+  @track_fields [:title, :artist, :artist_sort, :discsubtitle, :track, :disc]
 
   @doc """
   A Release's Suggested values: `%{field, ours, theirs, kind, sources,
@@ -363,7 +363,8 @@ defmodule Cantella.Suggestions.Reading do
   end
 
   # The Release's Tracks with what their files say: `%{track, title,
-  # artist, artist_sort, track_number, disc}`, from the first present file.
+  # artist, artist_sort, discsubtitle, track_number, disc}`, from the
+  # first present file.
   defp our_tracks(release) do
     Repo.all(
       from t in Cantella.Catalogue.Track,
@@ -382,6 +383,7 @@ defmodule Cantella.Suggestions.Reading do
         title: fields.title,
         artist: fields.artist,
         artist_sort: fields.artist_sort,
+        discsubtitle: fields.discsubtitle,
         track_number: fields.track_number,
         disc: fields.disc_number
       }
