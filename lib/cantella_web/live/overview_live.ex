@@ -391,6 +391,7 @@ defmodule CantellaWeb.OverviewLive do
             <.discogs_candidates discogs={@discogs} />
             <.discogs_editions discogs={@discogs} />
             <.musicbrainz_editions musicbrainz={@musicbrainz} />
+            <.acoustid_doubtful acoustid={@acoustid} />
             <.suggested_values suggestions={@suggestions} />
             <.attention
               :if={@artwork.count > 0}
@@ -885,7 +886,8 @@ defmodule CantellaWeb.OverviewLive do
       length(assigns.grouping) + length(assigns.suggestions.values) +
       length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
       mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
-      if(assigns.acoustid.failing, do: 1, else: 0) + if(assigns.lastfm.refused, do: 1, else: 0) +
+      assigns.acoustid.doubtful.count + if(assigns.acoustid.failing, do: 1, else: 0) +
+      if(assigns.lastfm.refused, do: 1, else: 0) +
       if(assigns.tidal.refused, do: 1, else: 0) +
       if(assigns.apple_music.refused, do: 1, else: 0) +
       assigns.artwork.count + assigns.copies +

@@ -19,6 +19,10 @@ defmodule Cantella.AcoustID.Fingerprint do
     field :recording_mbid, Ecto.UUID
     field :score, :float
     field :releases, {:array, :map}, default: []
+    # Recordings AcoustID offered when it wasn't sure, for an Editor to choose.
+    field :alternatives, {:array, :map}, default: []
+    # When an Editor chose None of these.
+    field :dismissed_at, :utc_datetime
 
     timestamps(type: :utc_datetime)
   end

@@ -7,8 +7,9 @@ defmodule Cantella.AcoustID do
   only the lookup goes to AcoustID. A sure match (a score of at least 0.9
   naming one MusicBrainz recording) identifies the audio: its Tracks join
   that Recording (ADR-0003), and the recording and AcoustID IDs become
-  Suggested values for its files. Anything less identifies nothing. No
-  file changes until an Editor accepts.
+  Suggested values for its files. Anything less is doubtful: the
+  alternatives wait for an Editor to confirm one or choose None of these.
+  No file changes until an Editor accepts.
 
   Lookups go through the one `:acoustid` queue (`Worker`), paced by
   `Pacer`. Changes are broadcast on the `"acoustid"` topic.
@@ -17,6 +18,7 @@ defmodule Cantella.AcoustID do
   import Ecto.Query
 
   alias Cantella.{Authorization, Repo, Settings}
+  alias Cantella.Accounts.Scope
   alias Cantella.AcoustID.{Client, Fingerprint, Worker}
   alias Cantella.Library.{AudioFile, StorageRoot}
 
@@ -163,7 +165,8 @@ defmodule Cantella.AcoustID do
   def perform(%{"task" => "identify", "fingerprint_id" => id}), do: identify(id)
 
   # Every present, catalogued audio payload with no fingerprint yet, and
-  # any not looked up (a lost job, or a refusal).
+  # any not looked up (a lost job, a refusal, or a doubtful row that
+  # never kept its alternatives).
   defp sweep do
     hashes =
       Repo.all(
@@ -180,8 +183,25 @@ defmodule Cantella.AcoustID do
 
     Repo.insert_all(
       Fingerprint,
-      Enum.map(hashes, &%{audio_hash: &1, releases: [], inserted_at: now, updated_at: now}),
+      Enum.map(
+        hashes,
+        &%{
+          audio_hash: &1,
+          releases: [],
+          alternatives: [],
+          inserted_at: now,
+          updated_at: now
+        }
+      ),
       on_conflict: :nothing
+    )
+
+    # Doubtful rows from before alternatives were kept: look them up again.
+    Repo.update_all(
+      from(p in Fingerprint,
+        where: p.outcome == :doubtful and p.alternatives == [] and is_nil(p.dismissed_at)
+      ),
+      set: [looked_up_at: nil]
     )
 
     for id <- Repo.all(from p in Fingerprint, where: is_nil(p.looked_up_at), select: p.id),
@@ -253,7 +273,8 @@ defmodule Cantella.AcoustID do
 
   @doc false
   # What an answer says: identified only by a sure match naming exactly
-  # one recording.
+  # one recording. Anything else with results keeps its alternatives for
+  # an Editor.
   def outcome(%{"results" => results}) when is_list(results) and results != [] do
     best = Enum.max_by(results, &(&1["score"] || 0))
     recordings = (best["recordings"] || []) |> Enum.map(& &1["id"]) |> Enum.uniq()
@@ -265,16 +286,60 @@ defmodule Cantella.AcoustID do
           score: score,
           acoustid_id: best["id"],
           recording_mbid: recording,
-          releases: releases(hd(best["recordings"]))
+          releases: releases(hd(best["recordings"])),
+          alternatives: []
         }
 
       {score, _} ->
-        %{outcome: :doubtful, score: score, acoustid_id: nil, recording_mbid: nil, releases: []}
+        %{
+          outcome: :doubtful,
+          score: score,
+          acoustid_id: nil,
+          recording_mbid: nil,
+          releases: [],
+          alternatives: alternatives(results)
+        }
     end
   end
 
   def outcome(_answer),
-    do: %{outcome: :unknown, score: nil, acoustid_id: nil, recording_mbid: nil, releases: []}
+    do: %{
+      outcome: :unknown,
+      score: nil,
+      acoustid_id: nil,
+      recording_mbid: nil,
+      releases: [],
+      alternatives: []
+    }
+
+  # Every recording AcoustID offered, highest score first, one row per
+  # recording id.
+  defp alternatives(results) do
+    for result <- results,
+        recording <- result["recordings"] || [],
+        is_binary(recording["id"]),
+        reduce: %{} do
+      acc ->
+        score = result["score"] || 0
+        id = recording["id"]
+
+        case acc[id] do
+          %{score: previous} when previous >= score ->
+            acc
+
+          _ ->
+            Map.put(acc, id, %{
+              "recording_id" => id,
+              "title" => recording["title"],
+              "score" => score,
+              "acoustid_id" => result["id"],
+              "releases" => releases(recording)
+            })
+        end
+    end
+    |> Map.values()
+    |> Enum.sort_by(&(-&1["score"]))
+  end
 
   # The MusicBrainz releases holding the recording, with where on each it
   # sits, for matching editions.
@@ -324,9 +389,121 @@ defmodule Cantella.AcoustID do
     |> Map.new(&{&1.audio_hash, &1})
   end
 
-  @doc "What needs attention: (for Admins) a refused key or a failing connection."
-  def attention(scope),
-    do: %{failing: Authorization.can?(scope, :manage_settings) and failing?()}
+  @doc """
+  What needs attention: doubtful matches waiting for an Editor, and (for
+  Admins) a refused key or a failing connection.
+  """
+  def attention(scope) do
+    doubtful =
+      if Authorization.can?(scope, :edit_library) do
+        rows = waiting_rows()
+        %{count: length(rows), examples: Enum.take(rows, 3)}
+      else
+        %{count: 0, examples: []}
+      end
+
+    %{
+      doubtful: doubtful,
+      failing: Authorization.can?(scope, :manage_settings) and failing?()
+    }
+  end
+
+  @doc """
+  Doubtful fingerprints with alternatives, for an Editor to confirm or
+  dismiss. Each row is `%{fingerprint, file, release, track}`.
+  """
+  def waiting(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      {:ok, waiting_rows()}
+    end
+  end
+
+  defp waiting_rows do
+    prints =
+      Repo.all(
+        from p in Fingerprint,
+          where:
+            p.outcome == :doubtful and is_nil(p.dismissed_at) and
+              fragment("cardinality(?) > 0", p.alternatives),
+          order_by: [desc: p.score, asc: p.looked_up_at]
+      )
+
+    hashes = Enum.map(prints, & &1.audio_hash)
+
+    files =
+      Repo.all(
+        from f in AudioFile,
+          where: f.audio_hash in ^hashes and is_nil(f.missing_since),
+          preload: [:storage_root, track: :release],
+          order_by: [asc: f.first_seen_at]
+      )
+      |> Enum.group_by(& &1.audio_hash)
+
+    for print <- prints do
+      file = files |> Map.get(print.audio_hash, []) |> List.first()
+      track = file && file.track
+      release = track && track.release
+
+      %{fingerprint: print, file: file, track: track, release: release}
+    end
+  end
+
+  ## Confirming
+
+  @doc """
+  An Editor chooses one of a doubtful fingerprint's alternatives. The
+  audio is identified as that recording; its files are catalogued again
+  so their Tracks join it.
+  """
+  def confirm(%Scope{} = scope, fingerprint_id, recording_mbid) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Fingerprint{outcome: :doubtful, dismissed_at: nil} = print <-
+           Repo.get(Fingerprint, fingerprint_id),
+         %{} = chosen <- Enum.find(print.alternatives, &(&1["recording_id"] == recording_mbid)) do
+      print =
+        print
+        |> Ecto.Changeset.change(
+          outcome: :identified,
+          recording_mbid: chosen["recording_id"],
+          acoustid_id: chosen["acoustid_id"],
+          score: chosen["score"],
+          releases: chosen["releases"] || [],
+          alternatives: [],
+          dismissed_at: nil
+        )
+        |> Repo.update!()
+
+      recatalogue(print.audio_hash)
+
+      if Cantella.MusicBrainz.configured?(),
+        do: Cantella.MusicBrainz.Editions.reconsider(print.audio_hash)
+
+      broadcast()
+      {:ok, print}
+    else
+      nil -> {:error, :not_found}
+      %Fingerprint{} -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  @doc "None of these: the alternatives are dismissed and leave Needs attention."
+  def dismiss(%Scope{} = scope, fingerprint_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Fingerprint{outcome: :doubtful, dismissed_at: nil} = print <-
+           Repo.get(Fingerprint, fingerprint_id) do
+      print
+      |> Ecto.Changeset.change(dismissed_at: DateTime.utc_now(:second))
+      |> Repo.update!()
+
+      broadcast()
+      :ok
+    else
+      nil -> {:error, :not_found}
+      %Fingerprint{} -> {:error, :not_found}
+      error -> error
+    end
+  end
 
   ## Updates
 

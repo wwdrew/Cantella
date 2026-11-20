@@ -110,6 +110,7 @@ defmodule CantellaWeb.MetadataLive do
             <.musicbrainz_editions musicbrainz={@musicbrainz} />
             <.grouping grouping={@grouping} />
             <.discogs_candidates discogs={@discogs} />
+            <.acoustid_doubtful acoustid={@acoustid} />
             <.discogs_conflicts discogs={@discogs} />
             <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
             <.uncatalogued_hints :if={hinted(@hinted) > 0} hinted={@hinted.result} />
@@ -195,10 +196,11 @@ defmodule CantellaWeb.MetadataLive do
   end
 
   defp from_sources(assigns) do
-    %{discogs: d, musicbrainz: mb, suggestions: s, grouping: g} = assigns
+    %{discogs: d, musicbrainz: mb, acoustid: a, suggestions: s, grouping: g} = assigns
 
     d.candidates.count + d.editions.count + d.conflicts.count + mb.editions.count +
-      mb.conflicts.count + length(s.values) + length(s.grouping) + length(g) > 0
+      mb.conflicts.count + a.doubtful.count + length(s.values) + length(s.grouping) + length(g) >
+      0
   end
 
   defp your_tags(%{tagging: t, locked: locked}),
