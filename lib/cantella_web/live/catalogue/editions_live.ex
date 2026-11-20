@@ -50,8 +50,9 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
       <.header>
         {@page_title}
         <:subtitle>
-          Cantella wasn't sure which {Editions.source_name(@source)} release these are. Each shows
-          which of your Edition details it agrees with. Nothing is linked until you choose.
+          Doubtful matches and editions {Editions.source_name(@source)} couldn't find. Each shows
+          which of your Edition details it agrees with — or search and paste when nothing turned up.
+          Nothing is linked until you choose.
         </:subtitle>
       </.header>
 

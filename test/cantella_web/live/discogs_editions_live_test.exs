@@ -102,7 +102,7 @@ defmodule CantellaWeb.DiscogsEditionsLiveTest do
       page |> element("#discogs-unlink") |> render_click()
       assert has_element?(page, "#discogs-edition")
 
-      page |> element("#discogs-edition-search") |> render_click()
+      page |> form("#discogs-edition-search-form", query: "") |> render_submit()
       assert has_element?(page, "#discogs-edition-searching")
       Oban.drain_queue(queue: :discogs, with_safety: false)
       assert has_element?(page, "#discogs-edition li", "You unlinked this before.")

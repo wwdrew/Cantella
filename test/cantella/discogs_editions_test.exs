@@ -96,7 +96,7 @@ defmodule Cantella.Discogs.EditionsTest do
              Discogs.linked("artist", release("Animal").artist_id)
   end
 
-  test "doubt waits for an Editor, with the evidence; nothing found stays quiet" do
+  test "doubt waits for an Editor, with the evidence; nothing found waits too" do
     # Catalogue number agrees; track count and titled tracklist don't.
     grindstone = Editions.search_for(release("Grindstone").id, "discogs")
     assert Editions.waiting?(grindstone)
@@ -129,6 +129,7 @@ defmodule Cantella.Discogs.EditionsTest do
 
     london = Editions.search_for(release("2011-11-10 London").id, "discogs")
     assert %{outcome: :none, candidates: []} = london
+    assert Editions.waiting?(london)
 
     # The versions of the Master the tags give, the vinyl agreeing.
     assert [vinyl, cd] = Editions.search_for(release("One One One").id, "discogs").candidates
@@ -137,12 +138,30 @@ defmodule Cantella.Discogs.EditionsTest do
     assert %{external_id: "6001", disagrees: ["media"]} = cd
 
     assert Enum.map(Editions.attention("discogs"), & &1.title) == [
+             "2011-11-10 London",
              "Animal",
              "Grindstone",
              "One One One"
            ]
 
-    assert %{editions: %{count: 3}} = Discogs.attention(scope_fixture(:editor))
+    assert %{editions: %{count: 4}} = Discogs.attention(scope_fixture(:editor))
+  end
+
+  test "an Editor free-text searches when Discogs found nothing", %{editor: editor} do
+    london = release("2011-11-10 London")
+    assert %{outcome: :none} = Editions.search_for(london.id, "discogs")
+
+    :ok = Editions.search_again(editor, london.id, "discogs", "Shining London")
+    Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
+
+    search = Editions.search_for(london.id, "discogs")
+    assert search.query == "Shining London"
+    assert Editions.waiting?(search)
+    assert [%{external_id: "30010"}] = search.candidates
+
+    {:ok, _} = Editions.choose(editor, hd(search.candidates).id)
+    Oban.drain_queue(queue: :discogs, with_safety: false)
+    assert %{external_id: "30010", origin: :confirmed} = Discogs.linked("release", london.id)
   end
 
   test "an Editor chooses, turns down, or pastes a link", %{editor: editor} do
@@ -155,6 +174,7 @@ defmodule Cantella.Discogs.EditionsTest do
 
     :ok = Editions.dismiss(editor, release("Grindstone").id, "discogs")
     :ok = Editions.dismiss(editor, release("One One One").id, "discogs")
+    :ok = Editions.dismiss(editor, release("2011-11-10 London").id, "discogs")
     assert Editions.attention("discogs") == []
 
     london = release("2011-11-10 London")

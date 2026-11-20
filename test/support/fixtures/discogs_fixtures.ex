@@ -56,7 +56,21 @@ defmodule Cantella.DiscogsFixtures do
       }
     ],
     "david bowie" => [%{"id" => 10263, "title" => "David Bowie", "thumb" => ""}],
-    "pantera" => [%{"id" => 41, "title" => "Pantera", "thumb" => ""}]
+    "pantera" => [%{"id" => 41, "title" => "Pantera", "thumb" => ""}],
+    # Free-text edition search for a live recording auto-search missed.
+    "shining london" => [
+      %{
+        "id" => 30_010,
+        "type" => "release",
+        "title" => "Shining (2) - Blackjazz",
+        "year" => "2024",
+        "country" => "Norway",
+        "format" => ["File", "FLAC", "Album"],
+        "label" => ["Indie Recordings"],
+        "catno" => "none",
+        "barcode" => []
+      }
+    ]
   }
 
   def answer(%Plug.Conn{request_path: "/oauth/identity"} = conn),

@@ -45,9 +45,7 @@ defmodule CantellaWeb.EditionComponents do
         id={"#{@id}-none"}
         class="text-sm text-muted"
       >
-        {if @search.dismissed_at,
-          do: "None of the suggestions were right.",
-          else: "#{Editions.source_name(@source)} found nothing for this edition."} Search again or paste a link.
+        {none_message(@search, @source)} Search again or paste a link.
       </p>
 
       <ul
@@ -122,24 +120,30 @@ defmodule CantellaWeb.EditionComponents do
 
       <div class="flex flex-wrap gap-3">
         <button
-          :if={@search && @search.searched_at && !@search.dismissed_at && @search.candidates != []}
+          :if={
+            @search && @search.searched_at && !@search.dismissed_at &&
+              (@search.candidates != [] or @search.outcome == :none)
+          }
           id={"#{@id}-dismiss"}
           phx-click="edition-dismiss"
           phx-value-release={@release.id}
           phx-value-source={@source}
           class="btn btn-sm btn-ghost"
         >
-          None of these
+          {if @search.candidates == [], do: "Dismiss", else: "None of these"}
         </button>
-        <button
-          id={"#{@id}-search"}
-          phx-click="edition-search"
-          phx-value-release={@release.id}
-          phx-value-source={@source}
-          class="btn btn-sm btn-ghost"
-        >
-          Search again
-        </button>
+        <form id={"#{@id}-search-form"} phx-submit="edition-search" class="join">
+          <input type="hidden" name="release" value={@release.id} />
+          <input type="hidden" name="source" value={@source} />
+          <input
+            name="query"
+            value={search_query(@search, @release)}
+            placeholder="Leave blank to search from Edition details"
+            class="input input-sm join-item min-w-48"
+            aria-label={"Search #{Editions.source_name(@source)} for"}
+          />
+          <button id={"#{@id}-search"} class="btn btn-sm join-item">Search again</button>
+        </form>
         <form id={"#{@id}-add-form"} phx-submit="edition-add" class="join">
           <input type="hidden" name="release" value={@release.id} />
           <input type="hidden" name="source" value={@source} />
@@ -155,6 +159,26 @@ defmodule CantellaWeb.EditionComponents do
     </section>
     """
   end
+
+  defp none_message(%{dismissed_at: %DateTime{}}, _source),
+    do: "None of the suggestions were right."
+
+  defp none_message(%{query: query}, source) when is_binary(query),
+    do: "#{Editions.source_name(source)} found nothing for \"#{query}\"."
+
+  defp none_message(_search, source),
+    do: "#{Editions.source_name(source)} found nothing for this edition."
+
+  # Prefill free-text when the automatic search found nothing; otherwise
+  # leave blank so Search again re-runs from Edition details.
+  defp search_query(%{query: query}, _release) when is_binary(query), do: query
+
+  defp search_query(%{outcome: :none}, %{artist: %{name: artist}, title: title})
+       when is_binary(artist) and is_binary(title),
+       do: "#{artist} #{title}"
+
+  defp search_query(%{outcome: :none}, %{title: title}) when is_binary(title), do: title
+  defp search_query(_search, _release), do: ""
 
   defp candidate_line(candidate) do
     label =
@@ -254,18 +278,25 @@ defmodule CantellaWeb.EditionComponents do
     do: result(Editions.choose(scope, id), "Linked.")
 
   def handle_edition_event("edition-dismiss", %{"release" => id, "source" => source}, scope)
-      when source in ["discogs", "musicbrainz"],
-      do:
-        result(
-          Editions.dismiss(scope, id, source),
-          "None of these, then. They won't be suggested again."
-        )
+      when source in ["discogs", "musicbrainz"] do
+    message =
+      case Editions.search_for(id, source) do
+        %{candidates: []} -> "Dismissed. It won't wait in Needs attention."
+        _ -> "None of these, then. They won't be suggested again."
+      end
 
-  def handle_edition_event("edition-search", %{"release" => id, "source" => source}, scope)
+    result(Editions.dismiss(scope, id, source), message)
+  end
+
+  def handle_edition_event(
+        "edition-search",
+        %{"release" => id, "source" => source} = params,
+        scope
+      )
       when source in ["discogs", "musicbrainz"],
       do:
         result(
-          Editions.search_again(scope, id, source),
+          Editions.search_again(scope, id, source, params["query"]),
           "Searching #{Editions.source_name(source)}."
         )
 

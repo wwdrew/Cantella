@@ -129,7 +129,7 @@ defmodule CantellaWeb.AttentionComponents do
       icon="hero-queue-list"
       count={@discogs.editions.count}
       title="Editions to find on Discogs"
-      detail={"Cantella wasn't sure which Discogs release these are: #{Enum.map_join(@discogs.editions.examples, ", ", & &1.title)}."}
+      detail={"Cantella needs you to pick or find the Discogs release for: #{Enum.map_join(@discogs.editions.examples, ", ", & &1.title)}."}
       navigate={~p"/releases/discogs"}
     />
     """
@@ -145,7 +145,7 @@ defmodule CantellaWeb.AttentionComponents do
       icon="hero-queue-list"
       count={@musicbrainz.editions.count}
       title="Editions to find on MusicBrainz"
-      detail={"Cantella wasn't sure which MusicBrainz release these are: #{Enum.map_join(@musicbrainz.editions.examples, ", ", & &1.title)}."}
+      detail={"Cantella needs you to pick or find the MusicBrainz release for: #{Enum.map_join(@musicbrainz.editions.examples, ", ", & &1.title)}."}
       navigate={~p"/releases/musicbrainz"}
     />
     """

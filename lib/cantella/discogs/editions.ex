@@ -46,6 +46,11 @@ defmodule Cantella.Discogs.Editions do
   end
 
   # Every release the searches turn up, once, in the order found.
+  # An Editor's free-text query replaces the automatic path.
+  defp find(_release, %{query: query} = ours) when is_binary(query) do
+    run({:search, [q: query, type: "release", per_page: 25], :any}, ours)
+  end
+
   defp find(release, ours) do
     searches =
       [
