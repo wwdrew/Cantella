@@ -204,4 +204,61 @@ defmodule Cantella.SuggestionsSourcesTest do
     assert [%{sources: ["musicbrainz"], master: nil, release_group: "cd5183e5" <> _}] =
              Suggestions.grouping()
   end
+
+  test "compilation is Suggested when MusicBrainz marks the release group a Compilation", %{
+    cd: cd
+  } do
+    stub_musicbrainz(fn conn ->
+      if conn.request_path == "/ws/2/release/#{blackjazz_cd()}" do
+        Req.Test.json(conn, %{
+          "id" => blackjazz_cd(),
+          "title" => "Blackjazz",
+          "country" => "NO",
+          "barcode" => "7090014381281",
+          "artist-credit" => [
+            %{
+              "name" => "Shining",
+              "artist" => %{"id" => shining(), "name" => "Shining", "sort-name" => "Shining"}
+            }
+          ],
+          "release-group" => %{
+            "id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",
+            "first-release-date" => "2010-01-18",
+            "primary-type" => "Album",
+            "secondary-types" => ["Compilation"]
+          },
+          "label-info" => [
+            %{"catalog-number" => "INDIE045CD", "label" => %{"name" => "Indie Recordings"}}
+          ],
+          "media" => [
+            %{
+              "format" => "CD",
+              "position" => 1,
+              "tracks" => [
+                %{
+                  "id" => "aaaaaaaa-0000-4000-8000-000000000001",
+                  "position" => 1,
+                  "title" => "T1",
+                  "recording" => %{"id" => madness()}
+                },
+                %{
+                  "id" => "aaaaaaaa-0000-4000-8000-000000000002",
+                  "position" => 2,
+                  "title" => "T2",
+                  "recording" => %{"id" => fisheye()}
+                }
+              ]
+            }
+          ]
+        })
+      else
+        Cantella.MusicBrainzFixtures.answer(conn)
+      end
+    end)
+
+    link = Cantella.MusicBrainz.linked("release", cd.id)
+    :ok = Cantella.MusicBrainz.perform(%{"task" => "release_details", "link_id" => link.id})
+
+    assert %{kind: :gap, theirs: true, sources: ["musicbrainz"]} = by_field(cd).compilation
+  end
 end

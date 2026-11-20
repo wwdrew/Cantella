@@ -31,6 +31,7 @@ defmodule Cantella.Discogs.Facts do
       "album_artist" => credit(release["artists"]),
       "date" => date(release["released"]),
       "genre" => genres(release),
+      "compilation" => if(compilation?(release), do: true),
       "tracks" => tracklist(release["tracklist"], credit(release["artists"]))
     }
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
@@ -46,6 +47,15 @@ defmodule Cantella.Discogs.Facts do
       {[], genres} -> genres
       {styles, _} -> styles
     end
+  end
+
+  # Discogs marks compilations in format descriptions, or Various as artist.
+  defp compilation?(release) do
+    formats =
+      Enum.flat_map(release["formats"] || [], &((&1["descriptions"] || []) ++ [&1["name"]]))
+
+    "Compilation" in formats or
+      match?([%{"name" => "Various" <> _}], release["artists"])
   end
 
   @doc false

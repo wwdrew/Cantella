@@ -29,6 +29,7 @@ defmodule Cantella.Suggestions do
     :date,
     :original_date,
     :genre,
+    :compilation,
     :release_type,
     :release_status,
     :label,

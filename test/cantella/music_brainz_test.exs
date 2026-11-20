@@ -199,4 +199,31 @@ defmodule Cantella.MusicBrainzTest do
     assert all_enqueued(queue: :musicbrainz) == []
     assert Repo.all(ExternalLink) == []
   end
+
+  test "a Compilation release group sets the compilation fact" do
+    facts =
+      Cantella.MusicBrainz.Facts.facts(%{
+        "id" => "aaaaaaaa-0000-4000-8000-00000000comp",
+        "title" => "Sampler",
+        "artist-credit" => [
+          %{
+            "name" => "Various Artists",
+            "artist" => %{
+              "id" => "89ad4ac3-39f7-470e-963a-56509c546377",
+              "name" => "Various Artists"
+            }
+          }
+        ],
+        "release-group" => %{
+          "id" => "bbbbbbbb-0000-4000-8000-00000000comp",
+          "primary-type" => "Album",
+          "secondary-types" => ["Compilation"]
+        },
+        "label-info" => [],
+        "media" => []
+      })
+
+    assert facts["compilation"] == true
+    assert facts["release_type"] == "album; compilation"
+  end
 end

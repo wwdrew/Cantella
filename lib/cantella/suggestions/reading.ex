@@ -20,6 +20,7 @@ defmodule Cantella.Suggestions.Reading do
     :date,
     :original_date,
     :genre,
+    :compilation,
     :release_type,
     :release_status,
     :label,
@@ -460,7 +461,7 @@ defmodule Cantella.Suggestions.Reading do
   defp their_track_value(theirs, field), do: theirs[to_string(field)]
 
   # These live only in file tags, not on the Release row.
-  @file_fields [:genre, :original_date, :release_type, :release_status]
+  @file_fields [:genre, :compilation, :original_date, :release_type, :release_status]
 
   defp ours(release, :album), do: release.title
   defp ours(%{artist: %{name: name}}, :album_artist), do: name
@@ -491,6 +492,8 @@ defmodule Cantella.Suggestions.Reading do
   end
 
   defp blank_file_value(:genre, []), do: nil
+  # Missing COMPILATION means not a compilation; TagFields reads that as false.
+  defp blank_file_value(:compilation, false), do: nil
   defp blank_file_value(_field, value), do: value
 
   defp theirs(%ExternalLink{source: "discogs"} = link) do
@@ -502,6 +505,7 @@ defmodule Cantella.Suggestions.Reading do
       album_artist_sort: facts["album_artist_sort"],
       date: facts["date"],
       genre: facts["genre"],
+      compilation: facts["compilation"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],
       barcode: facts["barcode"],
@@ -523,6 +527,7 @@ defmodule Cantella.Suggestions.Reading do
       original_date: facts["original_date"],
       release_type: facts["release_type"],
       release_status: facts["release_status"],
+      compilation: facts["compilation"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],
       barcode: facts["barcode"],
