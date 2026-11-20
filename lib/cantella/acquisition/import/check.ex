@@ -10,7 +10,6 @@ defmodule Cantella.Acquisition.Import.Check do
   alias Cantella.Library.AudioFile
 
   @tolerance_ms 5_000
-  @various_artists "89ad4ac3-39f7-470e-963a-56509c546377"
   @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings+recording-level-rels+work-rels+artist-rels+isrcs"
 
   @doc """
@@ -226,7 +225,7 @@ defmodule Cantella.Acquisition.Import.Check do
     assigned =
       tracks
       |> Matching.assign(files)
-      |> enrich_tracks(MusicBrainz.facts(release))
+      |> MusicBrainz.enrich_tracks(MusicBrainz.facts(release))
 
     used = assigned |> Enum.map(& &1["file"]) |> Enum.reject(&is_nil/1)
     extra = for {file, i} <- Enum.with_index(files), i not in used, do: file
@@ -249,7 +248,7 @@ defmodule Cantella.Acquisition.Import.Check do
       "artist" => Matching.credit(release["artist-credit"]),
       "release_group_id" => get_in(release, ["release-group", "id"]),
       "summary" => summary(release),
-      "values" => values(release),
+      "values" => MusicBrainz.tag_values(release),
       "tracks" => Enum.map(assigned, &Map.drop(&1, ["by_sound", "duration_ms"]))
     }
 
@@ -258,26 +257,6 @@ defmodule Cantella.Acquisition.Import.Check do
       problems: problems |> Enum.reject(&is_nil/1) |> Enum.uniq(),
       matched: Enum.count(assigned, & &1["by_sound"])
     }
-  end
-
-  # Picard fields from MusicBrainz.Facts tracks (composer, ISRC, …).
-  defp enrich_tracks(assigned, facts) do
-    by_place = Map.new(facts["tracks"] || [], &{{&1["disc"], &1["number"]}, &1})
-
-    Enum.map(assigned, fn track ->
-      extras = by_place[{track["disc"], track["number"]}] || %{}
-
-      Map.merge(
-        track,
-        Map.take(extras, [
-          "composer",
-          "isrc",
-          "artist_sort",
-          "release_track_mbid",
-          "artist_mbid"
-        ])
-      )
-    end)
   end
 
   defp track_name(track) do
@@ -354,34 +333,5 @@ defmodule Cantella.Acquisition.Import.Check do
     ]
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join(" · ")
-  end
-
-  # The release-level tag values the edition gives, by Tagging field.
-  defp values(release) do
-    facts = MusicBrainz.facts(release)
-    details = MusicBrainz.details(release)
-
-    %{
-      "album" => facts["album"],
-      "album_artist" => facts["album_artist"],
-      "album_artist_sort" => facts["album_artist_sort"],
-      "date" => facts["date"],
-      "original_date" => facts["original_date"],
-      "release_type" => facts["release_type"],
-      "release_status" => facts["release_status"],
-      "language" => facts["language"],
-      "script" => facts["script"],
-      "label" => facts["label"],
-      "catalog_number" => facts["catalog_number"],
-      "barcode" => facts["barcode"],
-      "media" => facts["media"],
-      "country" => facts["country"],
-      "release_mbid" => facts["release_mbid"],
-      "release_group_mbid" => facts["release_group_mbid"],
-      "album_artist_mbid" => facts["album_artist_mbid"],
-      "discogs_release_id" => details["discogs_release_id"],
-      "compilation" => facts["compilation"] || facts["album_artist_mbid"] == @various_artists
-    }
-    |> Map.reject(fn {_field, value} -> value in [nil, "", false] end)
   end
 end

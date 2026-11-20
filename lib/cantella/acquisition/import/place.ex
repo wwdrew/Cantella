@@ -291,7 +291,11 @@ defmodule Cantella.Acquisition.Import.Place do
       for {file, i} <- Enum.with_index(download.files),
           audio_file = by_dest[file["dest"]],
           track = Enum.find(match["tracks"], &(&1["file"] == i)),
-          entry = entry(audio_file, wanted(values, track, file)),
+          entry =
+            entry(
+              audio_file,
+              MusicBrainz.tagging_edits(values, track, acoustid_id: file["acoustid_id"])
+            ),
           do: entry
 
     title = values["album"] || match["title"]
@@ -312,42 +316,6 @@ defmodule Cantella.Acquisition.Import.Place do
 
     download = State.set(download, tag_change_id: change.id, release_id: release_of(files))
     queue_finish(download)
-  end
-
-  defp wanted(values, track, file) do
-    %{
-      album: values["album"],
-      album_artist: values["album_artist"],
-      album_artist_sort: values["album_artist_sort"],
-      date: values["date"],
-      original_date: values["original_date"],
-      release_type: values["release_type"],
-      release_status: values["release_status"],
-      language: values["language"],
-      script: values["script"],
-      label: values["label"],
-      catalog_number: values["catalog_number"],
-      barcode: values["barcode"],
-      media: values["media"],
-      country: values["country"],
-      release_mbid: values["release_mbid"],
-      release_group_mbid: values["release_group_mbid"],
-      album_artist_mbid: values["album_artist_mbid"],
-      discogs_release_id: values["discogs_release_id"],
-      compilation: values["compilation"],
-      title: track["title"],
-      artist: track["artist"],
-      artist_sort: track["artist_sort"],
-      composer: track["composer"],
-      isrc: track["isrc"],
-      track: {track["number"], track["track_total"]},
-      disc: {track["disc"], track["disc_total"]},
-      recording_mbid: track["recording_id"],
-      release_track_mbid: track["release_track_mbid"],
-      artist_mbid: track["artist_mbid"],
-      acoustid_id: file["acoustid_id"]
-    }
-    |> Map.reject(fn {_field, value} -> is_nil(value) end)
   end
 
   defp entry(audio_file, wanted) do
