@@ -208,6 +208,7 @@ defmodule Cantella.MusicBrainz.Facts do
         "artist_sort" => sort_credit(artists),
         "composer" => composers(recording),
         "isrc" => first_isrc(recording),
+        "duration_ms" => track["length"] || recording["length"],
         "artist_mbid" => get_in(List.first(artists || []) || %{}, ["artist", "id"]),
         "release_track_mbid" => track["id"],
         "recording_mbid" => recording["id"]

@@ -321,6 +321,47 @@ defmodule Cantella.Discogs.EditionsTest do
                                  ).disagrees)
   end
 
+  test "lengths agree within five seconds and disagree beyond, without vetoing titles" do
+    ours = %{
+      barcode: nil,
+      catalog_number: nil,
+      label: nil,
+      country: nil,
+      media: nil,
+      year: nil,
+      tracks: 1,
+      tracklist: [%{disc: 1, number: 1, title: "Fisheye", duration_ms: 180_000}]
+    }
+
+    close = %{
+      barcodes: [],
+      catnos: [],
+      labels: [],
+      country: nil,
+      formats: [],
+      year: nil,
+      tracks: 1,
+      tracklist: [
+        %{"disc" => 1, "number" => 1, "title" => "Fisheye", "duration_ms" => 183_000}
+      ]
+    }
+
+    assert %{agrees: agrees} = Editions.compare(close, ours)
+    assert "tracklist" in agrees
+    assert "lengths" in agrees
+
+    far = %{
+      close
+      | tracklist: [
+          %{"disc" => 1, "number" => 1, "title" => "Fisheye", "duration_ms" => 200_000}
+        ]
+    }
+
+    assert %{agrees: agrees, disagrees: disagrees} = Editions.compare(far, ours)
+    assert "tracklist" in agrees
+    assert "lengths" in disagrees
+  end
+
   defp flush do
     receive do
       {:discogs, _, _} -> flush()
