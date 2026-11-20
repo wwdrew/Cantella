@@ -94,13 +94,16 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       assert change.details["accepted"]["label"] == ["discogs"]
     end
 
-    test "empty fields sources agree on are filled from the Metadata page", %{conn: conn, cd: cd} do
+    test "fields sources agree on — empty or differing — are filled from Metadata", %{
+      conn: conn,
+      cd: cd
+    } do
       {:ok, metadata, _html} = live(conn, ~p"/metadata")
 
       assert has_element?(
                metadata,
                "#attention-fill-empty",
-               "Fill empty fields where sources agree"
+               "Fill where sources agree"
              )
 
       {:ok, page, _html} =
@@ -110,17 +113,19 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
         |> follow_redirect(conn, ~p"/metadata/fill")
 
       label = "#{cd.id}:label"
+      country = "#{cd.id}:country"
       assert has_element?(page, "#fill-#{cd.id}", "Indie Recordings")
       assert has_element?(page, ~s(#fill-#{cd.id} input[value="#{label}"][checked]))
-      # A value the files already hold differently isn't offered.
-      refute has_element?(page, ~s(#fill-#{cd.id} input[value="#{cd.id}:country"]))
+      # Files say SE; both sources say NO — offered as a differ.
+      assert has_element?(page, ~s(#fill-#{cd.id} input[value="#{country}"][checked]))
+      assert has_element?(page, "#fill-#{cd.id}", "SE →")
 
-      page |> form("#fill-form", chosen: [label]) |> render_change()
+      page |> form("#fill-form", chosen: [label, country]) |> render_change()
       assert has_element?(page, "#fill-write", "Write to 1 Release")
 
       {:ok, _metadata, html} =
         page
-        |> form("#fill-form", chosen: [label])
+        |> form("#fill-form", chosen: [label, country])
         |> render_submit()
         |> follow_redirect(conn, ~p"/metadata")
 
@@ -128,11 +133,13 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       Oban.drain_queue(queue: :tags)
 
       change = Repo.get_by!(Cantella.Tagging.TagChange, release_id: cd.id)
-      assert change.details == %{"accepted" => %{"label" => ["discogs"]}}
-      assert change.summary == "Blackjazz: label"
+      assert %{"label" => label_sources, "country" => country_sources} = change.details["accepted"]
+      assert "discogs" in label_sources
+      assert "discogs" in country_sources
 
       {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
       assert has_element?(page, "#edition-label", "Indie Recordings")
+      assert has_element?(page, "#edition-country", "NO")
     end
 
     test "a locked field is never suggested or filled", %{conn: conn, cd: cd} do

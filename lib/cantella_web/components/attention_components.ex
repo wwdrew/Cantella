@@ -358,8 +358,8 @@ defmodule CantellaWeb.AttentionComponents do
       id="attention-fill-empty"
       icon="hero-sparkles"
       count={@fields}
-      title="Fill empty fields where sources agree"
-      detail={"#{ngettext("1 empty field", "%{count} empty fields", @fields)} on #{ngettext("1 Release", "%{count} Releases", length(@gaps))} that every linked source agrees on. You choose which before anything is written."}
+      title="Fill where sources agree"
+      detail={"#{ngettext("1 field", "%{count} fields", @fields)} on #{ngettext("1 Release", "%{count} Releases", length(@gaps))} that every linked source agrees on — empty or differing. You choose which before anything is written."}
       navigate={~p"/metadata/fill"}
     />
     """

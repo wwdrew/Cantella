@@ -128,6 +128,13 @@ defmodule Cantella.SuggestionsSourcesTest do
     assert %{kind: :gap, sources: ["discogs", "musicbrainz"]} = s.barcode
     assert %{kind: :differs, ours: "SE", sources: ["discogs", "musicbrainz"]} = s.country
 
+    # Agreed differs (not only empty gaps) are Fillable.
+    {:ok, fillable} = Suggestions.fillable(scope_fixture(:editor))
+    %{gaps: fill_gaps} = Enum.find(fillable, &(&1.release.id == cd.id))
+
+    assert %{kind: :differs, theirs: "NO", ours: "SE"} =
+             Enum.find(fill_gaps, &(&1.field == :country))
+
     # Discogs styles become Suggested genres (styles preferred over genres).
     assert %{kind: :gap, theirs: ["Jazz-Rock", "Avantgarde"], sources: ["discogs"]} = s.genre
 

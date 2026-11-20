@@ -1,6 +1,6 @@
 defmodule Cantella.Suggestions.Fill do
   @moduledoc false
-  # Fill empty fields where sources agree (#150).
+  # Fill where sources agree (#150): empty gaps and agreed differs.
 
   alias Cantella.Authorization
   alias Cantella.Accounts.Scope
@@ -8,32 +8,32 @@ defmodule Cantella.Suggestions.Fill do
   alias Cantella.Suggestions.Accept
 
   @doc """
-  What "Fill empty fields where sources agree" would fill: for each
-  Release, its gaps, the fields its files leave empty that no two sources
-  disagree about, with the value and the sources holding it. Values the
-  files already hold, and conflicts, are left for one at a time.
-  `%{release, gaps}`, by title. Editors only.
+  What "Fill where sources agree" would write: for each Release, fields
+  where linked sources agree with each other — either the files leave
+  them empty (a gap) or hold something else (a differ). Conflicts stay
+  for one at a time. `%{release, gaps}`, by title. Editors only.
   """
   def fillable(%Scope{} = scope) do
     with {:ok, waiting} <- Suggestions.waiting(scope), do: {:ok, gaps(waiting)}
   end
 
-  @doc "The gaps among `waiting/1`'s Releases, as `fillable/1` gives them."
+  @doc "The agreed gaps and differs among `waiting/1`'s Releases."
   def gaps(waiting) do
     for %{release: release, suggestions: suggestions} = entry <- waiting,
         gaps =
-          Enum.filter(suggestions, &(&1.kind == :gap)) ++
+          Enum.filter(suggestions, &fillable_kind?/1) ++
             rolled_track_gaps(Map.get(entry, :tracks) || Suggestions.tracks_for_release(release)),
         gaps != [],
         do: %{release: release, gaps: gaps}
   end
 
-  # Track gaps (composer, ISRC, title, …) where sources agree: one Fill
-  # row per field, covering every Track that still needs it.
+  defp fillable_kind?(%{kind: kind}), do: kind in [:gap, :differs]
+
+  # Track gaps and differs where sources agree: one Fill row per field.
   defp rolled_track_gaps(track_rows) do
     by_field =
       for %{track: track, changes: changes} <- track_rows,
-          %{kind: :gap, field: field} = change <- changes,
+          %{kind: kind, field: field} = change when kind in [:gap, :differs] <- changes,
           reduce: %{} do
         acc -> Map.update(acc, field, [{track.id, change}], &[{track.id, change} | &1])
       end
@@ -53,9 +53,14 @@ defmodule Cantella.Suggestions.Fill do
           _ -> "#{length(pairs)} tracks"
         end
 
+      kind =
+        if Enum.any?(pairs, fn {_id, change} -> change.kind == :differs end),
+          do: :differs,
+          else: :gap
+
       %{
         field: field,
-        kind: :gap,
+        kind: kind,
         ours: nil,
         theirs: theirs,
         sources: sources,
@@ -67,9 +72,9 @@ defmodule Cantella.Suggestions.Fill do
   end
 
   @doc """
-  Fills the chosen gaps, `%{release_id => [field]}`: one Tag Change per
+  Fills the chosen fields, `%{release_id => [field]}`: one Tag Change per
   Release, by the Editor, through the usual plan, noting the sources each
-  value came from. Gaps no longer waiting are skipped. Returns how many
+  value came from. Fields no longer waiting are skipped. Returns how many
   Releases were changed.
   """
   def fill(%Scope{} = scope, wanted) do
@@ -80,7 +85,7 @@ defmodule Cantella.Suggestions.Fill do
             gaps =
               Map.new(
                 for(
-                  %{kind: :gap} = s <-
+                  %{kind: kind} = s when kind in [:gap, :differs] <-
                     Suggestions.for_release(release) ++
                       rolled_track_gaps(Suggestions.tracks_for_release(release)),
                   do: {s.field, s}
