@@ -39,6 +39,10 @@ defmodule CantellaWeb.Format do
   def format(:m4a), do: "M4A"
   def format(:ogg), do: "OGG"
   def format(:opus), do: "OPUS"
+  def format(:wav), do: "WAV"
+  def format(:aiff), do: "AIFF"
+  def format(:wv), do: "WavPack"
+  def format(other) when is_atom(other), do: other |> Atom.to_string() |> String.upcase()
 
   @doc """
   A file type (`Cantella.Library.FileType`) as a label: "FLAC", "ALAC",

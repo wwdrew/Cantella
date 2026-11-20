@@ -9,6 +9,9 @@ defmodule Cantella.Media.Container do
   | MP3 | everything between leading and trailing tags | ID3v2, ID3v1, Lyrics3v2 and APEv2 tags |
   | MP4 | the payload of each `mdat` atom | every other atom, and `mdat` headers |
   | Ogg (Vorbis, Opus) | the body of each page after the header packets | the header packets' pages, and every page header |
+  | WAV | the `data` chunk body | RIFF header and every other chunk (including ID3) |
+  | AIFF | the `SSND` sound data after its 8-byte header | FORM header and every other chunk |
+  | WavPack | everything before trailing tags | trailing ID3v1 / APEv2 |
 
   Ogg page headers count as skeleton because they carry a sequence number and
   checksum that change when a tag edit adds or removes header pages; the page
@@ -21,7 +24,7 @@ defmodule Cantella.Media.Container do
 
   @type segment :: {:meta | :audio, offset :: non_neg_integer(), length :: pos_integer()}
   @type t :: %{
-          container: :flac | :mp3 | :mp4 | :ogg,
+          container: :flac | :mp3 | :mp4 | :ogg | :wav | :aiff | :wv,
           size: non_neg_integer(),
           segments: [segment]
         }
@@ -62,11 +65,29 @@ defmodule Cantella.Media.Container do
     start = leading_id3(io, 0, size)
 
     cond do
-      read(io, start, 4) == "fLaC" -> {:flac, flac(io, start, size)}
-      start == 0 and match?(<<_::32, "ftyp">>, read(io, 0, 8)) -> {:mp4, mp4(io, size)}
-      start == 0 and read(io, 0, 4) == "OggS" -> {:ogg, ogg(io, size)}
-      format == :mp3 -> {:mp3, mp3(io, start, size)}
-      true -> malformed("Not a FLAC, MP3, MP4 or Ogg file")
+      read(io, start, 4) == "fLaC" ->
+        {:flac, flac(io, start, size)}
+
+      start == 0 and match?(<<_::32, "ftyp">>, read(io, 0, 8)) ->
+        {:mp4, mp4(io, size)}
+
+      start == 0 and read(io, 0, 4) == "OggS" ->
+        {:ogg, ogg(io, size)}
+
+      start == 0 and wav_header?(read(io, 0, 12)) ->
+        {:wav, wav(io, size)}
+
+      start == 0 and aiff_header?(read(io, 0, 12)) ->
+        {:aiff, aiff(io, size)}
+
+      start == 0 and read(io, 0, 4) == "wvpk" ->
+        {:wv, wavpack(io, size)}
+
+      format == :mp3 ->
+        {:mp3, mp3(io, start, size)}
+
+      true ->
+        malformed("Not a FLAC, MP3, MP4, Ogg, WAV, AIFF or WavPack file")
     end
   end
 
@@ -171,6 +192,81 @@ defmodule Cantella.Media.Container do
   defp ogg_header_packets("OpusHead"), do: 2
   defp ogg_header_packets(_), do: malformed("Only Ogg Vorbis and Opus are supported")
 
+  ## WAV
+
+  # The audio is the `data` chunk body. Streaming WAVs (unknown size) are
+  # refused so they don't get a wrong hash.
+  defp wav(io, size) do
+    case riff_chunks(io, 12, size, :little) do
+      {"data", data_off, data_len, _} ->
+        segments([
+          {:meta, 0, data_off},
+          {:audio, data_off, data_len},
+          {:meta, data_off + data_len, size - data_off - data_len}
+        ])
+
+      _ ->
+        malformed("WAV has no data chunk")
+    end
+  end
+
+  ## AIFF
+
+  # The audio is the SSND sound data after its 8-byte offset/blocksize
+  # header. Odd-sized chunks are padded, as in WAV.
+  defp aiff(io, size) do
+    case riff_chunks(io, 12, size, :big) do
+      {"SSND", chunk_off, chunk_len, _} when chunk_len >= 8 ->
+        audio_off = chunk_off + 8
+        audio_len = chunk_len - 8
+
+        segments([
+          {:meta, 0, audio_off},
+          {:audio, audio_off, audio_len},
+          {:meta, audio_off + audio_len, size - audio_off - audio_len}
+        ])
+
+      {"SSND", _, _, _} ->
+        malformed("AIFF SSND chunk is damaged")
+
+      _ ->
+        malformed("AIFF has no SSND chunk")
+    end
+  end
+
+  # Walks RIFF/FORM chunks until `data` (WAV) or `SSND` (AIFF). `endian`
+  # is the chunk-size byte order. Returns `{id, data_off, data_len, next}`.
+  defp riff_chunks(io, off, size, endian) when off + 8 <= size do
+    <<id::binary-4, size_bin::binary-4>> = read(io, off, 8)
+
+    len =
+      case {endian, size_bin} do
+        {:little, <<n::little-32>>} -> n
+        {:big, <<n::big-32>>} -> n
+      end
+
+    # Unknown / streaming size — refuse rather than mis-hash.
+    if len == 0xFFFFFFFF, do: malformed("Streaming WAV/AIFF isn't supported")
+    data_off = off + 8
+    if data_off + len > size, do: malformed("#{id} chunk runs past the end of the file")
+    # Chunks are word-aligned; an odd size has a pad byte.
+    next = data_off + len + rem(len, 2)
+
+    case id do
+      id when id in ["data", "SSND"] -> {id, data_off, len, next}
+      _ -> riff_chunks(io, next, size, endian)
+    end
+  end
+
+  defp riff_chunks(_io, _off, _size, _endian), do: nil
+
+  ## WavPack
+
+  defp wavpack(io, size) do
+    stop = trailing(io, 0, size)
+    segments([{:audio, 0, stop}, {:meta, stop, size - stop}])
+  end
+
   ## Tags around the audio
 
   # Some files carry more than one leading ID3v2 tag. Returns where they end.
@@ -222,6 +318,12 @@ defmodule Cantella.Media.Container do
   defp checked(_off, _start, tag), do: malformed("#{tag} tag is damaged")
 
   ## Helpers
+
+  defp wav_header?(<<"RIFF", _::32, "WAVE">>), do: true
+  defp wav_header?(_), do: false
+
+  defp aiff_header?(<<"FORM", _::32, form::binary-4>>) when form in ["AIFF", "AIFC"], do: true
+  defp aiff_header?(_), do: false
 
   defp read(io, off, len) do
     case :file.pread(io, off, len) do

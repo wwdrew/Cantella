@@ -172,7 +172,9 @@ defmodule Cantella.AcoustID do
       Repo.all(
         from f in AudioFile,
           as: :f,
-          where: is_nil(f.missing_since) and not is_nil(f.track_id) and not is_nil(f.audio_hash),
+          where:
+            is_nil(f.missing_since) and not is_nil(f.audio_hash) and
+              (not is_nil(f.track_id) or not is_nil(f.recording_id)),
           where:
             not exists(from p in Fingerprint, where: p.audio_hash == parent_as(:f).audio_hash),
           distinct: true,

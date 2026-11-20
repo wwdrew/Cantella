@@ -18,7 +18,7 @@ defmodule Cantella.Library.FileType do
         }
 
   @cd_quality {16, 44_100}
-  @format_order [:flac, :m4a, :ogg, :opus, :mp3]
+  @format_order [:flac, :wav, :aiff, :wv, :m4a, :ogg, :opus, :mp3]
 
   @doc "The type of an Audio File, from its format and technical details."
   def of(%{format: format, codec: codec, bit_depth: depth, sample_rate: rate}) do
@@ -30,8 +30,13 @@ defmodule Cantella.Library.FileType do
     %__MODULE__{format: format, lossless: lossless, resolution: resolution}
   end
 
-  @doc "FLAC, and ALAC inside an M4A, are lossless."
+  @doc """
+  FLAC, WavPack, PCM in WAV/AIFF, and ALAC inside an M4A are lossless.
+  """
   def lossless?(:flac, _codec), do: true
+  def lossless?(:wv, _codec), do: true
+  def lossless?(:wav, codec) when is_binary(codec), do: String.starts_with?(codec, "pcm_")
+  def lossless?(:aiff, codec) when is_binary(codec), do: String.starts_with?(codec, "pcm_")
   def lossless?(:m4a, "alac"), do: true
   def lossless?(_format, _codec), do: false
 

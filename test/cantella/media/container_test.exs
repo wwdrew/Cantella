@@ -166,10 +166,44 @@ defmodule Cantella.Media.ContainerTest do
     end
   end
 
+  describe "WAV" do
+    test "the audio is the data chunk body", %{tmp_dir: dir} do
+      plain = audio_file!(Path.join(dir, "plain.wav"), tags: %{title: "Low"})
+      assert %{audio: audio, meta: meta, container: :wav} = parts(plain, :wav)
+      assert String.starts_with?(meta, "RIFF")
+      assert meta =~ "WAVE"
+      refute String.starts_with?(audio, "RIFF")
+    end
+  end
+
+  describe "AIFF" do
+    test "the audio is the SSND sound data", %{tmp_dir: dir} do
+      plain = audio_file!(Path.join(dir, "plain.aiff"), tags: %{title: "Low"})
+      assert %{audio: audio, meta: meta, container: :aiff} = parts(plain, :aiff)
+      assert String.starts_with?(meta, "FORM")
+      refute String.starts_with?(audio, "FORM")
+    end
+  end
+
+  describe "WavPack" do
+    test "trailing tags are skeleton", %{tmp_dir: dir} do
+      plain = audio_file!(Path.join(dir, "plain.wv"), tags: %{title: "Low"})
+      assert %{audio: audio, container: :wv} = parts(plain, :wv)
+      assert String.starts_with?(audio, "wvpk")
+
+      tagged = Path.join(dir, "tagged.wv")
+      File.write!(tagged, [File.read!(plain), apev2(), id3v1()])
+      assert %{audio: ^audio, meta: meta} = parts(tagged, :wv)
+      assert String.ends_with?(meta, apev2() <> id3v1())
+    end
+  end
+
   test "names what it can't split", %{tmp_dir: dir} do
     path = Path.join(dir, "fake.flac")
     File.write!(path, "not audio at all")
-    assert {:error, "Not a FLAC, MP3, MP4 or Ogg file"} = Container.split(path, :flac)
+
+    assert {:error, "Not a FLAC, MP3, MP4, Ogg, WAV, AIFF or WavPack file"} =
+             Container.split(path, :flac)
 
     assert {:error, "Can't be opened (enoent)"} =
              Container.split(Path.join(dir, "nope.mp3"), :mp3)

@@ -143,7 +143,10 @@ defmodule Cantella.Conversion.Planner do
   @doc "Whether both the original and its Copy in `format` are lossless."
   def lossless?(file, format), do: lossless_source?(file) and format in @lossless
 
-  defp lossless_source?(file), do: FileType.lossless?(file.format, file.codec)
+  # Only formats Cantella already converts from; new lossless formats
+  # (WAV/AIFF/WV) wait until tag carry-over is supported.
+  defp lossless_source?(file),
+    do: file.format in [:flac, :m4a] and FileType.lossless?(file.format, file.codec)
 
   # Lossy originals, and lossless ones already in the format at or under
   # its quality, are copied as they are.

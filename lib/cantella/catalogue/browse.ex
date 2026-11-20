@@ -235,11 +235,14 @@ defmodule Cantella.Catalogue.Browse do
     where(query, exists(files))
   end
 
-  # As `Cantella.Library.FileType` tells them apart: FLAC and ALAC are
-  # lossless; above 16-bit 44.1 kHz is hi-res.
+  # As `Cantella.Library.FileType` tells them apart: FLAC, WAV, AIFF,
+  # WavPack and ALAC are lossless; above 16-bit 44.1 kHz is hi-res.
   defp family_condition(family) do
     lossless =
-      dynamic([_r, _t, f], f.format == :flac or (f.format == :m4a and f.codec == "alac"))
+      dynamic(
+        [_r, _t, f],
+        f.format in [:flac, :wav, :aiff, :wv] or (f.format == :m4a and f.codec == "alac")
+      )
 
     hires =
       dynamic(
