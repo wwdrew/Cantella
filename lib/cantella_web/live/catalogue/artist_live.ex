@@ -418,9 +418,13 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
         <section :if={@appears_on != []} class="space-y-3">
           <h2 class="font-semibold">Appears on</h2>
-          <.cover_grid id="appears-on">
-            <.release_card :for={release <- @appears_on} release={release} />
-          </.cover_grid>
+          <div id="appears-on" class="space-y-2">
+            <.appearance_card
+              :for={release <- @appears_on}
+              release={release}
+              artist_id={@artist.id}
+            />
+          </div>
         </section>
       </div>
 

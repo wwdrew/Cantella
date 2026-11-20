@@ -61,6 +61,8 @@ defmodule CantellaWeb.ArtistSplitLiveTest do
 
     {:ok, korn_page, _html} = live(conn, ~p"/artists/#{korn.id}")
     assert has_element?(korn_page, "#appears-on", "Spawn The Album")
+    assert has_element?(korn_page, "#appears-on", "Kick the P.A.")
+    assert has_element?(korn_page, "#appears-on", "Korn & The Dust Brothers")
 
     page |> element("#unsplit-artist") |> render_click()
     refute has_element?(page, "#artist-split")
