@@ -2,7 +2,7 @@ defmodule Cantella.Acquisition.Import.Check do
   @moduledoc false
   # Reading and matching a finished Download (Import step 1).
 
-  alias Cantella.{AcoustID, MusicBrainz, Repo}
+  alias Cantella.{AcoustID, Matching, MusicBrainz, Repo}
   alias Cantella.Acquisition
   alias Cantella.Acquisition.{Download, DownloadClient}
   alias Cantella.Acquisition.Import.{Place, State}
@@ -200,19 +200,12 @@ defmodule Cantella.Acquisition.Import.Check do
   # The releases the most files' recordings are on, a few at most; the
   # wanted edition first when it's a MusicBrainz release.
   defp candidates(download, files) do
-    edition =
+    preferred =
       if download.target_source == "musicbrainz" and download.edition_id,
         do: [download.edition_id],
         else: []
 
-    counted =
-      files
-      |> Enum.flat_map(&Enum.uniq(&1["releases"] || []))
-      |> Enum.frequencies()
-      |> Enum.sort_by(fn {_id, count} -> -count end)
-      |> Enum.map(&elem(&1, 0))
-
-    Enum.uniq(edition ++ counted) |> Enum.take(5)
+    Matching.preferred_releases(files, preferred)
   end
 
   defp unidentified(files) do
@@ -228,40 +221,10 @@ defmodule Cantella.Acquisition.Import.Check do
   end
 
   defp evaluate(release, files, download) do
-    tracks = tracks(release)
-    indexed = Enum.with_index(files)
-
-    # Each track gets the file with its recording, or failing that the
-    # one its tags put there.
-    {assigned, _used} =
-      Enum.map_reduce(tracks, MapSet.new(), fn track, used ->
-        by_sound =
-          Enum.find(indexed, fn {file, i} ->
-            not MapSet.member?(used, i) and file["recording_id"] == track["recording_id"]
-          end)
-
-        by_tags =
-          Enum.find(indexed, fn {file, i} ->
-            not MapSet.member?(used, i) and is_nil(file["recording_id"]) and
-              file["tags"]["track"] == track["number"] and
-              (file["tags"]["disc"] || 1) == track["disc"]
-          end)
-
-        case by_sound || by_tags do
-          {file, i} ->
-            {Map.merge(track, %{
-               "file" => i,
-               "by_sound" => by_sound != nil,
-               "duration_ms" => file["duration_ms"]
-             }), MapSet.put(used, i)}
-
-          nil ->
-            {Map.put(track, "file", nil), used}
-        end
-      end)
-
+    tracks = Matching.tracks(release)
+    assigned = Matching.assign(tracks, files)
     used = assigned |> Enum.map(& &1["file"]) |> Enum.reject(&is_nil/1)
-    extra = for {file, i} <- indexed, i not in used, do: file
+    extra = for {file, i} <- Enum.with_index(files), i not in used, do: file
 
     problems =
       [
@@ -278,7 +241,7 @@ defmodule Cantella.Acquisition.Import.Check do
     match = %{
       "release_id" => release["id"],
       "title" => release["title"],
-      "artist" => credit(release["artist-credit"]),
+      "artist" => Matching.credit(release["artist-credit"]),
       "release_group_id" => get_in(release, ["release-group", "id"]),
       "summary" => summary(release),
       "values" => values(release),
@@ -332,7 +295,7 @@ defmodule Cantella.Acquisition.Import.Check do
 
     cond do
       not album? ->
-        "It's #{release["title"]} by #{credit(release["artist-credit"])}, not #{download.target_title}."
+        "It's #{release["title"]} by #{Matching.credit(release["artist-credit"])}, not #{download.target_title}."
 
       download.edition_id && not edition?(release, download) ->
         "It may not be the edition you wanted (#{download.edition_title})."
@@ -354,33 +317,6 @@ defmodule Cantella.Acquisition.Import.Check do
 
   defp key(nil), do: ""
   defp key(text), do: Cantella.Catalogue.key(text)
-
-  defp tracks(release) do
-    media = release["media"] || []
-
-    for medium <- media, track <- medium["tracks"] || [] do
-      %{
-        "disc" => medium["position"] || 1,
-        "disc_total" => length(media),
-        "number" => track["position"],
-        "track_total" => length(medium["tracks"] || []),
-        "title" => track["title"],
-        "artist" => credit(track["artist-credit"]) || credit(release["artist-credit"]),
-        "length_ms" => track["length"] || get_in(track, ["recording", "length"]),
-        "recording_id" => get_in(track, ["recording", "id"])
-      }
-    end
-  end
-
-  defp credit(nil), do: nil
-  defp credit([]), do: nil
-
-  defp credit(credits),
-    do:
-      Enum.map_join(
-        credits,
-        &((&1["name"] || get_in(&1, ["artist", "name"])) <> (&1["joinphrase"] || ""))
-      )
 
   defp summary(release) do
     facts = MusicBrainz.facts(release)
