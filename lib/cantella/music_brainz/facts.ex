@@ -34,6 +34,7 @@ defmodule Cantella.MusicBrainz.Facts do
       "media" => (release["media"] || []) |> Enum.map(& &1["format"]) |> Enum.find(& &1),
       "country" => release["country"],
       "date" => release["date"],
+      "original_date" => blank(group["first-release-date"]),
       "release_status" => downcase(release["status"]),
       "release_type" => release_type(group),
       "release_mbid" => release["id"],

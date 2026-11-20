@@ -31,7 +31,10 @@ defmodule Cantella.SuggestionsSourcesTest do
               }
             }
           ],
-          "release-group" => %{"id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c"},
+          "release-group" => %{
+            "id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",
+            "first-release-date" => "2010-01-18"
+          },
           "label-info" => [%{"catalog-number" => "INDIE045CD", "label" => %{"name" => label}}],
           "media" => [
             %{
@@ -126,6 +129,8 @@ defmodule Cantella.SuggestionsSourcesTest do
 
     # Discogs styles become Suggested genres (styles preferred over genres).
     assert %{kind: :gap, theirs: ["Jazz-Rock", "Avantgarde"], sources: ["discogs"]} = s.genre
+
+    assert %{kind: :gap, theirs: "2010-01-18", sources: ["musicbrainz"]} = s.original_date
 
     assert %{kind: :gap, theirs: "227594", sources: ["discogs"]} = s.discogs_master_id
 

@@ -84,6 +84,7 @@ defmodule Cantella.MusicBrainzTest do
                "country" => "NO",
                "release_type" => "album",
                "release_status" => "official",
+               "original_date" => "2010-01-18",
                "release_group_mbid" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",
                "album_artist_mbid" => _
              } = details["facts"]

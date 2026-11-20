@@ -83,7 +83,8 @@ defmodule Cantella.MusicBrainzFixtures do
           "id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",
           "title" => "Blackjazz",
           "primary-type" => "Album",
-          "secondary-types" => []
+          "secondary-types" => [],
+          "first-release-date" => "2010-01-18"
         },
         "label-info" => [],
         "media" => []
@@ -166,7 +167,8 @@ defmodule Cantella.MusicBrainzFixtures do
         "id" => "8f0c1e7a-0000-4000-8000-000000000002",
         "title" => "Blackjazz Live at the Heavy Water Plant",
         "primary-type" => "Album",
-        "secondary-types" => ["Live"]
+        "secondary-types" => ["Live"],
+        "first-release-date" => "2024-06-13"
       },
       "label-info" => [
         %{"catalog-number" => "[none]", "label" => %{"name" => "Indie Recordings"}}

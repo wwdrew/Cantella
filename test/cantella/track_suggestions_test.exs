@@ -67,6 +67,10 @@ defmodule Cantella.TrackSuggestionsTest do
   test "the full date fills the year's gap", %{cd: cd} do
     assert %{kind: :gap, ours: "2010", theirs: "2010-01-18", sources: ["discogs", "musicbrainz"]} =
              Enum.find(Suggestions.for_release(cd), &(&1.field == :date))
+
+    # Release-group first release date fills original_date when the files lack it.
+    assert %{kind: :gap, theirs: "2010-01-18", sources: ["musicbrainz"]} =
+             Enum.find(Suggestions.for_release(cd), &(&1.field == :original_date))
   end
 
   test "each Track's title, artist and number, matched by place", %{cd: cd} do

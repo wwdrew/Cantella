@@ -18,6 +18,7 @@ defmodule Cantella.Suggestions.Reading do
     :album_artist,
     :album_artist_sort,
     :date,
+    :original_date,
     :genre,
     :release_type,
     :release_status,
@@ -459,7 +460,7 @@ defmodule Cantella.Suggestions.Reading do
   defp their_track_value(theirs, field), do: theirs[to_string(field)]
 
   # These live only in file tags, not on the Release row.
-  @file_fields [:genre, :release_type, :release_status]
+  @file_fields [:genre, :original_date, :release_type, :release_status]
 
   defp ours(release, :album), do: release.title
   defp ours(%{artist: %{name: name}}, :album_artist), do: name
@@ -519,6 +520,7 @@ defmodule Cantella.Suggestions.Reading do
       album_artist: facts["album_artist"],
       album_artist_sort: facts["album_artist_sort"],
       date: facts["date"],
+      original_date: facts["original_date"],
       release_type: facts["release_type"],
       release_status: facts["release_status"],
       label: facts["label"],
@@ -544,7 +546,7 @@ defmodule Cantella.Suggestions.Reading do
         nil
 
       # A fuller date than the files' ("2010-01-18" for "2010") fills a gap.
-      field == :date and String.starts_with?(value, ours) ->
+      field in [:date, :original_date] and is_binary(ours) and String.starts_with?(value, ours) ->
         %{kind: :gap, theirs: value, sources: sources}
 
       true ->
