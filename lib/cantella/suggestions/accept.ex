@@ -68,10 +68,17 @@ defmodule Cantella.Suggestions.Accept do
     Enum.reduce(wanted, %{}, fn want, acc ->
       case with_source(want) do
         @track_ids ->
-          if suggestions[@track_ids],
-            do:
-              Map.merge(acc, %{"recording_mbid" => ["acoustid"], "acoustid_id" => ["acoustid"]}),
-            else: acc
+          case suggestions[@track_ids] do
+            %{tracks: tracks, sources: sources} ->
+              tracks
+              |> Map.values()
+              |> Enum.flat_map(&Map.keys/1)
+              |> Enum.uniq()
+              |> Enum.reduce(acc, fn field, a -> Map.put(a, to_string(field), sources) end)
+
+            _ ->
+              acc
+          end
 
         {:track, id, field, source} ->
           case track_changes["track:#{id}:#{field}"] do

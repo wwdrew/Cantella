@@ -39,6 +39,8 @@ defmodule Cantella.Editions do
   def source_name("tidal"), do: "TIDAL"
   def source_name("apple_music"), do: "Apple Music"
 
+  defdelegate mapping_preview(release_id, candidate), to: Cantella.Editions.Mapping, as: :preview
+
   ## Queueing
 
   @doc """

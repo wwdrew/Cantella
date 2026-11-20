@@ -95,6 +95,11 @@ defmodule CantellaWeb.EditionComponents do
                 {detail_label(field)} differs
               </span>
             </p>
+            <.mapping_preview
+              :if={"recordings" in candidate.agrees}
+              release={@release}
+              candidate={candidate}
+            />
             <p
               :if={candidate.rejection}
               id={"edition-candidate-#{candidate.id}-rejected"}
@@ -163,6 +168,47 @@ defmodule CantellaWeb.EditionComponents do
     |> Enum.reject(&(&1 in [nil, ""]))
     |> Enum.join(" · ")
   end
+
+  defp mapping_preview(assigns) do
+    mapping = Editions.mapping_preview(assigns.release.id, assigns.candidate)
+    assigns = assign(assigns, :mapping, mapping)
+
+    ~H"""
+    <details
+      id={"edition-mapping-#{@candidate.id}"}
+      class="mt-1 text-xs text-muted"
+      open={@mapping.matched > 0 and @mapping.matched == @mapping.total}
+    >
+      <summary class="cursor-pointer select-none">
+        {@mapping.matched} of {@mapping.total} tracks match by sound
+      </summary>
+      <table class="mt-1 w-full table-fixed">
+        <tbody>
+          <tr :for={row <- @mapping.rows} class="align-top">
+            <td class="w-10 tabular-nums text-subtle">{track_place(row.track)}</td>
+            <td class="truncate pr-2" title={row.track.title}>{row.track.title}</td>
+            <td class="w-28 text-right">
+              <span :if={row.by_sound} class="text-success">
+                {place_label(row.place)}
+              </span>
+              <span :if={!row.by_sound} class="text-warning">not on this edition</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </details>
+    """
+  end
+
+  defp track_place(%{disc_number: disc, track_number: n}) when disc > 1 and is_integer(n),
+    do: "#{disc}-#{n}"
+
+  defp track_place(%{track_number: n}) when is_integer(n), do: "#{n}."
+  defp track_place(_), do: "—"
+
+  defp place_label({disc, number}) when disc > 1, do: "disc #{disc} · #{number}"
+  defp place_label({_disc, number}), do: "track #{number}"
+  defp place_label(_), do: "on this edition"
 
   defp agrees("recordings"), do: "Same recordings (AcoustID)"
   defp agrees(field), do: "#{detail_label(field)} agrees"
