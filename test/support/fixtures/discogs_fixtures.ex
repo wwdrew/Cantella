@@ -194,6 +194,8 @@ defmodule Cantella.DiscogsFixtures do
       "labels" => [%{"name" => "Indie Recordings", "catno" => "INDIE045CD"}],
       "country" => "Norway",
       "released" => "2010-01-18",
+      "genres" => ["Rock", "Jazz"],
+      "styles" => ["Jazz-Rock", "Avantgarde"],
       "identifiers" => [
         %{"type" => "Barcode", "value" => "7 090014 381281"},
         %{"type" => "Matrix / Runout", "value" => "INDIE045CD 01"}
@@ -265,6 +267,8 @@ defmodule Cantella.DiscogsFixtures do
       "labels" => [%{"name" => "Indie Recordings", "catno" => "none"}],
       "formats" => [%{"name" => "File", "descriptions" => ["FLAC", "Album"]}],
       "identifiers" => [],
+      "genres" => ["Rock"],
+      "styles" => ["Jazz-Rock", "Avantgarde"],
       "tracklist" => [
         %{"position" => "1", "type_" => "track", "title" => "T1"},
         %{"position" => "2", "type_" => "track", "title" => "T2"}

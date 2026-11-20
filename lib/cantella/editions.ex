@@ -273,6 +273,17 @@ defmodule Cantella.Editions do
   defp normal(:barcode, value), do: digits(value)
   defp normal(:country, value), do: country(value)
   defp normal(:media, value), do: media(value) || plain(value)
+
+  defp normal(:genre, list) when is_list(list),
+    do:
+      list
+      |> Enum.map(&(&1 |> to_string() |> String.downcase() |> String.trim()))
+      |> Enum.reject(&(&1 == ""))
+      |> Enum.sort()
+
+  defp normal(:genre, value) when is_binary(value),
+    do: normal(:genre, String.split(value, ";"))
+
   defp normal(_field, value), do: value |> to_string() |> String.trim()
 
   @doc """
