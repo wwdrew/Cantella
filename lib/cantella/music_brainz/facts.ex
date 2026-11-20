@@ -109,10 +109,13 @@ defmodule Cantella.MusicBrainz.Facts do
   end
 
   # Every track, by disc and number on that disc. Medium titles become
-  # discsubtitle (Picard).
+  # discsubtitle (Picard). Composer and ISRC come from the recording
+  # (work/artist-rels and isrcs) when the release was fetched with
+  # recording-level-rels + work-rels + artist-rels + isrcs.
   defp tracks(release) do
     for medium <- release["media"] || [], track <- medium["tracks"] || [] do
       artists = track["artist-credit"] || release["artist-credit"]
+      recording = track["recording"] || %{}
 
       %{
         "disc" => medium["position"] || 1,
@@ -121,13 +124,42 @@ defmodule Cantella.MusicBrainz.Facts do
         "discsubtitle" => blank(medium["title"]),
         "artist" => credit(track["artist-credit"]) || credit(release["artist-credit"]),
         "artist_sort" => sort_credit(artists),
+        "composer" => composers(recording),
+        "isrc" => first_isrc(recording),
         "artist_mbid" => get_in(List.first(artists || []) || %{}, ["artist", "id"]),
         "release_track_mbid" => track["id"],
-        "recording_mbid" => get_in(track, ["recording", "id"])
+        "recording_mbid" => recording["id"]
       }
       |> Map.reject(fn {_k, v} -> v in [nil, ""] end)
     end
   end
+
+  # Picard: composers named on the work, else on the recording itself.
+  defp composers(recording) do
+    from_works =
+      for %{"type" => type, "work" => work} <- recording["relations"] || [],
+          type in ["performance", "recording of"],
+          name <- artist_names(work["relations"], "composer"),
+          do: name
+
+    names = Enum.uniq(from_works ++ artist_names(recording["relations"], "composer"))
+
+    case names do
+      [] -> nil
+      list -> Enum.join(list, "; ")
+    end
+  end
+
+  defp artist_names(relations, type) do
+    for %{"type" => ^type, "artist" => %{"name" => name}} <- relations || [],
+        name not in [nil, ""],
+        do: name
+  end
+
+  defp first_isrc(%{"isrcs" => [isrc | _]}) when is_binary(isrc),
+    do: isrc |> String.trim() |> String.upcase()
+
+  defp first_isrc(_), do: nil
 
   defp blank(nil), do: nil
   defp blank(""), do: nil

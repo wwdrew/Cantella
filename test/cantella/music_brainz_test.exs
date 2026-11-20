@@ -226,4 +226,50 @@ defmodule Cantella.MusicBrainzTest do
     assert facts["compilation"] == true
     assert facts["release_type"] == "album; compilation"
   end
+
+  test "recording work composers and ISRCs become track facts" do
+    facts =
+      Cantella.MusicBrainz.Facts.facts(%{
+        "id" => "aaaaaaaa-0000-4000-8000-00000000comp",
+        "title" => "Sampler",
+        "artist-credit" => [],
+        "release-group" => %{},
+        "label-info" => [],
+        "media" => [
+          %{
+            "position" => 1,
+            "tracks" => [
+              %{
+                "id" => "tttttttt-0000-4000-8000-000000000001",
+                "position" => 1,
+                "title" => "One",
+                "recording" => %{
+                  "id" => "rrrrrrrr-0000-4000-8000-000000000001",
+                  "isrcs" => ["usrc17607839"],
+                  "relations" => [
+                    %{
+                      "type" => "performance",
+                      "work" => %{
+                        "relations" => [
+                          %{
+                            "type" => "composer",
+                            "artist" => %{"name" => "Ada"}
+                          },
+                          %{
+                            "type" => "composer",
+                            "artist" => %{"name" => "Bea"}
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      })
+
+    assert [%{"composer" => "Ada; Bea", "isrc" => "USRC17607839"}] = facts["tracks"]
+  end
 end
