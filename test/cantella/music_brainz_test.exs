@@ -124,11 +124,16 @@ defmodule Cantella.MusicBrainzTest do
       assert [%{agrees: agrees}] = Editions.search_for(animal.id, "musicbrainz").candidates
       assert "catalog_number" not in agrees and "barcode" not in agrees
 
-      # Nothing found stays quiet.
-      assert %{outcome: :none} =
-               Editions.search_for(release("2011-11-10 London").id, "musicbrainz")
+      # Nothing found still waits so an Editor can free-text or paste.
+      london = release("2011-11-10 London")
+      assert %{outcome: :none} = Editions.search_for(london.id, "musicbrainz")
+      assert Editions.waiting?(Editions.search_for(london.id, "musicbrainz"))
 
-      assert Enum.map(Editions.attention("musicbrainz"), & &1.title) == ["Animal", "Grindstone"]
+      assert Enum.map(Editions.attention("musicbrainz"), & &1.title) == [
+               "2011-11-10 London",
+               "Animal",
+               "Grindstone"
+             ]
 
       [first | _] = search.candidates
       {:ok, _link} = Editions.choose(editor, first.id)
@@ -136,6 +141,7 @@ defmodule Cantella.MusicBrainzTest do
       assert %ExternalLink{origin: :confirmed} = link("release", grindstone.id)
 
       :ok = Editions.dismiss(editor, animal.id, "musicbrainz")
+      :ok = Editions.dismiss(editor, london.id, "musicbrainz")
       assert Editions.attention("musicbrainz") == []
 
       # Turned down, so never linked by itself again.

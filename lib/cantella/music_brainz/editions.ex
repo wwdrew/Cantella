@@ -92,6 +92,23 @@ defmodule Cantella.MusicBrainz.Editions do
     end)
   end
 
+  # An Editor's free-text query replaces AcoustID and the automatic path.
+  defp find(_release, %{query: query}) when is_binary(query) do
+    case MusicBrainz.get("/release", query: query, limit: 25) do
+      {:ok, %{"releases" => releases}} ->
+        {:ok, Enum.map(releases, &candidate/1)}
+
+      {:ok, _} ->
+        {:ok, []}
+
+      {:error, :not_found} ->
+        {:ok, []}
+
+      error ->
+        error
+    end
+  end
+
   defp find(release, ours) do
     case fingerprinted(release, ours) do
       {:ok, []} -> search(release, ours)

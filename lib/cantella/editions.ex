@@ -8,9 +8,10 @@ defmodule Cantella.Editions do
 
   A source links by itself only when exactly one release matches on a
   barcode or catalogue number and nothing else disagrees. Anything less
-  certain waits for an Editor with the evidence shown; nothing found stays
-  quiet. A release unlinked or turned down is never linked again by
-  itself. No files change: the link lives in the database.
+  certain waits for an Editor with the evidence shown; nothing found also
+  waits so they can free-text search or paste a link. A release unlinked
+  or turned down is never linked again by itself. No files change: the
+  link lives in the database.
   """
 
   import Ecto.Query
@@ -102,7 +103,7 @@ defmodule Cantella.Editions do
   end
 
   defp match(search, release, asked, find, describe, link) do
-    ours = ours(release)
+    ours = Map.put(ours(release), :query, blank_query(search.query))
     rejected = rejected(release.id, search.source)
 
     with {:ok, found} <- find.(release, ours) do
@@ -409,14 +410,16 @@ defmodule Cantella.Editions do
   end
 
   @doc "Whether a Release's edition search waits for an Editor."
-  def waiting?(%Search{outcome: :waiting, dismissed_at: nil, searched_at: %DateTime{}}),
-    do: true
+  def waiting?(%Search{outcome: outcome, dismissed_at: nil, searched_at: %DateTime{}})
+      when outcome in [:waiting, :none],
+      do: true
 
   def waiting?(_search), do: false
 
   @doc """
   Every Release whose edition search in a source waits for an Editor, or
-  is running, by Artist then title: `%{release, search}`.
+  is running, by Artist then title: `%{release, search}`. Includes
+  searches that found nothing, so an Editor can free-text or paste.
   """
   def waiting(%Scope{} = scope, source) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
@@ -439,16 +442,20 @@ defmodule Cantella.Editions do
   end
 
   defp waiting_query(source, include \\ :waiting) do
-    waiting =
+    needs_editor =
       dynamic(
         [s],
-        s.outcome == :waiting and not is_nil(s.searched_at) and is_nil(s.dismissed_at)
+        s.outcome in [:waiting, :none] and not is_nil(s.searched_at) and is_nil(s.dismissed_at)
       )
 
     filter =
       if include == :with_searching,
-        do: dynamic([s], ^waiting or (is_nil(s.searched_at) and s.outcome == :waiting)),
-        else: waiting
+        do:
+          dynamic(
+            [s],
+            ^needs_editor or (is_nil(s.searched_at) and s.outcome == :waiting)
+          ),
+        else: needs_editor
 
     from s in Search,
       as: :s,
@@ -511,16 +518,27 @@ defmodule Cantella.Editions do
     end
   end
 
-  @doc "Searches again, showing releases turned down before too, marked."
-  def search_again(%Scope{} = scope, release_id, source) do
+  @doc """
+  Searches again, showing releases turned down before too, marked.
+  When `query` is given (and non-blank), the source free-text searches
+  that instead of the automatic barcode / catalogue / title path.
+  """
+  def search_again(%Scope{} = scope, release_id, source, query \\ nil) do
     with :ok <- Authorization.authorize(scope, :edit_library),
          true <-
            module(source).configured?() || {:error, "#{source_name(source)} isn't connected."},
          %Release{} = release <- Repo.get(Release, release_id) do
+      query = blank_query(query)
+
       search =
         (Repo.get_by(Search, release_id: release_id, source: source) ||
            %Search{release_id: release_id, source: source})
-        |> Ecto.Changeset.change(searched_at: nil, outcome: :waiting, dismissed_at: nil)
+        |> Ecto.Changeset.change(
+          query: query,
+          searched_at: nil,
+          outcome: :waiting,
+          dismissed_at: nil
+        )
         |> Repo.insert_or_update!()
 
       Repo.delete_all(from c in Candidate, where: c.search_id == ^search.id)
@@ -529,6 +547,15 @@ defmodule Cantella.Editions do
     else
       nil -> {:error, :not_found}
       error -> error
+    end
+  end
+
+  defp blank_query(nil), do: nil
+
+  defp blank_query(text) when is_binary(text) do
+    case String.trim(text) do
+      "" -> nil
+      query -> query
     end
   end
 end
