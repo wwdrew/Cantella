@@ -7,7 +7,7 @@ defmodule Cantella.Tagging.Unwritten do
   alias Cantella.{Authorization, Catalogue, Library, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Library.AudioFile
-  alias Cantella.Tagging.{History, TagChange, TagChangeFile, TagWriteWorker}
+  alias Cantella.Tagging.{History, Profile, TagChange, TagChangeFile, TagWriteWorker}
 
   @doc """
   The Unwritten Tag Changes (and conflicts) for a Release or an Audio File,
@@ -139,10 +139,20 @@ defmodule Cantella.Tagging.Unwritten do
   @doc false
   def unwritable_reason(file, writable_roots) do
     cond do
-      file.missing_since -> "Missing"
-      is_nil(file.audio_hash) -> "No Tag Snapshot"
-      not MapSet.member?(writable_roots, file.storage_root_id) -> "Its Storage Root is read-only"
-      true -> nil
+      file.missing_since ->
+        "Missing"
+
+      is_nil(file.audio_hash) ->
+        "No Tag Snapshot"
+
+      not Profile.writable_format?(file.format) ->
+        "Tag writing for #{format_label(file.format)} isn't supported yet"
+
+      not MapSet.member?(writable_roots, file.storage_root_id) ->
+        "Its Storage Root is read-only"
+
+      true ->
+        nil
     end
   end
 
@@ -157,6 +167,9 @@ defmodule Cantella.Tagging.Unwritten do
     end)
     |> MapSet.new()
   end
+
+  defp format_label(:wv), do: "WavPack"
+  defp format_label(format), do: format |> Atom.to_string() |> String.upcase()
 
   @doc false
   def affected_releases(change) do

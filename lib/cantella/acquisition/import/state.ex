@@ -40,7 +40,7 @@ defmodule Cantella.Acquisition.Import.State do
     end
   end
 
-  defp lossless?(%{"format" => "flac"}), do: true
+  defp lossless?(%{"format" => format}) when format in ~w(flac wav aiff wv), do: true
   defp lossless?(%{"format" => "m4a", "bit_depth" => depth}) when is_integer(depth), do: true
   defp lossless?(_file), do: false
 

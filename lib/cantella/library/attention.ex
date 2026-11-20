@@ -121,8 +121,12 @@ defmodule Cantella.Library.Attention do
       on: r.id == f.storage_root_id,
       where:
         is_nil(f.missing_since) and
-          ((r.holds == "lossless" and not (f.format == :flac or f.codec == "alac")) or
-             (r.holds == "lossy" and (f.format == :flac or f.codec == "alac")))
+          ((r.holds == "lossless" and
+              not (f.format in [:flac, :wav, :aiff, :wv] or
+                     (f.format == :m4a and f.codec == "alac"))) or
+             (r.holds == "lossy" and
+                (f.format in [:flac, :wav, :aiff, :wv] or
+                   (f.format == :m4a and f.codec == "alac"))))
   end
 
   defp filter_audio_files(:possible_moves) do

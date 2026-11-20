@@ -44,10 +44,17 @@ defmodule Cantella.Tagging.Profile do
              recording_mbid acoustid_id)a
   def fields, do: @fields
 
-  @doc "The tag format a file of `format` is written in."
+  @writable [:flac, :mp3, :m4a, :ogg, :opus]
+
+  @doc "Whether Cantella can write tags for this file format yet."
+  def writable_format?(format) when format in @writable, do: true
+  def writable_format?(_format), do: false
+
+  @doc "The tag format a file of `format` is written in, or nil when not writable."
   def tag_format(format) when format in [:flac, :ogg, :opus], do: "vorbis"
   def tag_format(:mp3), do: "id3"
   def tag_format(:m4a), do: "mp4"
+  def tag_format(_format), do: nil
 
   @vorbis %{
     title: ["TITLE"],
@@ -143,6 +150,8 @@ defmodule Cantella.Tagging.Profile do
   def keys("mp4", field), do: Map.fetch!(@mp4, field)
 
   @doc "Whether a tag key (any case) holds one of the editable fields."
+  def editable_key?(nil, _key), do: false
+
   def editable_key?(tag_format, key) do
     key = String.downcase(key)
 
@@ -155,7 +164,11 @@ defmodule Cantella.Tagging.Profile do
   What to send the tag writer for `changes`: keys to set, keys to delete,
   and notices where the format can't hold a value as given.
   """
-  def instructions(tag_format, changes, tags \\ %{}) do
+  def instructions(tag_format, changes, tags \\ %{})
+
+  def instructions(nil, _changes, _tags), do: %{set: %{}, delete: [], notices: []}
+
+  def instructions(tag_format, changes, tags) do
     changes
     |> Enum.reduce(%{set: %{}, delete: [], notices: []}, fn {field, value}, acc ->
       apply_change(acc, tag_format, field, blank(value))

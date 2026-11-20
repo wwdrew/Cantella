@@ -130,6 +130,9 @@ defmodule Cantella.AudioFixtures do
       ".m4a" -> "ipod"
       ".ogg" -> "ogg"
       ".opus" -> "opus"
+      ".wav" -> "wav"
+      ext when ext in [".aif", ".aiff", ".aifc"] -> "aiff"
+      ".wv" -> "wv"
     end
   end
 
@@ -139,6 +142,9 @@ defmodule Cantella.AudioFixtures do
     case path |> Path.extname() |> String.downcase() do
       ".ogg" -> ~w(-c:a vorbis -strict -2 -ac 2)
       ".opus" -> ~w(-c:a libopus)
+      ".wav" -> ~w(-c:a pcm_s16le)
+      ext when ext in [".aif", ".aiff", ".aifc"] -> ~w(-c:a pcm_s16be)
+      ".wv" -> ~w(-c:a wavpack)
       _ -> []
     end
   end

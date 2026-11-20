@@ -6,7 +6,7 @@ defmodule Cantella.Library.AudioFile do
 
   @type t :: %__MODULE__{}
 
-  @formats [:flac, :mp3, :m4a, :ogg, :opus]
+  @formats [:flac, :mp3, :m4a, :ogg, :opus, :wav, :aiff, :wv]
 
   schema "audio_files" do
     belongs_to :storage_root, Cantella.Library.StorageRoot
@@ -71,6 +71,10 @@ defmodule Cantella.Library.AudioFile do
       ".m4a" -> :m4a
       ext when ext in [".ogg", ".oga"] -> :ogg
       ".opus" -> :opus
+      ".wav" -> :wav
+      ext when ext in [".aif", ".aiff", ".aifc"] -> :aiff
+      # .wvc is a WavPack correction file, not audio.
+      ".wv" -> :wv
       _ -> nil
     end
   end

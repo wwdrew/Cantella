@@ -6,7 +6,7 @@ defmodule Cantella.Tagging.Writer do
   alias Cantella.{Repo, TagSnapshots}
   alias Cantella.Library.{AudioFile, FileHistory}
   alias Cantella.Media.Mutagen
-  alias Cantella.Tagging.TagChangeFile
+  alias Cantella.Tagging.{Profile, TagChangeFile}
 
   @doc false
   def write_file(%TagChangeFile{} = change_file) do
@@ -24,6 +24,11 @@ defmodule Cantella.Tagging.Writer do
 
     try do
       with :ok <- if(file.missing_since, do: {:error, "Missing"}, else: :ok),
+           :ok <-
+             if(Profile.writable_format?(file.format),
+               do: :ok,
+               else: {:error, "Tag writing for this format isn't supported yet"}
+             ),
            {:ok, before} <- TagSnapshots.capture(path, file.format),
            :ok <- unchanged_since_read(before, file),
            {:ok, before_snapshot} <- TagSnapshots.ensure(file, before),
