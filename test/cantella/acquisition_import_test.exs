@@ -115,12 +115,15 @@ defmodule Cantella.AcquisitionImportTest do
       "date" => "2010-01-18",
       "country" => "NO",
       "barcode" => "7090014381281",
+      "status" => "Official",
+      "text-representation" => %{"language" => "eng", "script" => "Latn"},
       "artist-credit" => [
         %{"name" => "Shining", "artist" => %{"id" => "shining-mbid", "name" => "Shining"}}
       ],
       "release-group" => %{
         "id" => @group,
         "title" => "Blackjazz",
+        "primary-type" => "Album",
         "first-release-date" => "2010-01-18"
       },
       "label-info" => [
@@ -136,7 +139,15 @@ defmodule Cantella.AcquisitionImportTest do
         "position" => 1,
         "title" => "Fisheye",
         "length" => 1000,
-        "recording" => %{"id" => @fisheye}
+        "recording" => %{
+          "id" => @fisheye,
+          "relations" => [
+            %{
+              "type" => "composer",
+              "artist" => %{"name" => "Jørgen Munkeby"}
+            }
+          ]
+        }
       },
       %{
         "position" => 2,
@@ -216,6 +227,10 @@ defmodule Cantella.AcquisitionImportTest do
     assert values.release_mbid == @release
     assert values.recording_mbid == @fisheye
     assert values.track == {1, 2}
+    assert values.composer == "Jørgen Munkeby"
+    assert values.language == "eng"
+    assert values.script == "Latn"
+    assert values.release_status == "official"
 
     # Its Baseline is the file as it downloaded; the tagging is one
     # Tag Change, which can be undone.
