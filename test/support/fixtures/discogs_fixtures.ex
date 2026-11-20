@@ -206,8 +206,22 @@ defmodule Cantella.DiscogsFixtures do
       ],
       # Discogs spells titles in Title Case.
       "tracklist" => [
-        %{"position" => "1", "type_" => "track", "title" => "The Madness And The Damage Done"},
-        %{"position" => "2", "type_" => "track", "title" => "Fisheye"},
+        %{
+          "position" => "1",
+          "type_" => "track",
+          "title" => "The Madness And The Damage Done",
+          "extraartists" => [
+            %{"role" => "Composed By", "name" => "Jørgen Munkeby"}
+          ]
+        },
+        %{
+          "position" => "2",
+          "type_" => "track",
+          "title" => "Fisheye",
+          "extraartists" => [
+            %{"role" => "Written-By", "name" => "Jørgen Munkeby"}
+          ]
+        },
         %{"position" => "", "type_" => "heading", "title" => "Bonus"},
         %{"position" => "3", "type_" => "track", "title" => "Exit Sun"}
       ]

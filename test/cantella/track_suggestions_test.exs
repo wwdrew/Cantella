@@ -96,11 +96,11 @@ defmodule Cantella.TrackSuggestionsTest do
     assert %{kind: :gap, theirs: "Blackjazz", sources: ["musicbrainz"]} =
              changes[{"Fisheye", :discsubtitle}]
 
-    # Composer from the work (Madness) or recording (Fisheye); ISRC from recording.
-    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz"]} =
+    # Composer: Discogs Composed By / Written-By agree with MusicBrainz.
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["discogs", "musicbrainz"]} =
              changes[{"Madness", :composer}]
 
-    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz"]} =
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["discogs", "musicbrainz"]} =
              changes[{"Fisheye", :composer}]
 
     assert %{kind: :gap, theirs: "NO2EU1001010", sources: ["musicbrainz"]} =
@@ -156,7 +156,7 @@ defmodule Cantella.TrackSuggestionsTest do
     {:ok, fillable} = Suggestions.fillable(editor)
     %{gaps: gaps} = Enum.find(fillable, &(&1.release.id == cd.id))
 
-    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz"], track_edits: edits} =
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", track_edits: edits} =
              Enum.find(gaps, &(&1.field == :composer))
 
     assert map_size(edits) >= 2

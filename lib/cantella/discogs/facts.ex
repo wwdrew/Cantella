@@ -121,12 +121,37 @@ defmodule Cantella.Discogs.Facts do
           "number" => number,
           "title" => track["title"],
           "artist" => credit(track["artists"]) || artist,
+          "composer" => composers(track["extraartists"]),
           "duration_ms" => duration_ms(track["duration"])
         }
         |> Map.reject(fn {_k, v} -> is_nil(v) end)
       end)
     end)
   end
+
+  # Picard maps Discogs "Composed By" / "Written-By" (and kin) to COMPOSER.
+  defp composers(nil), do: nil
+
+  defp composers(extraartists) do
+    names =
+      for %{"role" => role, "name" => name} <- extraartists,
+          composer_role?(role),
+          cleaned = String.replace(name || "", ~r/\s*\(\d+\)$/, ""),
+          cleaned != "",
+          do: cleaned
+
+    case Enum.uniq(names) do
+      [] -> nil
+      list -> Enum.join(list, "; ")
+    end
+  end
+
+  defp composer_role?(role) when is_binary(role) do
+    down = String.downcase(role)
+    String.contains?(down, "compos") or String.contains?(down, "written")
+  end
+
+  defp composer_role?(_), do: false
 
   # Discogs durations are "3:45" or "1:02:03".
   defp duration_ms(nil), do: nil
