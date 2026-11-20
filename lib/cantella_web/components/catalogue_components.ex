@@ -458,6 +458,71 @@ defmodule CantellaWeb.CatalogueComponents do
     end
   end
 
+  attr :release, :map, required: true
+  attr :artist_id, :string, required: true, doc: "the Artist page this appearance is on"
+
+  @doc """
+  A compact "appears on" row: small cover, album title, and the tracks
+  this Artist is on — for compilations and other guest credits.
+  """
+  def appearance_card(assigns) do
+    ~H"""
+    <div
+      id={"appears-on-#{@release.id}"}
+      class="flex gap-4 rounded-box border border-base-300/70 bg-base-200/30 p-3 transition-colors hover:border-base-content/25 hover:bg-base-200/60"
+    >
+      <.link navigate={~p"/releases/#{@release.id}"} class="shrink-0">
+        <.cover
+          hash={@release.artwork_hash}
+          alt={@release.title}
+          class="size-20 cover-lift sm:size-24"
+        />
+      </.link>
+      <div class="min-w-0 flex-1 space-y-1.5">
+        <div>
+          <.link
+            navigate={~p"/releases/#{@release.id}"}
+            class="block truncate text-sm font-medium hover:underline"
+          >
+            {@release.title}
+          </.link>
+          <p class="truncate text-xs text-muted">
+            <span>{artist_name(@release.artist)}</span>
+            <span :if={@release.year}>· {@release.year}</span>
+          </p>
+        </div>
+        <ul class="space-y-0.5 text-sm">
+          <li
+            :for={track <- @release.tracks}
+            id={"appears-on-track-#{track.id}"}
+            class="flex gap-2"
+          >
+            <span class="w-7 shrink-0 text-right tabular-nums text-faint">
+              {appearance_track_place(track)}
+            </span>
+            <span class="min-w-0 truncate">
+              {track.title}
+              <span
+                :if={track.artist && track.artist_id != @artist_id}
+                class="text-muted"
+              >
+                · {track.artist.name}
+              </span>
+            </span>
+          </li>
+        </ul>
+      </div>
+    </div>
+    """
+  end
+
+  defp appearance_track_place(%{disc_number: disc, track_number: n})
+       when disc > 1 and is_integer(n),
+       do: "#{disc}-#{n}"
+
+  defp appearance_track_place(%{track_number: n}) when is_integer(n), do: "#{n}."
+  defp appearance_track_place(_), do: "—"
+
   attr :id, :string, required: true
   slot :inner_block, required: true
 

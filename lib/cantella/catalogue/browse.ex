@@ -620,6 +620,14 @@ defmodule Cantella.Catalogue.Browse do
             order_by: [r.year, r.title],
             preload: :artist
         )
+        |> Repo.preload(
+          tracks:
+            from(t in Track,
+              where: t.artist_id in ^credited,
+              order_by: [t.disc_number, t.track_number, t.title],
+              preload: :artist
+            )
+        )
 
       {:ok,
        %{

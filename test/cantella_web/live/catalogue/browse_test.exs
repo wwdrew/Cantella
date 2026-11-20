@@ -151,6 +151,8 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     {:ok, view, _html} = live(conn, ~p"/artists/#{bowie.id}")
     assert has_element?(view, "#artist-releases", "Low")
     assert has_element?(view, "#appears-on", "Spawn The Album")
+    assert has_element?(view, "#appears-on", "I'm Afraid of Americans")
+    refute has_element?(view, "#appears-on", "(Can't You) Trip Like I Do")
 
     {:ok, view, _html} = live(conn, ~p"/artists")
     assert has_element?(view, ~s(#artists a[href="/artists/#{bowie.id}"]), "1 album")
