@@ -250,17 +250,37 @@ defmodule CantellaWeb.AttentionComponents do
   attr :acoustid, :any, required: true
 
   def acoustid_doubtful(assigns) do
+    unplaced = Map.get(assigns.acoustid, :unplaced, %{count: 0})
+    count = assigns.acoustid.doubtful.count + unplaced.count
+
+    assigns =
+      assigns
+      |> assign(:identify_count, count)
+      |> assign(:unplaced, unplaced)
+
     ~H"""
     <.attention
-      :if={@acoustid.doubtful.count > 0}
+      :if={@identify_count > 0}
       id="attention-acoustid-doubtful"
       icon="hero-question-mark-circle"
-      count={@acoustid.doubtful.count}
+      count={@identify_count}
       title="Recordings to identify"
-      detail={"AcoustID wasn't sure which these are: #{doubtful_names(@acoustid.doubtful)}."}
+      detail={identify_detail(@acoustid.doubtful, @unplaced)}
       navigate={~p"/library/acoustid"}
     />
     """
+  end
+
+  defp identify_detail(doubtful, unplaced) do
+    parts =
+      [
+        doubtful.count > 0 &&
+          "AcoustID wasn't sure which these are: #{doubtful_names(doubtful)}",
+        unplaced.count > 0 && "no album yet: #{doubtful_names(unplaced)}"
+      ]
+      |> Enum.filter(& &1)
+
+    Enum.join(parts, "; ") <> "."
   end
 
   attr :acoustid, :any, required: true

@@ -1,14 +1,14 @@
 defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
   @moduledoc """
-  Every fingerprint AcoustID wasn't sure about, so an Editor can choose
-  which MusicBrainz recording it is — or None of these — without leaving
-  the page. Each disappears once chosen.
+  AcoustID identify loop: confirm doubtful recordings, and place
+  identified-but-unplaced files on a MusicBrainz release. Nothing is
+  written until the Editor chooses.
   """
   use CantellaWeb, :live_view
 
   import CantellaWeb.AcoustIDComponents
 
-  alias Cantella.AcoustID
+  alias Cantella.{AcoustID, MusicBrainz}
 
   on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
 
@@ -20,7 +20,12 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
 
   defp load(socket) do
     {:ok, waiting} = AcoustID.waiting(socket.assigns.current_scope)
-    assign(socket, :waiting, waiting)
+    {:ok, unplaced} = AcoustID.unplaced(socket.assigns.current_scope)
+
+    socket
+    |> assign(:waiting, waiting)
+    |> assign(:unplaced, unplaced)
+    |> assign(:musicbrainz?, MusicBrainz.configured?())
   end
 
   @impl true
@@ -44,6 +49,19 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
     end
   end
 
+  def handle_event("acoustid-place", %{"id" => id, "release" => release}, socket) do
+    case AcoustID.place(socket.assigns.current_scope, id, release) do
+      {:ok, _} ->
+        {:noreply, socket |> put_flash(:info, "Placed on that release.") |> load()}
+
+      {:error, :musicbrainz_off} ->
+        {:noreply, put_flash(socket, :error, "Connect MusicBrainz to place files on a release.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Couldn't place that file on the release.")}
+    end
+  end
+
   @impl true
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
 
@@ -54,24 +72,36 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
       <.header>
         Identify recordings
         <:subtitle>
-          AcoustID wasn't sure which MusicBrainz recording these are. Nothing is
-          identified until you choose.
+          AcoustID names the recording by sound. When it isn't sure, choose one.
+          Files with no album yet need a release chosen before Cantella can
+          catalogue them.
         </:subtitle>
       </.header>
 
-      <.empty :if={@waiting == []} id="acoustid-doubtful-empty">
+      <.empty :if={@waiting == [] and @unplaced == []} id="acoustid-doubtful-empty">
         No recordings are waiting to be identified.
         <.link navigate={~p"/metadata"} class="link">Back to Metadata</.link>
       </.empty>
 
-      <div id="acoustid-doubtful" class="space-y-4">
+      <section :if={@waiting != []} id="acoustid-doubtful" class="space-y-4">
+        <h2 class="text-sm font-semibold text-muted">Which recording?</h2>
         <.doubtful_picker
           :for={row <- @waiting}
           id={"acoustid-doubtful-#{row.fingerprint.id}"}
           row={row}
           title={false}
         />
-      </div>
+      </section>
+
+      <section :if={@unplaced != []} id="acoustid-unplaced" class="mt-8 space-y-4">
+        <h2 class="text-sm font-semibold text-muted">Which release?</h2>
+        <.unplaced_picker
+          :for={row <- @unplaced}
+          id={"acoustid-unplaced-#{row.fingerprint.id}"}
+          row={row}
+          musicbrainz?={@musicbrainz?}
+        />
+      </section>
     </Layouts.app>
     """
   end

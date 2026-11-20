@@ -90,7 +90,8 @@ defmodule Cantella.TagSnapshotsTest do
   test "says why a file can't be snapshotted", %{tmp_dir: dir} do
     path = Path.join(dir, "fake.flac")
     File.write!(path, "not audio at all")
-    assert {:error, "Not a FLAC, MP3, MP4 or Ogg file"} = TagSnapshots.capture(path, :flac)
+    assert {:error, "Not a FLAC, MP3, MP4, Ogg, WAV, AIFF or WavPack file"} =
+             TagSnapshots.capture(path, :flac)
 
     assert {:error, "Can't be read (enoent)"} =
              TagSnapshots.capture(Path.join(dir, "x.mp3"), :mp3)

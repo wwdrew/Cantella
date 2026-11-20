@@ -133,7 +133,7 @@ defmodule Cantella.Library.InspectionTest do
       scan_and_inspect!(admin, root)
 
       file = file!(root, "broken.flac")
-      assert file.snapshot_error == "Not a FLAC, MP3, MP4 or Ogg file"
+      assert file.snapshot_error == "Not a FLAC, MP3, MP4, Ogg, WAV, AIFF or WavPack file"
       refute TagSnapshots.get_baseline(file)
     end
 

@@ -4,12 +4,14 @@ defmodule Cantella.AcoustID do
   works alone or beside MusicBrainz and Discogs (ADR-0011).
 
   Each audio payload is fingerprinted once, on this machine, by `fpcalc`;
-  only the lookup goes to AcoustID. A sure match (a score of at least 0.9
+  only the lookup goes to AcoustID.   A sure match (a score of at least 0.9
   naming one MusicBrainz recording) identifies the audio: its Tracks join
   that Recording (ADR-0003), and the recording and AcoustID IDs become
   Suggested values for its files. Anything less is doubtful: the
   alternatives wait for an Editor to confirm one or choose None of these.
-  No file changes until an Editor accepts.
+  Identified audio with no album yet waits for the Editor to pick which
+  MusicBrainz release AcoustID listed; that places tags through a Tag
+  Change. No file changes until an Editor accepts.
 
   Lookups go through the one `:acoustid` queue (`Worker`), paced by
   `Pacer`. Changes are broadcast on the `"acoustid"` topic.
@@ -363,7 +365,10 @@ defmodule Cantella.AcoustID do
   end
 
   # Catalogues the audio's files again, so their Tracks join the Recording.
-  defp recatalogue(audio_hash) do
+  defp recatalogue(audio_hash), do: recatalogue_hash(audio_hash)
+
+  @doc false
+  def recatalogue_hash(audio_hash) do
     Repo.update_all(
       from(f in AudioFile, where: f.audio_hash == ^audio_hash and is_nil(f.missing_since)),
       set: [catalogued_at: nil]
@@ -392,13 +397,24 @@ defmodule Cantella.AcoustID do
   end
 
   @doc """
-  What needs attention: doubtful matches waiting for an Editor, and (for
-  Admins) a refused key or a failing connection.
+  What needs attention: doubtful matches waiting for an Editor, identified
+  audio that still has no Release to place on, and (for Admins) a refused
+  key or a failing connection.
   """
   def attention(scope) do
+    editor? = Authorization.can?(scope, :edit_library)
+
     doubtful =
-      if Authorization.can?(scope, :edit_library) do
+      if editor? do
         rows = waiting_rows()
+        %{count: length(rows), examples: Enum.take(rows, 3)}
+      else
+        %{count: 0, examples: []}
+      end
+
+    unplaced =
+      if editor? do
+        rows = unplaced_rows()
         %{count: length(rows), examples: Enum.take(rows, 3)}
       else
         %{count: 0, examples: []}
@@ -406,6 +422,7 @@ defmodule Cantella.AcoustID do
 
     %{
       doubtful: doubtful,
+      unplaced: unplaced,
       failing: Authorization.can?(scope, :manage_settings) and failing?()
     }
   end
@@ -420,6 +437,19 @@ defmodule Cantella.AcoustID do
     end
   end
 
+  @doc """
+  Identified audio that still has no Track or Release: the Editor picks
+  which MusicBrainz release AcoustID listed. Each row is
+  `%{fingerprint, file, release, track}` with release and track nil.
+  """
+  def unplaced(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      {:ok, unplaced_rows()}
+    end
+  end
+
+  defdelegate place(scope, fingerprint_id, release_mbid), to: Cantella.AcoustID.Place
+
   defp waiting_rows do
     prints =
       Repo.all(
@@ -430,6 +460,21 @@ defmodule Cantella.AcoustID do
           order_by: [desc: p.score, asc: p.looked_up_at]
       )
 
+    rows_for(prints)
+  end
+
+  defp unplaced_rows do
+    prints =
+      Repo.all(
+        from p in Fingerprint,
+          where: p.outcome == :identified and fragment("cardinality(?) > 0", p.releases),
+          order_by: [desc: p.looked_up_at]
+      )
+
+    for %{file: %{track_id: nil}} = row <- rows_for(prints), do: row
+  end
+
+  defp rows_for(prints) do
     hashes = Enum.map(prints, & &1.audio_hash)
 
     files =

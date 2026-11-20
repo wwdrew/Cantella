@@ -81,6 +81,71 @@ defmodule CantellaWeb.AcoustIDComponents do
     """
   end
 
+  attr :id, :string, required: true
+  attr :row, :map, required: true
+  attr :musicbrainz?, :boolean, default: true
+
+  def unplaced_picker(assigns) do
+    ~H"""
+    <section id={@id} class="space-y-3 panel">
+      <h2 class="font-semibold">
+        {heading(@row)}
+        <span :if={@row.fingerprint.score} class="text-xs font-normal text-muted">
+          · score {percent(@row.fingerprint.score)}
+        </span>
+      </h2>
+
+      <p :if={@row.file} class="text-xs text-muted truncate" title={@row.file.relative_path}>
+        <.link navigate={~p"/library/files/#{@row.file.id}"} class="hover:underline">
+          {@row.file.relative_path}
+        </.link>
+        <span class="text-subtle"> · no album yet</span>
+      </p>
+
+      <p :if={!@musicbrainz?} class="text-sm text-muted">
+        Connect MusicBrainz in
+        <.link navigate={~p"/settings/integrations"} class="link">Integrations</.link>
+        to place this on a release.
+      </p>
+
+      <ul :if={@musicbrainz?} class="space-y-2">
+        <li
+          :for={release <- @row.fingerprint.releases}
+          id={"acoustid-release-#{@row.fingerprint.id}-#{release["id"]}"}
+          class="flex items-start gap-3"
+        >
+          <div class="min-w-0 flex-1 text-sm">
+            <p>
+              <a
+                href={"https://musicbrainz.org/release/#{release["id"]}"}
+                target="_blank"
+                rel="noopener"
+                class="link font-medium"
+              >
+                {release["title"] || "Untitled release"}
+              </a>
+              <span :if={release["country"]} class="text-xs text-subtle">
+                · {release["country"]}
+              </span>
+            </p>
+            <p :if={release["track_count"]} class="text-xs text-muted">
+              {release["track_count"]} tracks
+            </p>
+          </div>
+          <button
+            phx-click="acoustid-place"
+            phx-value-id={@row.fingerprint.id}
+            phx-value-release={release["id"]}
+            class="btn btn-sm"
+          >
+            This release
+          </button>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
   defp heading(%{track: %{title: title}, release: %{title: album}})
        when is_binary(title) and is_binary(album),
        do: "#{album} · #{title}"
