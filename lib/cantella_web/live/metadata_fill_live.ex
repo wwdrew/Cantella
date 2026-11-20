@@ -111,7 +111,11 @@ defmodule CantellaWeb.MetadataFillLive do
     do: {:noreply, assign(socket, :chosen, MapSet.new(chosen, & &1) |> MapSet.delete(""))}
 
   def handle_event("fill", %{"chosen" => chosen}, socket) do
-    fields = Map.new(Suggestions.fields() ++ [:track_ids], &{to_string(&1), &1})
+    fields =
+      Map.new(
+        Suggestions.fields() ++ Suggestions.track_fields() ++ [:track_ids],
+        &{to_string(&1), &1}
+      )
 
     wanted =
       chosen

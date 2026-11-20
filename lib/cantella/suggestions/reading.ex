@@ -43,6 +43,9 @@ defmodule Cantella.Suggestions.Reading do
   ]
   @track_fields [:title, :artist, :artist_sort, :composer, :discsubtitle, :isrc, :track, :disc]
 
+  @doc false
+  def track_fields, do: @track_fields
+
   @doc """
   A Release's Suggested values: `%{field, ours, theirs, kind, sources,
   options}`. `kind` is `:gap` or `:differs` with `theirs` the one value
