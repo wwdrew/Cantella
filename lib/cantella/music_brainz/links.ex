@@ -9,7 +9,7 @@ defmodule Cantella.MusicBrainz.Links do
 
   @source "musicbrainz"
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
-  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings"
+  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings+recording-level-rels+work-rels+artist-rels+isrcs"
 
   @doc false
   def link_release(release_id) do

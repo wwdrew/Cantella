@@ -11,7 +11,7 @@ defmodule Cantella.Acquisition.Import.Check do
 
   @tolerance_ms 5_000
   @various_artists "89ad4ac3-39f7-470e-963a-56509c546377"
-  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings"
+  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings+recording-level-rels+work-rels+artist-rels+isrcs"
 
   @doc """
   Reads and matches a finished Download's files, then places a sure

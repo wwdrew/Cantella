@@ -31,7 +31,7 @@ defmodule Cantella.Suggestions.Accept do
     :release_group_mbid,
     :album_artist_mbid
   ]
-  @track_fields [:title, :artist, :artist_sort, :discsubtitle, :track, :disc]
+  @track_fields [:title, :artist, :artist_sort, :composer, :discsubtitle, :isrc, :track, :disc]
 
   @doc """
   The edits accepting `wanted` would make: `%{field => value}`, for those

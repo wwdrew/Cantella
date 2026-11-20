@@ -113,13 +113,44 @@ defmodule Cantella.MusicBrainzFixtures do
               "id" => "aaaaaaaa-0000-4000-8000-000000000001",
               "position" => 1,
               "title" => "The Madness and the Damage Done",
-              "recording" => %{"id" => @madness, "title" => "The Madness and the Damage Done"}
+              "recording" => %{
+                "id" => @madness,
+                "title" => "The Madness and the Damage Done",
+                "isrcs" => ["NO2EU1001010"],
+                "relations" => [
+                  %{
+                    "type" => "performance",
+                    "work" => %{
+                      "id" => "cccccccc-0000-4000-8000-00000000work",
+                      "title" => "The Madness and the Damage Done",
+                      "relations" => [
+                        %{
+                          "type" => "composer",
+                          "artist" => %{
+                            "id" => @shining,
+                            "name" => "Jørgen Munkeby"
+                          }
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
             },
             %{
               "id" => "aaaaaaaa-0000-4000-8000-000000000002",
               "position" => 2,
               "title" => "Fisheye",
-              "recording" => %{"id" => @fisheye, "title" => "Fisheye"}
+              "recording" => %{
+                "id" => @fisheye,
+                "title" => "Fisheye",
+                "relations" => [
+                  %{
+                    "type" => "composer",
+                    "artist" => %{"id" => @shining, "name" => "Jørgen Munkeby"}
+                  }
+                ]
+              }
             },
             %{
               "id" => "aaaaaaaa-0000-4000-8000-000000000003",

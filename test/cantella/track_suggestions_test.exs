@@ -96,6 +96,16 @@ defmodule Cantella.TrackSuggestionsTest do
     assert %{kind: :gap, theirs: "Blackjazz", sources: ["musicbrainz"]} =
              changes[{"Fisheye", :discsubtitle}]
 
+    # Composer from the work (Madness) or recording (Fisheye); ISRC from recording.
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz"]} =
+             changes[{"Madness", :composer}]
+
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz"]} =
+             changes[{"Fisheye", :composer}]
+
+    assert %{kind: :gap, theirs: "NO2EU1001010", sources: ["musicbrainz"]} =
+             changes[{"Madness", :isrc}]
+
     refute Map.has_key?(changes, {"Fisheye", :title})
   end
 

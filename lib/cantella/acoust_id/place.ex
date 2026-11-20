@@ -14,7 +14,7 @@ defmodule Cantella.AcoustID.Place do
   alias Cantella.Library.AudioFile
   alias Cantella.Tagging.Pending
 
-  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings"
+  @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings+recording-level-rels+work-rels+artist-rels+isrcs"
   @various_artists "89ad4ac3-39f7-470e-963a-56509c546377"
 
   @doc false
