@@ -96,7 +96,11 @@ defmodule CantellaWeb.EditionComponents do
               </span>
             </p>
             <.mapping_preview
-              :if={"recordings" in candidate.agrees}
+              :if={
+                "recordings" in candidate.agrees or
+                  "tracklist" in candidate.agrees or
+                  "tracklist" in candidate.disagrees
+              }
               release={@release}
               candidate={candidate}
             />
@@ -180,18 +184,20 @@ defmodule CantellaWeb.EditionComponents do
       open={@mapping.matched > 0 and @mapping.matched == @mapping.total}
     >
       <summary class="cursor-pointer select-none">
-        {@mapping.matched} of {@mapping.total} tracks match by sound
+        {mapping_summary(@mapping)}
       </summary>
       <table class="mt-1 w-full table-fixed">
         <tbody>
           <tr :for={row <- @mapping.rows} class="align-top">
             <td class="w-10 tabular-nums text-subtle">{track_place(row.track)}</td>
             <td class="truncate pr-2" title={row.track.title}>{row.track.title}</td>
-            <td class="w-28 text-right">
+            <td class="w-36 text-right">
               <span :if={row.by_sound} class="text-success">
-                {place_label(row.place)}
+                {match_label(@mapping.kind, row)}
               </span>
-              <span :if={!row.by_sound} class="text-warning">not on this edition</span>
+              <span :if={!row.by_sound} class="text-warning">
+                {miss_label(@mapping.kind, row)}
+              </span>
             </td>
           </tr>
         </tbody>
@@ -200,17 +206,32 @@ defmodule CantellaWeb.EditionComponents do
     """
   end
 
+  defp mapping_summary(%{kind: :recordings, matched: matched, total: total}),
+    do: "#{matched} of #{total} tracks match by sound"
+
+  defp mapping_summary(%{kind: :tracklist, matched: matched, total: total}),
+    do: "#{matched} of #{total} titles match this edition"
+
   defp track_place(%{disc_number: disc, track_number: n}) when disc > 1 and is_integer(n),
     do: "#{disc}-#{n}"
 
   defp track_place(%{track_number: n}) when is_integer(n), do: "#{n}."
   defp track_place(_), do: "—"
 
+  defp match_label(:recordings, row), do: place_label(row.place)
+  defp match_label(:tracklist, %{theirs_title: title}) when is_binary(title), do: title
+  defp match_label(:tracklist, _), do: "same title"
+
+  defp miss_label(:recordings, _), do: "not on this edition"
+  defp miss_label(:tracklist, %{theirs_title: title}) when is_binary(title), do: title
+  defp miss_label(:tracklist, _), do: "missing / different"
+
   defp place_label({disc, number}) when disc > 1, do: "disc #{disc} · #{number}"
   defp place_label({_disc, number}), do: "track #{number}"
   defp place_label(_), do: "on this edition"
 
   defp agrees("recordings"), do: "Same recordings (AcoustID)"
+  defp agrees("tracklist"), do: "Tracklist agrees"
   defp agrees(field), do: "#{detail_label(field)} agrees"
 
   defp detail_label("barcode"), do: "Barcode"
@@ -220,6 +241,7 @@ defmodule CantellaWeb.EditionComponents do
   defp detail_label("year"), do: "Year"
   defp detail_label("media"), do: "Media"
   defp detail_label("tracks"), do: "Track count"
+  defp detail_label("tracklist"), do: "Tracklist"
 
   defp release_url("discogs", candidate), do: Discogs.url(candidate)
   defp release_url("musicbrainz", candidate), do: MusicBrainz.url(candidate)

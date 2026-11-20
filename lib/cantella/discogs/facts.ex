@@ -70,11 +70,12 @@ defmodule Cantella.Discogs.Facts do
     end
   end
 
+  @doc false
   # The tracks in order, each with its disc and number on that disc: a
   # position of "2-3" is disc 2, and vinyl sides ("A1", "B2") count on.
-  defp tracklist(nil, _artist), do: []
+  def tracklist(nil, _artist), do: []
 
-  defp tracklist(tracklist, artist) do
+  def tracklist(tracklist, artist) do
     tracklist
     |> Enum.filter(&(&1["type_"] in [nil, "track"]))
     |> Enum.map(fn track ->
@@ -96,11 +97,34 @@ defmodule Cantella.Discogs.Facts do
           "disc" => disc,
           "number" => number,
           "title" => track["title"],
-          "artist" => credit(track["artists"]) || artist
+          "artist" => credit(track["artists"]) || artist,
+          "duration_ms" => duration_ms(track["duration"])
         }
+        |> Map.reject(fn {_k, v} -> is_nil(v) end)
       end)
     end)
   end
+
+  # Discogs durations are "3:45" or "1:02:03".
+  defp duration_ms(nil), do: nil
+  defp duration_ms(""), do: nil
+
+  defp duration_ms(text) when is_binary(text) do
+    parts = text |> String.trim() |> String.split(":") |> Enum.map(&Integer.parse/1)
+
+    case parts do
+      [{m, ""}, {s, ""}] when m >= 0 and s >= 0 ->
+        m * 60_000 + s * 1000
+
+      [{h, ""}, {m, ""}, {s, ""}] when h >= 0 and m >= 0 and s >= 0 ->
+        h * 3_600_000 + m * 60_000 + s * 1000
+
+      _ ->
+        nil
+    end
+  end
+
+  defp duration_ms(_), do: nil
 
   # Discogs format names as Picard writes MEDIA.
   defp media_tag(%{"name" => "File"}), do: "Digital Media"

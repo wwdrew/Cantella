@@ -203,7 +203,9 @@ defmodule Cantella.Suggestions.Reading do
     else
       sources =
         []
-        |> then(fn s -> if any_acoustid?(tracks, identified, files), do: s ++ ["acoustid"], else: s end)
+        |> then(fn s ->
+          if any_acoustid?(tracks, identified, files), do: s ++ ["acoustid"], else: s
+        end)
         |> then(fn s -> if any_mb?(tracks, mb_by_track), do: s ++ ["musicbrainz"], else: s end)
 
       n = map_size(tracks)

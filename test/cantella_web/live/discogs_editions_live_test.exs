@@ -80,7 +80,9 @@ defmodule CantellaWeb.DiscogsEditionsLiveTest do
              )
 
       assert has_element?(page, "#{grindstone} [data-disagrees=tracks]", "Track count differs")
+      assert has_element?(page, "#{grindstone} [data-disagrees=tracklist]", "Tracklist differs")
       assert has_element?(page, "#{grindstone} li", "10 tracks")
+      assert has_element?(page, "#{grindstone} summary", "0 of 2 titles match this edition")
 
       page |> element("#{animal} li:first-child button", "This one") |> render_click()
       refute has_element?(page, animal)

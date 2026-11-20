@@ -222,7 +222,10 @@ defmodule Cantella.DiscogsFixtures do
       "labels" => [%{"name" => "Indie Recordings", "catno" => "INDIE300"}],
       "formats" => [%{"name" => "File", "descriptions" => ["FLAC", "Album"]}],
       "identifiers" => [%{"type" => "Barcode", "value" => "3 617387 955389"}],
-      "tracklist" => [%{"type_" => "track"}, %{"type_" => "track"}]
+      "tracklist" => [
+        %{"position" => "1", "type_" => "track", "title" => "T1", "duration" => "3:45"},
+        %{"position" => "2", "type_" => "track", "title" => "T2", "duration" => "4:01"}
+      ]
     },
     "30002" => %{
       "title" => "Dirty Bomb (KGC)",
@@ -233,7 +236,10 @@ defmodule Cantella.DiscogsFixtures do
       "labels" => [%{"name" => "KMFDM Records", "catno" => "KMFDM004"}],
       "formats" => [%{"name" => "File", "descriptions" => ["FLAC"]}],
       "identifiers" => [],
-      "tracklist" => [%{"type_" => "track"}, %{"type_" => "track"}]
+      "tracklist" => [
+        %{"position" => "1", "type_" => "track", "title" => "T1"},
+        %{"position" => "2", "type_" => "track", "title" => "T2"}
+      ]
     },
     # A web edition of Blackjazz, under its Master.
     "30010" => %{
@@ -245,9 +251,12 @@ defmodule Cantella.DiscogsFixtures do
       "labels" => [%{"name" => "Indie Recordings", "catno" => "none"}],
       "formats" => [%{"name" => "File", "descriptions" => ["FLAC", "Album"]}],
       "identifiers" => [],
-      "tracklist" => [%{"type_" => "track"}, %{"type_" => "track"}]
+      "tracklist" => [
+        %{"position" => "1", "type_" => "track", "title" => "T1"},
+        %{"position" => "2", "type_" => "track", "title" => "T2"}
+      ]
     },
-    # The catalogue number agrees, but Discogs lists ten tracks.
+    # The catalogue number agrees, but Discogs lists ten differently titled tracks.
     "30003" => %{
       "title" => "Grindstone",
       "year" => 2007,
@@ -257,7 +266,10 @@ defmodule Cantella.DiscogsFixtures do
       "labels" => [%{"name" => "Rune Grammofon", "catno" => "RCD2066"}],
       "formats" => [%{"name" => "CD", "descriptions" => ["Album"]}],
       "identifiers" => [],
-      "tracklist" => Enum.map(1..10, fn _ -> %{"type_" => "track"} end)
+      "tracklist" =>
+        Enum.map(1..10, fn n ->
+          %{"position" => "#{n}", "type_" => "track", "title" => "Grindstone #{n}"}
+        end)
     }
   }
 
