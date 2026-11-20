@@ -183,9 +183,11 @@ defmodule Cantella.Catalogue.Grouping do
       Repo.update_all(from(r in Release, where: r.id in ^moved), set: [release_group_id: id])
     end
 
+    # Keep listed Discography entries even with no held Releases.
     Repo.delete_all(
       from g in ReleaseGroup,
         as: :g,
+        where: g.listed == false,
         where: not exists(from r in Release, where: r.release_group_id == parent_as(:g).id)
     )
   end

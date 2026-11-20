@@ -1,8 +1,8 @@
 defmodule Cantella.Discogs.Checklist do
   @moduledoc """
   The Discography checklist: a linked Artist's official Discogs items as
-  main artist and MusicBrainz release groups, merged, which of them the
-  library owns, and the score.
+  main artist and MusicBrainz release groups, merged into listed Release
+  Groups, which of them the library owns, and the score.
 
   An item is owned by, in order: an Editor's Match; a linked Release's
   Master (or the release itself when it has no Master); a Release whose
@@ -16,7 +16,7 @@ defmodule Cantella.Discogs.Checklist do
 
   alias Cantella.{Authorization, Discogs, ExternalLink, MusicBrainz, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Catalogue.{Artist, Release}
+  alias Cantella.Catalogue.{Artist, Discographies, Release, ReleaseGroup}
   alias Cantella.Discogs.{Completionist, Discography, Item, Match, NotInterested}
 
   @stale_after_days 7
@@ -60,9 +60,11 @@ defmodule Cantella.Discogs.Checklist do
       discography = discography!(artist_id, discogs_id)
 
       with {:ok, entries} <- fetch_all(discogs_id),
-           :ok <- store(discography, entries),
-           :ok <- classify(discography),
+           {:ok, items} <- build_items(entries),
+           items = remember_classifications(artist_id, items),
+           {:ok, items} <- classify(items),
            :ok <- learn_masters(artist_id),
+           :ok <- Discographies.rebuild(artist_id, discogs: items),
            :ok <- Cantella.Discover.Related.fetch_discogs(artist_id, discogs_id) do
         discography |> Ecto.Changeset.change(refreshed_at: DateTime.utc_now()) |> Repo.update!()
         Cantella.Discogs.Completionist.queue_needed()
@@ -74,7 +76,8 @@ defmodule Cantella.Discogs.Checklist do
     end
   end
 
-  # Starting over when the Artist is now linked to another Discogs artist.
+  # Starting over when the Artist is now linked to another Discogs artist;
+  # listed Release Groups are reconciled on rebuild.
   defp discography!(artist_id, discogs_id) do
     case Repo.get_by(Discography, artist_id: artist_id) do
       %Discography{discogs_artist_id: ^discogs_id} = discography ->
@@ -84,8 +87,6 @@ defmodule Cantella.Discogs.Checklist do
         Repo.insert!(%Discography{artist_id: artist_id, discogs_artist_id: discogs_id})
 
       discography ->
-        Repo.delete_all(from i in Item, where: i.discography_id == ^discography.id)
-
         discography
         |> Ecto.Changeset.change(discogs_artist_id: discogs_id, refreshed_at: nil)
         |> Repo.update!()
@@ -111,14 +112,12 @@ defmodule Cantella.Discogs.Checklist do
 
   # Releases without a Master carry their formats in the list, so they're
   # sorted straight away; Masters wait for their main release.
-  defp store(discography, entries) do
+  defp build_items(entries) do
     now = DateTime.utc_now()
 
-    rows =
+    items =
       for entry <- entries, entry["type"] in ["master", "release"] do
-        base = %{
-          id: Ecto.UUID.generate(),
-          discography_id: discography.id,
+        base = %Item{
           item_type: entry["type"],
           discogs_id: "#{entry["id"]}",
           title: entry["title"] || "Untitled",
@@ -128,8 +127,7 @@ defmodule Cantella.Discogs.Checklist do
           kind: nil,
           official: nil,
           classified_at: nil,
-          inserted_at: now,
-          updated_at: now
+          inserted_at: now
         }
 
         if entry["type"] == "release" and is_binary(entry["format"]) do
@@ -140,73 +138,85 @@ defmodule Cantella.Discogs.Checklist do
         end
       end
 
-    {releases, masters} = Enum.split_with(rows, &(&1.item_type == "release"))
-    listed = [:title, :year, :thumb, :main_release_id, :updated_at]
+    {:ok, items}
+  end
 
-    Repo.transaction(fn ->
-      for {rows, replace} <- [
-            {masters, listed},
-            {releases, listed ++ [:kind, :official, :classified_at]}
-          ],
-          chunk <- Enum.chunk_every(rows, 500) do
-        Repo.insert_all(Item, chunk,
-          on_conflict: {:replace, replace},
-          conflict_target: [:discography_id, :item_type, :discogs_id]
-        )
+  # Masters already classified on a listed Release Group keep their kind.
+  defp remember_classifications(artist_id, items) do
+    known =
+      Repo.all(
+        from g in ReleaseGroup,
+          join: l in ExternalLink,
+          on: l.subject_id == g.id and l.subject_type == "release_group",
+          where: g.artist_id == ^artist_id and g.listed == true,
+          where: l.source == "discogs" and l.status == :linked,
+          where: not is_nil(g.kind),
+          select: {fragment("?->>'resource'", l.details), l.external_id, g.kind, g.official}
+      )
+      |> Map.new(fn {resource, id, kind, official} -> {{resource, id}, {kind, official}} end)
+
+    for item <- items do
+      case known[{item.item_type, item.discogs_id}] do
+        {kind, official} ->
+          %{
+            item
+            | kind: kind,
+              official: official,
+              classified_at: item.classified_at || DateTime.utc_now()
+          }
+
+        nil ->
+          item
       end
-
-      keep = MapSet.new(rows, &{&1.item_type, &1.discogs_id})
-
-      gone =
-        Repo.all(from i in Item, where: i.discography_id == ^discography.id)
-        |> Enum.reject(&MapSet.member?(keep, {&1.item_type, &1.discogs_id}))
-        |> Enum.map(& &1.id)
-
-      Repo.delete_all(from i in Item, where: i.id in ^gone)
-    end)
-
-    Discogs.broadcast()
+    end
   end
 
   # One request per Master, once: its main release's formats.
-  defp classify(discography) do
-    Repo.all(
-      from i in Item,
-        where: i.discography_id == ^discography.id and is_nil(i.classified_at),
-        order_by: [i.year, i.title]
-    )
+  defp classify(items) do
+    items
     |> Enum.with_index(1)
-    |> Enum.reduce_while(:ok, fn {item, n}, :ok ->
-      result =
-        if item.main_release_id,
-          do: Discogs.get("/releases/#{item.main_release_id}"),
-          else: {:error, :not_found}
+    |> Enum.reduce_while({:ok, []}, fn {item, n}, {:ok, acc} ->
+      if item.classified_at do
+        {:cont, {:ok, [item | acc]}}
+      else
+        result =
+          if item.main_release_id,
+            do: Discogs.get("/releases/#{item.main_release_id}"),
+            else: {:error, :not_found}
 
-      case result do
-        {:ok, release} ->
-          descriptions =
-            Enum.flat_map(release["formats"] || [], &[&1["name"] | &1["descriptions"] || []])
+        case result do
+          {:ok, release} ->
+            descriptions =
+              Enum.flat_map(release["formats"] || [], &[&1["name"] | &1["descriptions"] || []])
 
-          {kind, official} = kind(descriptions, item.title)
-          classified!(item, kind, official)
-          if rem(n, 10) == 0, do: Discogs.broadcast()
-          {:cont, :ok}
+            {kind, official} = kind(descriptions, item.title)
+            if rem(n, 10) == 0, do: Discogs.broadcast()
 
-        {:error, :not_found} ->
-          classified!(item, :other, nil)
-          {:cont, :ok}
+            {:cont,
+             {:ok,
+              [
+                %{item | kind: kind, official: official, classified_at: DateTime.utc_now()}
+                | acc
+              ]}}
 
-        error ->
-          Discogs.broadcast()
-          {:halt, error}
+          {:error, :not_found} ->
+            {:cont,
+             {:ok,
+              [
+                %{item | kind: :other, official: nil, classified_at: DateTime.utc_now()}
+                | acc
+              ]}}
+
+          error ->
+            Discogs.broadcast()
+            {:halt, error}
+        end
       end
     end)
-  end
-
-  defp classified!(item, kind, official) do
-    item
-    |> Ecto.Changeset.change(kind: kind, official: official, classified_at: DateTime.utc_now())
-    |> Repo.update!()
+    |> case do
+      {:ok, classified} -> {:ok, Enum.reverse(classified)}
+      error -> error
+    end
   end
 
   @doc """
@@ -265,8 +275,8 @@ defmodule Cantella.Discogs.Checklist do
   ## Reading
 
   @doc """
-  An Artist's checklist for this User, merging its Discogs and MusicBrainz
-  lists (#66, decision 6), or nil when neither is linked and fetched:
+  An Artist's checklist for this User, from listed Release Groups (#66,
+  decision 6), or nil when neither Discography is linked and fetched:
 
     * `sections` - `[{kind, entries}]` in `Item.kinds/0` order, then
       `nil` for items not sorted yet; each entry is `%{item, owned,
@@ -277,13 +287,10 @@ defmodule Cantella.Discogs.Checklist do
       newly appeared in the lists, or nil when it was there from the start
     * `unmatched` - the Artist's Releases matching no item
     * `score` - `%{owned, total}`
-
-  A MusicBrainz release group linked to a Discogs Master is one entry; a
-  release group on MusicBrainz alone is an item of type "release-group".
   """
   def checklist(%Scope{} = scope, artist_id, releases \\ nil) do
-    discogs = discogs_list(artist_id)
-    musicbrainz = musicbrainz_list(artist_id)
+    discogs = discogs_ready(artist_id)
+    musicbrainz = musicbrainz_ready(artist_id)
 
     if discogs || musicbrainz do
       releases = releases || Repo.all(from r in Release, where: r.artist_id == ^artist_id)
@@ -291,119 +298,28 @@ defmodule Cantella.Discogs.Checklist do
     end
   end
 
-  defp discogs_list(artist_id) do
+  defp discogs_ready(artist_id) do
     with %ExternalLink{external_id: discogs_id} <- Discogs.linked("artist", artist_id),
          %Discography{discogs_artist_id: ^discogs_id} = discography <-
            Repo.get_by(Discography, artist_id: artist_id) do
-      {discography,
-       Repo.all(
-         from i in Item,
-           where: i.discography_id == ^discography.id,
-           where: is_nil(i.official) or i.official,
-           order_by: [asc_nulls_last: i.year, asc: i.title]
-       )}
+      discography
     else
       _ -> nil
     end
   end
 
-  defp musicbrainz_list(artist_id) do
+  defp musicbrainz_ready(artist_id) do
     with %ExternalLink{external_id: mbid} <- MusicBrainz.linked("artist", artist_id),
          %MusicBrainz.Discography{musicbrainz_artist_id: ^mbid, refreshed_at: %DateTime{}} =
            discography <- Repo.get_by(MusicBrainz.Discography, artist_id: artist_id) do
-      {discography,
-       Repo.all(from i in MusicBrainz.Item, where: i.discography_id == ^discography.id)}
+      discography
     else
       _ -> nil
     end
   end
 
-  # One entry per album: Discogs items, each with the MusicBrainz release
-  # groups linked to it, then release groups on MusicBrainz alone. A
-  # release group MusicBrainz links to no Master joins the one Master of
-  # the same title and year, when each side has exactly one.
-  defp merge(discogs, musicbrainz) do
-    items = if discogs, do: elem(discogs, 1), else: []
-    groups = if musicbrainz, do: elem(musicbrainz, 1), else: []
-    masters = for i <- items, i.item_type == "master", into: MapSet.new(), do: i.discogs_id
-    linked = for g <- groups, g.discogs_master_id, into: MapSet.new(), do: g.discogs_master_id
-    same = &{Discogs.name_key(&1.title), &1.year}
-    first = %{discogs: first_seen(items), musicbrainz: first_seen(groups)}
-
-    unlinked_masters =
-      items
-      |> Enum.filter(&(&1.item_type == "master" and not MapSet.member?(linked, &1.discogs_id)))
-      |> Enum.group_by(same)
-
-    groups =
-      groups
-      |> Enum.group_by(&(&1.discogs_master_id || same.(&1)))
-      |> Enum.flat_map(fn
-        {{_title, _year} = key, [group]} ->
-          case unlinked_masters[key] do
-            [master] -> [%{group | discogs_master_id: master.discogs_id}]
-            _ -> [group]
-          end
-
-        {_key, groups} ->
-          groups
-      end)
-
-    joined = Enum.group_by(groups, & &1.discogs_master_id)
-
-    from_discogs =
-      for item <- items do
-        linked = if item.item_type == "master", do: Map.get(joined, item.discogs_id, []), else: []
-
-        %{
-          item: %{item | kind: item.kind || Enum.find_value(linked, & &1.kind)},
-          keys: [key(item) | Enum.map(linked, &{"release-group", &1.mbid})],
-          titles: [item.title | Enum.map(linked, & &1.title)],
-          sources: if(linked == [], do: ["discogs"], else: ["discogs", "musicbrainz"]),
-          appeared_at:
-            appeared([{item, first.discogs} | Enum.map(linked, &{&1, first.musicbrainz})])
-        }
-      end
-
-    alone =
-      for group <- groups, not MapSet.member?(masters, group.discogs_master_id) do
-        %{
-          item: %Item{
-            item_type: "release-group",
-            discogs_id: group.mbid,
-            title: group.title,
-            year: group.year,
-            kind: group.kind,
-            official: true,
-            inserted_at: group.inserted_at
-          },
-          keys: [{"release-group", group.mbid}],
-          titles: [group.title],
-          sources: ["musicbrainz"],
-          appeared_at: appeared([{group, first.musicbrainz}])
-        }
-      end
-
-    (from_discogs ++ alone)
-    |> Enum.with_index()
-    |> Enum.sort_by(fn {e, i} -> {is_nil(e.item.year), e.item.year, e.item.title, i} end)
-    |> Enum.map(&elem(&1, 0))
-  end
-
-  # When a list was first fetched: every item stored then shares the time.
-  defp first_seen([]), do: nil
-  defp first_seen(items), do: items |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime)
-
-  # When an album newly appeared (#156): every list's item of it arrived
-  # at a refresh after that list's first fetch. An album some list had
-  # from the start isn't new, whenever the others gained it.
-  defp appeared(items) do
-    if Enum.all?(items, fn {item, first} -> DateTime.compare(item.inserted_at, first) == :gt end),
-      do: items |> Enum.map(&elem(&1, 0).inserted_at) |> Enum.min(DateTime)
-  end
-
   defp build(scope, artist_id, releases, discogs, musicbrainz) do
-    merged = merge(discogs, musicbrainz)
+    merged = listed_entries(artist_id)
     both = discogs != nil and musicbrainz != nil
     items = Enum.map(merged, & &1.item)
     owners = owners(merged, releases)
@@ -486,7 +402,7 @@ defmodule Cantella.Discogs.Checklist do
       end
 
     %{
-      discography: elem(discogs || musicbrainz, 0),
+      discography: discogs || musicbrainz,
       sources: Enum.filter([discogs && "discogs", musicbrainz && "musicbrainz"], & &1),
       refreshing: refreshing?(artist_id),
       sections: sections,
@@ -500,6 +416,121 @@ defmodule Cantella.Discogs.Checklist do
         editions: editions
       }
     }
+  end
+
+  # Listed Release Groups → checklist entry shape.
+  defp listed_entries(artist_id) do
+    groups =
+      Repo.all(
+        from g in ReleaseGroup,
+          where: g.artist_id == ^artist_id and g.listed == true,
+          order_by: [asc_nulls_last: g.year, asc: g.title]
+      )
+
+    ids = Enum.map(groups, & &1.id)
+
+    links =
+      Repo.all(
+        from l in ExternalLink,
+          where: l.subject_type == "release_group" and l.subject_id in ^ids,
+          where: l.status == :linked
+      )
+      |> Enum.group_by(& &1.subject_id)
+
+    earliest =
+      groups
+      |> Enum.map(& &1.first_seen_at)
+      |> Enum.reject(&is_nil/1)
+      |> case do
+        [] -> nil
+        times -> Enum.min(times, DateTime)
+      end
+
+    for rg <- groups do
+      rg_links = links[rg.id] || []
+      keys = Enum.map(rg_links, &link_key/1)
+      sources = rg_links |> Enum.map(& &1.source) |> Enum.uniq() |> Enum.sort()
+      item = primary_item(rg, rg_links)
+      titles = [rg.title | for(l <- rg_links, l.name not in [nil, rg.title], do: l.name)]
+
+      appeared_at =
+        if rg.first_seen_at && earliest &&
+             DateTime.compare(rg.first_seen_at, earliest) == :gt,
+           do: rg.first_seen_at
+
+      %{
+        item: item,
+        keys: keys,
+        titles: titles,
+        sources: sources,
+        appeared_at: appeared_at
+      }
+    end
+  end
+
+  defp link_key(%ExternalLink{source: "musicbrainz", external_id: id}),
+    do: {"release-group", id}
+
+  defp link_key(%ExternalLink{details: %{"resource" => resource}, external_id: id})
+       when resource in ["master", "release"],
+       do: {resource, id}
+
+  defp link_key(%ExternalLink{external_id: id}), do: {"release", id}
+
+  defp primary_item(rg, links) do
+    discogs = Enum.filter(links, &(&1.source == "discogs"))
+    master = Enum.find(discogs, &(&1.details["resource"] == "master"))
+    release = Enum.find(discogs, &(&1.details["resource"] == "release")) || List.first(discogs)
+    mb = Enum.find(links, &(&1.source == "musicbrainz"))
+
+    cond do
+      master ->
+        %Item{
+          item_type: "master",
+          discogs_id: master.external_id,
+          title: rg.title,
+          year: rg.year,
+          thumb: rg.thumb,
+          main_release_id: master.details["main_release_id"],
+          kind: rg.kind,
+          official: rg.official,
+          inserted_at: rg.first_seen_at
+        }
+
+      release ->
+        %Item{
+          item_type: "release",
+          discogs_id: release.external_id,
+          title: rg.title,
+          year: rg.year,
+          thumb: rg.thumb,
+          kind: rg.kind,
+          official: rg.official,
+          inserted_at: rg.first_seen_at
+        }
+
+      mb ->
+        %Item{
+          item_type: "release-group",
+          discogs_id: mb.external_id,
+          title: rg.title,
+          year: rg.year,
+          kind: rg.kind,
+          official: true,
+          inserted_at: rg.first_seen_at
+        }
+
+      true ->
+        %Item{
+          item_type: "release-group",
+          discogs_id: rg.id,
+          title: rg.title,
+          year: rg.year,
+          kind: rg.kind,
+          official: rg.official,
+          inserted_at: rg.first_seen_at
+        }
+    end
   end
 
   @doc "The score alone, for each of `artist_ids` that has a checklist."
@@ -544,12 +575,10 @@ defmodule Cantella.Discogs.Checklist do
     artists = Repo.all(from d in MusicBrainz.Discography, select: d.artist_id)
 
     for artist_id <- artists,
-        musicbrainz = musicbrainz_list(artist_id),
-        musicbrainz != nil,
-        merged = merge(discogs_list(artist_id), musicbrainz),
+        musicbrainz_ready(artist_id),
         user_id <- users,
         settings = Completionist.settings(%Scope{user: %Cantella.Accounts.User{id: user_id}}),
-        entry <- merged,
+        entry <- listed_entries(artist_id),
         entry.item.item_type in ["master", "release-group"],
         Completionist.on?(settings, artist_id, entry.item.discogs_id),
         mbid <- release_groups(entry),

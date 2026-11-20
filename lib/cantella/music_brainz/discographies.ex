@@ -13,8 +13,8 @@ defmodule Cantella.MusicBrainz.Discographies do
   import Ecto.Query
 
   alias Cantella.{Discogs, ExternalLink, MusicBrainz, Repo}
-  alias Cantella.Catalogue.Artist
-  alias Cantella.MusicBrainz.{Discography, Item}
+  alias Cantella.Catalogue.{Artist, Discographies}
+  alias Cantella.MusicBrainz.Discography
 
   @stale_after_days 7
 
@@ -109,8 +109,8 @@ defmodule Cantella.MusicBrainz.Discographies do
       discography = discography!(artist_id, mbid)
 
       with {:ok, groups} <- fetch_all(mbid),
+           :ok <- Discographies.rebuild(artist_id, musicbrainz: to_maps(groups)),
            :ok <- Cantella.Discover.Related.fetch_musicbrainz(artist_id, mbid) do
-        store(discography, groups)
         discography |> Ecto.Changeset.change(refreshed_at: DateTime.utc_now()) |> Repo.update!()
         Cantella.Discogs.Completionist.queue_needed()
         Cantella.Acquisition.Wanting.queue_apply(artist_id)
@@ -131,8 +131,6 @@ defmodule Cantella.MusicBrainz.Discographies do
         Repo.insert!(%Discography{artist_id: artist_id, musicbrainz_artist_id: mbid})
 
       discography ->
-        Repo.delete_all(from i in Item, where: i.discography_id == ^discography.id)
-
         discography
         |> Ecto.Changeset.change(musicbrainz_artist_id: mbid, refreshed_at: nil)
         |> Repo.update!()
@@ -167,38 +165,19 @@ defmodule Cantella.MusicBrainz.Discographies do
     end
   end
 
-  defp store(discography, groups) do
+  defp to_maps(groups) do
     now = DateTime.utc_now()
 
-    rows =
-      for group <- groups, is_binary(group["id"]) do
-        %{
-          id: Ecto.UUID.generate(),
-          discography_id: discography.id,
-          mbid: group["id"],
-          title: group["title"] || "Untitled",
-          year: year(group["first-release-date"]),
-          kind: kind(group["primary-type"], group["secondary-types"] || []),
-          discogs_master_id: discogs_master(group["relations"] || []),
-          inserted_at: now,
-          updated_at: now
-        }
-      end
-
-    Repo.transaction(fn ->
-      for chunk <- Enum.chunk_every(rows, 500) do
-        Repo.insert_all(Item, chunk,
-          on_conflict: {:replace, [:title, :year, :kind, :discogs_master_id, :updated_at]},
-          conflict_target: [:discography_id, :mbid]
-        )
-      end
-
-      keep = Enum.map(rows, & &1.mbid)
-
-      Repo.delete_all(
-        from i in Item, where: i.discography_id == ^discography.id and i.mbid not in ^keep
-      )
-    end)
+    for group <- groups, is_binary(group["id"]) do
+      %{
+        mbid: group["id"],
+        title: group["title"] || "Untitled",
+        year: year(group["first-release-date"]),
+        kind: kind(group["primary-type"], group["secondary-types"] || []),
+        discogs_master_id: discogs_master(group["relations"] || []),
+        inserted_at: now
+      }
+    end
   end
 
   @doc """

@@ -157,21 +157,12 @@ defmodule CantellaWeb.Catalogue.DiscographyVersionLive do
             class="absolute top-5 right-5"
           />
           <div class="flex flex-col gap-6 sm:flex-row sm:items-end">
-            <div class="size-40 shrink-0 overflow-hidden rounded-2xl bg-base-300 shadow-xl">
-              <img
-                :if={@details.thumb}
-                src={@details.thumb}
-                alt={@details.title}
-                referrerpolicy="no-referrer"
-                class="size-full object-cover"
-              />
-              <div
-                :if={!@details.thumb}
-                class="grid size-full place-items-center text-base-content/30"
-              >
-                <.icon name="hero-musical-note" class="size-1/3" />
-              </div>
-            </div>
+            <.cover
+              src={@details.thumb}
+              alt={@details.title}
+              media={@copies |> Enum.flat_map(&Collection.media/1) |> Enum.uniq()}
+              class="size-40 shrink-0 shadow-xl"
+            />
             <div class="min-w-0 flex-1 space-y-2">
               <p class="text-xs font-semibold uppercase tracking-wider text-muted">Version</p>
               <h1 class="text-3xl font-semibold leading-tight tracking-tight">{@details.title}</h1>
@@ -182,13 +173,6 @@ defmodule CantellaWeb.Catalogue.DiscographyVersionLive do
                 </span>
                 <span :if={@details.country} class="text-muted">· {@details.country}</span>
               </p>
-              <span
-                :if={@copies != []}
-                id="version-collected"
-                class="badge badge-success badge-soft gap-1"
-              >
-                <.icon name="hero-check-mini" class="size-3.5" /> On your shelf
-              </span>
             </div>
             <.want_button
               :if={@can_search}

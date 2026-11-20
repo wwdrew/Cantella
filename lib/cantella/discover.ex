@@ -16,7 +16,7 @@ defmodule Cantella.Discover do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Discogs, MusicBrainz, Repo}
+  alias Cantella.{Authorization, Discogs, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Acquisition.Wanting
   alias Cantella.Catalogue.{Artist, Release}
@@ -72,22 +72,17 @@ defmodule Cantella.Discover do
       not Enum.any?(entry.keys, &MapSet.member?(seen, &1))
   end
 
-  # Artists you hold a Release by whose lists gained something after
-  # their first fetch: only these can have anything new.
+  # Artists you hold a Release by whose listed Release Groups gained
+  # something after their first listing: only these can have anything new.
   defp candidates do
-    [{Discogs.Item, Discogs.Discography}, {MusicBrainz.Item, MusicBrainz.Discography}]
-    |> Enum.flat_map(fn {item, discography} ->
-      Repo.all(
-        from i in item,
-          join: d in ^discography,
-          on: d.id == i.discography_id,
-          where: d.artist_id in subquery(held()),
-          group_by: d.artist_id,
-          having: max(i.inserted_at) > min(i.inserted_at),
-          select: d.artist_id
-      )
-    end)
-    |> Enum.uniq()
+    Repo.all(
+      from g in Cantella.Catalogue.ReleaseGroup,
+        where: g.artist_id in subquery(held()) and g.listed == true,
+        where: not is_nil(g.first_seen_at),
+        group_by: g.artist_id,
+        having: max(g.first_seen_at) > min(g.first_seen_at),
+        select: g.artist_id
+    )
   end
 
   ## Gaps

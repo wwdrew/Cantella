@@ -20,8 +20,10 @@ defmodule Cantella.Repo.Migrations.ExternalLinks do
 
     create unique_index(:external_links, [:subject_type, :subject_id, :source, :external_id])
 
+    # One linked entry per source for Artists and Releases. A Release Group
+    # may hold several MusicBrainz release-group links when sources join them.
     create unique_index(:external_links, [:subject_type, :subject_id, :source],
-             where: "status = 'linked'",
+             where: "status = 'linked' AND subject_type <> 'release_group'",
              name: :external_links_one_linked
            )
 

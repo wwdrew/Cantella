@@ -2,7 +2,7 @@ defmodule CantellaWeb.DiscogsComponents do
   @moduledoc "External Links to Discogs, as artist and release pages show them."
   use CantellaWeb, :html
 
-  import CantellaWeb.CatalogueComponents, only: [cover_grid: 1, release_card: 1, media_icons: 1]
+  import CantellaWeb.CatalogueComponents, only: [cover: 1, cover_grid: 1, release_card: 1]
 
   alias Cantella.Discogs
   alias Cantella.Discogs.{Checklist, Collection, Completionist}
@@ -274,10 +274,11 @@ defmodule CantellaWeb.DiscogsComponents do
               id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}"}
               data-owned
             >
-              <div class="relative">
-                <.release_card release={hd(entry.owned)} show_artist={false} />
-                <.media_icons media={collected_media(entry)} class="absolute top-1.5 left-1.5" />
-              </div>
+              <.release_card
+                release={hd(entry.owned)}
+                show_artist={false}
+                media={collected_media(entry)}
+              />
               <.your_discogs entry={entry} />
               <.album_completionist
                 :if={entry.item.item_type in ["master", "release-group"]}
@@ -302,29 +303,13 @@ defmodule CantellaWeb.DiscogsComponents do
                     else: "Not in your library."
                 }
               >
-                <div class="relative aspect-square overflow-hidden rounded-box bg-base-200">
-                  <%!-- On your shelf: in colour, marked with how you own it. --%>
-                  <.media_icons
-                    media={collected_media(entry)}
-                    class="absolute top-1.5 left-1.5 z-10"
-                  />
-                  <img
-                    :if={entry.item.thumb}
-                    src={entry.item.thumb}
-                    alt={entry.item.title}
-                    referrerpolicy="no-referrer"
-                    class={[
-                      "size-full object-cover",
-                      !Cantella.Discogs.Checklist.collected?(entry) && "opacity-40 grayscale"
-                    ]}
-                  />
-                  <div
-                    :if={!entry.item.thumb}
-                    class="flex size-full items-center justify-center text-base-content/30"
-                  >
-                    <.icon name="hero-musical-note" class="size-10" />
-                  </div>
-                </div>
+                <.cover
+                  src={entry.item.thumb}
+                  alt={entry.item.title}
+                  media={collected_media(entry)}
+                  dimmed={!Cantella.Discogs.Checklist.collected?(entry)}
+                  class="bg-base-200"
+                />
                 <p class="mt-2 truncate text-sm text-subtle group-hover:underline">
                   {entry.item.title}
                 </p>
@@ -465,30 +450,19 @@ defmodule CantellaWeb.DiscogsComponents do
 
   attr :entry, :map, required: true
 
-  # The User's own Discogs collection and wantlist items of the album (#26).
+  # Wantlist only — collection is already shown as media icons on the cover.
   def your_discogs(assigns) do
     lists = Map.get(assigns.entry, :discogs_lists, %{collection: [], wantlist: []})
 
     assigns =
       assign(assigns,
         id: "item-#{assigns.entry.item.item_type}-#{assigns.entry.item.discogs_id}",
-        media: lists.collection |> Enum.flat_map(&Collection.media/1) |> Enum.uniq(),
-        in_collection: lists.collection != [],
         wanted: lists.wantlist != []
       )
 
     ~H"""
-    <p :if={@in_collection or @wanted} class="mt-1 flex flex-wrap gap-1">
+    <p :if={@wanted} class="mt-1 flex flex-wrap gap-1">
       <.link
-        :if={@in_collection}
-        id={"#{@id}-collection"}
-        navigate={~p"/your-discogs"}
-        class="badge badge-success badge-soft badge-xs"
-      >
-        In your collection{if @media != [], do: ": #{Enum.join(@media, ", ")}"}
-      </.link>
-      <.link
-        :if={@wanted}
         id={"#{@id}-wantlist"}
         navigate={~p"/your-discogs?list=wantlist"}
         class="badge badge-warning badge-soft badge-xs"

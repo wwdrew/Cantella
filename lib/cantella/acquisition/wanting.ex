@@ -104,9 +104,12 @@ defmodule Cantella.Acquisition.Wanting do
 
       thumbs =
         Repo.all(
-          from i in Cantella.Discogs.Item,
-            where: i.discogs_id in ^keys and not is_nil(i.thumb),
-            select: {{i.item_type, i.discogs_id}, i.thumb}
+          from g in Cantella.Catalogue.ReleaseGroup,
+            join: l in Cantella.ExternalLink,
+            on: l.subject_id == g.id and l.subject_type == "release_group",
+            where: l.source == "discogs" and l.status == :linked,
+            where: l.external_id in ^keys and not is_nil(g.thumb),
+            select: {{fragment("?->>'resource'", l.details), l.external_id}, g.thumb}
         )
         |> Map.new()
 

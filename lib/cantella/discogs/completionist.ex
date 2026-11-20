@@ -14,9 +14,10 @@ defmodule Cantella.Discogs.Completionist do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Discogs, Repo}
+  alias Cantella.{Authorization, Discogs, ExternalLink, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Discogs.{CompletionistSetting, Discography, Item, Version, VersionList}
+  alias Cantella.Catalogue.ReleaseGroup
+  alias Cantella.Discogs.{CompletionistSetting, Version, VersionList}
 
   @stale_after_days 7
 
@@ -130,11 +131,13 @@ defmodule Cantella.Discogs.Completionist do
 
     masters =
       Repo.all(
-        from i in Item,
-          join: d in Discography,
-          on: d.id == i.discography_id,
-          where: i.item_type == "master",
-          select: {d.artist_id, i.discogs_id}
+        from g in ReleaseGroup,
+          join: l in ExternalLink,
+          on: l.subject_id == g.id and l.subject_type == "release_group",
+          where: g.listed == true,
+          where: l.source == "discogs" and l.status == :linked,
+          where: fragment("?->>'resource'", l.details) == "master",
+          select: {g.artist_id, l.external_id}
       )
 
     for user_id <- users,

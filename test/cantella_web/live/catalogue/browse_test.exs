@@ -296,6 +296,28 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
       {:ok, view, _html} = live(conn, ~p"/releases")
       refute has_element?(view, "#albums-more")
     end
+
+    test "a Discography-only Release Group with nothing held stays off Albums", %{
+      conn: conn,
+      bowie: bowie
+    } do
+      # Listed from Discogs/MusicBrainz but no Releases in the library.
+      Repo.insert!(%Cantella.Catalogue.ReleaseGroup{
+        title: "Unheld Only",
+        artist_id: bowie.id,
+        year: 1999,
+        kind: :album,
+        listed: true,
+        first_seen_at: DateTime.utc_now()
+      })
+
+      scope = Cantella.Accounts.Scope.for_user(Cantella.AccountsFixtures.user_fixture())
+      {:ok, %{entries: entries, total: 2}} = Catalogue.browse_albums(scope, sort: :title)
+      refute Enum.any?(entries, &(&1.group.title == "Unheld Only"))
+
+      {:ok, view, _html} = live(conn, ~p"/releases?sort=title")
+      refute has_element?(view, "#releases", "Unheld Only")
+    end
   end
 
   describe "Artists" do

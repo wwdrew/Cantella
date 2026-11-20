@@ -9,7 +9,7 @@ defmodule CantellaWeb.DiscoverLiveTest do
 
   alias Cantella.{Library, Repo}
   alias Cantella.Acquisition.Wanted
-  alias Cantella.Discogs.Item
+  alias Cantella.Catalogue.ReleaseGroup
 
   @moduletag :tmp_dir
 
@@ -47,18 +47,41 @@ defmodule CantellaWeb.DiscoverLiveTest do
     Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
 
     # As if the list was first fetched yesterday, and a refresh since found these.
-    Repo.update_all(Item, set: [inserted_at: DateTime.add(DateTime.utc_now(), -1, :day)])
+    yesterday = DateTime.add(DateTime.utc_now(), -1, :day)
 
-    Repo.update_all(from(i in Item, where: i.title in ["One One One", "Live Blackjazz"]),
-      set: [inserted_at: DateTime.utc_now()]
+    Repo.update_all(from(g in ReleaseGroup, where: g.listed == true),
+      set: [first_seen_at: yesterday]
     )
 
-    one = Repo.get_by!(Item, title: "One One One")
-    live = Repo.get_by!(Item, title: "Live Blackjazz")
+    Repo.update_all(
+      from(g in ReleaseGroup,
+        where: g.listed == true and g.title in ["One One One", "Live Blackjazz"]
+      ),
+      set: [first_seen_at: DateTime.utc_now()]
+    )
+
+    one = Repo.get_by!(ReleaseGroup, title: "One One One", listed: true)
+    live = Repo.get_by!(ReleaseGroup, title: "Live Blackjazz", listed: true)
+
+    one_link =
+      Repo.get_by!(Cantella.ExternalLink,
+        subject_type: "release_group",
+        subject_id: one.id,
+        source: "discogs",
+        status: :linked
+      )
+
+    live_link =
+      Repo.get_by!(Cantella.ExternalLink,
+        subject_type: "release_group",
+        subject_id: live.id,
+        source: "discogs",
+        status: :linked
+      )
 
     %{
-      one: "#new-#{one.item_type}-#{one.discogs_id}",
-      live: "#new-#{live.item_type}-#{live.discogs_id}"
+      one: "#new-#{one_link.details["resource"]}-#{one_link.external_id}",
+      live: "#new-#{live_link.details["resource"]}-#{live_link.external_id}"
     }
   end
 

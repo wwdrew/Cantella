@@ -1,29 +1,38 @@
 defmodule Cantella.Discogs.Item do
   @moduledoc """
-  One entry in a Discography: a Master (an album, EP or single across its
-  editions) or a release without one. `kind` and `official` come from its
-  formats, a Master's from its main release; both are nil until learned.
+  One Discogs Discography entry in memory: a Master (an album, EP or single
+  across its editions) or a release without one. Built during refresh;
+  the catalogue holds listed Release Groups, not these rows.
+  `kind` and `official` come from its formats, a Master's from its main
+  release; both are nil until learned.
   """
-  use Ecto.Schema
-
-  @primary_key {:id, :binary_id, autogenerate: true}
-  @foreign_key_type :binary_id
 
   @kinds [:album, :ep, :single, :live, :compilation, :other]
   def kinds, do: @kinds
 
-  schema "discogs_items" do
-    belongs_to :discography, Cantella.Discogs.Discography
-    field :item_type, :string
-    field :discogs_id, :string
-    field :title, :string
-    field :year, :integer
-    field :thumb, :string
-    field :main_release_id, :string
-    field :kind, Ecto.Enum, values: @kinds
-    field :official, :boolean
-    field :classified_at, :utc_datetime_usec
+  @type t :: %__MODULE__{
+          item_type: String.t() | nil,
+          discogs_id: String.t() | nil,
+          title: String.t() | nil,
+          year: integer() | nil,
+          thumb: String.t() | nil,
+          main_release_id: String.t() | nil,
+          kind: atom() | nil,
+          official: boolean() | nil,
+          classified_at: DateTime.t() | nil,
+          inserted_at: DateTime.t() | nil
+        }
 
-    timestamps(type: :utc_datetime_usec)
-  end
+  defstruct [
+    :item_type,
+    :discogs_id,
+    :title,
+    :year,
+    :thumb,
+    :main_release_id,
+    :kind,
+    :official,
+    :classified_at,
+    :inserted_at
+  ]
 end

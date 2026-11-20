@@ -7,6 +7,13 @@ defmodule Cantella.Repo.Migrations.ReleaseGroups do
       add :title, :string, null: false
       add :artist_id, references(:artists, type: :binary_id, on_delete: :nilify_all)
       add :year, :integer
+      # Discography listing: kind/thumb/official from the sources; listed when
+      # currently in a source Discography; first_seen_at when first listed.
+      add :kind, :string
+      add :thumb, :text
+      add :official, :boolean
+      add :listed, :boolean, null: false, default: false
+      add :first_seen_at, :utc_datetime_usec
 
       timestamps(type: :utc_datetime)
     end
@@ -28,6 +35,7 @@ defmodule Cantella.Repo.Migrations.ReleaseGroups do
     end
 
     create index(:releases, [:release_group_id])
+    create index(:release_groups, [:artist_id, :listed])
 
     # An Editor's "Same album as…" or "Not the same album" for two Releases,
     # held once per pair with the lower id first.
@@ -54,8 +62,8 @@ defmodule Cantella.Repo.Migrations.ReleaseGroups do
     # are catalogued again so their Edition details and IDs are read.
     execute(
       """
-      INSERT INTO release_groups (id, title, artist_id, year, inserted_at, updated_at)
-      SELECT id, title, artist_id, year, now(), now() FROM releases
+      INSERT INTO release_groups (id, title, artist_id, year, listed, inserted_at, updated_at)
+      SELECT id, title, artist_id, year, false, now(), now() FROM releases
       """,
       ""
     )

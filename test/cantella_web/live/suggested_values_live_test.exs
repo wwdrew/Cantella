@@ -133,7 +133,10 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       Oban.drain_queue(queue: :tags)
 
       change = Repo.get_by!(Cantella.Tagging.TagChange, release_id: cd.id)
-      assert %{"label" => label_sources, "country" => country_sources} = change.details["accepted"]
+
+      assert %{"label" => label_sources, "country" => country_sources} =
+               change.details["accepted"]
+
       assert "discogs" in label_sources
       assert "discogs" in country_sources
 
