@@ -51,6 +51,86 @@ defmodule Cantella.MusicBrainz.Facts do
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
   end
 
+  @track_extras ["composer", "isrc", "artist_sort", "release_track_mbid", "artist_mbid"]
+
+  @doc false
+  # Release-level tags Import and AcoustID place write from a matched edition.
+  def tag_values(release) do
+    facts = facts(release)
+
+    %{
+      "album" => facts["album"],
+      "album_artist" => facts["album_artist"],
+      "album_artist_sort" => facts["album_artist_sort"],
+      "date" => facts["date"],
+      "original_date" => facts["original_date"],
+      "release_type" => facts["release_type"],
+      "release_status" => facts["release_status"],
+      "language" => facts["language"],
+      "script" => facts["script"],
+      "label" => facts["label"],
+      "catalog_number" => facts["catalog_number"],
+      "barcode" => facts["barcode"],
+      "media" => facts["media"],
+      "country" => facts["country"],
+      "release_mbid" => facts["release_mbid"],
+      "release_group_mbid" => facts["release_group_mbid"],
+      "album_artist_mbid" => facts["album_artist_mbid"],
+      "discogs_release_id" => discogs_release_id(release),
+      "compilation" => facts["compilation"]
+    }
+    |> Map.reject(fn {_field, value} -> value in [nil, ""] end)
+  end
+
+  @doc false
+  # Merge composer / ISRC / sort / track IDs from facts onto Matching.assign tracks.
+  def enrich_tracks(assigned, facts) do
+    by_place = Map.new(facts["tracks"] || [], &{{&1["disc"], &1["number"]}, &1})
+
+    Enum.map(assigned, fn track ->
+      extras = by_place[{track["disc"], track["number"]}] || %{}
+      Map.merge(track, Map.take(extras, @track_extras))
+    end)
+  end
+
+  @doc false
+  # Tagging field edits for a matched release + track. Optional `:acoustid_id`.
+  def tagging_edits(values, track, opts \\ []) do
+    %{
+      album: values["album"],
+      album_artist: values["album_artist"],
+      album_artist_sort: values["album_artist_sort"],
+      date: values["date"],
+      original_date: values["original_date"],
+      release_type: values["release_type"],
+      release_status: values["release_status"],
+      language: values["language"],
+      script: values["script"],
+      label: values["label"],
+      catalog_number: values["catalog_number"],
+      barcode: values["barcode"],
+      media: values["media"],
+      country: values["country"],
+      release_mbid: values["release_mbid"],
+      release_group_mbid: values["release_group_mbid"],
+      album_artist_mbid: values["album_artist_mbid"],
+      discogs_release_id: values["discogs_release_id"],
+      compilation: values["compilation"],
+      title: track["title"],
+      artist: track["artist"],
+      artist_sort: track["artist_sort"],
+      composer: track["composer"],
+      isrc: track["isrc"],
+      track: {track["number"], track["track_total"]},
+      disc: {track["disc"], track["disc_total"]},
+      recording_mbid: track["recording_id"],
+      release_track_mbid: track["release_track_mbid"],
+      artist_mbid: track["artist_mbid"],
+      acoustid_id: opts[:acoustid_id]
+    }
+    |> Map.reject(fn {_field, value} -> is_nil(value) end)
+  end
+
   # Picard writes primary + secondary types lowercase, joined with "; ".
   defp release_type(group) do
     types =

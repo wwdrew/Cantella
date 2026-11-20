@@ -199,6 +199,10 @@ defmodule Cantella.MusicBrainz do
 
   defdelegate details(release), to: Facts
   defdelegate facts(release), to: Facts
+  defdelegate tag_values(release), to: Facts
+  defdelegate enrich_tracks(assigned, facts), to: Facts
+  defdelegate tagging_edits(values, track), to: Facts
+  defdelegate tagging_edits(values, track, opts), to: Facts
   defdelegate link_credited_artist(artist, credits), to: Links
   defdelegate link_added_artist(scope, artist_id, mbid, name), to: Links
   defdelegate cross_link_artist(artist_id, mbid, name), to: Links

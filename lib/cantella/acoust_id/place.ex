@@ -5,7 +5,8 @@ defmodule Cantella.AcoustID.Place do
   # catalogue sees them via Pending edits so a Release is made before or
   # as the write lands. Never creates a Release from a sure match alone.
   #
-  # File↔track assign uses `Cantella.Matching`, the same seam as Import.
+  # File↔track assign uses `Cantella.Matching`; tag edits use
+  # `MusicBrainz.tag_values/1` and `tagging_edits/3`, same as Import.
 
   import Ecto.Query
 
@@ -30,7 +31,7 @@ defmodule Cantella.AcoustID.Place do
          {:ok, mb_release} <- MusicBrainz.get("/release/#{release_mbid}", inc: @release_inc),
          %{track: track, values: values} <-
            match(mb_release, print.recording_mbid) || {:error, :no_track},
-         wanted = wanted(values, track, print),
+         wanted = MusicBrainz.tagging_edits(values, track, acoustid_id: print.acoustid_id),
          %{} = entry <- entry(file, wanted) || {:error, :nothing_to_write} do
       plan =
         [entry]
@@ -83,101 +84,23 @@ defmodule Cantella.AcoustID.Place do
     Pending.preloaded(fn -> Placer.catalogue_file!(file) end)
   end
 
-  # Match the recording onto the edition via shared Matching, then pull
-  # Picard-complete release and track facts for the Tag Change.
   defp match(release, recording_mbid) do
     files = [%{"recording_id" => recording_mbid, "tags" => %{}, "duration_ms" => nil}]
+    facts = MusicBrainz.facts(release)
 
-    case Enum.find(Matching.assign(Matching.tracks(release), files), &(&1["file"] == 0)) do
+    case Enum.find(
+           Matching.assign(Matching.tracks(release), files) |> MusicBrainz.enrich_tracks(facts),
+           &(&1["file"] == 0)
+         ) do
       nil ->
         nil
 
       track ->
-        facts = MusicBrainz.facts(release)
-        details = MusicBrainz.details(release)
-        extras = track_facts(facts, track, recording_mbid)
-
         %{
-          values: release_values(facts, details),
-          track:
-            Map.merge(track, %{
-              "artist" => track["artist"] || facts["album_artist"],
-              "composer" => extras["composer"],
-              "isrc" => extras["isrc"],
-              "artist_sort" => extras["artist_sort"],
-              "release_track_mbid" => extras["release_track_mbid"],
-              "artist_mbid" => extras["artist_mbid"]
-            })
+          values: MusicBrainz.tag_values(release),
+          track: Map.put(track, "artist", track["artist"] || facts["album_artist"])
         }
     end
-  end
-
-  defp track_facts(facts, track, recording_mbid) do
-    Enum.find(facts["tracks"] || [], fn t ->
-      t["recording_mbid"] == recording_mbid or
-        (t["disc"] == track["disc"] and t["number"] == track["number"])
-    end) || %{}
-  end
-
-  defp release_values(facts, details) do
-    %{
-      "album" => facts["album"],
-      "album_artist" => facts["album_artist"],
-      "album_artist_sort" => facts["album_artist_sort"],
-      "date" => facts["date"],
-      "original_date" => facts["original_date"],
-      "release_type" => facts["release_type"],
-      "release_status" => facts["release_status"],
-      "language" => facts["language"],
-      "script" => facts["script"],
-      "label" => facts["label"],
-      "catalog_number" => facts["catalog_number"],
-      "barcode" => facts["barcode"],
-      "media" => facts["media"],
-      "country" => facts["country"],
-      "release_mbid" => facts["release_mbid"],
-      "release_group_mbid" => facts["release_group_mbid"],
-      "album_artist_mbid" => facts["album_artist_mbid"],
-      "discogs_release_id" => details["discogs_release_id"],
-      "compilation" => facts["compilation"]
-    }
-    |> Map.reject(fn {_field, value} -> value in [nil, ""] end)
-  end
-
-  defp wanted(values, track, print) do
-    %{
-      album: values["album"],
-      album_artist: values["album_artist"],
-      album_artist_sort: values["album_artist_sort"],
-      date: values["date"],
-      original_date: values["original_date"],
-      release_type: values["release_type"],
-      release_status: values["release_status"],
-      language: values["language"],
-      script: values["script"],
-      label: values["label"],
-      catalog_number: values["catalog_number"],
-      barcode: values["barcode"],
-      media: values["media"],
-      country: values["country"],
-      release_mbid: values["release_mbid"],
-      release_group_mbid: values["release_group_mbid"],
-      album_artist_mbid: values["album_artist_mbid"],
-      discogs_release_id: values["discogs_release_id"],
-      compilation: values["compilation"],
-      title: track["title"],
-      artist: track["artist"],
-      artist_sort: track["artist_sort"],
-      composer: track["composer"],
-      isrc: track["isrc"],
-      track: {track["number"], track["track_total"]},
-      disc: {track["disc"], track["disc_total"]},
-      recording_mbid: track["recording_id"],
-      release_track_mbid: track["release_track_mbid"],
-      artist_mbid: track["artist_mbid"],
-      acoustid_id: print.acoustid_id
-    }
-    |> Map.reject(fn {_field, value} -> is_nil(value) end)
   end
 
   defp entry(file, wanted) do
