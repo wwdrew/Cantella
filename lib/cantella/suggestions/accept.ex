@@ -15,6 +15,7 @@ defmodule Cantella.Suggestions.Accept do
     :album_artist,
     :album_artist_sort,
     :date,
+    :original_date,
     :genre,
     :release_type,
     :release_status,
