@@ -9,23 +9,11 @@ defmodule Cantella.Acquisition do
   Changes are broadcast on the `"acquisition"` topic.
   """
 
-  import Ecto.Query
-
-  alias Cantella.{Authorization, Repo, Settings}
-  alias Cantella.Accounts.Scope
-
-  alias Cantella.Acquisition.{Failures, Soulseek}
-
   alias Cantella.Acquisition.{
-    Client,
-    Download,
-    DownloadClient,
     Grabbing,
-    Indexer,
-    Prowlarr,
     Searching,
-    Torznab,
-    Worker
+    Setup,
+    Watching
   }
 
   @topic "acquisition"
@@ -35,287 +23,34 @@ defmodule Cantella.Acquisition do
 
   ## Prowlarr
 
-  @doc "Prowlarr's URL and API key, or nil when it isn't set up."
-  def prowlarr do
-    case {Settings.get("prowlarr_url"), Settings.get("prowlarr_api_key")} do
-      {url, key} when is_binary(url) and is_binary(key) -> %{url: url, api_key: key}
-      _ -> nil
-    end
-  end
-
-  @doc "How the last check of Prowlarr went: `%{version, checked_at, error}`, or nil."
-  def prowlarr_status do
-    case Settings.get("prowlarr_status") do
-      %{} = status ->
-        %{
-          version: status["version"],
-          error: status["error"],
-          checked_at: status["checked_at"] && parse_time(status["checked_at"])
-        }
-
-      nil ->
-        nil
-    end
-  end
-
-  defp parse_time(text) do
-    {:ok, at, _} = DateTime.from_iso8601(text)
-    at
-  end
-
-  @doc """
-  Connects Prowlarr: checks the URL and key work, then saves them and
-  reads its indexers. A blank key keeps the saved one.
-  """
-  def set_prowlarr(%Scope{} = scope, url, api_key) do
-    with :ok <- Authorization.authorize(scope, :manage_settings) do
-      url = url |> to_string() |> String.trim() |> String.trim_trailing("/")
-
-      key =
-        if api_key in [nil, ""], do: Settings.get("prowlarr_api_key"), else: String.trim(api_key)
-
-      cond do
-        not Regex.match?(~r{^https?://[^/\s]+}, url) ->
-          {:error, "Give Prowlarr's address, starting with http:// or https://."}
-
-        key in [nil, ""] ->
-          {:error, "Give Prowlarr's API key, from its Settings → General."}
-
-        true ->
-          case Prowlarr.version(%{url: url, api_key: key}) do
-            {:ok, _version} ->
-              newly = not indexers?()
-              Settings.put("prowlarr_url", url)
-              Settings.put("prowlarr_api_key", key)
-
-              with :ok <- sync_indexers() do
-                # What was Wanted before there was anywhere to search.
-                if newly, do: Cantella.Acquisition.Wanting.search_everything()
-                :ok
-              end
-
-            {:error, message} ->
-              {:error, "Prowlarr #{message}."}
-          end
-      end
-    end
-  end
-
-  @doc "Disconnects Prowlarr, forgetting its indexers."
-  def remove_prowlarr(%Scope{} = scope) do
-    with :ok <- Authorization.authorize(scope, :manage_settings) do
-      Enum.each(~w(prowlarr_url prowlarr_api_key prowlarr_status), &Settings.put(&1, nil))
-      Repo.delete_all(from i in Indexer, where: i.kind == "prowlarr")
-      broadcast()
-      :ok
-    end
-  end
-
-  @doc """
-  Reads Prowlarr's indexers again, keeping Cantella's backing off of each.
-  Indexers Prowlarr no longer has are forgotten.
-  """
-  def sync_indexers do
-    case prowlarr() do
-      nil ->
-        :ok
-
-      config ->
-        now = DateTime.utc_now()
-
-        result =
-          with {:ok, version} <- Prowlarr.version(config),
-               {:ok, indexers} <- Prowlarr.indexers(config) do
-            for indexer <- indexers do
-              attrs = Map.drop(indexer, [:disabled_till])
-
-              Repo.insert!(
-                struct(Indexer, Map.put(attrs, :seen_at, now)),
-                on_conflict:
-                  {:replace,
-                   [
-                     :name,
-                     :protocol,
-                     :priority,
-                     :enabled,
-                     :music_search,
-                     :categories,
-                     :seen_at,
-                     :updated_at
-                   ]},
-                conflict_target: :prowlarr_id
-              )
-            end
-
-            Repo.delete_all(from i in Indexer, where: i.kind == "prowlarr" and i.seen_at < ^now)
-            {:ok, version}
-          end
-
-        status =
-          case result do
-            {:ok, version} -> %{"version" => version, "error" => nil}
-            {:error, message} -> %{"version" => nil, "error" => "Prowlarr #{message}."}
-          end
-
-        Settings.put("prowlarr_status", Map.put(status, "checked_at", DateTime.to_iso8601(now)))
-        broadcast()
-
-        case result do
-          {:ok, _} -> :ok
-          {:error, message} -> {:error, "Prowlarr #{message}."}
-        end
-    end
-  end
-
-  @doc "Every indexer, Prowlarr's and those added directly, by priority."
-  def indexers, do: Repo.all(from i in Indexer, order_by: [i.priority, i.name])
-
-  @doc "Whether there's an indexer to search: Prowlarr's, or one added directly."
-  def indexers? do
-    prowlarr() != nil or Repo.exists?(from i in Indexer, where: i.kind in ~w(torznab newznab))
-  end
+  defdelegate prowlarr(), to: Setup
+  defdelegate prowlarr_status(), to: Setup
+  defdelegate set_prowlarr(scope, url, api_key), to: Setup
+  defdelegate remove_prowlarr(scope), to: Setup
+  defdelegate sync_indexers(), to: Setup
+  defdelegate indexers(), to: Setup
+  defdelegate indexers?(), to: Setup
 
   ## Indexers added directly (#125)
 
-  def get_indexer!(id), do: Repo.get!(Indexer, id)
-
-  def change_indexer(%Indexer{} = indexer, attrs \\ %{}), do: Indexer.changeset(indexer, attrs)
-
-  @doc """
-  Saves a Torznab or Newznab indexer added directly, as Lidarr adds one:
-  only once it answers, with what it can do read from its caps. The
-  first place to search makes Cantella search for what was Wanted.
-  """
-  def save_indexer(%Scope{} = scope, %Indexer{} = indexer, attrs) do
-    with :ok <- Authorization.authorize(scope, :manage_settings) do
-      changeset = Indexer.changeset(indexer, attrs)
-
-      with {:ok, candidate} <- Ecto.Changeset.apply_action(changeset, :save),
-           {:ok, caps} <- caps(changeset, candidate) do
-        newly = not indexers?()
-
-        saved =
-          changeset
-          |> Ecto.Changeset.change(
-            music_search: caps.music_search,
-            categories: caps.categories,
-            seen_at: DateTime.utc_now(),
-            failures: 0,
-            failing_since: nil,
-            backoff_until: nil,
-            last_error: nil
-          )
-          |> Repo.insert_or_update!()
-
-        if newly, do: Cantella.Acquisition.Wanting.search_everything()
-        broadcast()
-        {:ok, saved}
-      end
-    end
-  end
-
-  defp caps(changeset, candidate) do
-    case Torznab.caps(Indexer.endpoint(candidate), candidate.api_key) do
-      {:ok, caps} ->
-        {:ok, caps}
-
-      {:error, message} ->
-        {:error,
-         changeset
-         |> Ecto.Changeset.add_error(:url, "#{candidate.name} #{message}")
-         |> Map.put(:action, :save)}
-    end
-  end
-
-  def delete_indexer(%Scope{} = scope, %Indexer{} = indexer) do
-    with :ok <- Authorization.authorize(scope, :manage_settings) do
-      if Indexer.direct?(indexer), do: Repo.delete!(indexer)
-      broadcast()
-      :ok
-    end
-  end
+  defdelegate get_indexer!(id), to: Setup
+  defdelegate change_indexer(indexer), to: Setup
+  defdelegate change_indexer(indexer, attrs), to: Setup
+  defdelegate save_indexer(scope, indexer, attrs), to: Setup
+  defdelegate delete_indexer(scope, indexer), to: Setup
 
   ## Download Clients
 
-  def list_clients, do: Repo.all(from c in DownloadClient, order_by: [c.priority, c.name])
-
-  def get_client!(id), do: Repo.get!(DownloadClient, id)
-
-  def change_client(client \\ %DownloadClient{}, attrs \\ %{}),
-    do: DownloadClient.changeset(client, attrs)
-
-  @doc "Saves a Download Client, then checks it."
-  def save_client(%Scope{} = scope, %DownloadClient{} = client, attrs) do
-    with :ok <- Authorization.authorize(scope, :manage_settings),
-         {:ok, saved} <- client |> DownloadClient.changeset(attrs) |> Repo.insert_or_update() do
-      # A new client: what was Wanted can be downloaded now.
-      if is_nil(client.id), do: Cantella.Acquisition.Wanting.search_everything()
-      {:ok, check_client(saved)}
-    end
-  end
-
-  def delete_client(%Scope{} = scope, %DownloadClient{} = client) do
-    with :ok <- Authorization.authorize(scope, :manage_settings) do
-      Repo.delete!(client)
-      broadcast()
-      :ok
-    end
-  end
-
-  @doc """
-  Checks a Download Client, as Lidarr's health check does: that it
-  answers, and that Cantella can see the folder it downloads into,
-  through its Remote Path Mappings. Saves and returns what was found.
-  """
-  def check_client(%DownloadClient{} = client) do
-    {version, problems} =
-      case Client.module(client.kind).check(client) do
-        {:ok, %{version: version, download_dir: dir, problems: problems}} ->
-          {version, problems ++ folder_problems(client, dir)}
-
-        {:error, message} ->
-          {nil, [message <> "."]}
-      end
-
-    client
-    |> Ecto.Changeset.change(
-      version: version || client.version,
-      problems: problems,
-      checked_at: DateTime.utc_now()
-    )
-    |> Repo.update!()
-    |> tap(fn _ -> broadcast() end)
-  end
-
-  defp folder_problems(_client, nil), do: []
-
-  defp folder_problems(client, dir) do
-    local = DownloadClient.local_path(client, dir)
-
-    cond do
-      File.dir?(local) ->
-        []
-
-      local == dir ->
-        [
-          "#{DownloadClient.kind_name(client.kind)} downloads into #{dir}, which Cantella can't see. If it's mounted somewhere else here, add a Remote Path Mapping from #{dir} to that folder."
-        ]
-
-      true ->
-        [
-          "#{DownloadClient.kind_name(client.kind)} downloads into #{dir}, which maps to #{local}, but Cantella can't see that folder."
-        ]
-    end
-  end
-
-  @doc "Checks every Download Client."
-  def check_clients, do: Enum.each(list_clients(), &check_client/1)
-
-  @doc "Whether there's somewhere to search and something to download with."
-  def configured? do
-    (indexers?() and Repo.exists?(from c in DownloadClient, where: c.enabled)) or
-      Soulseek.client() != nil
-  end
+  defdelegate list_clients(), to: Setup
+  defdelegate get_client!(id), to: Setup
+  defdelegate change_client(), to: Setup
+  defdelegate change_client(client), to: Setup
+  defdelegate change_client(client, attrs), to: Setup
+  defdelegate save_client(scope, client, attrs), to: Setup
+  defdelegate delete_client(scope, client), to: Setup
+  defdelegate check_client(client), to: Setup
+  defdelegate check_clients(), to: Setup
+  defdelegate configured?(), to: Setup
 
   ## Searching
 
@@ -332,183 +67,16 @@ defmodule Cantella.Acquisition do
 
   ## Watching
 
-  def queue_refresh, do: Oban.insert(Worker.new(%{"task" => "refresh"}))
-
-  @doc """
-  Asks each Download Client about Cantella's downloads in it, and updates
-  them: progress, time left, finished (with where its files are) or
-  failed. A download the client no longer has is marked removed.
-  """
-  def refresh do
-    active = Download.active()
-
-    # Downloads still in their client: those under way, and imported
-    # torrents still seeding until it's time to take them out.
-    downloads =
-      Repo.all(
-        from d in Download,
-          where:
-            not is_nil(d.download_client_id) and
-              (d.status in ^active or
-                 (d.status == :imported and d.protocol == "torrent" and is_nil(d.cleared_at))),
-          preload: :download_client
-      )
-
-    downloads
-    |> Enum.group_by(& &1.download_client)
-    |> Enum.each(fn {client, downloads} ->
-      case Client.module(client.kind).items(client) do
-        {:ok, items} ->
-          by_ref = Map.new(items, &{&1.ref, &1})
-          Enum.each(downloads, &update_download(&1, client, item_for(client, &1, by_ref)))
-
-        {:error, _message} ->
-          # The client's health check says why; try again next time.
-          :ok
-      end
-    end)
-
-    if downloads != [], do: broadcast()
-    :ok
-  end
-
-  # A Soulseek download can span batches: the first, and each retry.
-  defp item_for(%DownloadClient{kind: "slskd"} = client, download, by_ref),
-    do: Cantella.Acquisition.Clients.Slskd.combine(client, download.client_ref, by_ref)
-
-  defp item_for(_client, download, by_ref), do: by_ref[download.client_ref]
-
-  # A client can take a moment to list a download it was just given, so
-  # one it has never listed is only given up on after a few minutes.
-  @listing_grace 5 * 60
-
-  defp update_download(%Download{status: :imported} = download, _client, item) do
-    # Stopped by the client once its seeding goal is reached, or gone.
-    if is_nil(item) or Map.get(item, :seeding_done, false),
-      do: Cantella.Acquisition.Import.clear(download),
-      else: download
-  end
-
-  defp update_download(download, client, nil) do
-    if download.client_status != nil or
-         DateTime.diff(DateTime.utc_now(), download.inserted_at) > @listing_grace,
-       do: removed(download, client),
-       else: download
-  end
-
-  defp update_download(download, client, item) do
-    case Failures.verdict(download, client, item) do
-      :ok -> follow(download, client, item)
-      {:retry, files} -> Failures.retry(download, client, files)
-      {:fail, reason} -> download |> follow(client, item) |> Failures.fail(reason)
-    end
-  end
-
-  defp follow(download, client, item) do
-    completed = item.status == :completed
-    now = DateTime.utc_now()
-
-    download
-    |> Ecto.Changeset.change(
-      status: item.status,
-      progress: item.progress,
-      size: item.size || download.size,
-      size_left: item.size_left,
-      eta_seconds: item.eta_seconds,
-      client_status: item.client_status,
-      error: item.error,
-      remote_path: item.path || download.remote_path,
-      local_path: DownloadClient.local_path(client, item.path) || download.local_path,
-      completed_at: if(completed, do: download.completed_at || now),
-      # When it last got further, for telling it's stalled.
-      progress_at:
-        if(item.progress > download.progress or is_nil(download.progress_at),
-          do: now,
-          else: download.progress_at
-        )
-    )
-    |> Repo.update!()
-    |> tap(fn updated -> if completed and item.status != :failed, do: queue_import(updated) end)
-  end
-
-  @doc "Queues checking and importing a finished Download (#120)."
-  def queue_import(%Download{id: id}, release \\ nil) do
-    %{"task" => "import", "download_id" => id}
-    |> then(&if release, do: Map.put(&1, "release", release), else: &1)
-    |> Worker.new()
-    |> Oban.insert()
-  end
-
-  @doc "After a Scan's cataloguing: moves on Imports whose files are now in the library."
-  def after_cataloguing do
-    if Repo.exists?(from d in Download, where: d.status == :importing),
-      do: Oban.insert(Worker.new(%{"task" => "continue_imports"}))
-
-    :ok
-  end
-
-  defp removed(download, client) do
-    download
-    |> Ecto.Changeset.change(
-      status: :removed,
-      error: "#{DownloadClient.kind_name(client.kind)} doesn't have it any more."
-    )
-    |> Repo.update!()
-  end
-
-  @doc "Whether anything is being downloaded, so the queue is worth asking about."
-  def watching?, do: Repo.exists?(from d in Download, where: d.status in ^Download.active())
-
-  @doc "The Queue: everything not finished with, newest first."
-  def queue(%Scope{} = scope) do
-    with :ok <- Authorization.authorize(scope, :view_library) do
-      {:ok,
-       Repo.all(
-         from d in Download,
-           where: d.status not in ^Download.finished(),
-           order_by: [desc: d.inserted_at],
-           preload: [:download_client, :artist, :grabbed_by, :release, :storage_root]
-       )}
-    end
-  end
-
-  @doc "History: what was imported, ignored, failed or removed, latest first."
-  def history(%Scope{} = scope, limit \\ 200) do
-    with :ok <- Authorization.authorize(scope, :view_library) do
-      {:ok,
-       Repo.all(
-         from d in Download,
-           where: d.status in ^Download.finished(),
-           order_by: [desc: d.updated_at],
-           limit: ^limit,
-           preload: [:download_client, :artist, :grabbed_by, :decided_by, :release, :storage_root]
-       )}
-    end
-  end
-
-  def get_download!(id),
-    do:
-      Download
-      |> Repo.get!(id)
-      |> Repo.preload([
-        :download_client,
-        :artist,
-        :grabbed_by,
-        :decided_by,
-        :release,
-        :storage_root
-      ])
-
-  @doc "Downloads waiting for an Editor, for Needs attention."
-  def waiting do
-    Repo.all(
-      from d in Download, where: d.status == :waiting, order_by: d.updated_at, select: d.title
-    )
-  end
-
-  @doc "Counts for the Overview's Downloads panel."
-  def counts do
-    Repo.all(from d in Download, group_by: d.status, select: {d.status, count()})
-    |> Map.new()
-  end
+  defdelegate queue_refresh(), to: Watching
+  defdelegate refresh(), to: Watching
+  defdelegate queue_import(download), to: Watching
+  defdelegate queue_import(download, release), to: Watching
+  defdelegate after_cataloguing(), to: Watching
+  defdelegate watching?(), to: Watching
+  defdelegate queue(scope), to: Watching
+  defdelegate history(scope), to: Watching
+  defdelegate history(scope, limit), to: Watching
+  defdelegate get_download!(id), to: Watching
+  defdelegate waiting(), to: Watching
+  defdelegate counts(), to: Watching
 end
