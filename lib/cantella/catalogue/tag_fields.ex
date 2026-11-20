@@ -119,6 +119,8 @@ defmodule Cantella.Catalogue.TagFields do
       "txxx:musicbrainz album status",
       "----:com.apple.itunes:musicbrainz album status"
     ],
+    language: ["language", "tlan", "----:com.apple.itunes:language"],
+    script: ["script", "txxx:script", "----:com.apple.itunes:script"],
     discogs_master_id: [
       "discogs_master_release_id",
       "txxx:discogs_master_release_id",
@@ -161,6 +163,8 @@ defmodule Cantella.Catalogue.TagFields do
           country: String.t() | nil,
           release_type: String.t() | nil,
           release_status: String.t() | nil,
+          language: String.t() | nil,
+          script: String.t() | nil,
           discogs_master_id: String.t() | nil,
           discogs_release_id: String.t() | nil,
           acoustid_id: String.t() | nil
@@ -203,7 +207,9 @@ defmodule Cantella.Catalogue.TagFields do
       artist_mbid: mbid(get.(:artist_mbid)),
       album_artist_mbid: mbid(get.(:album_artist_mbid)),
       release_type: joined(tags, :release_type),
-      release_status: given(get.(:release_status))
+      release_status: given(get.(:release_status)),
+      language: given(get.(:language)),
+      script: given(get.(:script))
     }
     |> Map.merge(Map.new(@edition_fields, &{&1, given(get.(&1))}))
     |> Map.put(:discogs_master_id, plain_number([get.(:discogs_master_id)]))

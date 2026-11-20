@@ -21,6 +21,7 @@ defmodule Cantella.SuggestionsSourcesTest do
           "title" => "Blackjazz",
           "country" => "NO",
           "barcode" => "7090014381281",
+          "text-representation" => %{"language" => "eng", "script" => "Latn"},
           "artist-credit" => [
             %{
               "name" => "Shining",
@@ -131,6 +132,9 @@ defmodule Cantella.SuggestionsSourcesTest do
     assert %{kind: :gap, theirs: ["Jazz-Rock", "Avantgarde"], sources: ["discogs"]} = s.genre
 
     assert %{kind: :gap, theirs: "2010-01-18", sources: ["musicbrainz"]} = s.original_date
+
+    assert %{kind: :gap, theirs: "eng", sources: ["musicbrainz"]} = s.language
+    assert %{kind: :gap, theirs: "Latn", sources: ["musicbrainz"]} = s.script
 
     assert %{kind: :gap, theirs: "227594", sources: ["discogs"]} = s.discogs_master_id
 

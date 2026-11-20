@@ -32,6 +32,8 @@ defmodule Cantella.Suggestions do
     :compilation,
     :release_type,
     :release_status,
+    :language,
+    :script,
     :label,
     :catalog_number,
     :barcode,

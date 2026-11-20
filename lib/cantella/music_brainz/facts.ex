@@ -37,6 +37,8 @@ defmodule Cantella.MusicBrainz.Facts do
       "original_date" => blank(group["first-release-date"]),
       "release_status" => downcase(release["status"]),
       "release_type" => release_type(group),
+      "language" => blank(get_in(release, ["text-representation", "language"])),
+      "script" => blank(get_in(release, ["text-representation", "script"])),
       "compilation" => if(compilation?(group, release), do: true),
       "release_mbid" => release["id"],
       "release_group_mbid" => group["id"],
