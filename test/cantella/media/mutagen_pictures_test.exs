@@ -7,7 +7,7 @@ defmodule Cantella.Media.MutagenPicturesTest do
 
   @moduletag :tmp_dir
 
-  for ext <- ~w(.flac .mp3 .m4a .ogg .opus) do
+  for ext <- ~w(.flac .mp3 .m4a .ogg .opus .wav .aiff .wv) do
     test "replaces the pictures of a #{ext} file, and lists them back", %{tmp_dir: dir} do
       audio = audio_file!(Path.join(dir, "a#{unquote(ext)}"))
       front = image!(Path.join(dir, "front.jpg"), "testsrc", 64)
@@ -21,8 +21,9 @@ defmodule Cantella.Media.MutagenPicturesTest do
 
       tag_format =
         case unquote(ext) do
-          ".mp3" -> "id3"
+          ext when ext in [".mp3", ".wav", ".aiff"] -> "id3"
           ".m4a" -> "mp4"
+          ".wv" -> "ape"
           _ -> "vorbis"
         end
 

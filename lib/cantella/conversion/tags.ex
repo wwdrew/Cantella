@@ -188,7 +188,7 @@ defmodule Cantella.Conversion.Tags do
     lower = String.downcase(key)
 
     profile =
-      for format <- ["vorbis", "id3", "mp4"],
+      for format <- ["vorbis", "id3", "mp4", "ape"],
           field <- Profile.fields(),
           k <- Profile.keys(format, field),
           do: String.downcase(k)

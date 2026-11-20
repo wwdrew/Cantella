@@ -20,6 +20,7 @@ import struct
 import sys
 
 import mutagen
+from mutagen.apev2 import APEv2, APEValue, BINARY
 from mutagen.flac import FLAC, Picture
 from mutagen.ogg import OggFileType
 from mutagen.id3 import ID3
@@ -118,6 +119,78 @@ def read_mp4(tags):
     return "MP4", out, pictures
 
 
+# foobar2000 / Picard Cover Art (Front) binary: "filename\x00" + image bytes.
+APE_COVER_TYPES = {
+    "front": 3,
+    "back": 4,
+    "leaflet": 5,
+    "media": 6,
+    "lead artist": 7,
+    "artist": 8,
+    "conductor": 9,
+    "band": 10,
+    "composer": 11,
+    "lyricist": 12,
+    "other": 0,
+}
+
+
+def ape_cover_key(kind):
+    """APEv2 cover key Picard / foobar write for an ID3 picture type."""
+    name = {
+        3: "Front",
+        4: "Back",
+        5: "Leaflet",
+        6: "Media",
+        7: "Lead Artist",
+        8: "Artist",
+        9: "Conductor",
+        10: "Band",
+        11: "Composer",
+        12: "Lyricist",
+    }.get(int(kind), "Other")
+    return f"Cover Art ({name})"
+
+
+def ape_cover_type(key):
+    lower = key.lower()
+    if not lower.startswith("cover art"):
+        return None
+    inside = lower[lower.find("(") + 1 : lower.rfind(")")] if "(" in lower else "front"
+    return APE_COVER_TYPES.get(inside.strip(), 0)
+
+
+def ape_cover_bytes(value):
+    data = bytes(value)
+    sep = data.find(b"\x00")
+    return data[sep + 1 :] if sep >= 0 else data
+
+
+def ape_cover_mime(data):
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG"):
+        return "image/png"
+    if data.startswith(b"GIF8"):
+        return "image/gif"
+    return "application/octet-stream"
+
+
+def read_ape(tags):
+    out = {}
+    for key, value in (tags or {}).items():
+        if ape_cover_type(key) is not None and getattr(value, "kind", None) == BINARY:
+            continue
+        # APE text items hold one or more values; list() yields each.
+        for part in list(value):
+            out.setdefault(clean(key), []).append(clean(part))
+    pictures = [
+        picture(PICTURE_TYPES.get(kind, str(kind)), mime, data, desc)
+        for kind, mime, desc, data in ape_pictures(tags)
+    ]
+    return "APEv2", out, pictures
+
+
 def read(path):
     f = mutagen.File(path)
     if f is None:
@@ -128,6 +201,8 @@ def read(path):
         tag_format, tags, pictures = read_mp4(f.tags)
     elif isinstance(f.tags, ID3):
         tag_format, tags, pictures = read_id3(f.tags)
+    elif isinstance(f.tags, APEv2):
+        tag_format, tags, pictures = read_ape(f.tags)
     elif f.tags is None:
         tag_format, tags, pictures = None, {}, []
     else:
@@ -135,6 +210,17 @@ def read(path):
         for key, value in f.tags.items():
             tags.setdefault(clean(key), []).append(clean(value))
     return {"tag_format": tag_format if tags or pictures else None, "tags": tags, "pictures": pictures}
+
+
+def ape_pictures(tags):
+    found = []
+    for key, value in (tags or {}).items():
+        kind = ape_cover_type(key)
+        if kind is not None and getattr(value, "kind", None) == BINARY:
+            data = ape_cover_bytes(value)
+            found.append((kind, ape_cover_mime(data), "", data))
+    # APEv2 has no order; front cover first, then by type.
+    return sorted(found, key=lambda item: (item[0] != 3, item[0]))
 
 
 def front_cover(path):
@@ -151,6 +237,8 @@ def front_cover(path):
             found.append((True, mime, bytes(value)))
     elif isinstance(f.tags, ID3):
         found = [(frame.type == 3, frame.mime, frame.data) for frame in f.tags.getall("APIC")]
+    elif isinstance(f.tags, APEv2):
+        found = [(kind == 3, mime, data) for kind, mime, _desc, data in ape_pictures(f.tags)]
     if not found:
         return None
     _front, mime, data = sorted(found, key=lambda p: not p[0])[0]
@@ -171,10 +259,17 @@ def pictures(path):
             found.append((3, mime, "", bytes(value)))
     elif isinstance(f.tags, ID3):
         found = [(frame.type, frame.mime, frame.desc, frame.data) for frame in f.tags.getall("APIC")]
+    elif isinstance(f.tags, APEv2):
+        found = ape_pictures(f.tags)
     return [
         {"type": int(kind), "mime": mime, "description": clean(desc), "data": base64.b64encode(data).decode("ascii")}
         for kind, mime, desc, data in found
     ]
+
+
+def clear_ape_covers(tags):
+    for key in [k for k in tags.keys() if ape_cover_type(k) is not None]:
+        del tags[key]
 
 
 def set_pictures(f, wanted):
@@ -206,11 +301,27 @@ def set_pictures(f, wanted):
         ]
         if not images:
             del f.tags["covr"]
+    elif isinstance(f.tags, APEv2):
+        clear_ape_covers(f.tags)
+        # One binary value per Cover Art key; later same-type images replace earlier.
+        for kind, mime, _desc, data in images:
+            ext = ".png" if mime == "image/png" else ".jpg"
+            key = ape_cover_key(kind)
+            filename = key + ext
+            f.tags[key] = APEValue(filename.encode("utf-8") + b"\x00" + data, BINARY)
     else:
         f.tags.delall("APIC")
         for i, (kind, mime, desc, data) in enumerate(images):
             # ID3 needs each picture's description to be unique.
             f.tags.add(mutagen.id3.APIC(encoding=3, mime=mime, type=kind, desc=desc or (" " * i), data=data))
+
+
+def ape_delete(tags, key):
+    """APEv2 keys are case-insensitive; drop every spelling that matches."""
+    wanted = key.lower()
+    for existing in list(tags.keys()):
+        if existing.lower() == wanted:
+            del tags[existing]
 
 
 def write(path, tag_format, set_, delete, pictures=None):
@@ -262,6 +373,13 @@ def write(path, tag_format, set_, delete, pictures=None):
                 f.tags[key] = [MP4FreeForm(str(v).encode("utf-8")) for v in values]
             else:
                 f.tags[key] = [str(v) for v in values]
+        f.save()
+    elif tag_format == "ape":
+        for key in delete:
+            ape_delete(f.tags, key)
+        for key, values in set_.items():
+            ape_delete(f.tags, key)
+            f.tags[key] = [str(v) for v in values]
         f.save()
     else:
         raise ValueError(f"Unknown tag format {tag_format!r}")

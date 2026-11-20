@@ -37,7 +37,16 @@ defmodule Cantella.Tagging.ProfileTest do
     country: "NO"
   }
 
-  for {ext, format} <- [flac: :flac, mp3: :mp3, m4a: :m4a, ogg: :ogg, opus: :opus] do
+  for {ext, format} <- [
+        flac: :flac,
+        mp3: :mp3,
+        m4a: :m4a,
+        ogg: :ogg,
+        opus: :opus,
+        wav: :wav,
+        aiff: :aiff,
+        wv: :wv
+      ] do
     test "#{ext}: every field written through its profile reads back", %{tmp_dir: dir} do
       path =
         audio_file!(Path.join(dir, "a.#{unquote(ext)}"),

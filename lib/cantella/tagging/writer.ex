@@ -102,14 +102,20 @@ defmodule Cantella.Tagging.Writer do
   defp file_op({:error, reason}, message), do: {:error, "#{message} (#{reason})"}
 
   # Every key set reads back with exactly those values; every key deleted is gone.
+  # Keys are compared case-insensitively (APEv2 treats "Album Artist" and
+  # "ALBUM ARTIST" as the same item).
   defp verify(tags, set, delete) do
     read = Map.new(tags, fn {key, values} -> {String.downcase(key), values} end)
+    written = MapSet.new(Map.keys(set), &String.downcase/1)
 
     mismatch =
       Enum.find(set, fn {key, values} -> read[String.downcase(key)] != expected(key, values) end)
 
     leftover =
-      Enum.find(delete, &(Map.has_key?(read, String.downcase(&1)) and not Map.has_key?(set, &1)))
+      Enum.find(delete, fn key ->
+        lower = String.downcase(key)
+        Map.has_key?(read, lower) and not MapSet.member?(written, lower)
+      end)
 
     cond do
       mismatch -> {:error, "Didn't read back as written (#{elem(mismatch, 0)})"}

@@ -80,7 +80,8 @@ defmodule Cantella.ConversionCopiesTest do
     assert one.action == :convert and String.ends_with?(one.to, ".m4a")
     assert two.to =~ "Blackjazz"
     assert plan.bytes > 0
-    assert "DESCRIPTION" in plan.not_carried
+    # ffmpeg stores COMMENT as DESCRIPTION; Profile carries it as the comment.
+    assert plan.not_carried == ["REPLAYGAIN_TRACK_GAIN"]
     assert Enum.any?(plan.notices, &(&1 =~ "ReplayGain"))
 
     {:ok, run} = Conversion.create(editor, blackjazz.id, plan)
@@ -93,6 +94,7 @@ defmodule Cantella.ConversionCopiesTest do
     copy = Path.join(phone_path, one.to)
     {:ok, %{tags: tags, pictures: [_]}} = Mutagen.read(copy)
     assert tags["©alb"] == ["Blackjazz"]
+    assert tags["©cmt"] == ["Ripped with EAC"]
     assert tags["----:com.apple.iTunes:ISRC"] == ["NOX0010001"]
     assert tags["----:com.apple.iTunes:MusicBrainz Album Id"]
     refute Enum.any?(Map.keys(tags), &(&1 =~ ~r/replaygain/i))
@@ -126,7 +128,7 @@ defmodule Cantella.ConversionCopiesTest do
     refute Map.has_key?(tags, "REPLAYGAIN_TRACK_GAIN")
 
     {:ok, alac} = Conversion.plan(editor, blackjazz.id, phone.id, "alac")
-    assert alac.not_carried == ["DESCRIPTION"]
+    assert alac.not_carried == []
     # The Opus Copies' names differ, so ALAC's go beside them.
     {:ok, _run} = Conversion.create(editor, blackjazz.id, alac)
     Oban.drain_queue(queue: :conversion)
