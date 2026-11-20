@@ -1,0 +1,508 @@
+defmodule Cantella.Catalogue.Placer do
+  @moduledoc false
+  # Placing one Audio File into Artists, Releases, Tracks and Recordings.
+
+  import Ecto.Query
+
+  alias Cantella.Repo
+  alias Cantella.Catalogue.{Artist, Names, Recording, Release, TagFields, Track}
+  alias Cantella.Library.{AudioFile, FileType}
+  alias Cantella.Tagging.Pending
+
+  @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
+
+  @doc "The key a Release with these fields and album artist is grouped by."
+  def grouping_key_for(fields, album_artist), do: grouping_key(fields, album_artist)
+
+  # Cataloguing runs from Scans' catalogue jobs, tag writes and discards,
+  # which can overlap: two of them creating the same new Artist or Release
+  # at once would collide. Each file's update takes this lock for its
+  # transaction, so they take turns.
+  defp lock_catalogue!, do: Repo.query!("SELECT pg_advisory_xact_lock(hashtext('catalogue'))")
+
+  # A file's tags, with any Tag Changes it doesn't have yet applied, so an
+  # edit stands in the catalogue before it reaches the file (ADR-0009).
+  defp effective_fields(file),
+    do:
+      file.tags
+      |> Kernel.||(%{})
+      |> TagFields.extract()
+      |> TagFields.apply_edits(Pending.edits(file.id))
+
+  @doc "Places one Audio File in the catalogue from its tags."
+  def catalogue_file!(%AudioFile{} = file) do
+    fields = effective_fields(file)
+
+    {:ok, file} =
+      Repo.transact(fn ->
+        lock_catalogue!()
+        artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
+        {track, recording} = place(file, fields, artist)
+
+        file =
+          file
+          |> Ecto.Changeset.change(
+            track_id: track && track.id,
+            recording_id: recording.id,
+            catalogued_at: DateTime.utc_now(:second)
+          )
+          |> Repo.update!()
+
+        {:ok, file}
+      end)
+
+    file
+  end
+
+  # Files without an album tag get a Recording but no Track or Release.
+  defp place(file, %{album: nil} = fields, artist) do
+    recording = recording!(fields, artist, file, own_recording(file))
+    {nil, recording}
+  end
+
+  defp place(file, fields, artist) do
+    album_artist = album_artist!(file, fields, artist)
+
+    case better_copy_track(file, fields, album_artist) do
+      # A better Copy of this Track decides its values; this file joins it.
+      %Track{} = track -> {track, Repo.get!(Recording, track.recording_id)}
+      nil -> place_values(file, fields, artist, album_artist)
+    end
+  end
+
+  defp better_copy_track(file, fields, album_artist) do
+    with %Release{} = release <-
+           Repo.get_by(Release, grouping_key: grouping_key(fields, album_artist)),
+         %Track{} = track <-
+           Repo.get_by(Track, release_id: release.id, position_key: position_key(fields, file)),
+         others =
+           Repo.all(
+             from f in AudioFile,
+               where: f.track_id == ^track.id and f.id != ^file.id and is_nil(f.missing_since)
+           ),
+         true <- Enum.any?(others, &better_copy?(&1, file)) do
+      track
+    else
+      _ -> nil
+    end
+  end
+
+  defp better_copy?(a, b) do
+    {type_a, type_b} = {FileType.of(a), FileType.of(b)}
+    type_a != type_b and hd(FileType.sort([{type_b, b.bitrate}, {type_a, a.bitrate}])) == type_a
+  end
+
+  defp place_values(file, fields, artist, album_artist) do
+    release = release!(fields, album_artist)
+
+    if touched = Process.get(:catalogue_releases),
+      do: Process.put(:catalogue_releases, MapSet.put(touched, release.id))
+
+    {existing, attrs} = track_position(release, fields, artist, file)
+
+    reusable =
+      (existing &&
+         Repo.one(
+           from r in Recording, where: r.id == ^existing.recording_id and is_nil(r.musicbrainz_id)
+         )) || own_recording(file)
+
+    recording = recording!(fields, artist, file, reusable)
+
+    track =
+      upsert!(
+        existing || struct(Track, Map.take(attrs, [:release_id, :position_key])),
+        Map.put(attrs, :recording_id, recording.id)
+      )
+
+    {track, recording}
+  end
+
+  ## Artists
+
+  defp album_artist!(file, fields, artist) do
+    cond do
+      various?(fields.album_artist) or (fields.compilation and is_nil(fields.album_artist)) ->
+        various_artists!()
+
+      fields.album_artist ->
+        artist!(fields.album_artist, fields.album_artist_mbid, fields.album_artist_sort)
+
+      fields.release_mbid ->
+        artist
+
+      true ->
+        folder_artist!(file, fields) || artist
+    end
+  end
+
+  defp various_artists!, do: artist!("Various Artists", @various_artists_mbid, nil)
+
+  # Without an album artist tag, an album is credited to the artist on at
+  # least half of its tracks: those in its folder (disc folders count as
+  # one) with the same album and year. Ties go to the earlier track. With
+  # no such artist it's by Various Artists. So one "feat." track doesn't
+  # split an album, and FLAC and MP3 folders of it still group together.
+  defp folder_artist!(file, fields) do
+    credits =
+      file
+      |> album_folder_fields()
+      |> Enum.filter(
+        &(Names.key(&1.album) == Names.key(fields.album) and &1.year == fields.year and
+            is_nil(&1.album_artist) and not &1.compilation and is_nil(&1.release_mbid) and
+            &1.artist != nil)
+      )
+
+    case credits do
+      [] ->
+        nil
+
+      credits ->
+        # Most tracks first, then whoever comes first on the album.
+        top =
+          credits
+          |> Enum.group_by(&Names.key(&1.artist))
+          |> Map.values()
+          |> Enum.min_by(fn tracks ->
+            {-length(tracks), Enum.min(Enum.map(tracks, &{&1.disc_number, &1.track_number || 0}))}
+          end)
+
+        if length(top) * 2 >= length(credits) do
+          first = hd(top)
+          artist!(first.artist, first.artist_mbid, first.artist_sort)
+        else
+          various_artists!()
+        end
+    end
+  end
+
+  @disc_folder ~r/^(cd|dis[ck])\s*\d+\b/i
+
+  # The tag fields of the present Audio Files in `file`'s album folder.
+  # Cached for the length of a cataloguing run, when there is one.
+  defp album_folder_fields(file) do
+    dir = album_folder(file.relative_path)
+    cache_key = {file.storage_root_id, dir}
+
+    case Process.get(:catalogue_folders) do
+      %{^cache_key => fields} ->
+        fields
+
+      cache ->
+        fields =
+          Repo.all(
+            from f in AudioFile,
+              where:
+                f.storage_root_id == ^file.storage_root_id and is_nil(f.missing_since) and
+                  fragment("? ~* ?", f.relative_path, ^folder_pattern(dir)),
+              select: f.tags
+          )
+          |> Enum.map(&TagFields.extract/1)
+
+        if cache, do: Process.put(:catalogue_folders, Map.put(cache, cache_key, fields))
+        fields
+    end
+  end
+
+  defp album_folder(relative_path) do
+    dir = Path.dirname(relative_path)
+
+    if dir != "." and Regex.match?(@disc_folder, Path.basename(dir)),
+      do: Path.dirname(dir),
+      else: dir
+  end
+
+  # Files directly in `dir`, or in a disc folder inside it.
+  defp folder_pattern(dir) do
+    prefix = if dir == ".", do: "", else: Regex.escape(dir) <> "/"
+    "^#{prefix}([^/]+|(cd|dis[ck]) *[0-9]+([^0-9a-z_][^/]*)?/[^/]+)$"
+  end
+
+  defp various?(nil), do: false
+  defp various?(name), do: Names.key(name) in ["various artists", "various", "va"]
+
+  @doc "The Artist of this name, made if there's none (#177: an artist in a split credit)."
+  def artist_named!(name), do: artist!(name, nil, nil)
+
+  # By MusicBrainz ID when known, adopting a same-named artist without one;
+  # otherwise by name.
+  defp artist!(name, mbid, sort_name) do
+    name_key = Names.key(name)
+
+    existing =
+      if mbid do
+        Repo.one(from a in Artist, where: a.musicbrainz_id == ^mbid) ||
+          Repo.one(from a in Artist, where: a.name_key == ^name_key and is_nil(a.musicbrainz_id))
+      else
+        Repo.one(from a in Artist, where: a.name_key == ^name_key and is_nil(a.musicbrainz_id)) ||
+          Repo.one(
+            from a in Artist, where: a.name_key == ^name_key, order_by: a.inserted_at, limit: 1
+          )
+      end
+
+    changes = %{name: name, name_key: name_key}
+    changes = if sort_name, do: Map.put(changes, :sort_name, sort_name), else: changes
+    changes = if mbid, do: Map.put(changes, :musicbrainz_id, mbid), else: changes
+
+    upsert!(existing || %Artist{}, changes)
+  end
+
+  ## Releases and Tracks
+
+  # Releases with the same album artist, title and year are one Release,
+  # unless their files carry differing Edition details (catalogue number,
+  # barcode or media): then each edition is its own Release, keyed
+  # "…|ed:…". A missing value never differs, so a file that says nothing
+  # about its edition joins the plain Release, or the only edition there is.
+  defp grouping_key(fields, album_artist) do
+    if fields.release_mbid do
+      "mb:#{fields.release_mbid}"
+    else
+      base =
+        "tags:#{album_artist && album_artist.name_key}|#{Names.key(fields.album)}|#{fields.year}"
+
+      edition_key(base, edition(fields))
+    end
+  end
+
+  @split_by [:catalog_number, :barcode, :media]
+
+  defp edition(values), do: Map.new(@split_by, &{&1, comparable(Map.get(values, &1))})
+
+  # INDIE045CD, "INDIE 045 CD" and "indie-045-cd" are one catalogue number.
+  defp comparable(nil), do: nil
+
+  defp comparable(value) do
+    case value |> String.downcase() |> String.replace(~r/[\s._\/-]/u, "") do
+      "" -> nil
+      value -> value
+    end
+  end
+
+  defp edition_key(base, edition) do
+    candidates =
+      Repo.all(
+        from r in Release,
+          where:
+            r.grouping_key == ^base or
+              fragment("starts_with(?, ?)", r.grouping_key, ^"#{base}|ed:"),
+          order_by: [desc: r.grouping_key == ^base, asc: r.inserted_at]
+      )
+
+    own = "#{base}|ed:#{Enum.map_join(@split_by, ";", &(edition[&1] || ""))}"
+
+    cond do
+      Enum.all?(edition, fn {_field, value} -> is_nil(value) end) ->
+        case candidates do
+          [%Release{grouping_key: key} | _] -> key
+          [] -> base
+        end
+
+      found = Enum.find(candidates, &(&1.grouping_key == own)) ->
+        found.grouping_key
+
+      found = Enum.find(candidates, &compatible?(edition(&1), edition)) ->
+        found.grouping_key
+
+      candidates == [] ->
+        base
+
+      true ->
+        own
+    end
+  end
+
+  defp compatible?(a, b),
+    do:
+      Enum.all?(@split_by, fn field ->
+        is_nil(a[field]) or is_nil(b[field]) or a[field] == b[field]
+      end)
+
+  defp release!(fields, album_artist) do
+    grouping_key = grouping_key(fields, album_artist)
+    existing = Repo.one(from r in Release, where: r.grouping_key == ^grouping_key)
+
+    upsert!(existing || %Release{grouping_key: grouping_key}, %{
+      title: fields.album,
+      artist_id: album_artist && album_artist.id,
+      date: fields.date,
+      year: fields.year,
+      compilation: fields.compilation or various?(album_artist && album_artist.name),
+      musicbrainz_id: fields.release_mbid,
+      artwork_checked_at: nil
+    })
+    |> fill_in(fields)
+  end
+
+  @gathered TagFields.edition_fields() ++
+              [:release_group_mbid, :discogs_master_id, :discogs_release_id]
+
+  # Edition details and grouping IDs are filled in as files arrive, never
+  # cleared by a file that lacks them; `gather!/1` settles them once the
+  # Release's files are all in.
+  defp fill_in(release, fields) do
+    changes =
+      for field <- @gathered,
+          is_nil(Map.get(release, field)),
+          value = Map.get(fields, field),
+          value != nil,
+          into: %{},
+          do: {field, value}
+
+    if changes == %{}, do: release, else: upsert!(release, changes)
+  end
+
+  @doc false
+  def releases_of(file_ids) do
+    Repo.all(
+      from f in AudioFile,
+        join: t in Track,
+        on: f.track_id == t.id,
+        where: f.id in ^file_ids,
+        distinct: true,
+        select: t.release_id
+    )
+    |> MapSet.new()
+  end
+
+  # Each Release's Edition details and grouping IDs as most of its present
+  # files give them, waiting edits included.
+  @doc false
+  def gather!(release_ids) do
+    tags =
+      Repo.all(
+        from f in AudioFile,
+          join: t in Track,
+          on: f.track_id == t.id,
+          where: t.release_id in ^MapSet.to_list(release_ids) and is_nil(f.missing_since),
+          select: {t.release_id, f}
+      )
+      |> Enum.group_by(&elem(&1, 0), &effective_fields(elem(&1, 1)))
+
+    for {id, fields} <- tags do
+      values =
+        Map.new(@gathered, fn field ->
+          common =
+            fields
+            |> Enum.map(&Map.get(&1, field))
+            |> Enum.reject(&is_nil/1)
+            |> Enum.frequencies()
+            |> Enum.max_by(&elem(&1, 1), fn -> {nil, 0} end)
+
+          {field, elem(common, 0)}
+        end)
+
+      Repo.update_all(from(r in Release, where: r.id == ^id), set: Map.to_list(values))
+    end
+
+    :ok
+  end
+
+  # The Track at this file's position on the Release, if there is one yet,
+  # and what it should hold.
+  defp track_title(fields, file),
+    do: fields.title || Path.rootname(Path.basename(file.relative_path))
+
+  defp position_key(fields, file) do
+    if fields.track_number,
+      do: "#{fields.disc_number}:#{fields.track_number}",
+      else: "#{fields.disc_number}:#{Names.key(track_title(fields, file))}"
+  end
+
+  defp track_position(release, fields, artist, file) do
+    title = track_title(fields, file)
+    position_key = position_key(fields, file)
+
+    existing =
+      Repo.one(
+        from t in Track, where: t.release_id == ^release.id and t.position_key == ^position_key
+      )
+
+    {existing,
+     %{
+       release_id: release.id,
+       position_key: position_key,
+       title: title,
+       artist_id: artist && artist.id,
+       disc_number: fields.disc_number,
+       track_number: fields.track_number
+     }}
+  end
+
+  ## Recordings
+
+  # The file's current Recording, if it can follow the file to a new place:
+  # not MusicBrainz-identified, and no other file's Track relies on it.
+  defp own_recording(%AudioFile{recording_id: nil}), do: nil
+
+  defp own_recording(file) do
+    Repo.one(
+      from r in Recording,
+        as: :r,
+        where:
+          r.id == ^file.recording_id and is_nil(r.musicbrainz_id) and
+            not exists(
+              from t in Track,
+                join: f in AudioFile,
+                on: f.track_id == t.id,
+                where: t.recording_id == parent_as(:r).id and f.id != ^file.id
+            )
+    )
+  end
+
+  # A MusicBrainz recording ID, from the tags or else AcoustID's sure match
+  # (ADR-0003), joins Tracks to one Recording. Otherwise the Track (or
+  # file) keeps its own, unless that one is MusicBrainz-identified and this
+  # file no longer says so.
+  defp recording!(fields, artist, file, reusable) do
+    changes = %{
+      title: fields.title || Path.rootname(Path.basename(file.relative_path)),
+      artist_id: artist && artist.id,
+      length_ms: file.duration_ms
+    }
+
+    if mbid = fields.recording_mbid || Cantella.AcoustID.recording_for(file) do
+      existing = Repo.one(from r in Recording, where: r.musicbrainz_id == ^mbid)
+      upsert!(existing || %Recording{musicbrainz_id: mbid}, changes)
+    else
+      upsert!(reusable || %Recording{}, changes)
+    end
+  end
+
+  @doc false
+  def rekey!(_release, []), do: :ok
+
+  def rekey!(release, files) do
+    {:ok, _} =
+      Repo.transact(fn ->
+        lock_catalogue!()
+
+        keys =
+          files
+          |> Enum.map(fn file ->
+            fields = effective_fields(file)
+
+            if fields.album do
+              artist =
+                fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
+
+              grouping_key(fields, album_artist!(file, fields, artist))
+            end
+          end)
+          |> Enum.uniq()
+
+        with [new_key] when is_binary(new_key) <- keys,
+             true <- new_key != release.grouping_key,
+             false <- Repo.exists?(from r in Release, where: r.grouping_key == ^new_key) do
+          release |> Ecto.Changeset.change(grouping_key: new_key) |> Repo.update!()
+        end
+
+        {:ok, :done}
+      end)
+
+    :ok
+  end
+
+  defp upsert!(struct, changes) do
+    struct |> Ecto.Changeset.change(changes) |> Repo.insert_or_update!()
+  end
+end

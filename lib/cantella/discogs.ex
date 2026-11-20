@@ -14,10 +14,23 @@ defmodule Cantella.Discogs do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Catalogue, ExternalLink, Repo, Settings}
+  alias Cantella.{Authorization, ExternalLink, Repo, Settings}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Artist, Release, TagFields, Track}
-  alias Cantella.Discogs.{Candidate, Checklist, Client, Collection, Editions, Search, Worker}
+
+  alias Cantella.Discogs.{
+    API,
+    ArtistSearch,
+    Candidate,
+    Checklist,
+    Collection,
+    Editions,
+    Links,
+    Queries,
+    Search,
+    Worker
+  }
+
   alias Cantella.Library.AudioFile
 
   @pubsub Cantella.PubSub
@@ -44,7 +57,7 @@ defmodule Cantella.Discogs do
   """
   def connect do
     if configured?() and migrated?() do
-      update_status(%{"refused" => false})
+      API.update_status(%{"refused" => false})
       queue(%{"task" => "identify"}, "Discogs · check the connection")
       queue_sweep()
     end
@@ -67,8 +80,8 @@ defmodule Cantella.Discogs do
     %{
       configured: configured?(),
       username: stored["username"],
-      last_ok_at: datetime(stored["last_ok_at"]),
-      failing_since: datetime(stored["failing_since"]),
+      last_ok_at: API.datetime(stored["last_ok_at"]),
+      failing_since: API.datetime(stored["failing_since"]),
       refused: stored["refused"] == true
     }
   end
@@ -91,57 +104,9 @@ defmodule Cantella.Discogs do
             DateTime.diff(DateTime.utc_now(), status.failing_since) > 3600))
   end
 
-  @doc false
-  def get(path, params \\ [], opts \\ []), do: request(path, params, opts)
-
-  # A refusal is retried at most every five minutes, without asking Discogs
-  # in between.
-  defp request(path, params \\ [], opts \\ []) do
-    status = Settings.get("discogs_status", %{})
-    checked = datetime(status["checked_at"])
-
-    if (status["refused"] == true and checked) &&
-         DateTime.diff(DateTime.utc_now(), checked) < 300 do
-      {:error, :refused}
-    else
-      result = Client.get(token(), path, params, opts)
-      record(result)
-      result
-    end
-  end
-
-  defp record(result) do
-    now = DateTime.to_iso8601(DateTime.utc_now())
-    before = Settings.get("discogs_status", %{})
-
-    changes =
-      case result do
-        {:error, :refused} ->
-          %{"refused" => true, "failing_since" => before["failing_since"] || now}
-
-        {:error, :unavailable} ->
-          %{"failing_since" => before["failing_since"] || now}
-
-        _answered ->
-          %{"refused" => false, "failing_since" => nil, "last_ok_at" => now}
-      end
-
-    update_status(Map.put(changes, "checked_at", now))
-
-    if Map.take(before, ["refused", "failing_since"]) !=
-         Map.take(Settings.get("discogs_status"), ["refused", "failing_since"]),
-       do: broadcast()
-  end
-
-  defp update_status(changes),
-    do: Settings.put("discogs_status", Map.merge(Settings.get("discogs_status", %{}), changes))
-
-  defp datetime(nil), do: nil
-
-  defp datetime(iso) do
-    {:ok, dt, _} = DateTime.from_iso8601(iso)
-    dt
-  end
+  defdelegate get(path), to: API
+  defdelegate get(path, params), to: API
+  defdelegate get(path, params, opts), to: API
 
   ## Jobs
 
@@ -175,19 +140,19 @@ defmodule Cantella.Discogs do
 
   @doc false
   def perform(%{"task" => "identify"}) do
-    with {:ok, %{"username" => username}} <- request("/oauth/identity") do
-      update_status(%{"username" => username})
+    with {:ok, %{"username" => username}} <- API.get("/oauth/identity") do
+      API.update_status(%{"username" => username})
       broadcast()
     end
   end
 
   def perform(%{"task" => "sweep"}), do: sweep()
-  def perform(%{"task" => "link_release", "release_id" => id}), do: link_release(id)
+  def perform(%{"task" => "link_release", "release_id" => id}), do: Links.link_release(id)
 
   def perform(%{"task" => "search", "search_id" => id} = args),
-    do: search(id, args["asked"] == true)
+    do: ArtistSearch.search(id, args["asked"] == true)
 
-  def perform(%{"task" => "name", "link_id" => id}), do: name_link(id)
+  def perform(%{"task" => "name", "link_id" => id}), do: ArtistSearch.name_link(id)
 
   def perform(%{"task" => "match_edition", "release_id" => id} = args),
     do: Editions.perform(id, args["asked"] == true)
@@ -302,301 +267,25 @@ defmodule Cantella.Discogs do
     )
   end
 
-  ## Linking from tags
-
-  @doc """
-  The Discogs release ID a Release's present files carry: `{:ok, id}`,
-  `:none`, or `:disagree` when files give different ones.
-  """
-  def tagged_release_id(release_id) do
-    Repo.all(
-      from f in AudioFile,
-        join: t in Track,
-        on: f.track_id == t.id,
-        where: t.release_id == ^release_id and is_nil(f.missing_since),
-        select: f.tags
-    )
-    |> Enum.map(&TagFields.discogs_release_id/1)
-    |> Enum.reject(&is_nil/1)
-    |> Enum.uniq()
-    |> case do
-      [] -> :none
-      [id] -> {:ok, id}
-      _ -> :disagree
-    end
-  end
-
-  defp link_release(release_id) do
-    with %Release{} = release <- Repo.get(Release, release_id) |> Repo.preload(:artist),
-         {:ok, id} <- tagged_release_id(release_id),
-         nil <- Repo.get_by(ExternalLink, subject("release", release_id) ++ [external_id: id]) do
-      case request("/releases/#{id}") do
-        {:ok, discogs} ->
-          from_tags("release", release.id, id, discogs["title"], %{
-            "master_id" => discogs["master_id"],
-            "facts" => facts(discogs)
-          })
-
-          link_credited_artist(release.artist, discogs["artists"] || [])
-          broadcast()
-
-        {:error, :not_found} ->
-          insert_link!("release", release.id, id, nil, :not_found, :tags)
-          :ok
-
-        error ->
-          error
-      end
-    else
-      _ -> :ok
-    end
-  end
-
   defdelegate facts(release), to: Cantella.Discogs.Facts
   defdelegate credit(artists), to: Cantella.Discogs.Facts
 
-  @doc false
-  # Links the Release's Artist to the Discogs release's credited artist of
-  # the same name, unless that was already looked at.
-  def link_credited_artist(nil, _credits), do: :ok
-  def link_credited_artist(%Artist{musicbrainz_id: @various_artists_mbid}, _credits), do: :ok
+  ## Linking from tags
 
-  def link_credited_artist(artist, credits) do
-    case Enum.find(credits, &(name_key(&1["name"]) == name_key(artist.name))) do
-      %{"id" => id, "name" => name} ->
-        unless Repo.get_by(ExternalLink, subject("artist", artist.id) ++ [external_id: "#{id}"]),
-          do: from_tags("artist", artist.id, "#{id}", name)
+  defdelegate tagged_release_id(release_id), to: Links
+  defdelegate link_credited_artist(artist, credits), to: Links
+  defdelegate cross_link_artist(artist_id, id), to: Links
+  defdelegate name_key(name), to: Links
 
-      nil ->
-        :ok
-    end
-  end
-
-  # Linked, or a conflict when something else already is.
-  defp from_tags(type, subject_id, id, name, details \\ %{}) do
-    status = if linked(type, subject_id), do: :conflict, else: :linked
-    link = insert_link!(type, subject_id, id, name, status, :tags)
-    link = link |> Ecto.Changeset.change(details: details) |> Repo.update!()
-    if type == "artist" and status == :linked, do: linked_artist(subject_id)
-    link
-  end
-
-  defp insert_link!(type, subject_id, id, name, status, origin, user_id \\ nil) do
-    Repo.insert!(%ExternalLink{
-      subject_type: type,
-      subject_id: subject_id,
-      source: @source,
-      external_id: id,
-      name: name,
-      status: status,
-      origin: origin,
-      user_id: user_id
-    })
-  end
-
-  # A newly linked Artist's Discography, and its MusicBrainz side.
-  defp linked_artist(artist_id) do
-    Checklist.queue(artist_id)
-    Cantella.MusicBrainz.Discographies.queue_cross_link(artist_id, "discogs")
-  end
-
-  @doc false
-  # Links an Artist through MusicBrainz's side, unless it's linked or this
-  # artist was turned down. Its name comes later.
-  def cross_link_artist(artist_id, id) do
-    unless linked("artist", artist_id) ||
-             Repo.get_by(ExternalLink, subject("artist", artist_id) ++ [external_id: id]) do
-      link = insert_link!("artist", artist_id, id, nil, :linked, :crossed)
-      queue(%{"task" => "name", "link_id" => link.id}, "Discogs · name a link")
-      Checklist.queue(artist_id)
-      broadcast()
-    end
-
-    :ok
-  end
-
-  @doc """
-  How Discogs names compare: without its "(2)" disambiguation, then as
-  catalogue names, ignoring punctuation. "Shining (2)" is "Shining".
-  """
-  def name_key(nil), do: ""
-
-  def name_key(name) do
-    name
-    |> String.replace(~r/\s*\(\d+\)\s*$/, "")
-    |> Catalogue.key()
-    |> String.replace(~r/[^\p{L}\p{N}\s]/u, "")
-    |> Catalogue.key()
-  end
-
-  ## Searching
-
-  # Cantella's own searches leave out what was rejected; a search an
-  # Editor asks for shows it too, listed last.
-  defp search(search_id, asked) do
-    with %Search{} = search <- Repo.get(Search, search_id) |> Repo.preload(:artist),
-         nil <- linked("artist", search.artist_id) do
-      rejected = rejected_ids(search.artist_id)
-
-      with {:ok, %{"results" => results}} <-
-             request("/database/search", q: search.query, type: "artist", per_page: 10),
-           results =
-             results
-             |> Enum.reject(&(not asked and "#{&1["id"]}" in rejected))
-             |> Enum.take(5),
-           {:ok, candidates} <- describe(results, search) do
-        Repo.transaction(fn ->
-          Repo.delete_all(from c in Candidate, where: c.search_id == ^search.id)
-
-          candidates
-          |> Enum.with_index()
-          |> Enum.sort_by(fn {c, i} -> {c.discogs_id in rejected, -c.overlap, i} end)
-          |> Enum.with_index()
-          |> Enum.each(fn {{c, _}, position} ->
-            Repo.insert!(%{c | search_id: search.id, position: position})
-          end)
-
-          search |> Ecto.Changeset.change(searched_at: DateTime.utc_now()) |> Repo.update!()
-        end)
-
-        broadcast()
-      end
-    else
-      %ExternalLink{} = _linked ->
-        Repo.update_all(from(s in Search, where: s.id == ^search_id),
-          set: [searched_at: DateTime.utc_now()]
-        )
-
-        :ok
-
-      nil ->
-        :ok
-    end
-  end
-
-  # Each result's profile, and how many of the Artist's Release titles it
-  # has. Titles are looked up once each, covering every result: Discogs
-  # names a release "Shining (2) - Blackjazz", so the credited name says
-  # which Shining it's by.
-  defp describe(results, search) do
-    titles =
-      Repo.all(from r in Release, where: r.artist_id == ^search.artist_id, select: r.title)
-      |> Enum.uniq_by(&name_key/1)
-
-    with {:ok, credited} <- credited_titles(titles, search.query) do
-      Enum.reduce_while(results, {:ok, []}, fn result, {:ok, acc} ->
-        case request("/artists/#{result["id"]}") do
-          {:ok, details} ->
-            name = details["name"] || result["title"]
-
-            candidate = %Candidate{
-              discogs_id: "#{result["id"]}",
-              name: name,
-              profile: profile(details["profile"]),
-              image_url: image(result["thumb"]) || image(result["cover_image"]),
-              overlap: Enum.count(titles, &MapSet.member?(credited, {key(name), name_key(&1)}))
-            }
-
-            {:cont, {:ok, acc ++ [candidate]}}
-
-          {:error, :not_found} ->
-            {:cont, {:ok, acc}}
-
-          error ->
-            {:halt, error}
-        end
-      end)
-    end
-  end
-
-  # {credited artist, title} for every Discogs release or master matching
-  # one of `titles` by an artist matching `query`.
-  defp credited_titles(titles, query) do
-    Enum.reduce_while(titles, {:ok, MapSet.new()}, fn title, {:ok, acc} ->
-      case request("/database/search", release_title: title, artist: query, per_page: 50) do
-        {:ok, %{"results" => results}} ->
-          found =
-            for %{"type" => type, "title" => full} <- results,
-                type in ["master", "release"],
-                [artist, title] <- [String.split(full, " - ", parts: 2)],
-                do: {key(artist), name_key(title)}
-
-          {:cont, {:ok, MapSet.union(acc, MapSet.new(found))}}
-
-        {:ok, _other} ->
-          {:cont, {:ok, acc}}
-
-        error ->
-          {:halt, error}
-      end
-    end)
-  end
-
-  defp key(name), do: Catalogue.key(name)
-
-  # Discogs markup: [a=Name] and [l=Label] keep their names; [a123] goes.
-  defp profile(nil), do: nil
-
-  defp profile(text) do
-    text
-    |> String.replace(~r/\[[a-z]=([^\]]+)\]/, "\\1")
-    |> String.replace(~r/\[\/?[a-z]*\d*\]/, "")
-    |> String.split()
-    |> Enum.join(" ")
-    |> String.slice(0, 280)
-    |> case do
-      "" -> nil
-      text -> text
-    end
-  end
-
-  @doc false
-  def image(url) when is_binary(url) and url != "" do
-    unless String.ends_with?(url, "spacer.gif"), do: url
-  end
-
-  def image(_), do: nil
-
-  defp name_link(link_id) do
-    with %ExternalLink{status: :linked, name: nil} = link <- Repo.get(ExternalLink, link_id) do
-      case request("/artists/#{link.external_id}") do
-        {:ok, %{"name" => name}} ->
-          link |> Ecto.Changeset.change(name: name) |> Repo.update!()
-          broadcast()
-
-        {:error, :not_found} ->
-          link |> Ecto.Changeset.change(status: :not_found) |> Repo.update!()
-          broadcast()
-
-        error ->
-          error
-      end
-    else
-      _ -> :ok
-    end
-  end
+  defdelegate image(url), to: ArtistSearch
 
   ## Reading
 
-  @doc "The Discogs link in place for an Artist (`\"artist\"`) or Release (`\"release\"`)."
-  def linked(type, subject_id),
-    do:
-      Repo.one(
-        from l in ExternalLink,
-          where: ^subject(type, subject_id),
-          where: l.status == :linked,
-          preload: :user
-      )
-
-  @doc "A link the tags ask for while another is in place."
-  def conflict(type, subject_id),
-    do:
-      Repo.one(
-        from l in ExternalLink,
-          where: ^subject(type, subject_id),
-          where: l.status == :conflict,
-          limit: 1
-      )
+  defdelegate linked(type, subject_id), to: Queries
+  defdelegate conflict(type, subject_id), to: Queries
+  defdelegate search_for(artist_id), to: Queries
+  defdelegate url(link), to: Queries
+  defdelegate waiting(scope), to: Queries
 
   @doc """
   When a Release's tags name a Discogs release that was unlinked, that
@@ -605,101 +294,11 @@ defmodule Cantella.Discogs do
   def unlinked_tag_id(release_id) do
     with {:ok, id} <- tagged_release_id(release_id),
          %ExternalLink{status: :rejected} = link <-
-           Repo.get_by(ExternalLink, subject("release", release_id) ++ [external_id: id]) do
+           Repo.get_by(ExternalLink, Queries.subject("release", release_id) ++ [external_id: id]) do
       link
     else
       _ -> nil
     end
-  end
-
-  @doc "An Artist's search and its Candidates, or nil when there's none."
-  def search_for(artist_id) do
-    with %Search{} = search <-
-           Repo.one(from s in Search, where: s.artist_id == ^artist_id, preload: :candidates),
-         do: mark_rejections(search)
-  end
-
-  # Why each Candidate was rejected before, if it was: :unlinked or
-  # :none_of_these.
-  defp mark_rejections(search) do
-    rejections =
-      Repo.all(
-        from l in ExternalLink,
-          where: ^subject("artist", search.artist_id),
-          where: l.status == :rejected,
-          select: {l.external_id, l.origin}
-      )
-      |> Map.new(fn {id, origin} ->
-        {id, if(origin == :candidate, do: :none_of_these, else: :unlinked)}
-      end)
-
-    %{
-      search
-      | candidates: Enum.map(search.candidates, &%{&1 | rejection: rejections[&1.discogs_id]})
-    }
-  end
-
-  @doc "A Discogs page for a link."
-  def url(%ExternalLink{subject_type: "artist", external_id: id}),
-    do: "https://www.discogs.com/artist/#{id}"
-
-  def url(%ExternalLink{subject_type: "release", external_id: id}),
-    do: "https://www.discogs.com/release/#{id}"
-
-  def url(%Candidate{discogs_id: id}), do: "https://www.discogs.com/artist/#{id}"
-
-  def url(%Cantella.Editions.Candidate{external_id: id}),
-    do: "https://www.discogs.com/release/#{id}"
-
-  @doc """
-  Every Artist with Candidates waiting, or being searched for, by name:
-  `%{artist, search, releases}`, with the search's Candidates and the
-  Artist's Release count.
-  """
-  def waiting(%Scope{} = scope) do
-    with :ok <- Authorization.authorize(scope, :edit_library) do
-      {:ok,
-       Repo.all(
-         from [s, a] in waiting_query(:with_searching),
-           select: %{
-             artist: a,
-             search: s,
-             releases:
-               subquery(
-                 from r in Release, where: r.artist_id == parent_as(:a).id, select: count()
-               )
-           }
-       )
-       |> Enum.map(&%{&1 | search: &1.search |> Repo.preload(:candidates) |> mark_rejections()})}
-    end
-  end
-
-  defp waiting_query(include \\ :waiting) do
-    waiting =
-      dynamic(
-        [s],
-        not is_nil(s.searched_at) and is_nil(s.dismissed_at) and
-          exists(from c in Candidate, where: c.search_id == parent_as(:s).id)
-      )
-
-    filter =
-      if include == :with_searching,
-        do: dynamic([s], ^waiting or is_nil(s.searched_at)),
-        else: waiting
-
-    from s in Search,
-      as: :s,
-      join: a in assoc(s, :artist),
-      as: :a,
-      where: ^filter,
-      where:
-        not exists(
-          from l in ExternalLink,
-            where:
-              l.subject_type == "artist" and l.subject_id == parent_as(:s).artist_id and
-                l.status == :linked
-        ),
-      order_by: a.name
   end
 
   @doc """
@@ -711,7 +310,7 @@ defmodule Cantella.Discogs do
     can_edit = Authorization.can?(scope, :edit_library)
 
     waiting =
-      if can_edit, do: Repo.all(from [s, a] in waiting_query(), select: a), else: []
+      if can_edit, do: Repo.all(from [s, a] in Queries.waiting_query(), select: a), else: []
 
     conflicts =
       if can_edit,
@@ -829,9 +428,9 @@ defmodule Cantella.Discogs do
       {:error, "This Artist is already linked."}
     else
       link =
-        case Repo.get_by(ExternalLink, subject("artist", artist_id) ++ [external_id: id]) do
+        case Repo.get_by(ExternalLink, Queries.subject("artist", artist_id) ++ [external_id: id]) do
           nil ->
-            insert_link!("artist", artist_id, id, name, :linked, origin, scope.user.id)
+            Links.insert_link!("artist", artist_id, id, name, :linked, origin, scope.user.id)
 
           link ->
             link
@@ -844,7 +443,7 @@ defmodule Cantella.Discogs do
             |> Repo.update!()
         end
 
-      linked_artist(artist_id)
+      Links.linked_artist(artist_id)
       broadcast()
       {:ok, link}
     end
@@ -873,9 +472,12 @@ defmodule Cantella.Discogs do
       {:error, "This Release is already linked."}
     else
       link =
-        case Repo.get_by(ExternalLink, subject("release", release_id) ++ [external_id: id]) do
+        case Repo.get_by(
+               ExternalLink,
+               Queries.subject("release", release_id) ++ [external_id: id]
+             ) do
           nil ->
-            insert_link!("release", release_id, id, name, :linked, origin, scope.user.id)
+            Links.insert_link!("release", release_id, id, name, :linked, origin, scope.user.id)
 
           link ->
             link
@@ -897,7 +499,7 @@ defmodule Cantella.Discogs do
   defp release_details(link_id) do
     with %ExternalLink{status: :linked, subject_type: "release"} = link <-
            Repo.get(ExternalLink, link_id) do
-      case request("/releases/#{link.external_id}") do
+      case API.get("/releases/#{link.external_id}") do
         {:ok, discogs} ->
           link
           |> Ecto.Changeset.change(
@@ -973,25 +575,14 @@ defmodule Cantella.Discogs do
 
   @doc false
   def reject_or_insert!(type, subject_id, id, name, scope) do
-    case Repo.get_by(ExternalLink, subject(type, subject_id) ++ [external_id: id]) do
-      nil -> insert_link!(type, subject_id, id, name, :rejected, :candidate, scope.user.id)
+    case Repo.get_by(ExternalLink, Queries.subject(type, subject_id) ++ [external_id: id]) do
+      nil -> Links.insert_link!(type, subject_id, id, name, :rejected, :candidate, scope.user.id)
       %ExternalLink{status: :linked} = link -> link
       link -> link |> Ecto.Changeset.change(status: :rejected) |> Repo.update!()
     end
   end
 
   defp connected, do: if(configured?(), do: :ok, else: {:error, "Discogs isn't connected."})
-
-  defp rejected_ids(artist_id),
-    do:
-      Repo.all(
-        from l in ExternalLink,
-          where: ^subject("artist", artist_id),
-          where: l.status in [:rejected, :not_found],
-          select: l.external_id
-      )
-
-  defp subject(type, id), do: [subject_type: type, subject_id: id, source: @source]
 
   @doc "Removes links and searches whose Artist or Release is gone."
   def remove_orphans! do
