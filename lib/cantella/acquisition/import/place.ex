@@ -318,8 +318,13 @@ defmodule Cantella.Acquisition.Import.Place do
     %{
       album: values["album"],
       album_artist: values["album_artist"],
+      album_artist_sort: values["album_artist_sort"],
       date: values["date"],
       original_date: values["original_date"],
+      release_type: values["release_type"],
+      release_status: values["release_status"],
+      language: values["language"],
+      script: values["script"],
       label: values["label"],
       catalog_number: values["catalog_number"],
       barcode: values["barcode"],
@@ -332,9 +337,14 @@ defmodule Cantella.Acquisition.Import.Place do
       compilation: values["compilation"],
       title: track["title"],
       artist: track["artist"],
+      artist_sort: track["artist_sort"],
+      composer: track["composer"],
+      isrc: track["isrc"],
       track: {track["number"], track["track_total"]},
       disc: {track["disc"], track["disc_total"]},
       recording_mbid: track["recording_id"],
+      release_track_mbid: track["release_track_mbid"],
+      artist_mbid: track["artist_mbid"],
       acoustid_id: file["acoustid_id"]
     }
     |> Map.reject(fn {_field, value} -> is_nil(value) end)
