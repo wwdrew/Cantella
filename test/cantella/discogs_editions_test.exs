@@ -97,14 +97,30 @@ defmodule Cantella.Discogs.EditionsTest do
   end
 
   test "doubt waits for an Editor, with the evidence; nothing found stays quiet" do
-    # The catalogue number agrees, the track count doesn't.
+    # Catalogue number agrees; track count and titled tracklist don't.
     grindstone = Editions.search_for(release("Grindstone").id, "discogs")
     assert Editions.waiting?(grindstone)
 
-    assert [%{external_id: "30003", agrees: agrees, disagrees: ["tracks"], tracks: 10}] =
-             grindstone.candidates
+    assert [
+             %{
+               external_id: "30003",
+               agrees: agrees,
+               disagrees: disagrees,
+               tracks: 10,
+               tracklist: tracklist
+             }
+           ] = grindstone.candidates
 
     assert "catalog_number" in agrees
+    assert "tracks" in disagrees
+    assert "tracklist" in disagrees
+    assert length(tracklist) == 10
+    assert hd(tracklist)["title"] == "Grindstone 1"
+
+    mapping = Editions.mapping_preview(release("Grindstone").id, hd(grindstone.candidates))
+    assert mapping.kind == :tracklist
+    assert mapping.matched == 0
+    assert mapping.total == 2
 
     # Only the title.
     animal = Editions.search_for(release("Animal").id, "discogs")
@@ -210,7 +226,8 @@ defmodule Cantella.Discogs.EditionsTest do
       country: "NO",
       media: "CD",
       year: 2010,
-      tracks: 9
+      tracks: 9,
+      tracklist: []
     }
 
     theirs = %{
@@ -220,7 +237,8 @@ defmodule Cantella.Discogs.EditionsTest do
       country: "Norway",
       formats: ["CD", "Album"],
       year: 2010,
-      tracks: 9
+      tracks: 9,
+      tracklist: []
     }
 
     assert %{agrees: agrees, disagrees: []} = Editions.compare(theirs, ours)
@@ -228,6 +246,59 @@ defmodule Cantella.Discogs.EditionsTest do
 
     assert %{disagrees: ["country", "media"]} =
              Editions.compare(%{theirs | country: "Germany", formats: ["Vinyl", "LP"]}, ours)
+  end
+
+  test "titled tracklists agree or disagree by disc, number and title" do
+    ours = %{
+      barcode: nil,
+      catalog_number: nil,
+      label: nil,
+      country: nil,
+      media: nil,
+      year: nil,
+      tracks: 2,
+      tracklist: [
+        %{disc: 1, number: 1, title: "The Madness And The Damage Done"},
+        %{disc: 1, number: 2, title: "Fisheye"}
+      ]
+    }
+
+    matching = %{
+      barcodes: [],
+      catnos: [],
+      labels: [],
+      country: nil,
+      formats: [],
+      year: nil,
+      tracks: 2,
+      tracklist: [
+        %{"disc" => 1, "number" => 1, "title" => "The Madness and the Damage Done"},
+        %{"disc" => 1, "number" => 2, "title" => "Fisheye"}
+      ]
+    }
+
+    assert "tracklist" in Editions.compare(matching, ours).agrees
+
+    assert "tracklist" in Editions.compare(
+             %{
+               matching
+               | tracklist: [
+                   %{"disc" => 1, "number" => 1, "title" => "Exit Sun"},
+                   %{"disc" => 1, "number" => 2, "title" => "Fisheye"}
+                 ]
+             },
+             ours
+           ).disagrees
+
+    # Untitled rows are not evidence either way.
+    assert "tracklist" not in (Editions.compare(
+                                 %{matching | tracklist: [%{"disc" => 1, "number" => 1}]},
+                                 ours
+                               ).agrees ++
+                                 Editions.compare(
+                                   %{matching | tracklist: [%{"disc" => 1, "number" => 1}]},
+                                   ours
+                                 ).disagrees)
   end
 
   defp flush do

@@ -137,6 +137,7 @@ defmodule Cantella.Discogs.Editions do
       catnos: List.wrap(result["catno"]),
       barcodes: List.wrap(result["barcode"]),
       tracks: nil,
+      tracklist: [],
       thumb: Discogs.image(result["thumb"])
     }
   end
@@ -156,6 +157,7 @@ defmodule Cantella.Discogs.Editions do
       catnos: List.wrap(version["catno"]),
       barcodes: [],
       tracks: nil,
+      tracklist: [],
       thumb: Discogs.image(version["thumb"])
     }
   end
@@ -197,6 +199,8 @@ defmodule Cantella.Discogs.Editions do
           [] -> nil
           tracks -> length(tracks)
         end,
+      tracklist:
+        Discogs.Facts.tracklist(release["tracklist"], Discogs.Facts.credit(release["artists"])),
       master_id: release["master_id"],
       facts: Discogs.facts(release),
       artists: release["artists"] || []

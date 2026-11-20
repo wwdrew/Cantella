@@ -8,7 +8,8 @@ defmodule Cantella.Editions.Candidate do
 
   # A source's release that may be a Release's edition, with which of the
   # Release's Edition details it agrees and disagrees with ("barcode",
-  # "catalog_number", "label", "country", "year", "media", "tracks").
+  # "catalog_number", "label", "country", "year", "media", "tracks",
+  # "tracklist", "recordings").
   schema "edition_candidates" do
     belongs_to :search, Cantella.Editions.Search
     field :external_id, :string
@@ -20,6 +21,8 @@ defmodule Cantella.Editions.Candidate do
     field :catnos, {:array, :string}, default: []
     field :barcodes, {:array, :string}, default: []
     field :tracks, :integer
+    # Discogs (or other) track rows: disc, number, title, optional duration_ms.
+    field :tracklist, {:array, :map}, default: []
     field :thumb, :string
     field :agrees, {:array, :string}, default: []
     field :disagrees, {:array, :string}, default: []

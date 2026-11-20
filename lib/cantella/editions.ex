@@ -155,7 +155,13 @@ defmodule Cantella.Editions do
 
   @doc "What a Release says about itself, for comparing."
   def ours(release) do
-    tracks = Repo.aggregate(from(t in Track, where: t.release_id == ^release.id), :count)
+    tracklist =
+      Repo.all(
+        from t in Track,
+          where: t.release_id == ^release.id,
+          order_by: [t.disc_number, t.track_number, t.position_key],
+          select: %{disc: t.disc_number, number: t.track_number, title: t.title}
+      )
 
     %{
       title: release.title,
@@ -167,7 +173,8 @@ defmodule Cantella.Editions do
       country: release.country,
       media: release.media,
       year: release.year,
-      tracks: tracks,
+      tracks: length(tracklist),
+      tracklist: tracklist,
       master: release.discogs_master_id
     }
   end
@@ -194,7 +201,8 @@ defmodule Cantella.Editions do
       {"country", agree(country(ours.country), [country(candidate.country)])},
       {"year", agree(ours.year, [candidate.year])},
       {"media", agree(media(ours.media), Enum.map(candidate.formats, &media/1))},
-      {"tracks", agree(ours.tracks, [candidate.tracks])}
+      {"tracks", agree(ours.tracks, [candidate.tracks])},
+      {"tracklist", tracklist_agree(ours[:tracklist] || [], candidate[:tracklist])}
     ]
 
     Map.merge(candidate, %{
@@ -204,6 +212,45 @@ defmodule Cantella.Editions do
       disagrees: for({field, :disagree} <- checks, do: field)
     })
   end
+
+  # Titles at the same disc and number: only when the edition lists titled
+  # tracks. A missing title on either side is not evidence either way.
+  defp tracklist_agree(ours, theirs) when ours == [] or theirs in [nil, []], do: :unknown
+
+  defp tracklist_agree(ours, theirs) do
+    titled = Enum.filter(theirs, &is_binary(&1["title"] || &1[:title]))
+
+    cond do
+      titled == [] ->
+        :unknown
+
+      length(ours) != length(titled) ->
+        :disagree
+
+      true ->
+        by_place =
+          Map.new(titled, fn t ->
+            {{t["disc"] || t[:disc] || 1, t["number"] || t[:number]}, t}
+          end)
+
+        if Enum.all?(ours, fn our ->
+             case by_place[{our.disc || 1, our.number}] do
+               nil ->
+                 false
+
+               theirs ->
+                 title_key(our.title) == title_key(theirs["title"] || theirs[:title])
+             end
+           end),
+           do: :agree,
+           else: :disagree
+    end
+  end
+
+  defp title_key(nil), do: nil
+
+  defp title_key(title),
+    do: title |> String.downcase() |> String.replace(~r/[^\p{L}\p{N}]/u, "")
 
   defp agree(nil, _theirs), do: :unknown
 
@@ -300,6 +347,7 @@ defmodule Cantella.Editions do
             catnos: c.catnos,
             barcodes: c.barcodes,
             tracks: c.tracks,
+            tracklist: c[:tracklist] || [],
             thumb: c.thumb,
             agrees: c.agrees,
             disagrees: c.disagrees,
