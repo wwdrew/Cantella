@@ -11,9 +11,7 @@ defmodule Cantella.Library.Attention do
 
   alias Cantella.{Authorization, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Library.{AudioFile, FileHistory, StorageRoot}
-
-  defp attached_roots, do: from(r in StorageRoot, where: is_nil(r.detached_at))
+  alias Cantella.Library.{AudioFile, FileHistory, Roots, StorageRoot}
 
   @doc """
   A page of Audio Files across all Storage Roots, by root then path.
@@ -64,7 +62,8 @@ defmodule Cantella.Library.Attention do
   defp filter_audio_files(nil) do
     from f in AudioFile,
       as: :file,
-      where: exists(from r in attached_roots(), where: r.id == parent_as(:file).storage_root_id)
+      where:
+        exists(from r in Roots.attached_roots(), where: r.id == parent_as(:file).storage_root_id)
   end
 
   defp filter_audio_files(:missing),
@@ -177,7 +176,7 @@ defmodule Cantella.Library.Attention do
          possible_moves: Repo.aggregate(filter_audio_files(:possible_moves), :count),
          duplicates: Repo.aggregate(filter_audio_files(:duplicates), :count),
          misplaced: Repo.aggregate(filter_audio_files(:misplaced), :count),
-         storage_roots: Repo.aggregate(attached_roots(), :count),
+         storage_roots: Repo.aggregate(Roots.attached_roots(), :count),
          formats: formats,
          families: families(present),
          examples: Map.new(@attention_filters, &{&1, examples(&1)})
