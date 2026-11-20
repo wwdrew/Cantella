@@ -29,7 +29,9 @@ defmodule Cantella.Tagging.TagChange do
         :artwork,
         :copy_update,
         :replaygain,
-        :import
+        :import,
+        # An unplaced file placed on a MusicBrainz release from AcoustID.
+        :identify
       ]
 
     # e.g. "Blackjazz: album artist, genre"

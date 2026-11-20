@@ -10,11 +10,16 @@ defmodule Cantella.MusicBrainzFixtures do
   @blackjazz_web "cccccccc-0000-4000-8000-000000002024"
   @hwp "5d4c2a8e-0000-4000-8000-000000000001"
   @shining "b16e3960-4e08-4dac-9606-32090f3ad5d4"
+  # Shared with AcoustID fixtures so place-on-release can match by recording.
+  @fisheye "4f6d1f6a-0000-4000-8000-000000000001"
+  @madness "4f6d1f6a-0000-4000-8000-000000000002"
 
   def blackjazz_cd, do: @blackjazz_cd
   def blackjazz_web, do: @blackjazz_web
   def hwp, do: @hwp
   def shining, do: @shining
+  def fisheye, do: @fisheye
+  def madness, do: @madness
 
   @doc "Switches MusicBrainz on for the test."
   def connect_musicbrainz do
@@ -100,9 +105,24 @@ defmodule Cantella.MusicBrainzFixtures do
           "position" => 1,
           "track-count" => 9,
           "tracks" => [
-            %{"position" => 1, "title" => "The Madness and the Damage Done"},
-            %{"position" => 2, "title" => "Fisheye"},
-            %{"position" => 3, "title" => "Exit Sun"}
+            %{
+              "position" => 1,
+              "title" => "The Madness and the Damage Done",
+              "recording" => %{"id" => @madness, "title" => "The Madness and the Damage Done"}
+            },
+            %{
+              "position" => 2,
+              "title" => "Fisheye",
+              "recording" => %{"id" => @fisheye, "title" => "Fisheye"}
+            },
+            %{
+              "position" => 3,
+              "title" => "Exit Sun",
+              "recording" => %{
+                "id" => "4f6d1f6a-0000-4000-8000-000000000099",
+                "title" => "Exit Sun"
+              }
+            }
           ]
         }
       ],

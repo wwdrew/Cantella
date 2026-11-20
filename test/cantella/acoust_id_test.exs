@@ -5,6 +5,7 @@ defmodule Cantella.AcoustIDTest do
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
   import Cantella.AcoustIDFixtures
+  import Cantella.MusicBrainzFixtures
 
   use Oban.Testing, repo: Cantella.Repo
 
@@ -229,6 +230,93 @@ defmodule Cantella.AcoustIDTest do
     refute AcoustID.configured?()
     assert all_enqueued(queue: :acoustid) == []
     assert Repo.aggregate(Fingerprint, :count) == 0
+  end
+
+  describe "unplaced files" do
+    setup %{tmp_dir: dir} do
+      connect_acoustid()
+      connect_musicbrainz()
+      stub_musicbrainz()
+
+      admin = scope_fixture(:admin)
+      music = Path.join(dir, "unplaced")
+      File.mkdir_p!(music)
+
+      {:ok, root} =
+        Library.create_storage_root(admin, %{
+          name: "Loose #{System.unique_integer([:positive])}",
+          path: music
+        })
+
+      # No album tag: Recording only, then AcoustID identifies it.
+      audio_file!(Path.join(music, "fisheye.flac"),
+        tags: %{"artist" => "Shining", "title" => "Fisheye"},
+        seconds: 0.2
+      )
+
+      {:ok, _} = Library.start_scan(admin, root)
+      Oban.drain_queue(queue: :scans)
+      Oban.drain_queue(queue: :inspect)
+      Oban.drain_queue(queue: :catalogue)
+
+      file =
+        Repo.one!(
+          from f in AudioFile,
+            where: f.storage_root_id == ^root.id and f.relative_path == "fisheye.flac"
+        )
+
+      assert is_nil(file.track_id)
+      assert file.recording_id
+
+      stub_acoustid(%{Base.encode16(file.audio_hash) => {0.97, [@fisheye]}})
+      drain()
+
+      print = Repo.get_by!(Fingerprint, audio_hash: file.audio_hash)
+      assert print.outcome == :identified
+      assert print.recording_mbid == @fisheye
+
+      %{
+        root: root,
+        audio_file: Repo.reload!(file),
+        print: print,
+        editor: scope_fixture(:editor)
+      }
+    end
+
+    test "identified audio with no album waits to be placed on a release", %{
+      editor: editor,
+      audio_file: audio_file,
+      print: print
+    } do
+      assert is_nil(Repo.reload!(audio_file).track_id)
+      assert %{unplaced: %{count: 1}} = AcoustID.attention(editor)
+      assert %{unplaced: %{count: 0}} = AcoustID.attention(scope_fixture(:viewer))
+
+      {:ok, rows} = AcoustID.unplaced(editor)
+      assert [%{fingerprint: %{id: id}, file: %{id: file_id}}] = rows
+      assert id == print.id
+      assert file_id == audio_file.id
+    end
+
+    test "an Editor places it on a release AcoustID listed", %{
+      editor: editor,
+      audio_file: audio_file,
+      print: print
+    } do
+      release_mbid = blackjazz_cd()
+      assert {:ok, _change} = AcoustID.place(editor, print.id, release_mbid)
+
+      audio_file = Repo.reload!(audio_file) |> Repo.preload(track: :release)
+      assert audio_file.track.title == "Fisheye"
+      assert audio_file.track.release.title == "Blackjazz"
+      assert audio_file.track.recording_id
+
+      recording = Repo.get!(Recording, audio_file.track.recording_id)
+      assert recording.musicbrainz_id == @fisheye
+
+      Oban.drain_queue(queue: :tags)
+      assert %{unplaced: %{count: 0}} = AcoustID.attention(editor)
+    end
   end
 
   defp flush do
