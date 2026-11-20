@@ -20,6 +20,8 @@ defmodule Cantella.Suggestions.Accept do
     :compilation,
     :release_type,
     :release_status,
+    :language,
+    :script,
     :label,
     :catalog_number,
     :barcode,

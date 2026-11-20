@@ -227,6 +227,22 @@ defmodule Cantella.MusicBrainzTest do
     assert facts["release_type"] == "album; compilation"
   end
 
+  test "text-representation becomes language and script facts" do
+    facts =
+      Cantella.MusicBrainz.Facts.facts(%{
+        "id" => "aaaaaaaa-0000-4000-8000-00000000lang",
+        "title" => "Sampler",
+        "artist-credit" => [],
+        "release-group" => %{},
+        "label-info" => [],
+        "media" => [],
+        "text-representation" => %{"language" => "nor", "script" => "Latn"}
+      })
+
+    assert facts["language"] == "nor"
+    assert facts["script"] == "Latn"
+  end
+
   test "recording work composers and ISRCs become track facts" do
     facts =
       Cantella.MusicBrainz.Facts.facts(%{

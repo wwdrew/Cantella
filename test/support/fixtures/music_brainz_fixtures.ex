@@ -78,6 +78,7 @@ defmodule Cantella.MusicBrainzFixtures do
       %{
         "id" => id,
         "status" => "Official",
+        "text-representation" => %{"language" => "eng", "script" => "Latn"},
         "artist-credit" => credit(),
         "release-group" => %{
           "id" => "cd5183e5-d9b2-44f2-8a66-63a20c08614c",

@@ -23,6 +23,8 @@ defmodule Cantella.Suggestions.Reading do
     :compilation,
     :release_type,
     :release_status,
+    :language,
+    :script,
     :label,
     :catalog_number,
     :barcode,
@@ -466,7 +468,15 @@ defmodule Cantella.Suggestions.Reading do
   defp their_track_value(theirs, field), do: theirs[to_string(field)]
 
   # These live only in file tags, not on the Release row.
-  @file_fields [:genre, :compilation, :original_date, :release_type, :release_status]
+  @file_fields [
+    :genre,
+    :compilation,
+    :original_date,
+    :release_type,
+    :release_status,
+    :language,
+    :script
+  ]
 
   defp ours(release, :album), do: release.title
   defp ours(%{artist: %{name: name}}, :album_artist), do: name
@@ -532,6 +542,8 @@ defmodule Cantella.Suggestions.Reading do
       original_date: facts["original_date"],
       release_type: facts["release_type"],
       release_status: facts["release_status"],
+      language: facts["language"],
+      script: facts["script"],
       compilation: facts["compilation"],
       label: facts["label"],
       catalog_number: facts["catalog_number"],

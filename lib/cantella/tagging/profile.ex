@@ -31,6 +31,8 @@ defmodule Cantella.Tagging.Profile do
   | country | RELEASECOUNTRY | TXXX:MusicBrainz Album Release Country | ----:com.apple.iTunes:MusicBrainz Album Release Country |
   | release_type | RELEASETYPE, one per type | TXXX:MusicBrainz Album Type | ----:com.apple.iTunes:MusicBrainz Album Type |
   | release_status | RELEASESTATUS | TXXX:MusicBrainz Album Status | ----:com.apple.iTunes:MusicBrainz Album Status |
+  | language | LANGUAGE | TLAN | ----:com.apple.iTunes:LANGUAGE |
+  | script | SCRIPT | TXXX:SCRIPT | ----:com.apple.iTunes:SCRIPT |
   | discogs_release_id | DISCOGS_RELEASE_ID | TXXX:DISCOGS_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_RELEASE_ID |
   | discogs_master_id | DISCOGS_MASTER_RELEASE_ID | TXXX:DISCOGS_MASTER_RELEASE_ID | ----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID |
   | recording_mbid | MUSICBRAINZ_TRACKID | UFID:http://musicbrainz.org | ----:com.apple.iTunes:MusicBrainz Track Id |
@@ -50,7 +52,7 @@ defmodule Cantella.Tagging.Profile do
 
   @fields ~w(title artist artist_sort album album_artist album_artist_sort date original_date
              genre compilation track disc composer discsubtitle comment isrc
-             release_type release_status
+             release_type release_status language script
              release_mbid release_group_mbid album_artist_mbid
              label catalog_number barcode media country discogs_release_id discogs_master_id
              recording_mbid release_track_mbid artist_mbid acoustid_id)a
@@ -103,6 +105,8 @@ defmodule Cantella.Tagging.Profile do
     country: ["RELEASECOUNTRY"],
     release_type: ["RELEASETYPE"],
     release_status: ["RELEASESTATUS"],
+    language: ["LANGUAGE"],
+    script: ["SCRIPT"],
     discogs_release_id: ["DISCOGS_RELEASE_ID"],
     discogs_master_id: ["DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["MUSICBRAINZ_TRACKID"],
@@ -143,6 +147,8 @@ defmodule Cantella.Tagging.Profile do
     country: ["TXXX:MusicBrainz Album Release Country", "TXXX:RELEASECOUNTRY"],
     release_type: ["TXXX:MusicBrainz Album Type"],
     release_status: ["TXXX:MusicBrainz Album Status"],
+    language: ["TLAN"],
+    script: ["TXXX:SCRIPT"],
     discogs_release_id: ["TXXX:DISCOGS_RELEASE_ID"],
     discogs_master_id: ["TXXX:DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["UFID:http://musicbrainz.org"],
@@ -178,6 +184,8 @@ defmodule Cantella.Tagging.Profile do
     country: ["----:com.apple.iTunes:MusicBrainz Album Release Country"],
     release_type: ["----:com.apple.iTunes:MusicBrainz Album Type"],
     release_status: ["----:com.apple.iTunes:MusicBrainz Album Status"],
+    language: ["----:com.apple.iTunes:LANGUAGE"],
+    script: ["----:com.apple.iTunes:SCRIPT"],
     discogs_release_id: ["----:com.apple.iTunes:DISCOGS_RELEASE_ID"],
     discogs_master_id: ["----:com.apple.iTunes:DISCOGS_MASTER_RELEASE_ID"],
     recording_mbid: ["----:com.apple.iTunes:MusicBrainz Track Id"],

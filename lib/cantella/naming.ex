@@ -107,6 +107,8 @@ defmodule Cantella.Naming do
       "releasecountry" => release.country,
       "releasetype" => values.release_type,
       "releasestatus" => values.release_status,
+      "language" => values.language,
+      "script" => values.script,
       "discsubtitle" => values.discsubtitle,
       "comment" => values.comment,
       "musicbrainz_albumid" => release.musicbrainz_id,
