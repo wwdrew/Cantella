@@ -244,6 +244,9 @@ def write(path, tag_format, set_, delete, pictures=None):
             elif key.startswith("UFID:"):
                 # A unique file identifier, such as Picard's MusicBrainz recording ID.
                 f.tags.add(mutagen.id3.UFID(owner=key[5:], data=text[0].encode("utf-8")))
+            elif key == "COMM" or key.startswith("COMM:"):
+                # Language + description, as Picard writes a plain comment.
+                f.tags.add(mutagen.id3.COMM(encoding=3, lang="eng", desc="", text=text))
             else:
                 f.tags.add(getattr(mutagen.id3, key)(encoding=3, text=text))
         f.save(v2_version=4)

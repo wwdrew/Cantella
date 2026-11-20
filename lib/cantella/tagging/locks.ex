@@ -23,6 +23,7 @@ defmodule Cantella.Tagging.Locks do
     :artist,
     :artist_sort,
     :composer,
+    :discsubtitle,
     :isrc,
     :track,
     :disc,

@@ -14,10 +14,11 @@ defmodule Cantella.Tagging.Fields do
                     :original_date,
                     :genre,
                     :compilation,
+                    :comment,
                     :release_type,
                     :release_status
                   ] ++ TagFields.edition_fields()
-  @track_fields [:title, :artist, :artist_sort, :composer, :isrc, :track, :disc]
+  @track_fields [:title, :artist, :artist_sort, :composer, :discsubtitle, :isrc, :track, :disc]
   # The release-level MusicBrainz IDs: not edited by hand, but a move
   # brings them into line with the Release the files join.
   @id_fields [
@@ -52,6 +53,8 @@ defmodule Cantella.Tagging.Fields do
     artist: "track artist",
     artist_sort: "artist sort",
     composer: "composer",
+    discsubtitle: "disc subtitle",
+    comment: "comment",
     isrc: "ISRC",
     track: "track number",
     disc: "disc number",
@@ -112,6 +115,8 @@ defmodule Cantella.Tagging.Fields do
       artist: f.artist,
       artist_sort: f.artist_sort,
       composer: f.composer,
+      discsubtitle: f.discsubtitle,
+      comment: f.comment,
       isrc: f.isrc,
       track: {f.track_number, f.track_total},
       disc: {f.disc_number, f.disc_total},

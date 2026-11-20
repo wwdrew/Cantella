@@ -22,6 +22,21 @@ defmodule Cantella.Catalogue.TagFields do
     artist_sort: ["artistsort", "tsop", "soar"],
     album_artist_sort: ["albumartistsort", "tso2", "soaa"],
     composer: ["composer", "tcom", "©wrt"],
+    discsubtitle: [
+      "discsubtitle",
+      "setsubtitle",
+      "tsst",
+      "txxx:discsubtitle",
+      "----:com.apple.itunes:discsubtitle"
+    ],
+    comment: [
+      "comment",
+      "description",
+      "comm",
+      "comm::eng",
+      "comm::xxx",
+      "©cmt"
+    ],
     isrc: ["isrc", "tsrc", "----:com.apple.itunes:isrc"],
     acoustid_id: ["acoustid_id", "txxx:acoustid id", "----:com.apple.itunes:acoustid id"],
     recording_mbid: [
@@ -130,6 +145,8 @@ defmodule Cantella.Catalogue.TagFields do
           artist_sort: String.t() | nil,
           album_artist_sort: String.t() | nil,
           composer: String.t() | nil,
+          discsubtitle: String.t() | nil,
+          comment: String.t() | nil,
           isrc: String.t() | nil,
           recording_mbid: String.t() | nil,
           release_track_mbid: String.t() | nil,
@@ -176,6 +193,8 @@ defmodule Cantella.Catalogue.TagFields do
       artist_sort: get.(:artist_sort),
       album_artist_sort: get.(:album_artist_sort),
       composer: get.(:composer),
+      discsubtitle: get.(:discsubtitle),
+      comment: get.(:comment),
       isrc: isrc(get.(:isrc)),
       recording_mbid: mbid(get.(:recording_mbid)),
       release_track_mbid: mbid(get.(:release_track_mbid)),
