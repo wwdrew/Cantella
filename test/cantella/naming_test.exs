@@ -122,6 +122,24 @@ defmodule Cantella.NamingTest do
              Naming.path("%_bitrate% %_length% %_extension% %_filename%", vars(r, t), "")
   end
 
+  test "edition variables from the Release", %{blackjazz: r, exit_sun: t} do
+    r = %{
+      r
+      | label: "Indie Recordings",
+        catalog_number: "INDIE045CD",
+        barcode: "7090014380451",
+        media: "CD",
+        country: "NO"
+    }
+
+    assert {:ok, "Indie Recordings/INDIE045CD/NO/CD/Exit Sun.flac"} =
+             Naming.path(
+               "%label%/%catalognumber%/%releasecountry%/%media%/%title%",
+               vars(r, t),
+               ".flac"
+             )
+  end
+
   test "a Storage Root's own pattern, else the library's" do
     import Cantella.AccountsFixtures
     admin = scope_fixture(:admin)

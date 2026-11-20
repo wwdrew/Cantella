@@ -100,6 +100,11 @@ defmodule Cantella.Naming do
       "totaltracks" => length(on_disc),
       "discnumber" => track.disc_number,
       "totaldiscs" => release.tracks |> Enum.map(& &1.disc_number) |> Enum.uniq() |> length(),
+      "label" => release.label,
+      "catalognumber" => release.catalog_number,
+      "barcode" => release.barcode,
+      "media" => release.media,
+      "releasecountry" => release.country,
       "musicbrainz_albumid" => release.musicbrainz_id,
       "_multiartist" =>
         if(release.tracks |> Enum.map(& &1.artist_id) |> Enum.uniq() |> length() > 1, do: "1"),

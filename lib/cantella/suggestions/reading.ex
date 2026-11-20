@@ -34,7 +34,7 @@ defmodule Cantella.Suggestions.Reading do
     :release_group_mbid,
     :album_artist_mbid
   ]
-  @track_fields [:title, :artist, :track]
+  @track_fields [:title, :artist, :track, :disc]
 
   @doc """
   A Release's Suggested values: `%{field, ours, theirs, kind, sources,
@@ -216,7 +216,7 @@ defmodule Cantella.Suggestions.Reading do
     end
   end
 
-  @track_fields [:title, :artist, :track]
+  @track_fields [:title, :artist, :track, :disc]
 
   @doc """
   What linked sources say differently of a Release's Tracks, matched by
@@ -363,6 +363,7 @@ defmodule Cantella.Suggestions.Reading do
   end
 
   defp their_track_value(theirs, :track), do: theirs["number"]
+  defp their_track_value(theirs, :disc), do: theirs["disc"]
   defp their_track_value(theirs, field), do: theirs[to_string(field)]
 
   defp ours(release, :album), do: release.title
