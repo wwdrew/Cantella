@@ -340,4 +340,26 @@ defmodule Cantella.DiscogsTest do
              "compilation"
            )
   end
+
+  test "Composed By and Written-By extra artists become track composers" do
+    tracks =
+      Cantella.Discogs.Facts.tracklist(
+        [
+          %{
+            "position" => "1",
+            "type_" => "track",
+            "title" => "One",
+            "extraartists" => [
+              %{"role" => "Composed By", "name" => "Ada (3)"},
+              %{"role" => "Written-By", "name" => "Bea"}
+            ]
+          },
+          %{"position" => "2", "type_" => "track", "title" => "Two"}
+        ],
+        "Shining"
+      )
+
+    assert [%{"composer" => "Ada; Bea"}, %{"title" => "Two"} = two] = tracks
+    refute Map.has_key?(two, "composer")
+  end
 end
