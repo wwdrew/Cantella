@@ -4,10 +4,12 @@ defmodule Cantella.AcoustID.Place do
   # from AcoustID's list. Tags go through a Tag Change (ADR-0009); the
   # catalogue sees them via Pending edits so a Release is made before or
   # as the write lands. Never creates a Release from a sure match alone.
+  #
+  # File↔track assign uses `Cantella.Matching`, the same seam as Import.
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, MusicBrainz, Repo, Tagging}
+  alias Cantella.{Authorization, Matching, MusicBrainz, Repo, Tagging}
   alias Cantella.Accounts.Scope
   alias Cantella.AcoustID.Fingerprint
   alias Cantella.Catalogue.Placer
@@ -15,7 +17,6 @@ defmodule Cantella.AcoustID.Place do
   alias Cantella.Tagging.Pending
 
   @release_inc "labels+release-groups+media+artist-credits+url-rels+recordings+recording-level-rels+work-rels+artist-rels+isrcs"
-  @various_artists "89ad4ac3-39f7-470e-963a-56509c546377"
 
   @doc false
   def place(%Scope{} = scope, fingerprint_id, release_mbid) do
@@ -82,32 +83,40 @@ defmodule Cantella.AcoustID.Place do
     Pending.preloaded(fn -> Placer.catalogue_file!(file) end)
   end
 
+  # Match the recording onto the edition via shared Matching, then pull
+  # Picard-complete release and track facts for the Tag Change.
   defp match(release, recording_mbid) do
-    media = release["media"] || []
-    disc_total = length(media)
-    facts = MusicBrainz.facts(release)
-    details = MusicBrainz.details(release)
+    files = [%{"recording_id" => recording_mbid, "tags" => %{}, "duration_ms" => nil}]
 
-    Enum.find_value(media, fn medium ->
-      tracks = medium["tracks"] || []
+    case Enum.find(Matching.assign(Matching.tracks(release), files), &(&1["file"] == 0)) do
+      nil ->
+        nil
 
-      Enum.find_value(tracks, fn track ->
-        if get_in(track, ["recording", "id"]) == recording_mbid do
-          %{
-            values: release_values(facts, details),
-            track: %{
-              "title" => track["title"],
-              "artist" => credit(track["artist-credit"]) || facts["album_artist"],
-              "number" => track["position"],
-              "track_total" => length(tracks),
-              "disc" => medium["position"] || 1,
-              "disc_total" => disc_total,
-              "recording_id" => recording_mbid
-            }
-          }
-        end
-      end)
-    end)
+      track ->
+        facts = MusicBrainz.facts(release)
+        details = MusicBrainz.details(release)
+        extras = track_facts(facts, track, recording_mbid)
+
+        %{
+          values: release_values(facts, details),
+          track:
+            Map.merge(track, %{
+              "artist" => track["artist"] || facts["album_artist"],
+              "composer" => extras["composer"],
+              "isrc" => extras["isrc"],
+              "artist_sort" => extras["artist_sort"],
+              "release_track_mbid" => extras["release_track_mbid"],
+              "artist_mbid" => extras["artist_mbid"]
+            })
+        }
+    end
+  end
+
+  defp track_facts(facts, track, recording_mbid) do
+    Enum.find(facts["tracks"] || [], fn t ->
+      t["recording_mbid"] == recording_mbid or
+        (t["disc"] == track["disc"] and t["number"] == track["number"])
+    end) || %{}
   end
 
   defp release_values(facts, details) do
@@ -116,6 +125,11 @@ defmodule Cantella.AcoustID.Place do
       "album_artist" => facts["album_artist"],
       "album_artist_sort" => facts["album_artist_sort"],
       "date" => facts["date"],
+      "original_date" => facts["original_date"],
+      "release_type" => facts["release_type"],
+      "release_status" => facts["release_status"],
+      "language" => facts["language"],
+      "script" => facts["script"],
       "label" => facts["label"],
       "catalog_number" => facts["catalog_number"],
       "barcode" => facts["barcode"],
@@ -125,7 +139,7 @@ defmodule Cantella.AcoustID.Place do
       "release_group_mbid" => facts["release_group_mbid"],
       "album_artist_mbid" => facts["album_artist_mbid"],
       "discogs_release_id" => details["discogs_release_id"],
-      "compilation" => facts["album_artist_mbid"] == @various_artists
+      "compilation" => facts["compilation"]
     }
     |> Map.reject(fn {_field, value} -> value in [nil, ""] end)
   end
@@ -136,6 +150,11 @@ defmodule Cantella.AcoustID.Place do
       album_artist: values["album_artist"],
       album_artist_sort: values["album_artist_sort"],
       date: values["date"],
+      original_date: values["original_date"],
+      release_type: values["release_type"],
+      release_status: values["release_status"],
+      language: values["language"],
+      script: values["script"],
       label: values["label"],
       catalog_number: values["catalog_number"],
       barcode: values["barcode"],
@@ -148,9 +167,14 @@ defmodule Cantella.AcoustID.Place do
       compilation: values["compilation"],
       title: track["title"],
       artist: track["artist"],
+      artist_sort: track["artist_sort"],
+      composer: track["composer"],
+      isrc: track["isrc"],
       track: {track["number"], track["track_total"]},
       disc: {track["disc"], track["disc_total"]},
       recording_mbid: track["recording_id"],
+      release_track_mbid: track["release_track_mbid"],
+      artist_mbid: track["artist_mbid"],
       acoustid_id: print.acoustid_id
     }
     |> Map.reject(fn {_field, value} -> is_nil(value) end)
@@ -167,14 +191,4 @@ defmodule Cantella.AcoustID.Place do
 
     if changed != %{}, do: Tagging.build_entry(file, current, changed)
   end
-
-  defp credit(nil), do: nil
-  defp credit([]), do: nil
-
-  defp credit(credits),
-    do:
-      Enum.map_join(
-        credits,
-        &((&1["name"] || get_in(&1, ["artist", "name"])) <> (&1["joinphrase"] || ""))
-      )
 end
