@@ -47,6 +47,7 @@ defmodule CantellaWeb.Router do
       live "/settings/conversion", Settings.ConversionLive
       live "/settings/rips", Settings.RipsLive
       live "/settings/replaygain", Settings.ReplayGainLive
+      live "/settings/policies", Settings.PoliciesLive
       live "/settings/acquisition", Settings.AcquisitionLive
       live "/settings/download-rules", Settings.DownloadRulesLive
       live "/wanted", WantedLive

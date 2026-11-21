@@ -48,6 +48,8 @@ config :cantella, Oban,
        # Rips checked again once they're older than the audit's interval.
        {"53 3 * * *", Cantella.RipLogs.Worker, args: %{"task" => "audit"}},
        {"7 * * * *", Cantella.ReplayGain.Worker, args: %{"task" => "sweep"}},
+       # Standing Policies propose Tag Changes; never write by themselves.
+       {"13 * * * *", Cantella.Policies.Worker},
        # How Cantella's downloads are going, while any are under way.
        {"* * * * *", Cantella.Acquisition.Worker, args: %{"task" => "refresh"}},
        # Prowlarr's indexers read again, and every Download Client checked.

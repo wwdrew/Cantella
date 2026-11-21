@@ -441,6 +441,16 @@ defmodule CantellaWeb.Layouts do
           ReplayGain
         </.nav_item>
         <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Policies"
+          id="nav-policies"
+          icon="hero-clipboard-document-check"
+          navigate={~p"/settings/policies"}
+          active={@view == CantellaWeb.Settings.PoliciesLive}
+        >
+          Policies
+        </.nav_item>
+        <.nav_item
           :if={can?(@current_scope, :manage_users)}
           label="Users"
           id="nav-users"

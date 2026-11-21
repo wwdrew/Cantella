@@ -36,11 +36,41 @@ defmodule Cantella.Tagging.Changes do
     )
   end
 
+  @doc """
+  Records a proposed Release edit as a Tag Change that waits to be written
+  (Policies, never silent overwrite). Every file stays `:unwritten`; an
+  Editor writes them through Unwritten. `user_id` may be nil when a
+  scheduled Policy proposed it.
+  """
+  def propose_change(%Release{} = release, plan, opts),
+    do: propose_change(nil, release, plan, opts)
+
+  def propose_change(scope, %Release{} = release, plan, opts) do
+    with :ok <- propose_allowed(scope) do
+      fields = Enum.sort_by(plan.edited, fn f -> Enum.find_index(Fields.fields(), &(&1 == f)) end)
+
+      record_change(scope, plan,
+        kind: :release_edit,
+        summary: "#{release.title}: #{Enum.map_join(fields, ", ", &Fields.label/1)}",
+        release_id: release.id,
+        label: release.title,
+        details: Keyword.get(opts, :details, %{}),
+        propose?: true
+      )
+    end
+  end
+
+  defp propose_allowed(%Scope{} = scope), do: Authorization.authorize(scope, :edit_library)
+  defp propose_allowed(nil), do: :ok
+
   @doc false
   # Records an approved plan as a Tag Change of `kind`, discards the waiting
-  # edits it lists (`plan.discard`), and queues writing the rest.
-  def record_change(%Scope{} = scope, plan, opts) do
-    with :ok <- Authorization.authorize(scope, :edit_library) do
+  # edits it lists (`plan.discard`), and queues writing the rest — unless
+  # `propose?: true`, in which case every file waits as unwritten.
+  def record_change(scope, plan, opts) do
+    with :ok <- record_allowed(scope, opts) do
+      propose? = Keyword.get(opts, :propose?, false)
+
       {:ok, change} =
         Repo.transact(fn ->
           change =
@@ -50,21 +80,29 @@ defmodule Cantella.Tagging.Changes do
               release_id: opts[:release_id],
               artist_id: opts[:artist_id],
               details: Keyword.get(opts, :details, %{}),
-              user_id: scope.user.id
+              user_id: user_id(scope)
             })
 
-          for entry <- plan.files, do: insert_file!(change, entry, :pending, nil)
-          for entry <- plan.unwritable, do: insert_file!(change, entry, :unwritten, entry.reason)
+          if propose? do
+            for entry <- plan.files ++ plan.unwritable do
+              insert_file!(change, entry, :unwritten, Map.get(entry, :reason))
+            end
+          else
+            for entry <- plan.files, do: insert_file!(change, entry, :pending, nil)
+            for entry <- plan.unwritable, do: insert_file!(change, entry, :unwritten, entry.reason)
+          end
 
           Repo.update_all(
             from(f in TagChangeFile, where: f.id in ^Map.get(plan, :discard, [])),
             set: [status: :discarded, updated_at: DateTime.utc_now()]
           )
 
-          {:ok, _job} =
-            %{tag_change_id: change.id}
-            |> TagWriteWorker.new(meta: %{label: "Write tags · #{Keyword.fetch!(opts, :label)}"})
-            |> Oban.insert()
+          unless propose? do
+            {:ok, _job} =
+              %{tag_change_id: change.id}
+              |> TagWriteWorker.new(meta: %{label: "Write tags · #{Keyword.fetch!(opts, :label)}"})
+              |> Oban.insert()
+          end
 
           {:ok, change}
         end)
@@ -74,6 +112,11 @@ defmodule Cantella.Tagging.Changes do
       {:ok, change}
     end
   end
+
+  defp record_allowed(%Scope{} = scope, _opts), do: Authorization.authorize(scope, :edit_library)
+  defp record_allowed(nil, opts), do: if(opts[:propose?], do: :ok, else: {:error, :unauthorized})
+  defp user_id(%Scope{user: %{id: id}}), do: id
+  defp user_id(_), do: nil
 
   defp insert_file!(change, entry, status, error) do
     Repo.insert!(%TagChangeFile{
