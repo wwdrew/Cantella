@@ -57,6 +57,7 @@ defmodule Cantella.Suggestions do
 
   defdelegate for_release(release), to: Reading
   defdelegate waiting(scope), to: Reading
+  defdelegate waiting_all(), to: Reading
   defdelegate track_ids(release), to: Reading
   defdelegate tracks_for_release(release), to: Reading
   defdelegate grouping(), to: Reading

@@ -75,6 +75,10 @@ _Avoid_: Protected field, override
 A value outside sources hold for a field that a Release leaves empty or holds differently, such as Discogs and MusicBrainz both giving Indie Recordings as the Blackjazz CD's label. One per field, naming every source that holds it; when sources disagree with each other, a User picks one. Never written until a User accepts it. Keeping the file's own value instead is remembered for every source.
 _Avoid_: Candidate (that's a possible External Link), correction
 
+**Policy**:
+A standing rule an Editor switches on once, such as "Fill empty fields where sources agree". Cantella checks the library on a schedule and proposes Tag Changes (or Artwork Changes) that still wait for an Editor to write. A Policy never writes files by itself.
+_Avoid_: Rule engine, auto-tagger, Bliss rule
+
 **Duplicate**:
 Two or more Audio Files holding the same Track in the same format and quality, such as an accidental second copy of a FLAC. Something to tidy up. A Recording appearing on several Releases is not a Duplicate.
 _Avoid_: Shared recording (as a synonym)

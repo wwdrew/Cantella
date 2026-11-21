@@ -68,37 +68,41 @@ defmodule Cantella.Suggestions.Reading do
   suggestions}`. Editors only.
   """
   def waiting(%Scope{} = scope) do
-    with :ok <- Authorization.authorize(scope, :edit_library) do
-      links = links(:all)
-      ids = Enum.uniq(Map.keys(links) ++ identified_release_ids())
-      kept = kept(ids)
-      locks = Locks.for_releases(ids)
-      no_locks = %{release: %{}, tracks: %{}}
+    with :ok <- Authorization.authorize(scope, :edit_library), do: {:ok, waiting_all()}
+  end
 
-      {:ok,
-       Repo.all(
-         from r in Release,
-           where: r.id in ^ids,
-           order_by: r.title,
-           preload: :artist
-       )
-       |> Enum.map(
-         &%{
-           release: &1,
-           suggestions:
-             without_locked(
-               suggest(&1, links[&1.id], kept) ++ track_ids(&1),
-               locks[&1.id] || no_locks
-             ),
-           tracks:
-             without_locked_tracks(
-               suggest_tracks(&1, links[&1.id] || [], kept),
-               locks[&1.id] || no_locks
-             )
-         }
-       )
-       |> Enum.reject(&(&1.suggestions == [] and &1.tracks == []))}
-    end
+  @doc false
+  # Waiting Releases without an authorization check — for Policies' scheduled
+  # propose pass, which never writes by itself.
+  def waiting_all do
+    links = links(:all)
+    ids = Enum.uniq(Map.keys(links) ++ identified_release_ids())
+    kept = kept(ids)
+    locks = Locks.for_releases(ids)
+    no_locks = %{release: %{}, tracks: %{}}
+
+    Repo.all(
+      from r in Release,
+        where: r.id in ^ids,
+        order_by: r.title,
+        preload: :artist
+    )
+    |> Enum.map(
+      &%{
+        release: &1,
+        suggestions:
+          without_locked(
+            suggest(&1, links[&1.id], kept) ++ track_ids(&1),
+            locks[&1.id] || no_locks
+          ),
+        tracks:
+          without_locked_tracks(
+            suggest_tracks(&1, links[&1.id] || [], kept),
+            locks[&1.id] || no_locks
+          )
+      }
+    )
+    |> Enum.reject(&(&1.suggestions == [] and &1.tracks == []))
   end
 
   # Release id => its linked links holding what their sources say.

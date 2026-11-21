@@ -34,6 +34,8 @@ defmodule Cantella.Tagging do
 
   defdelegate create_change(scope, release, plan), to: Changes
   defdelegate create_change(scope, release, plan, opts), to: Changes
+  defdelegate propose_change(release, plan, opts), to: Changes
+  defdelegate propose_change(scope, release, plan, opts), to: Changes
   defdelegate record_change(scope, plan, opts), to: Changes
   defdelegate perform_change(id), to: Changes
 
