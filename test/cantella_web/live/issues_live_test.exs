@@ -66,6 +66,50 @@ defmodule CantellaWeb.IssuesLiveTest do
              )
     end
 
+    test "an Artist's tags are fixed across all their Releases in one go", %{
+      conn: conn,
+      artist: artist,
+      tmp_dir: dir
+    } do
+      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
+      render_async(view)
+
+      row = "#artist-fields-album_artist_sort"
+      # Empty everywhere and nothing linked to say otherwise: listed, not flagged.
+      assert has_element?(view, ~s(#{row}[data-needs-fix="false"]))
+      assert has_element?(view, ~s(#{row} [data-value=""]), "×4 in 2 Releases")
+
+      view |> element("#{row}-fix") |> render_click()
+
+      view
+      |> form("#{row}-form", %{"choice" => "__other", "other" => "Shining"})
+      |> render_submit()
+
+      assert has_element?(view, "#artist-fields-preview", "Set album artist sort to")
+      assert has_element?(view, "#artist-fields-preview", "4 files will change")
+
+      view |> element("#artist-fields-preview #write-tags") |> render_click()
+      assert has_element?(view, "#artist-fields-notice", "Writing 4 files.")
+      render_async(view)
+      Oban.drain_queue(queue: :tags)
+
+      for folder <- ["rips/bj", "rips/gs"], n <- [1, 2] do
+        {:ok, %{tags: tags}} =
+          Cantella.Media.Mutagen.read(Path.join([dir, folder, "track#{n}.flac"]))
+
+        assert Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)["albumartistsort"] == [
+                 "Shining"
+               ]
+      end
+
+      # Writing reloads the page; let it finish before the test ends.
+      render_async(view)
+
+      {:ok, history, _html} = live(conn, ~p"/tags/history")
+      assert render(history) =~ "Bulk edit"
+      assert render(history) =~ "Album artist sort set to Shining on Shining"
+    end
+
     test "a Release's Issues tab lists only its own, and its chips open it", %{
       conn: conn,
       blackjazz: blackjazz
@@ -85,6 +129,18 @@ defmodule CantellaWeb.IssuesLiveTest do
       {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
       render_async(view)
       assert has_element?(view, "#artist-issues-list-file_names")
+    end
+  end
+
+  describe "as a Viewer" do
+    setup :log_in_viewer
+
+    test "sees the values but can't fix them", %{conn: conn, artist: artist} do
+      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
+      render_async(view)
+
+      assert has_element?(view, "#artist-fields-album_artist_sort")
+      refute has_element?(view, "#artist-fields-album_artist_sort-fix")
     end
   end
 end

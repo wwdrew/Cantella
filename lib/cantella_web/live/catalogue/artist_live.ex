@@ -469,8 +469,20 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         </section>
       </div>
 
-      <div id="artist-issues" class={[@tab != :issues && "hidden"]}>
-        <.issues_list id="artist-issues-list" issues={@issues} level={:artist} />
+      <div id="artist-issues" class={["space-y-8", @tab != :issues && "hidden"]}>
+        <.live_component
+          :if={@tab == :issues}
+          module={CantellaWeb.Catalogue.BulkFieldsComponent}
+          id="artist-fields"
+          title="Tags across all their Releases"
+          scope={@current_scope}
+          subject={{:artist, @artist.id}}
+          show_ok={true}
+        />
+        <section class="space-y-3">
+          <h2 class="font-semibold">Release by Release</h2>
+          <.issues_list id="artist-issues-list" issues={@issues} level={:artist} />
+        </section>
       </div>
 
       <div id="artist-discography" class={["space-y-4", @tab != :discography && "hidden"]}>

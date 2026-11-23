@@ -601,8 +601,20 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         />
       </div>
 
-      <div id="release-panel-issues" class={[@tab != :issues && "hidden"]}>
-        <.issues_list id="release-issues" issues={@issues} level={:release} />
+      <div id="release-panel-issues" class={["space-y-8", @tab != :issues && "hidden"]}>
+        <.live_component
+          :if={@tab == :issues}
+          module={CantellaWeb.Catalogue.BulkFieldsComponent}
+          id="release-fields"
+          title="Tags across this Release's files"
+          scope={@current_scope}
+          subject={{:release, @release.id}}
+          show_ok={false}
+        />
+        <section class="space-y-3">
+          <h2 class="font-semibold">Everything else</h2>
+          <.issues_list id="release-issues" issues={@issues} level={:release} />
+        </section>
       </div>
 
       <div id="release-panel-metadata" class={["space-y-4", @tab != :metadata && "hidden"]}>
