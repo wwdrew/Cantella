@@ -11,6 +11,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   import CantellaWeb.RipComponents
   import CantellaWeb.ReplayGainComponents
   import CantellaWeb.ReleaseComponents
+  import CantellaWeb.IssuesComponents
 
   alias Cantella.{
     Authorization,
@@ -51,7 +52,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
          socket
          |> assign(:page_title, release.title)
          |> assign(:tab, :tracks)
-         |> load(release)}
+         |> load(release)
+         |> assign(:issues, nil)}
 
       {:error, _} ->
         {:ok,
@@ -63,6 +65,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   @tabs [
     tracks: "Tracks",
+    issues: "Issues",
     metadata: "Metadata",
     sources: "Sources",
     files: "Files"
@@ -71,8 +74,39 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   @impl true
   def handle_params(params, _uri, socket) do
     tab = Enum.find(Keyword.keys(@tabs), :tracks, &(Atom.to_string(&1) == params["tab"]))
+
+    # Looked for only when Issues opens, and again each time, so fixes
+    # made on other tabs show; most visits never pay for it.
+    socket =
+      if tab == :issues and socket.assigns.tab != :issues,
+        do: load_issues(socket),
+        else: socket
+
     {:noreply, assign(socket, :tab, tab)}
   end
+
+  # The same list as the Artist and album pages, for this Release alone.
+  defp load_issues(socket) do
+    if connected?(socket) do
+      scope = socket.assigns.current_scope
+      id = socket.assigns.release.id
+      # Earlier results stay up while looking again.
+      socket
+      |> assign(
+        :issues,
+        if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
+      )
+      |> start_async(:issues, fn -> Cantella.Issues.for_releases(scope, [id]) end)
+    else
+      socket
+    end
+  end
+
+  @impl true
+  def handle_async(:issues, {:ok, {:ok, issues}}, socket),
+    do: {:noreply, assign(socket, :issues, issues)}
+
+  def handle_async(:issues, _failed, socket), do: {:noreply, assign(socket, :issues, :failed)}
 
   @impl true
   def handle_event(event, %{"ids" => ids}, socket)
@@ -567,6 +601,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         />
       </div>
 
+      <div id="release-panel-issues" class={[@tab != :issues && "hidden"]}>
+        <.issues_list id="release-issues" issues={@issues} level={:release} />
+      </div>
+
       <div id="release-panel-metadata" class={["space-y-4", @tab != :metadata && "hidden"]}>
         <%= if @can_edit do %>
           <.grouping_suggestion
@@ -757,7 +795,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       %{
         id: "chip-suggestions",
         label: suggestions_label(assigns),
-        patch: tab_path(id, :metadata),
+        patch: tab_path(id, :issues),
         icon: "hero-sparkles-mini",
         tone: :warning
       }
@@ -765,14 +803,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> maybe_chip(can_edit and assigns.grouping_suggestions != [], %{
       id: "chip-grouping",
       label: "Same album?",
-      patch: tab_path(id, :metadata),
+      patch: tab_path(id, :issues),
       icon: "hero-rectangle-group-mini",
       tone: :warning
     })
     |> maybe_chip(assigns.discogs_conflict != nil or assigns.musicbrainz_conflict != nil, %{
       id: "chip-link-conflict",
       label: "Link conflict",
-      patch: tab_path(id, :sources),
+      patch: tab_path(id, :issues),
       icon: "hero-exclamation-triangle-mini",
       tone: :error
     })
@@ -781,28 +819,28 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       %{
         id: "chip-link",
         label: "Link edition",
-        patch: tab_path(id, :sources),
+        patch: tab_path(id, :issues),
         icon: "hero-link-mini"
       }
     )
     |> maybe_chip(artwork_attention?(assigns.artwork), %{
       id: "chip-artwork",
       label: "Artwork",
-      patch: tab_path(id, :sources),
+      patch: tab_path(id, :issues),
       icon: "hero-photo-mini",
       tone: :warning
     })
     |> maybe_chip(assigns.unwritten != [], %{
       id: "chip-unwritten",
       label: "Unwritten tags",
-      patch: tab_path(id, :files),
+      patch: tab_path(id, :issues),
       icon: "hero-pencil-square-mini",
       tone: :warning
     })
     |> maybe_chip(assigns.mismatched > 0, %{
       id: "chip-naming",
       label: "File names",
-      patch: tab_path(id, :files),
+      patch: tab_path(id, :issues),
       icon: "hero-document-text-mini",
       tone: :warning
     })
@@ -816,14 +854,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> maybe_chip(replaygain_attention?(assigns.replaygain), %{
       id: "chip-replaygain",
       label: "ReplayGain",
-      patch: tab_path(id, :files),
+      patch: tab_path(id, :issues),
       icon: "hero-speaker-wave-mini",
       tone: :warning
     })
     |> maybe_chip(rip_attention?(assigns), %{
       id: "chip-rips",
       label: "Rip check",
-      patch: tab_path(id, :files),
+      patch: tab_path(id, :issues),
       icon: "hero-exclamation-circle-mini",
       tone: :warning
     })
@@ -918,6 +956,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp tab_counts(assigns, can_edit) do
     %{
       tracks: nil,
+      issues: if(is_list(assigns.issues), do: Cantella.Issues.total(assigns.issues)),
       metadata:
         count_if(
           can_edit,

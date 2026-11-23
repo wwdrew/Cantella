@@ -6,6 +6,7 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
   use CantellaWeb, :live_view
 
   import CantellaWeb.CatalogueComponents
+  import CantellaWeb.IssuesComponents
 
   alias Cantella.Catalogue
 
@@ -22,7 +23,9 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
          socket
          |> assign(:page_title, group.title)
          |> assign(:group, group)
-         |> assign(:releases, releases)}
+         |> assign(:releases, releases)
+         |> assign(:issues, nil)
+         |> load_issues()}
 
       {:ok, %{releases: []}} ->
         {:ok,
@@ -37,6 +40,29 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
          |> push_navigate(to: ~p"/releases")}
     end
   end
+
+  # What needs fixing across its editions, worked out after the page shows.
+  defp load_issues(socket) do
+    if connected?(socket) do
+      scope = socket.assigns.current_scope
+      ids = Enum.map(socket.assigns.releases, & &1.id)
+      # Earlier results stay up while looking again.
+      socket
+      |> assign(
+        :issues,
+        if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
+      )
+      |> start_async(:issues, fn -> Cantella.Issues.for_releases(scope, ids) end)
+    else
+      socket
+    end
+  end
+
+  @impl true
+  def handle_async(:issues, {:ok, {:ok, issues}}, socket),
+    do: {:noreply, assign(socket, :issues, issues)}
+
+  def handle_async(:issues, _failed, socket), do: {:noreply, assign(socket, :issues, :failed)}
 
   @impl true
   def render(%{group: _} = assigns) do
@@ -83,6 +109,16 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
           </div>
         </.link>
       </div>
+
+      <section class="mt-10 space-y-3">
+        <h2 class="font-semibold">
+          Issues
+          <span :if={is_list(@issues) and @issues != []} class="text-muted">
+            · {Cantella.Issues.total(@issues)}
+          </span>
+        </h2>
+        <.issues_list id="album-issues" issues={@issues} level={:album} />
+      </section>
     </Layouts.app>
     """
   end
