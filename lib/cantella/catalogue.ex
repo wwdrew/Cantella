@@ -256,6 +256,7 @@ defmodule Cantella.Catalogue do
   defdelegate recent_releases(scope, limit), to: Cantella.Catalogue.Browse
   defdelegate added_per_week(scope, weeks), to: Cantella.Catalogue.Browse
   defdelegate get_release(scope, id), to: Cantella.Catalogue.Browse
+  defdelegate get_album(scope, id), to: Cantella.Catalogue.Browse
   defdelegate list_artists(scope), to: Cantella.Catalogue.Browse
   defdelegate list_artists(scope, opts), to: Cantella.Catalogue.Browse
   defdelegate browse_artists(scope), to: Cantella.Catalogue.Browse

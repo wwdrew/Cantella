@@ -79,7 +79,7 @@ defmodule CantellaWeb.ReleaseGroupsLiveTest do
   describe "as an Editor" do
     setup :log_in_editor
 
-    test "grids show one cover per Release Group, opening to its editions", %{
+    test "grids show one cover per Release Group; several editions open the album overview", %{
       conn: conn,
       cd: cd,
       web: web
@@ -87,15 +87,27 @@ defmodule CantellaWeb.ReleaseGroupsLiveTest do
       {:ok, page, _html} = live(conn, ~p"/releases")
       group = "#group-#{cd.release_group_id}"
       assert has_element?(page, "#{group}[data-editions='2']", "2 editions")
+      assert has_element?(page, ~s(#{group}[href="/albums/#{cd.release_group_id}"]))
+      refute has_element?(page, "#group-#{Repo.get_by!(Release, year: 2018).release_group_id}")
+
+      {:ok, album, _html} = live(conn, ~p"/albums/#{cd.release_group_id}")
+      assert has_element?(album, "#album-hero", "Blackjazz")
 
       assert has_element?(
-               page,
-               "#{group}-editions #edition-#{cd.id}",
+               album,
+               "#album-edition-#{cd.id}",
                "2010 · CD · Indie Recordings INDIE045CD"
              )
 
-      assert has_element?(page, "#{group}-editions #edition-#{web.id}", "2024 · Digital Media")
-      refute has_element?(page, "#group-#{Repo.get_by!(Release, year: 2018).release_group_id}")
+      assert has_element?(album, "#album-edition-#{web.id}", "2024 · Digital Media")
+
+      # One held edition goes straight to that Release.
+      alone = Repo.get_by!(Release, year: 2018)
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               live(conn, ~p"/albums/#{alone.release_group_id}")
+
+      assert to == ~p"/releases/#{alone.id}"
 
       {:ok, artist, _html} = live(conn, ~p"/artists/#{cd.artist_id}")
       assert has_element?(artist, "#artist-releases #{group}[data-editions='2']")

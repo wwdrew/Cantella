@@ -73,6 +73,7 @@ defmodule CantellaWeb.Router do
       live "/releases/replaygain", Catalogue.ReplayGainLive
       live "/releases/artwork/fix", Catalogue.ArtworkFixLive
       live "/releases/convert", Catalogue.ReleaseConvertLive
+      live "/albums/:id", Catalogue.AlbumLive
       live "/releases/:id/artwork", Catalogue.ArtworkFixLive
       live "/releases/:id", Catalogue.ReleaseLive
       live "/releases/:id/edit", Catalogue.ReleaseEditLive

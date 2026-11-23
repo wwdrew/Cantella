@@ -519,10 +519,21 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   # One album as a line of the list view.
   defp album_row(assigns) do
-    assigns = assign(assigns, :first, hd(assigns.entry.releases))
+    first = hd(assigns.entry.releases)
+    multi? = length(assigns.entry.releases) > 1
+
+    assigns =
+      assign(assigns,
+        first: first,
+        path:
+          if(multi? and first.release_group_id,
+            do: ~p"/albums/#{first.release_group_id}",
+            else: ~p"/releases/#{first.id}"
+          )
+      )
 
     ~H"""
-    <.link navigate={~p"/releases/#{@first.id}"} class="flex min-w-0 flex-1 items-center gap-3">
+    <.link navigate={@path} class="flex min-w-0 flex-1 items-center gap-3">
       <.cover hash={@first.artwork_hash} alt={@first.title} class="size-12 shrink-0" />
       <div class="min-w-0 flex-1">
         <p class="truncate font-medium">{@first.title}</p>
