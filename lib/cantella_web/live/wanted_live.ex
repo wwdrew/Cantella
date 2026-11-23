@@ -51,9 +51,16 @@ defmodule CantellaWeb.WantedLive do
 
   @impl true
   def handle_event("search", %{"id" => id}, socket) do
-    wanted = Enum.find(socket.assigns.wanted, &(&1.id == id))
-    Wanting.queue_search(wanted)
-    {:noreply, put_flash(socket, :info, "Searching for #{wanted.title}.")}
+    case Wanting.search(socket.assigns.current_scope, id) do
+      {:ok, wanted} ->
+        {:noreply, put_flash(socket, :info, "Searching for #{wanted.title}.")}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "Only Editors can search.")}
+
+      {:error, :not_found} ->
+        {:noreply, socket |> put_flash(:error, "That's no longer Wanted.") |> load()}
+    end
   end
 
   def handle_event("search-all", _params, socket) do
