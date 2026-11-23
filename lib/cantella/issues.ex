@@ -1,13 +1,14 @@
 defmodule Cantella.Issues do
   @moduledoc """
-  What needs fixing across a set of Releases, kind by kind: the same
-  problems a Release page's chips show, gathered for an Artist (the
-  Releases they're album artist of), an album (a Release Group's
-  editions), or one Release. Each kind lists the Releases it's on, so a
-  bulk fix can act on all of them and drilling down narrows the list.
+  What needs fixing, Release by Release: for an Artist (the Releases
+  they're album artist of), an album (a Release Group's editions), or one
+  Release. Each Release with something wrong comes with its own fields
+  that need a fix (`Tagging.BulkFields`, fixed in place) and its other
+  problems: the same ones its page's chips show. Releases with nothing
+  wrong are left out.
 
-  Kinds an Editor alone can act on (suggested values, grouping, linking
-  an edition) are left out for Viewers, as the chips are.
+  Problems only an Editor can act on (track suggestions, linking an
+  edition, grouping) are left out for Viewers, as the chips are.
   """
 
   import Ecto.Query
@@ -15,30 +16,25 @@ defmodule Cantella.Issues do
   alias Cantella.{Authorization, Catalogue, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.Release
+  alias Cantella.Tagging.BulkFields
 
-  # Order shown, and what each kind means.
+  # Order shown, and how each is put.
   @kinds [
-    waiting_tags: {:tags, "Waiting tag changes", "Edits not yet written to the files."},
-    tag_gaps: {:tags, "Empty fields the sources can fill", "From MusicBrainz and Discogs."},
-    tag_differences:
-      {:tags, "Tags that differ from the sources",
-       "Your value and MusicBrainz or Discogs disagree."},
-    locked_changed:
-      {:tags, "Locked values that changed", "Kept by a lock, but the files now say otherwise."},
-    file_names: {:file_names, "File names", "Files whose path doesn't match the Naming Pattern."},
-    replaygain: {:replaygain, "ReplayGain", "Missing, or out of date with what was measured."},
-    artwork: {:artwork, "Artwork", "Cover problems or warnings."},
-    rips: {:rips, "Rip checks", "Rip log problems, or files that don't match their log."},
-    link_conflicts:
-      {:links, "Link conflicts", "The tags and the saved Discogs or MusicBrainz link disagree."},
-    unlinked: {:links, "Editions to link", "Not linked to a Discogs or MusicBrainz release."},
-    grouping:
-      {:links, "Same album?", "Linked sources say this and another Release are one album."}
+    waiting_tags: "tag changes waiting to be written",
+    locked_changed: "locked values the files no longer match",
+    track_tags: "track tags MusicBrainz or Discogs would fill or change",
+    file_names: "files not named by the Naming Pattern",
+    replaygain: "ReplayGain sets missing or out of date",
+    artwork: "artwork problems",
+    rips: "rip check problems",
+    link_conflicts: "links that disagree with the tags",
+    unlinked: "sources not linked yet",
+    grouping: "other Releases that may be the same album"
   ]
 
-  @editor_only [:tag_gaps, :tag_differences, :unlinked, :grouping]
+  @editor_only [:track_tags, :unlinked, :grouping]
 
-  @doc "The kinds, in the order shown: `[{kind, {group, title, detail}}]`."
+  @doc "The kinds, in the order shown, with how each is put."
   def kinds, do: @kinds
 
   @doc "The Releases an Artist is album artist of."
@@ -50,60 +46,56 @@ defmodule Cantella.Issues do
     do: Repo.all(from r in Release, where: r.release_group_id == ^release_group_id, select: r.id)
 
   @doc """
-  Each kind with something to fix across the Releases: `[%{kind, group,
-  title, detail, count, releases: [%{release, count}]}]`, in `kinds/0`
-  order. `count` is the kind's items: fields, files or Releases.
+  Each Release with something wrong: `[%{release, fields, problems}]`,
+  earliest first. `fields` are `BulkFields` rows needing a fix (or being
+  written); `problems` are `[%{kind, count, text}]` in `kinds/0` order.
   """
-  def for_releases(%Scope{} = scope, release_ids) do
+  def by_release(%Scope{} = scope, release_ids) do
     with :ok <- Authorization.authorize(scope, :view_library) do
       editor? = Authorization.can?(scope, :edit_library)
 
-      found =
+      entries =
         for id <- release_ids,
             {:ok, release} <- [Catalogue.get_release(scope, id)],
-            {kind, count} <- for_release(release),
-            count > 0,
-            editor? or kind not in @editor_only,
-            do: {kind, %{release: release, count: count}}
+            {:ok, rows} <- [BulkFields.read(scope, {:release, id})],
+            fields = Enum.filter(rows, &(&1.needs_fix? or &1.writing)),
+            problems =
+              for(
+                {kind, count} <- counts(release),
+                count > 0,
+                editor? or kind not in @editor_only,
+                do: %{kind: kind, count: count, text: Keyword.fetch!(@kinds, kind)}
+              ),
+            fields != [] or problems != [],
+            do: %{release: release, fields: fields, problems: problems}
 
-      by_kind = Enum.group_by(found, &elem(&1, 0), &elem(&1, 1))
-
-      {:ok,
-       for {kind, {group, title, detail}} <- @kinds,
-           rows = Map.get(by_kind, kind, []),
-           rows != [] do
-         rows = Enum.sort_by(rows, &{&1.release.year || 9999, &1.release.title})
-
-         %{
-           kind: kind,
-           group: group,
-           title: title,
-           detail: detail,
-           count: rows |> Enum.map(& &1.count) |> Enum.sum(),
-           releases: rows
-         }
-       end}
+      {:ok, Enum.sort_by(entries, &{&1.release.year || 9999, &1.release.title})}
     end
   end
 
-  @doc "How many things to fix in all: the sum of the kinds' counts."
-  def total(issues), do: issues |> Enum.map(& &1.count) |> Enum.sum()
+  @doc "How many things to fix across the entries."
+  def total(entries) do
+    entries
+    |> Enum.map(fn e -> length(e.fields) + (e.problems |> Enum.map(& &1.count) |> Enum.sum()) end)
+    |> Enum.sum()
+  end
 
   # One Release's count for each kind, through the same functions its
-  # page uses, so the lists and the chips always agree.
-  defp for_release(%Release{} = release) do
+  # page uses, so these and the chips always agree.
+  defp counts(%Release{} = release) do
     id = release.id
-    # Track suggestions come per Track, each with its `changes`.
-    suggested =
-      Cantella.Suggestions.for_release(release) ++
-        Enum.flat_map(Cantella.Suggestions.tracks_for_release(release), & &1.changes)
+
+    track_suggestions =
+      release
+      |> Cantella.Suggestions.tracks_for_release()
+      |> Enum.flat_map(& &1.changes)
+      |> Enum.count(&(&1.kind in [:gap, :differs]))
 
     [
       waiting_tags: length(Cantella.Tagging.unwritten(release_id: id)),
-      tag_gaps: Enum.count(suggested, &(&1.kind == :gap)),
-      tag_differences: Enum.count(suggested, &(&1.kind == :differs)),
       locked_changed:
         release |> Cantella.Tagging.release_value_rows() |> Enum.count(&(&1.changed != nil)),
+      track_tags: track_suggestions,
       file_names: Cantella.Renaming.mismatched(release),
       replaygain:
         id

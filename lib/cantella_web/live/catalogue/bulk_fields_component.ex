@@ -22,6 +22,19 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   @impl true
   def update(%{refresh: true}, socket), do: {:ok, load(socket)}
 
+  # Rows already read (by Issues) are shown as they are; otherwise the
+  # component reads them itself.
+  def update(%{rows: rows} = assigns, socket) when is_list(rows) do
+    socket = assign(socket, Map.delete(assigns, :rows))
+
+    socket =
+      if socket.assigns[:given_rows] != rows,
+        do: assign(socket, rows: rows, given_rows: rows, loaded_for: socket.assigns.subject),
+        else: socket
+
+    {:ok, assign(socket, :can_edit, Authorization.can?(socket.assigns.scope, :edit_library))}
+  end
+
   def update(assigns, socket) do
     socket = assign(socket, assigns)
 
@@ -85,8 +98,13 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
     %{scope: scope, subject: subject, plan: plan} = socket.assigns
 
     case BulkFields.create(scope, subject, plan) do
-      {:ok, _change} -> {:noreply, socket |> assign(fixing: nil, plan: nil, error: nil) |> load()}
-      {:error, _} -> {:noreply, assign(socket, error: "That couldn't be written.")}
+      {:ok, _change} ->
+        # The page's other lists may show this field too.
+        send(self(), :issues_changed)
+        {:noreply, socket |> assign(fixing: nil, plan: nil, error: nil) |> load()}
+
+      {:error, _} ->
+        {:noreply, assign(socket, error: "That couldn't be written.")}
     end
   end
 
@@ -115,7 +133,7 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   def render(assigns) do
     ~H"""
     <section id={@id} class="space-y-2">
-      <div class="flex items-baseline gap-2">
+      <div :if={@title} class="flex items-baseline gap-2">
         <h2 class="font-semibold">{@title}</h2>
         <span :if={is_list(@rows)} class="text-sm text-muted">
           {ngettext("1 field to fix", "%{count} fields to fix", Enum.count(@rows, & &1.needs_fix?))}
@@ -276,7 +294,10 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
       </ul>
 
       <p
-        :if={is_list(@rows) and @rows != [] and not Enum.any?(@rows, &(&1.needs_fix? or &1.writing))}
+        :if={
+          @title != nil and is_list(@rows) and @rows != [] and
+            not Enum.any?(@rows, &(&1.needs_fix? or &1.writing))
+        }
         id={"#{@id}-all-ok"}
         class="text-sm text-muted"
       >
