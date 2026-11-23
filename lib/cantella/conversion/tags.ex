@@ -113,6 +113,7 @@ defmodule Cantella.Conversion.Tags do
                  String.starts_with?(&1, "----:")))
         )
         |> Kernel.++(if lossless, do: [], else: tags |> Map.keys() |> Enum.filter(&replaygain?/1))
+        |> Kernel.++(unreadable(original, source_format))
         |> Enum.uniq()
     end
   end
@@ -164,6 +165,24 @@ defmodule Cantella.Conversion.Tags do
   end
 
   defp shown(_format, _key, values), do: values |> List.wrap() |> Enum.map(&to_string/1)
+
+  # Tags the original has for an editable field whose value the tag
+  # writer can't read (an ISRC too short, an MBID that isn't one): the
+  # Profile leaves them out, so the preview must say so.
+  defp unreadable(_original, nil), do: []
+
+  defp unreadable(original, source_format) do
+    tags = original.tags || %{}
+    values = Tagging.tag_values(original)
+
+    for field <- Profile.fields(),
+        values[field] in [nil, {nil, nil}],
+        wanted = MapSet.new(Profile.keys(source_format, field), &String.downcase/1),
+        {key, value} <- tags,
+        MapSet.member?(wanted, String.downcase(key)),
+        Enum.any?(List.wrap(value), &(String.trim(to_string(&1)) != "")),
+        do: key
+  end
 
   defp extra_table(true), do: Map.merge(@extras, @replaygain)
   defp extra_table(false), do: @extras
