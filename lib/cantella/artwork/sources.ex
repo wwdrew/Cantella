@@ -108,9 +108,12 @@ defmodule Cantella.Artwork.Sources do
   def refresh(release_id) do
     links = targets(release_id)
 
+    # Searched covers (Artwork.Search) aren't the links', so they stay.
+    keep = Enum.map(links, &elem(&1, 0)) ++ Cantella.Artwork.Search.sources()
+
     Repo.delete_all(
       from s in Source,
-        where: s.release_id == ^release_id and s.source not in ^Enum.map(links, &elem(&1, 0))
+        where: s.release_id == ^release_id and s.source not in ^keep
     )
 
     Enum.reduce_while(links, :ok, fn {source, id}, :ok ->
@@ -231,13 +234,20 @@ defmodule Cantella.Artwork.Sources do
 
   @doc """
   The Release's fetched covers, best source first, each an image with its
-  `"source"`: the edition's, or with `album: true`, the album's.
+  `"source"`: the edition's; with `album: true`, the album's; with `search: true`, the ones `Artwork.Search` found.
   """
   def covers(release_id, opts \\ []) do
-    album? = Keyword.get(opts, :album, false)
+    search = Cantella.Artwork.Search.sources()
+
+    wanted =
+      cond do
+        opts[:search] -> &(&1 in search)
+        opts[:album] -> &(&1 in @album)
+        true -> &(&1 not in @album and &1 not in search)
+      end
 
     rows(release_id)
-    |> Enum.filter(&(&1.source in @album == album?))
+    |> Enum.filter(&wanted.(&1.source))
     |> Enum.sort_by(&Enum.find_index(@order, fn s -> s == &1.source end))
     |> Enum.flat_map(fn row -> Enum.map(row.images, &Map.put(&1, "source", row.source)) end)
   end
@@ -256,4 +266,8 @@ defmodule Cantella.Artwork.Sources do
   def name("musicbrainz"), do: "MusicBrainz edition"
   def name("discogs"), do: "Discogs edition"
   def name(source) when source in @album, do: "From the album, not your edition"
+  def name("search_musicbrainz"), do: "MusicBrainz"
+  def name("search_discogs"), do: "Discogs"
+  def name("itunes"), do: "Apple Music"
+  def name("deezer"), do: "Deezer"
 end
