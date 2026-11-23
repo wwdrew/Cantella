@@ -25,6 +25,17 @@ defmodule Cantella.Artwork.Client do
     JSON.DecodeError -> {:error, :unavailable}
   end
 
+  @doc "A JSON answer from an image source other than the Cover Art Archive (Apple's search)."
+  def json(url, params) do
+    case request(url, params: params) do
+      {:ok, body} when is_binary(body) -> {:ok, JSON.decode!(body)}
+      {:ok, body} when is_map(body) -> {:ok, body}
+      error -> error
+    end
+  rescue
+    JSON.DecodeError -> {:error, :unavailable}
+  end
+
   @doc "An image's bytes."
   def download(url) do
     case request(url) do
@@ -34,11 +45,12 @@ defmodule Cantella.Artwork.Client do
     end
   end
 
-  defp request(url) do
+  defp request(url, opts \\ []) do
     contact = Cantella.MusicBrainz.contact() || "no contact"
 
     [
       url: url,
+      params: Keyword.get(opts, :params, []),
       headers: [user_agent: "Cantella/#{@version} ( #{contact} )"],
       decode_body: false,
       receive_timeout: 30_000

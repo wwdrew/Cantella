@@ -50,9 +50,19 @@ defmodule Cantella.Artwork.Fix do
 
         edition = located(Sources.covers(release_id))
         album = located(Sources.covers(release_id, album: true))
+        searched_covers = Sources.covers(release_id, search: true)
+        searched = located(searched_covers)
         own_shas = MapSet.new(own, &elem(&1, 0).sha256)
-        album_shas = MapSet.new(album, &elem(&1, 0).sha256)
-        located = own ++ edition ++ album
+        # Searched covers are offered, never chosen for you: like the album's.
+        album_shas = MapSet.new(album ++ searched, &elem(&1, 0).sha256)
+        located = own ++ edition ++ album ++ searched
+
+        # How specific each copy is to this Release (Artwork.Search tiers);
+        # its own pictures and its linked edition's are this edition's.
+        tiers =
+          Map.new(album, &{elem(&1, 0).sha256, "album"})
+          |> Map.merge(Map.new(searched_covers, &{&1["sha256"], &1["tier"] || "album"}))
+          |> Map.merge(Map.new(own ++ edition, &{elem(&1, 0).sha256, "edition"}))
 
         located
         |> Enum.map(&elem(&1, 0))
@@ -68,6 +78,7 @@ defmodule Cantella.Artwork.Fix do
             # Only the album's usual cover shows it: never chosen for you.
             album: Enum.all?(group, &MapSet.member?(album_shas, &1.sha256)),
             members: Enum.map(group, & &1.sha256),
+            tier: group |> Enum.map(&tiers[&1.sha256]) |> Enum.min_by(&tier_rank/1),
             width: best.width,
             height: best.height,
             where: for({image, where} <- located, image.sha256 in shas, uniq: true, do: where)
@@ -84,7 +95,29 @@ defmodule Cantella.Artwork.Fix do
     for cover <- covers,
         image = Repo.get(Image, cover["sha256"]),
         image != nil,
-        do: {image, Sources.name(cover["source"])}
+        do: {image, cover["label"] || Sources.name(cover["source"])}
+  end
+
+  defp tier_rank("edition"), do: 0
+  defp tier_rank("album"), do: 1
+  defp tier_rank(_store), do: 2
+
+  @doc """
+  The best of the choices, as an Editor would pick: a picture specific to
+  this Release first (its own, its edition's, or a found edition's),
+  then the album's, then the stores'; the largest within each; anything
+  under the minimum size after all the rest. Nil when there are none.
+  """
+  def best([]), do: nil
+
+  def best(choices) do
+    min = Artwork.min_size()
+
+    choices
+    |> Enum.min_by(fn c ->
+      {min(c.width || 0, c.height || 0) < min, tier_rank(c.tier),
+       -((c.width || 0) * (c.height || 0))}
+    end)
   end
 
   defp area(image), do: (image.width || 0) * (image.height || 0)

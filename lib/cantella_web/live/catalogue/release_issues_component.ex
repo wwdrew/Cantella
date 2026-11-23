@@ -12,13 +12,23 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   import CantellaWeb.CatalogueComponents, only: [cover: 1, edition_line: 1]
 
   alias Cantella.{Issues, Renaming, Tagging}
+  alias Cantella.Artwork.{Fix, Search}
 
   # How long a fix is shown as running before the card stops looking.
   @max_looks 60
 
   @impl true
   def mount(socket),
-    do: {:ok, assign(socket, open: MapSet.new(), rename: nil, busy: %{}, looks: 0, errors: %{})}
+    do:
+      {:ok,
+       assign(socket,
+         open: MapSet.new(),
+         rename: nil,
+         art: nil,
+         busy: %{},
+         looks: 0,
+         errors: %{}
+       )}
 
   @impl true
   def update(%{look_again: true}, socket), do: {:ok, look_again(socket)}
@@ -60,6 +70,45 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   def handle_async(:entry, _failed, socket), do: {:noreply, socket}
 
+  def handle_async(:art, {:ok, {choices, pick}}, socket) do
+    {:noreply,
+     socket
+     |> assign(:art, %{choices: choices, pick: nil, zoom: nil, plan: nil})
+     |> pick_art(pick)}
+  end
+
+  def handle_async(:art, _failed, socket),
+    do: {:noreply, socket |> assign(:art, nil) |> failed(:artwork, "Couldn't look for covers.")}
+
+  # Searches every source, then offers the pictures with the best chosen.
+  defp find_art(socket) do
+    id = socket.assigns.entry.release.id
+
+    socket
+    |> assign(:art, :searching)
+    |> start_async(:art, fn ->
+      Search.run(id)
+      Cantella.Artwork.check(id)
+      choices = Fix.choices(id)
+      best = Fix.best(choices)
+      {choices, best && best.sha256}
+    end)
+  end
+
+  defp pick_art(socket, nil), do: socket
+
+  defp pick_art(%{assigns: %{art: %{} = art}} = socket, sha) do
+    case Fix.plan(socket.assigns.scope, socket.assigns.entry.release.id, sha) do
+      {:ok, plan} ->
+        assign(socket, :art, %{art | pick: sha, plan: plan})
+
+      _ ->
+        socket
+        |> assign(:art, %{art | pick: sha, plan: nil})
+        |> failed(:artwork, "That cover can't be used.")
+    end
+  end
+
   defp schedule(socket),
     do:
       send_update_after(
@@ -99,6 +148,9 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       MapSet.member?(open, kind) ->
         {:noreply, assign(socket, open: MapSet.delete(open, kind))}
 
+      kind == :artwork and socket.assigns.can_edit ->
+        {:noreply, socket |> assign(open: MapSet.put(open, kind)) |> find_art()}
+
       kind == :file_names and socket.assigns.can_edit ->
         socket = assign(socket, open: MapSet.put(open, kind))
 
@@ -136,6 +188,28 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     case plan && Renaming.create(scope, release, plan) do
       {:ok, _} -> {:noreply, started(socket, :file_names)}
       _ -> {:noreply, failed(socket, :file_names, "They couldn't be renamed.")}
+    end
+  end
+
+  def handle_event("art-pick", %{"sha" => sha}, socket),
+    do:
+      {:noreply,
+       socket |> assign(:errors, Map.delete(socket.assigns.errors, :artwork)) |> pick_art(sha)}
+
+  def handle_event("art-zoom", %{"sha" => sha}, %{assigns: %{art: %{} = art}} = socket),
+    do: {:noreply, assign(socket, :art, %{art | zoom: if(art.zoom == sha, do: nil, else: sha)})}
+
+  def handle_event("art-write", _params, %{assigns: %{art: %{pick: pick}}} = socket)
+      when is_binary(pick) do
+    case Fix.apply(socket.assigns.scope, socket.assigns.entry.release.id, pick) do
+      {:ok, _change} ->
+        {:noreply, socket |> assign(:art, nil) |> started(:artwork)}
+
+      {:error, :nothing_to_do} ->
+        {:noreply, failed(socket, :artwork, "Every folder and file already has this cover.")}
+
+      _ ->
+        {:noreply, failed(socket, :artwork, "It couldn't be written.")}
     end
   end
 
@@ -244,6 +318,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
               id={@id}
               release={@release}
               rename={@rename}
+              art={@art}
               can_edit={@can_edit}
               myself={@myself}
             />
@@ -259,6 +334,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   attr :id, :string, required: true
   attr :release, :map, required: true
   attr :rename, :map, default: nil
+  attr :art, :any, default: nil
   attr :can_edit, :boolean, required: true
   attr :myself, :any, required: true
 
@@ -332,8 +408,90 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     """
   end
 
+  defp problem_body(%{kind: :artwork, can_edit: true} = assigns) do
+    ~H"""
+    <p :if={@art == :searching} id={"#{@id}-art-searching"} class="text-muted">
+      <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
+      Looking for covers on MusicBrainz, Discogs, Apple Music and Deezer…
+    </p>
+
+    <div :if={is_map(@art)} id={"#{@id}-art"} class="space-y-2">
+      <p :if={@art.choices == []} class="text-muted">No covers found anywhere.</p>
+
+      <div class="flex flex-wrap gap-2">
+        <div
+          :for={choice <- @art.choices}
+          id={"#{@id}-art-#{choice.sha256}"}
+          data-tier={choice.tier}
+          data-picked={to_string(@art.pick == choice.sha256)}
+          class={[
+            "w-28 space-y-0.5 rounded-box border p-1",
+            if(@art.pick == choice.sha256, do: "border-primary bg-primary/5", else: "border-base-300")
+          ]}
+        >
+          <button
+            type="button"
+            phx-click="art-zoom"
+            phx-value-sha={choice.sha256}
+            phx-target={@myself}
+            title="Zoom"
+            class="block w-full"
+          >
+            <img
+              src={~p"/artwork/#{choice.sha256}"}
+              alt=""
+              loading="lazy"
+              class="aspect-square w-full rounded object-cover"
+            />
+          </button>
+          <p class="truncate font-medium">{choice.width}×{choice.height}</p>
+          <p class="truncate text-muted" title={Enum.join(choice.where, ", ")}>
+            {if choice.own, do: "Yours", else: hd(choice.where)}
+          </p>
+          <p class={["truncate", tier_class(choice.tier)]}>{tier_text(choice.tier)}</p>
+          <button
+            :if={@art.pick != choice.sha256}
+            type="button"
+            phx-click="art-pick"
+            phx-value-sha={choice.sha256}
+            phx-target={@myself}
+            class="btn btn-ghost btn-xs w-full"
+          >
+            Use this
+          </button>
+          <p :if={@art.pick == choice.sha256} class="text-center font-medium text-primary">Chosen</p>
+        </div>
+      </div>
+
+      <img
+        :if={@art.zoom}
+        id={"#{@id}-art-zoom"}
+        src={~p"/artwork/#{@art.zoom}"}
+        alt=""
+        phx-click="art-zoom"
+        phx-value-sha={@art.zoom}
+        phx-target={@myself}
+        class="max-h-96 cursor-zoom-out rounded-box"
+      />
+
+      <div :if={@art.plan} class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <button
+          id={"#{@id}-art-write"}
+          phx-click="art-write"
+          phx-target={@myself}
+          disabled={@art.plan.folder == [] and @art.plan.files == []}
+          class="btn btn-xs btn-primary"
+        >
+          Write cover
+        </button>
+        <span class="text-subtle">{art_summary(@art.plan)}</span>
+      </div>
+    </div>
+    """
+  end
+
   defp problem_body(%{kind: kind, can_edit: false} = assigns)
-       when kind in [:file_names, :replaygain, :waiting_tags] do
+       when kind in [:file_names, :replaygain, :waiting_tags, :artwork] do
     ~H"""
     <p class="text-subtle">Only Editors can fix this.</p>
     """
@@ -366,6 +524,29 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   defp tab_name(kind),
     do: @fix_tabs |> Map.fetch!(kind) |> Atom.to_string() |> String.capitalize()
 
+  defp tier_text("edition"), do: "This edition"
+  defp tier_text("album"), do: "The album: may not be your edition"
+  defp tier_text(_store), do: "Store artwork"
+
+  defp tier_class("edition"), do: "text-success"
+  defp tier_class(_tier), do: "text-muted"
+
+  defp art_summary(plan) do
+    [
+      plan.folder != [] &&
+        ngettext("1 folder image", "%{count} folder images", length(plan.folder)),
+      plan.files != [] &&
+        ngettext("embedded in 1 file", "embedded in %{count} files", length(plan.files)),
+      plan.unwritable != [] && "#{length(plan.unwritable)} can't be written now"
+    ]
+    |> Enum.filter(& &1)
+    |> case do
+      [] -> "Every folder and file already has this cover."
+      parts -> Enum.join(parts, ", ")
+    end
+  end
+
+  defp busy_text(:artwork), do: "Writing the cover…"
   defp busy_text(:file_names), do: "Renaming…"
   defp busy_text(:replaygain), do: "Writing ReplayGain…"
   defp busy_text(_), do: "Writing…"
