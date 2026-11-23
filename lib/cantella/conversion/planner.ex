@@ -51,7 +51,7 @@ defmodule Cantella.Conversion.Planner do
       writable = Library.check_storage_root(root).status == :ok
 
       entries =
-        for track <- release.tracks, file <- best(track, root) do
+        for track <- release.tracks, {file, in_root?} <- source(track, root) do
           action = action(file, format, settings)
           ext = if action == :copy, do: Path.extname(file.relative_path), else: extension(format)
           vars = Naming.variables(release, track, file)
@@ -71,7 +71,11 @@ defmodule Cantella.Conversion.Planner do
             reason: reason
           }
 
-          %{entry | reason: entry.reason || reason(entry, root, format, writable, missing)}
+          if in_root? do
+            %{entry | to: nil, bytes: 0, reason: in_root_reason(root)}
+          else
+            %{entry | reason: entry.reason || reason(entry, root, format, writable, missing)}
+          end
         end
         |> clashes()
 
@@ -101,6 +105,18 @@ defmodule Cantella.Conversion.Planner do
        }}
     end
   end
+
+  # A Track's original, or, when all its files are in the target root
+  # already, its first there: skipped, with why, rather than left out.
+  defp source(track, root) do
+    case best(track, root) do
+      [file] -> [{file, false}]
+      [] -> track.audio_files |> Enum.take(1) |> Enum.map(&{&1, true})
+    end
+  end
+
+  defp in_root_reason(root),
+    do: "already in #{root.name}: Copies go in a Storage Root of their own"
 
   # The Track's best present Audio File outside the target root: the
   # original its Copy is made from. A Track whose files are all missing

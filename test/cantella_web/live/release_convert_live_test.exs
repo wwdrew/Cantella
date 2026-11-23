@@ -74,6 +74,32 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
     end
   end
 
+  describe "as an Editor, into the originals' own root" do
+    setup :log_in_editor
+
+    test "each file is skipped with why, not left out", %{conn: conn, release: release} do
+      music = Repo.get_by!(Cantella.Library.StorageRoot, name: "Music")
+      {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}/convert")
+
+      convert |> form("#convert-form", %{"root" => music.id}) |> render_change()
+
+      refute has_element?(convert, ".convert-files")
+      assert has_element?(convert, ".convert-skipped li", "already in Music")
+      assert render(convert) =~ "Blackjazz/1.flac"
+    end
+
+    test "with only one Storage Root, it says Copies need another", %{
+      conn: conn,
+      release: release
+    } do
+      Repo.delete!(Repo.get_by!(Cantella.Library.StorageRoot, name: "Phone"))
+      {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}/convert")
+
+      assert has_element?(convert, "#convert-error", "Storage Root of their own")
+      assert has_element?(convert, "#convert-error a[href='/settings/storage-roots']")
+    end
+  end
+
   describe "as an Editor, many at once" do
     setup :log_in_editor
 
