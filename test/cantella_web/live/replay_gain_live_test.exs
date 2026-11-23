@@ -90,6 +90,15 @@ defmodule CantellaWeb.ReplayGainLiveTest do
     view |> element("#replaygain-write", "Write ReplayGain") |> render_click()
     assert_enqueued(worker: Cantella.Tagging.TagWriteWorker)
 
+    # Its Tag Change opens, written or not.
+    change = Cantella.Repo.get_by!(Cantella.Tagging.TagChange, kind: :replaygain)
+    {:ok, page, _html} = live(conn, ~p"/tags/changes/#{change.id}")
+    assert render(page) =~ "ReplayGain"
+
+    Oban.drain_queue(queue: :tags)
+    {:ok, page, _html} = live(conn, ~p"/tags/changes/#{change.id}")
+    assert render(page) =~ "ReplayGain"
+
     {:ok, view, _html} = live(conn, ~p"/releases/#{cowboys.id}")
     assert has_element?(view, "#replaygain [data-status=outdated]", "out of date")
     assert has_element?(view, "#replaygain .replaygain-tags", "(ReplayGain 1)")

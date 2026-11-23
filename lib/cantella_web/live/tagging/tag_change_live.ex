@@ -201,8 +201,10 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
   defp status_class(status) when status in [:unwritten, :conflict], do: "badge-warning"
   defp status_class(_status), do: "badge-ghost"
 
+  # Known fields in their usual order; a raw tag key (ReplayGain, a Copy
+  # update's) after them.
   defp field_order(field) do
-    atom = String.to_existing_atom(field)
-    Enum.find_index(Tagging.fields(), &(&1 == atom))
+    fields = Tagging.fields()
+    Enum.find_index(fields, &(Atom.to_string(&1) == field)) || length(fields)
   end
 end
