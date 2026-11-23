@@ -47,6 +47,17 @@ defmodule Cantella.Catalogue.Names do
     end
   end
 
-  defp catalog_paren?(inner),
-    do: String.match?(inner, ~r/\d/) and not String.match?(inner, @title_paren)
+  # A year (1824, 2009, 1970-1980) dates the title; it's never a catno.
+  @year ~r/(?<![\d])(1[5-9]|20)\d{2}(?![\d])/u
+
+  # Digits alone ("3", "45") are a volume or a number in the title;
+  # all-digit catnos ("4509-91190-2") are long.
+  defp catalog_paren?(inner) do
+    digits = inner |> String.replace(~r/\D/u, "") |> String.length()
+    letters? = String.match?(inner, ~r/\p{L}/u)
+
+    digits > 0 and (letters? or digits >= 5) and
+      not String.match?(inner, @title_paren) and
+      not (String.match?(inner, @year) and not String.match?(inner, ~r/\d{5}/u))
+  end
 end
