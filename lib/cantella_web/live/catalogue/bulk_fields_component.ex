@@ -1,12 +1,12 @@
 defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   @moduledoc """
-  The fields of an Artist, album or Release (`Tagging.BulkFields`), one
-  line each, with every value their files hold, and a fix that sets one
-  value on all of them at once, inside the field's own line. Fix opens
-  with the best value already chosen and previewed (the sources' value,
-  else the one most files hold), so Write is usually one click. A field
-  being written shows its progress, read from the database so it holds
-  across reloads, and can't be fixed again until it's done.
+  The fields of an Artist, album or Release (`Tagging.BulkFields`) that
+  need a fix, one line each, with every value their files hold. Each line
+  opens and closes on its own chevron, any number at once; open, it holds
+  the fix: the best value already chosen and previewed (the sources'
+  value, else the one most files hold), the other choices, and Write. A
+  field being written shows its progress, read from the database so it
+  holds across reloads, and can't be fixed again until it's done.
   """
   use CantellaWeb, :live_component
 
@@ -14,10 +14,7 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   alias Cantella.Tagging.{BulkFields, Fields}
 
   @impl true
-  def mount(socket) do
-    {:ok,
-     assign(socket, rows: :loading, fixing: nil, choice: nil, other: "", plan: nil, error: nil)}
-  end
+  def mount(socket), do: {:ok, assign(socket, rows: :loading, open: %{})}
 
   @impl true
   def update(%{refresh: true}, socket), do: {:ok, load(socket)}
@@ -70,51 +67,55 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   def handle_async(:rows, _failed, socket), do: {:noreply, assign(socket, :rows, :failed)}
 
   @impl true
-  def handle_event("fix", %{"field" => field}, socket) do
-    row = Enum.find(socket.assigns.rows, &(to_string(&1.field) == field))
-    best = row && List.first(choices(row))
-
-    socket
-    |> assign(fixing: field, choice: best || "__other", other: "", plan: nil, error: nil)
-    |> preview(field, best)
-    |> then(&{:noreply, &1})
+  # Opening a line chooses and previews the best value; closing forgets it.
+  def handle_event("toggle", %{"field" => field}, socket) do
+    if Map.has_key?(socket.assigns.open, field) do
+      {:noreply, assign(socket, :open, Map.delete(socket.assigns.open, field))}
+    else
+      row = Enum.find(socket.assigns.rows, &(to_string(&1.field) == field))
+      best = row && List.first(choices(row))
+      form = preview(socket, field, %{choice: best || "__other", other: ""}, best)
+      {:noreply, assign(socket, :open, Map.put(socket.assigns.open, field, form))}
+    end
   end
-
-  def handle_event("cancel", _params, socket),
-    do: {:noreply, assign(socket, fixing: nil, plan: nil, error: nil)}
 
   def handle_event("choose", %{"field" => field} = params, socket) do
     choice = params["choice"]
     other = params["other"] || ""
     value = if choice in [nil, "", "__other"], do: other, else: choice
-
-    {:noreply, socket |> assign(choice: choice, other: other) |> preview(field, value)}
+    form = preview(socket, field, %{choice: choice, other: other}, value)
+    {:noreply, assign(socket, :open, Map.put(socket.assigns.open, field, form))}
   end
 
-  def handle_event("write", _params, %{assigns: %{plan: nil}} = socket),
-    do: {:noreply, assign(socket, error: "Choose or type a value first.")}
+  def handle_event("write", %{"field" => field}, socket) do
+    %{scope: scope, subject: subject, open: open} = socket.assigns
 
-  def handle_event("write", _params, socket) do
-    %{scope: scope, subject: subject, plan: plan} = socket.assigns
+    case open[field] do
+      %{plan: %{} = plan} = form ->
+        case BulkFields.create(scope, subject, plan) do
+          {:ok, _change} ->
+            # The page's other lists may show this field too.
+            send(self(), :issues_changed)
+            {:noreply, socket |> assign(:open, Map.delete(open, field)) |> load()}
 
-    case BulkFields.create(scope, subject, plan) do
-      {:ok, _change} ->
-        # The page's other lists may show this field too.
-        send(self(), :issues_changed)
-        {:noreply, socket |> assign(fixing: nil, plan: nil, error: nil) |> load()}
+          {:error, _} ->
+            form = %{form | error: "That couldn't be written."}
+            {:noreply, assign(socket, :open, Map.put(open, field, form))}
+        end
 
-      {:error, _} ->
-        {:noreply, assign(socket, error: "That couldn't be written.")}
+      _ ->
+        {:noreply, socket}
     end
   end
 
-  defp preview(socket, _field, nil), do: assign(socket, plan: nil)
+  # A line's form, with what writing its value would do.
+  defp preview(_socket, _field, form, nil), do: Map.merge(form, %{plan: nil, error: nil})
 
-  defp preview(socket, field, value) do
+  defp preview(socket, field, form, value) do
     case BulkFields.plan(socket.assigns.scope, socket.assigns.subject, field_atom(field), value) do
-      {:ok, plan} -> assign(socket, plan: plan, error: nil)
-      {:error, :empty} -> assign(socket, plan: nil, error: nil)
-      {:error, reason} -> assign(socket, plan: nil, error: error_text(reason))
+      {:ok, plan} -> Map.merge(form, %{plan: plan, error: nil})
+      {:error, :empty} -> Map.merge(form, %{plan: nil, error: nil})
+      {:error, reason} -> Map.merge(form, %{plan: nil, error: error_text(reason)})
     end
   end
 
@@ -152,10 +153,32 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
           id={"#{@id}-#{row.field}"}
           data-needs-fix={to_string(row.needs_fix?)}
           data-writing={to_string(row.writing != nil)}
-          class="px-3 py-1.5"
+          data-open={to_string(open?(@open, row))}
+          class="px-2 py-1.5"
         >
           <div class="flex min-h-8 items-center gap-2">
-            <.icon name={status_icon(row)} class={["size-4 shrink-0", status_class(row)]} />
+            <button
+              :if={@can_edit and !row.writing}
+              id={"#{@id}-#{row.field}-toggle"}
+              type="button"
+              phx-click="toggle"
+              phx-value-field={row.field}
+              phx-target={@myself}
+              aria-expanded={to_string(open?(@open, row))}
+              aria-controls={"#{@id}-#{row.field}-form"}
+              title={if open?(@open, row), do: "Close", else: "Fix this"}
+              class="btn btn-ghost btn-xs btn-square shrink-0 text-faint hover:bg-transparent hover:text-base-content"
+            >
+              <.icon
+                name="hero-chevron-right-mini"
+                class={["size-4 transition-transform duration-150", open?(@open, row) && "rotate-90"]}
+              />
+            </button>
+            <.icon
+              :if={!@can_edit or row.writing}
+              name={status_icon(row)}
+              class={["size-4 shrink-0", status_class(row)]}
+            />
             <span class="w-40 shrink-0 truncate capitalize text-subtle" title={row.label}>
               {row.label}
             </span>
@@ -173,7 +196,6 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
                 sources: {Enum.map_join(differing_sources(row), " · ", & &1.value)}
               </span>
             </span>
-
             <span
               :if={row.writing}
               id={"#{@id}-#{row.field}-writing"}
@@ -185,29 +207,16 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
                 max={row.writing.total}
               /> Writing {row.writing.done} of {row.writing.total}
             </span>
-            <button
-              :if={@can_edit and !row.writing and @fixing != to_string(row.field)}
-              id={"#{@id}-#{row.field}-fix"}
-              phx-click="fix"
-              phx-value-field={row.field}
-              phx-target={@myself}
-              class={[
-                "btn btn-xs shrink-0",
-                if(row.needs_fix?, do: "btn-primary btn-soft", else: "btn-ghost")
-              ]}
-            >
-              Fix
-            </button>
           </div>
 
           <.form
-            :if={@fixing == to_string(row.field) and !row.writing}
+            :if={open?(@open, row) and !row.writing}
             for={%{}}
             id={"#{@id}-#{row.field}-form"}
             phx-change="choose"
             phx-submit="write"
             phx-target={@myself}
-            class="mt-1.5 space-y-2 pb-1 pl-6"
+            class="mt-1.5 space-y-2 pb-1 pl-8"
           >
             <input type="hidden" name="field" value={row.field} />
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -216,7 +225,7 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
                   type="radio"
                   name="choice"
                   value={value}
-                  checked={@choice == value}
+                  checked={@open[to_string(row.field)].choice == value}
                   class="radio radio-xs"
                 />
                 <span>{value}</span>
@@ -226,13 +235,13 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
                   type="radio"
                   name="choice"
                   value="__other"
-                  checked={@choice == "__other"}
+                  checked={@open[to_string(row.field)].choice == "__other"}
                   class="radio radio-xs"
                 />
                 <input
                   type="text"
                   name="other"
-                  value={@other}
+                  value={@open[to_string(row.field)].other}
                   placeholder="Other…"
                   phx-debounce="300"
                   class="input input-xs w-48"
@@ -240,55 +249,7 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
               </label>
             </div>
 
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <button
-                type="submit"
-                id={"#{@id}-#{row.field}-write"}
-                disabled={is_nil(@plan) or @plan.files == []}
-                class="btn btn-xs btn-primary"
-              >
-                {if @plan,
-                  do: ngettext("Write 1 file", "Write %{count} files", length(@plan.files)),
-                  else: "Write"}
-              </button>
-              <button
-                type="button"
-                phx-click="cancel"
-                phx-target={@myself}
-                class="btn btn-xs btn-ghost"
-              >
-                Cancel
-              </button>
-              <span :if={@error} class="text-xs text-error">{@error}</span>
-              <span
-                :if={@plan && (@plan.unwritable != [] or @plan.notices != [])}
-                class="text-xs text-warning"
-              >
-                {Enum.join(
-                  @plan.notices ++
-                    if(@plan.unwritable == [],
-                      do: [],
-                      else: ["#{length(@plan.unwritable)} can't be written now"]
-                    ),
-                  " · "
-                )}
-              </span>
-              <details :if={@plan} id={"#{@id}-#{row.field}-preview"} class="text-xs">
-                <summary class="cursor-pointer text-subtle">Show the files</summary>
-                <ul class="mt-1 max-h-48 space-y-0.5 overflow-y-auto">
-                  <li
-                    :for={entry <- @plan.files ++ @plan.unwritable}
-                    class="font-mono"
-                    data-file={entry.file.id}
-                  >
-                    {entry.file.relative_path}:
-                    <span class="text-muted">{preview_old(entry, @plan.field)}</span>
-                    → {Fields.shown(@plan.field, @plan.value)}
-                    <span :if={entry[:reason]} class="font-sans text-warning">· {entry.reason}</span>
-                  </li>
-                </ul>
-              </details>
-            </div>
+            <.write_bar id={"#{@id}-#{row.field}"} form={@open[to_string(row.field)]} />
           </.form>
         </li>
       </ul>
@@ -307,6 +268,58 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
     </section>
     """
   end
+
+  attr :id, :string, required: true
+  attr :form, :map, required: true
+
+  # Write, what it would do, and every file's old → new a click away.
+  defp write_bar(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <button
+        type="submit"
+        id={"#{@id}-write"}
+        disabled={is_nil(@form.plan) or @form.plan.files == []}
+        class="btn btn-xs btn-primary"
+      >
+        {if @form.plan,
+          do: ngettext("Write 1 file", "Write %{count} files", length(@form.plan.files)),
+          else: "Write"}
+      </button>
+      <span :if={@form.error} class="text-xs text-error">{@form.error}</span>
+      <span
+        :if={@form.plan && (@form.plan.unwritable != [] or @form.plan.notices != [])}
+        class="text-xs text-warning"
+      >
+        {Enum.join(
+          @form.plan.notices ++
+            if(@form.plan.unwritable == [],
+              do: [],
+              else: ["#{length(@form.plan.unwritable)} can't be written now"]
+            ),
+          " · "
+        )}
+      </span>
+      <details :if={@form.plan} id={"#{@id}-preview"} class="text-xs">
+        <summary class="cursor-pointer text-subtle">Show the files</summary>
+        <ul class="mt-1 max-h-48 space-y-0.5 overflow-y-auto">
+          <li
+            :for={entry <- @form.plan.files ++ @form.plan.unwritable}
+            class="font-mono"
+            data-file={entry.file.id}
+          >
+            {entry.file.relative_path}:
+            <span class="text-muted">{preview_old(entry, @form.plan.field)}</span>
+            → {Fields.shown(@form.plan.field, @form.plan.value)}
+            <span :if={entry[:reason]} class="font-sans text-warning">· {entry.reason}</span>
+          </li>
+        </ul>
+      </details>
+    </div>
+    """
+  end
+
+  defp open?(open, row), do: Map.has_key?(open, to_string(row.field))
 
   defp status_icon(%{writing: %{}}), do: "hero-arrow-path"
   defp status_icon(%{needs_fix?: true}), do: "hero-exclamation-triangle-mini"

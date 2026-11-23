@@ -18,13 +18,16 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   @impl true
   def mount(socket),
-    do: {:ok, assign(socket, open: nil, rename: nil, busy: %{}, looks: 0, error: nil)}
+    do: {:ok, assign(socket, open: MapSet.new(), rename: nil, busy: %{}, looks: 0, errors: %{})}
 
   @impl true
   def update(%{look_again: true}, socket), do: {:ok, look_again(socket)}
 
   def update(assigns, socket) do
-    {:ok, socket |> assign(assigns) |> assign_new(:header, fn -> true end)}
+    socket = socket |> assign(assigns) |> assign_new(:header, fn -> true end)
+
+    {:ok,
+     assign(socket, :can_edit, Cantella.Authorization.can?(socket.assigns.scope, :edit_library))}
   end
 
   defp look_again(socket) do
@@ -74,38 +77,47 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     assign(socket,
       busy: Map.put(socket.assigns.busy, kind, count),
       looks: 0,
-      open: nil,
-      rename: nil,
-      error: nil
+      open: MapSet.delete(socket.assigns.open, kind),
+      errors: Map.delete(socket.assigns.errors, kind)
     )
   end
 
-  @impl true
-  def handle_event("open", %{"kind" => kind}, socket) do
-    kind = String.to_existing_atom(kind)
-    socket = assign(socket, open: kind, error: nil)
+  defp failed(socket, kind, text),
+    do: assign(socket, :errors, Map.put(socket.assigns.errors, kind, text))
 
-    case kind do
-      :file_names ->
+  @impl true
+  # Each line opens and closes on its own; opening file names plans the
+  # rename, so its moves show straight away.
+  def handle_event("toggle", %{"kind" => kind}, socket) do
+    kind = Enum.find(Keyword.keys(Issues.kinds()), &(to_string(&1) == kind))
+    open = socket.assigns.open
+
+    cond do
+      is_nil(kind) ->
+        {:noreply, socket}
+
+      MapSet.member?(open, kind) ->
+        {:noreply, assign(socket, open: MapSet.delete(open, kind))}
+
+      kind == :file_names and socket.assigns.can_edit ->
+        socket = assign(socket, open: MapSet.put(open, kind))
+
         case Renaming.plan(socket.assigns.scope, socket.assigns.entry.release) do
           {:ok, plan} -> {:noreply, assign(socket, rename: plan)}
-          {:error, _} -> {:noreply, assign(socket, error: "Its files can't be renamed now.")}
+          {:error, _} -> {:noreply, failed(socket, kind, "Its files can't be renamed now.")}
         end
 
-      _ ->
-        {:noreply, socket}
+      true ->
+        {:noreply, assign(socket, open: MapSet.put(open, kind))}
     end
   end
-
-  def handle_event("close", _params, socket),
-    do: {:noreply, assign(socket, open: nil, rename: nil)}
 
   def handle_event("write-waiting", _params, socket) do
     ids = waiting_ids(socket.assigns.entry.release.id)
 
     case Tagging.write_unwritten(socket.assigns.scope, ids) do
       {:ok, _} -> {:noreply, started(socket, :waiting_tags)}
-      _ -> {:noreply, assign(socket, error: "They couldn't be written.")}
+      _ -> {:noreply, failed(socket, :waiting_tags, "They couldn't be written.")}
     end
   end
 
@@ -114,7 +126,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
     case Tagging.discard(socket.assigns.scope, ids) do
       {:ok, _} -> {:noreply, started(socket, :waiting_tags)}
-      _ -> {:noreply, assign(socket, error: "They couldn't be discarded.")}
+      _ -> {:noreply, failed(socket, :waiting_tags, "They couldn't be discarded.")}
     end
   end
 
@@ -123,14 +135,14 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
     case plan && Renaming.create(scope, release, plan) do
       {:ok, _} -> {:noreply, started(socket, :file_names)}
-      _ -> {:noreply, assign(socket, error: "They couldn't be renamed.")}
+      _ -> {:noreply, failed(socket, :file_names, "They couldn't be renamed.")}
     end
   end
 
   def handle_event("write-replaygain", _params, socket) do
     case Cantella.ReplayGain.write(socket.assigns.scope, [socket.assigns.entry.release.id]) do
       :ok -> {:noreply, started(socket, :replaygain)}
-      _ -> {:noreply, assign(socket, error: "It couldn't be written.")}
+      _ -> {:noreply, failed(socket, :replaygain, "It couldn't be written.")}
     end
   end
 
@@ -181,20 +193,34 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
           :for={problem <- @entry.problems}
           id={"#{@id}-#{problem.kind}"}
           data-kind={problem.kind}
-          class="px-3 py-1.5"
+          data-open={to_string(MapSet.member?(@open, problem.kind))}
+          class="px-2 py-1.5"
         >
           <div class="flex min-h-8 items-center gap-2">
+            <button
+              :if={!@busy[problem.kind]}
+              id={"#{@id}-#{problem.kind}-toggle"}
+              type="button"
+              phx-click="toggle"
+              phx-value-kind={problem.kind}
+              phx-target={@myself}
+              aria-expanded={to_string(MapSet.member?(@open, problem.kind))}
+              aria-controls={"#{@id}-#{problem.kind}-body"}
+              title={if MapSet.member?(@open, problem.kind), do: "Close", else: "Open"}
+              class="btn btn-ghost btn-xs btn-square shrink-0 text-faint hover:bg-transparent hover:text-base-content"
+            >
+              <.icon
+                name="hero-chevron-right-mini"
+                class={[
+                  "size-4 transition-transform duration-150",
+                  MapSet.member?(@open, problem.kind) && "rotate-90"
+                ]}
+              />
+            </button>
             <.icon
-              name={
-                if @busy[problem.kind], do: "hero-arrow-path", else: "hero-exclamation-triangle-mini"
-              }
-              class={[
-                "size-4 shrink-0",
-                if(@busy[problem.kind],
-                  do: "text-primary motion-safe:animate-spin",
-                  else: "text-warning"
-                )
-              ]}
+              :if={@busy[problem.kind]}
+              name="hero-arrow-path"
+              class="size-4 shrink-0 text-primary motion-safe:animate-spin"
             />
             <span class="min-w-0 flex-1">
               <span class="font-medium">{problem.count}</span> {problem.text}
@@ -206,126 +232,121 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
             >
               {busy_text(problem.kind)}
             </span>
-            <.problem_action
-              :if={!@busy[problem.kind] and @open != problem.kind}
+          </div>
+
+          <div
+            :if={MapSet.member?(@open, problem.kind) and !@busy[problem.kind]}
+            id={"#{@id}-#{problem.kind}-body"}
+            class="mt-1.5 space-y-2 pb-1 pl-8 text-xs"
+          >
+            <.problem_body
               kind={problem.kind}
+              id={@id}
               release={@release}
+              rename={@rename}
+              can_edit={@can_edit}
               myself={@myself}
-              id={"#{@id}-#{problem.kind}-action"}
             />
-          </div>
-
-          <div
-            :if={@open == :file_names and problem.kind == :file_names and !@busy[:file_names]}
-            class="mt-1.5 space-y-2 pb-1 pl-6"
-          >
-            <details :if={@rename} id={"#{@id}-rename-preview"} class="text-xs" open>
-              <summary class="cursor-pointer text-subtle">
-                {ngettext("1 file moves", "%{count} files move", length(@rename.files))}
-                <span :if={@rename.skipped != []} class="text-warning">
-                  · {length(@rename.skipped)} stay where they are
-                </span>
-              </summary>
-              <ul class="mt-1 max-h-48 space-y-0.5 overflow-y-auto font-mono">
-                <li :for={entry <- @rename.files}>
-                  <span class="text-muted">{entry.from}</span> → {entry.to}
-                </li>
-                <li :for={entry <- @rename.skipped} class="text-warning">
-                  {entry.from} · <span class="font-sans">{entry.reason}</span>
-                </li>
-              </ul>
-            </details>
-            <div class="flex items-center gap-2">
-              <button
-                :if={@rename && @rename.files != []}
-                id={"#{@id}-rename-go"}
-                phx-click="rename"
-                phx-target={@myself}
-                class="btn btn-xs btn-primary"
-              >
-                {ngettext("Rename 1 file", "Rename %{count} files", length(@rename.files))}
-              </button>
-              <button phx-click="close" phx-target={@myself} class="btn btn-xs btn-ghost">
-                Cancel
-              </button>
-            </div>
-          </div>
-
-          <div
-            :if={@open == :replaygain and problem.kind == :replaygain and !@busy[:replaygain]}
-            class="mt-1.5 flex items-center gap-2 pb-1 pl-6 text-xs"
-          >
-            <span class="text-subtle">Write the measured ReplayGain to this Release's files?</span>
-            <button
-              id={"#{@id}-replaygain-go"}
-              phx-click="write-replaygain"
-              phx-target={@myself}
-              class="btn btn-xs btn-primary"
-            >
-              Write ReplayGain
-            </button>
-            <button phx-click="close" phx-target={@myself} class="btn btn-xs btn-ghost">
-              Cancel
-            </button>
-          </div>
-
-          <div
-            :if={@open == :waiting_tags and problem.kind == :waiting_tags and !@busy[:waiting_tags]}
-            class="mt-1.5 flex items-center gap-2 pb-1 pl-6 text-xs"
-          >
-            <button
-              id={"#{@id}-waiting-write"}
-              phx-click="write-waiting"
-              phx-target={@myself}
-              class="btn btn-xs btn-primary"
-            >
-              Write them
-            </button>
-            <button
-              id={"#{@id}-waiting-discard"}
-              phx-click="discard-waiting"
-              phx-target={@myself}
-              class="btn btn-xs"
-            >
-              Discard them
-            </button>
-            <button phx-click="close" phx-target={@myself} class="btn btn-xs btn-ghost">
-              Cancel
-            </button>
+            <p :if={@errors[problem.kind]} class="text-error">{@errors[problem.kind]}</p>
           </div>
         </li>
       </ul>
-
-      <p :if={@error} class="text-sm text-error">{@error}</p>
     </article>
     """
   end
 
   attr :kind, :atom, required: true
-  attr :release, :map, required: true
-  attr :myself, :any, required: true
   attr :id, :string, required: true
+  attr :release, :map, required: true
+  attr :rename, :map, default: nil
+  attr :can_edit, :boolean, required: true
+  attr :myself, :any, required: true
 
-  # Fixed here: open its fix in the line. Not yet: where it's fixed today.
-  defp problem_action(%{kind: kind} = assigns)
-       when kind in [:waiting_tags, :file_names, :replaygain] do
+  # What an open line holds: its fix, or where it's fixed today.
+  defp problem_body(%{kind: :file_names, can_edit: true} = assigns) do
     ~H"""
+    <div :if={@rename} id={"#{@id}-rename-preview"} class="space-y-1">
+      <p class="text-subtle">
+        {ngettext("1 file moves", "%{count} files move", length(@rename.files))}
+        <span :if={@rename.skipped != []} class="text-warning">
+          · {length(@rename.skipped)} stay where they are
+        </span>
+      </p>
+      <ul class="max-h-48 space-y-0.5 overflow-y-auto font-mono">
+        <li :for={entry <- @rename.files}>
+          <span class="text-muted">{entry.from}</span> → {entry.to}
+        </li>
+        <li :for={entry <- @rename.skipped} class="text-warning">
+          {entry.from} · <span class="font-sans">{entry.reason}</span>
+        </li>
+      </ul>
+    </div>
     <button
-      id={@id}
-      phx-click="open"
-      phx-value-kind={@kind}
+      :if={@rename && @rename.files != []}
+      id={"#{@id}-rename-go"}
+      phx-click="rename"
       phx-target={@myself}
-      class="btn btn-xs btn-primary btn-soft shrink-0"
+      class="btn btn-xs btn-primary"
     >
-      Fix
+      {ngettext("Rename 1 file", "Rename %{count} files", length(@rename.files))}
     </button>
     """
   end
 
-  defp problem_action(assigns) do
+  defp problem_body(%{kind: :replaygain, can_edit: true} = assigns) do
     ~H"""
-    <.link id={@id} navigate={fix_path(@kind, @release)} class="btn btn-xs btn-ghost shrink-0">
-      Open
+    <div class="flex items-center gap-2">
+      <span class="text-subtle">Write the measured ReplayGain to this Release's files.</span>
+      <button
+        id={"#{@id}-replaygain-go"}
+        phx-click="write-replaygain"
+        phx-target={@myself}
+        class="btn btn-xs btn-primary"
+      >
+        Write ReplayGain
+      </button>
+    </div>
+    """
+  end
+
+  defp problem_body(%{kind: :waiting_tags, can_edit: true} = assigns) do
+    ~H"""
+    <div class="flex items-center gap-2">
+      <button
+        id={"#{@id}-waiting-write"}
+        phx-click="write-waiting"
+        phx-target={@myself}
+        class="btn btn-xs btn-primary"
+      >
+        Write them
+      </button>
+      <button
+        id={"#{@id}-waiting-discard"}
+        phx-click="discard-waiting"
+        phx-target={@myself}
+        class="btn btn-xs"
+      >
+        Discard them
+      </button>
+    </div>
+    """
+  end
+
+  defp problem_body(%{kind: kind, can_edit: false} = assigns)
+       when kind in [:file_names, :replaygain, :waiting_tags] do
+    ~H"""
+    <p class="text-subtle">Only Editors can fix this.</p>
+    """
+  end
+
+  defp problem_body(assigns) do
+    ~H"""
+    <.link
+      id={"#{@id}-#{@kind}-open"}
+      navigate={fix_path(@kind, @release)}
+      class="link"
+    >
+      Fix this on the Release's {tab_name(@kind)} tab
     </.link>
     """
   end
@@ -341,6 +362,9 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   }
 
   defp fix_path(kind, release), do: ~p"/releases/#{release.id}?tab=#{Map.fetch!(@fix_tabs, kind)}"
+
+  defp tab_name(kind),
+    do: @fix_tabs |> Map.fetch!(kind) |> Atom.to_string() |> String.capitalize()
 
   defp busy_text(:file_names), do: "Renaming…"
   defp busy_text(:replaygain), do: "Writing ReplayGain…"

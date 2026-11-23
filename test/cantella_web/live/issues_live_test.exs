@@ -86,7 +86,7 @@ defmodule CantellaWeb.IssuesLiveTest do
       {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
       render_async(view)
 
-      view |> element("#{card(grindstone)}-file_names-action") |> render_click()
+      view |> element("#{card(grindstone)}-file_names-toggle") |> render_click()
       assert has_element?(view, "#{card(grindstone)}-rename-preview", "2 files move")
       assert has_element?(view, "#{card(grindstone)}-rename-preview", "rips/gs/track1.flac")
 
@@ -111,7 +111,7 @@ defmodule CantellaWeb.IssuesLiveTest do
       render_async(view)
 
       # Jazz is on most files, so it's chosen and previewed already.
-      view |> element("#artist-fields-genre-fix") |> render_click()
+      view |> element("#artist-fields-genre-toggle") |> render_click()
       assert has_element?(view, ~s(#artist-fields-genre-form input[value="Jazz"][checked]))
       assert has_element?(view, "#artist-fields-genre-write", "Write 1 file")
 
@@ -121,7 +121,7 @@ defmodule CantellaWeb.IssuesLiveTest do
       # Being written: it says so, can't be fixed again meanwhile, and the
       # Release's card below agrees.
       assert has_element?(view, "#artist-fields-genre-writing", "Writing 0 of 1")
-      refute has_element?(view, "#artist-fields-genre-fix")
+      refute has_element?(view, "#artist-fields-genre-toggle")
       assert has_element?(view, ~s(#{card(blackjazz)}-fields-genre[data-writing="true"]))
 
       Oban.drain_queue(queue: :tags)
@@ -134,6 +134,31 @@ defmodule CantellaWeb.IssuesLiveTest do
 
       {:ok, history, _html} = live(conn, ~p"/tags/history")
       assert render(history) =~ "Bulk edit"
+    end
+
+    test "lines open and close on their own chevrons, any number at once", %{
+      conn: conn,
+      artist: artist,
+      blackjazz: blackjazz,
+      grindstone: grindstone
+    } do
+      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
+      render_async(view)
+
+      view |> element("#artist-fields-genre-toggle") |> render_click()
+      view |> element("#{card(blackjazz)}-file_names-toggle") |> render_click()
+      view |> element("#{card(grindstone)}-file_names-toggle") |> render_click()
+
+      # Opening one never closes another.
+      assert has_element?(view, ~s(#artist-fields-genre[data-open="true"]))
+      assert has_element?(view, "#artist-fields-genre-form")
+      assert has_element?(view, "#{card(blackjazz)}-rename-preview")
+      assert has_element?(view, "#{card(grindstone)}-rename-preview")
+
+      view |> element("#{card(blackjazz)}-file_names-toggle") |> render_click()
+      refute has_element?(view, "#{card(blackjazz)}-rename-preview")
+      assert has_element?(view, "#{card(grindstone)}-rename-preview")
+      assert has_element?(view, "#artist-fields-genre-form")
     end
 
     test "a Release's Issues tab is its own card, and its chips open it", %{
@@ -162,7 +187,7 @@ defmodule CantellaWeb.IssuesLiveTest do
       render_async(view)
 
       assert has_element?(view, "#artist-fields-genre")
-      refute has_element?(view, "#artist-fields-genre-fix")
+      refute has_element?(view, "#artist-fields-genre-toggle")
       assert has_element?(view, "#{card(blackjazz)}-file_names")
     end
   end
