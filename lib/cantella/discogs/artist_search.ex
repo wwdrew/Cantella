@@ -8,7 +8,6 @@ defmodule Cantella.Discogs.ArtistSearch do
   alias Cantella.Catalogue.Release
   alias Cantella.Discogs.{API, Candidate, Links, Queries, Search}
 
-  @pubsub Cantella.PubSub
   @topic "discogs"
 
   # Cantella's own searches leave out what was rejected; a search an
@@ -169,7 +168,7 @@ defmodule Cantella.Discogs.ArtistSearch do
       )
 
   defp notify do
-    Phoenix.PubSub.broadcast(@pubsub, @topic, {:discogs, :changed})
+    Cantella.Events.broadcast(@topic, {:discogs, :changed})
     Cantella.Artwork.queue_sources_due()
     :ok
   end

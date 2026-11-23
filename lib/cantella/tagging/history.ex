@@ -8,8 +8,6 @@ defmodule Cantella.Tagging.History do
   alias Cantella.Accounts.Scope
   alias Cantella.Tagging.{TagChange, TagChangeFile}
 
-  @pubsub Cantella.PubSub
-
   @doc """
   A page of Tag Changes, newest first, with their files' statuses.
   `filter: :unwritten` keeps those with files still waiting (unwritten or
@@ -83,27 +81,27 @@ defmodule Cantella.Tagging.History do
   end
 
   @doc "Subscribes to `{:tag_change, change}` for a Release's Tag Changes."
-  def subscribe(release_id), do: Phoenix.PubSub.subscribe(@pubsub, topic(release_id))
+  def subscribe(release_id), do: Cantella.Events.subscribe(topic(release_id))
 
   @doc false
   def broadcast_change(change), do: broadcast(change)
 
   def broadcast(%TagChange{} = change) do
     if change.release_id,
-      do: Phoenix.PubSub.broadcast(@pubsub, topic(change.release_id), {:tag_change, change})
+      do: Cantella.Events.broadcast(topic(change.release_id), {:tag_change, change})
 
     # A Move also shows on the Release it moved tracks to.
     if change.kind == :move and change.details["to"],
-      do: Phoenix.PubSub.broadcast(@pubsub, topic(change.details["to"]), {:tag_change, change})
+      do: Cantella.Events.broadcast(topic(change.details["to"]), {:tag_change, change})
 
     if change.artist_id,
-      do: Phoenix.PubSub.broadcast(@pubsub, artist_topic(change.artist_id), {:tag_change, change})
+      do: Cantella.Events.broadcast(artist_topic(change.artist_id), {:tag_change, change})
 
     :ok
   end
 
   @doc "Subscribes to `{:tag_change, change}` for Tag Changes made on an Artist."
-  def subscribe_artist(artist_id), do: Phoenix.PubSub.subscribe(@pubsub, artist_topic(artist_id))
+  def subscribe_artist(artist_id), do: Cantella.Events.subscribe(artist_topic(artist_id))
 
   defp artist_topic(artist_id), do: "tag_changes:artist:#{artist_id}"
   defp topic(release_id), do: "tag_changes:#{release_id}"

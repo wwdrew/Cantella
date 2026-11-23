@@ -13,7 +13,6 @@ defmodule Cantella.Activity do
   alias Cantella.{Authorization, Repo}
   alias Cantella.Accounts.Scope
 
-  @pubsub Cantella.PubSub
   @topic "activity"
   @active ~w(available scheduled executing retryable)
   @finished ~w(completed discarded cancelled)
@@ -89,9 +88,9 @@ defmodule Cantella.Activity do
         }
 
   @doc "Subscribes the caller to `:activity_changed` and `{:progress, job_id, progress}`."
-  def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
-  def broadcast_change, do: Phoenix.PubSub.broadcast(@pubsub, @topic, :activity_changed)
+  def broadcast_change, do: Cantella.Events.broadcast(@topic, :activity_changed)
 
   @doc "Unfinished jobs, oldest first, and the most recently finished ones."
   def list_jobs(%Scope{} = scope, recent_limit \\ 10) do
@@ -291,7 +290,7 @@ defmodule Cantella.Activity do
       Process.put(key, now)
       progress = %{"done" => done, "total" => total}
       put_meta(id, %{"progress" => progress})
-      Phoenix.PubSub.broadcast(@pubsub, @topic, {:progress, id, to_progress(progress)})
+      Cantella.Events.broadcast(@topic, {:progress, id, to_progress(progress)})
     end
 
     :ok

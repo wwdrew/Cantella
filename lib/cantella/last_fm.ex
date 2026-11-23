@@ -13,10 +13,10 @@ defmodule Cantella.LastFm do
   @topic "lastfm"
   @status "lastfm_status"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:lastfm, :changed})
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:lastfm, :changed})
 
   @doc "The API key, or nil when Last.fm isn't switched on."
   def key do

@@ -203,7 +203,7 @@ defmodule Cantella.Catalogue.Collaborations do
   end
 
   defp changed do
-    Phoenix.PubSub.broadcast(Cantella.PubSub, "release_groups", {:release_groups, :changed})
+    Cantella.Events.broadcast("release_groups", {:release_groups, :changed})
     :ok
   end
 

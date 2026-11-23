@@ -52,6 +52,10 @@ defmodule CantellaWeb do
     quote do
       use Phoenix.LiveView
 
+      # Tests stop LiveViews between messages, never mid-query (GracefulStop).
+      if Application.compile_env(:cantella, :graceful_live_stop, false),
+        do: on_mount(CantellaWeb.GracefulStop)
+
       unquote(html_helpers())
     end
   end

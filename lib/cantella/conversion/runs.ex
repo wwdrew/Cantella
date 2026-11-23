@@ -283,9 +283,8 @@ defmodule Cantella.Conversion.Runs do
   end
 
   @doc "Subscribes to `{:conversion, batch_id}` as a batch's Copies are made."
-  def subscribe(batch_id), do: Phoenix.PubSub.subscribe(Cantella.PubSub, "conversion:#{batch_id}")
+  def subscribe(batch_id), do: Cantella.Events.subscribe("conversion:#{batch_id}")
 
   defp broadcast(batch_id),
-    do:
-      Phoenix.PubSub.broadcast(Cantella.PubSub, "conversion:#{batch_id}", {:conversion, batch_id})
+    do: Cantella.Events.broadcast("conversion:#{batch_id}", {:conversion, batch_id})
 end

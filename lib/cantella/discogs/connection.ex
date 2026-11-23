@@ -7,7 +7,6 @@ defmodule Cantella.Discogs.Connection do
   alias Cantella.{Repo, Settings}
   alias Cantella.Discogs.API
 
-  @pubsub Cantella.PubSub
   @topic "discogs"
 
   @doc "The token, or nil when Discogs isn't set up."
@@ -57,11 +56,11 @@ defmodule Cantella.Discogs.Connection do
   @doc false
   def connected, do: if(configured?(), do: :ok, else: {:error, "Discogs isn't connected."})
 
-  def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
   def broadcast do
-    Phoenix.PubSub.broadcast(@pubsub, @topic, {:discogs, :changed})
+    Cantella.Events.broadcast(@topic, {:discogs, :changed})
     # Links may have changed, so may the edition covers to fetch.
     Cantella.Artwork.queue_sources_due()
     :ok

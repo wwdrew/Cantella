@@ -25,10 +25,10 @@ defmodule Cantella.Discover do
 
   @topic "discover"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:discover, :changed})
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:discover, :changed})
 
   ## New
 

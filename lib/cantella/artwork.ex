@@ -46,8 +46,8 @@ defmodule Cantella.Artwork do
 
   def problems, do: @problems
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:artwork, :changed})
+  def subscribe, do: Cantella.Events.subscribe(@topic)
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:artwork, :changed})
 
   ## Settings
 

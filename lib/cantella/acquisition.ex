@@ -18,8 +18,8 @@ defmodule Cantella.Acquisition do
 
   @topic "acquisition"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:acquisition, :changed})
+  def subscribe, do: Cantella.Events.subscribe(@topic)
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:acquisition, :changed})
 
   ## Prowlarr
 
