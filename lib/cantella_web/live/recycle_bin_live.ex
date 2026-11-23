@@ -52,14 +52,30 @@ defmodule CantellaWeb.RecycleBinLive do
     end
   end
 
-  def handle_event("empty", %{"id" => id}, socket) do
-    {:ok, _} = RecycleBin.empty(socket.assigns.current_scope, RecycleBin.get!(id))
-    {:noreply, socket |> put_flash(:info, "Deleted for good.") |> load()}
-  end
+  def handle_event("empty", %{"id" => id}, socket),
+    do: on_batch(socket, id, &RecycleBin.empty/2, "Deleted for good.")
 
-  def handle_event("dismiss", %{"id" => id}, socket) do
-    {:ok, _} = RecycleBin.dismiss(socket.assigns.current_scope, RecycleBin.get!(id))
-    {:noreply, socket |> put_flash(:info, "Dismissed; the files stay.") |> load()}
+  def handle_event("dismiss", %{"id" => id}, socket),
+    do: on_batch(socket, id, &RecycleBin.dismiss/2, "Dismissed; the files stay.")
+
+  # The batch may be gone, or emptied from another tab, by the time it's clicked.
+  defp on_batch(socket, id, fun, done) do
+    result =
+      case RecycleBin.get(id) do
+        nil -> {:error, :not_found}
+        batch -> fun.(socket.assigns.current_scope, batch)
+      end
+
+    message =
+      case result do
+        {:ok, _} -> {:info, done}
+        {:error, :not_found} -> {:error, "That batch is already gone."}
+        {:error, :already_emptied} -> {:error, "That batch was already emptied."}
+        {:error, :unauthorized} -> {:error, "You can't change the Recycle Bin."}
+        {:error, _} -> {:error, "That couldn't be done."}
+      end
+
+    {:noreply, socket |> put_flash(elem(message, 0), elem(message, 1)) |> load()}
   end
 
   @impl true

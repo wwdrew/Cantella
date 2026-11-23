@@ -100,6 +100,14 @@ defmodule Cantella.Acquisition.Rules do
 
   def get!(kind, id), do: Repo.get!(elem(Map.fetch!(@kinds, kind), 0), id)
 
+  @doc "A profile of a kind, or nil when it's gone or `id` isn't one."
+  def get(kind, id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> Repo.get(elem(Map.fetch!(@kinds, kind), 0), id)
+      :error -> nil
+    end
+  end
+
   def new(kind), do: struct(elem(Map.fetch!(@kinds, kind), 0))
 
   def change(%schema{} = profile, attrs \\ %{}), do: schema.changeset(profile, attrs)

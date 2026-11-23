@@ -30,8 +30,12 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
   def handle_event("new", %{"kind" => kind}, socket),
     do: {:noreply, edit(socket, kind(kind), Rules.new(kind(kind)))}
 
-  def handle_event("edit", %{"kind" => kind, "id" => id}, socket),
-    do: {:noreply, edit(socket, kind(kind), Rules.get!(kind(kind), id))}
+  def handle_event("edit", %{"kind" => kind, "id" => id}, socket) do
+    case Rules.get(kind(kind), id) do
+      nil -> {:noreply, gone(socket)}
+      profile -> {:noreply, edit(socket, kind(kind), profile)}
+    end
+  end
 
   def handle_event("cancel", _params, socket),
     do: {:noreply, assign(socket, editing: nil, form: nil)}
@@ -50,9 +54,13 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
   end
 
   def handle_event("delete", %{"kind" => kind, "id" => id}, socket) do
-    case Rules.delete(socket.assigns.current_scope, Rules.get!(kind(kind), id)) do
-      :ok -> {:noreply, socket |> put_flash(:info, "Deleted.") |> load()}
-      {:error, message} -> {:noreply, put_flash(socket, :error, message)}
+    with %{} = profile <- Rules.get(kind(kind), id),
+         :ok <- Rules.delete(socket.assigns.current_scope, profile) do
+      {:noreply, socket |> put_flash(:info, "Deleted.") |> load()}
+    else
+      nil -> {:noreply, gone(socket)}
+      {:error, message} when is_binary(message) -> {:noreply, put_flash(socket, :error, message)}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "That couldn't be done.")}
     end
   end
 
@@ -65,6 +73,10 @@ defmodule CantellaWeb.Settings.DownloadRulesLive do
     :ok = Rules.set_library(socket.assigns.current_scope, kind(kind), id)
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
+
+  # Deleted in another tab, or by another Admin, since the page loaded.
+  defp gone(socket),
+    do: socket |> put_flash(:error, "That profile is already gone.") |> load()
 
   defp kind(kind) when kind in ~w(quality release metadata), do: String.to_existing_atom(kind)
 

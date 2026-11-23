@@ -206,6 +206,8 @@ defmodule Cantella.Library.RecycleBin do
     end
   end
 
+  def empty(%Scope{}, %__MODULE__{}), do: {:error, :already_emptied}
+
   @doc "Stops listing a batch in Needs attention; its files stay."
   def dismiss(%Scope{} = scope, %__MODULE__{} = batch) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
@@ -214,6 +216,14 @@ defmodule Cantella.Library.RecycleBin do
   end
 
   def get!(id), do: Repo.get!(__MODULE__, id)
+
+  @doc "A batch, or nil when it's gone or `id` isn't one."
+  def get(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> Repo.get(__MODULE__, id)
+      :error -> nil
+    end
+  end
 
   @doc false
   def recycled?(%AudioFile{recycled_at: at}), do: at != nil

@@ -329,6 +329,11 @@ defmodule CantellaWeb.AcquisitionLiveTest do
 
       view |> element("#profile-#{profile.id} button", "Use for the library") |> render_click()
       assert Cantella.Acquisition.Rules.profiles(nil).quality.id == profile.id
+
+      # A profile deleted elsewhere is told, not a crash.
+      gone = %{"kind" => "quality", "id" => Ecto.UUID.generate()}
+      assert render_hook(view, "edit", gone) =~ "already gone"
+      assert render_hook(view, "delete", gone) =~ "already gone"
     end
   end
 
