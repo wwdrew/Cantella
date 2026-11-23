@@ -271,6 +271,7 @@ a.nav-building {
   animation: nav-building-sheen 2.4s ease-in-out infinite;
 }
 
+/* OS preference, or the in-app Accessibility toggle (data-reduce-motion). */
 @media (prefers-reduced-motion: reduce) {
   .animate-rise,
   .animate-grow-x,
@@ -285,4 +286,41 @@ a.nav-building {
   a.nav-building {
     animation: none;
   }
+}
+
+html[data-reduce-motion="true"] .animate-rise,
+html[data-reduce-motion="true"] .animate-grow-x,
+html[data-reduce-motion="true"] .animate-grow-y,
+html[data-reduce-motion="true"] .animate-draw {
+  animation: none;
+}
+html[data-reduce-motion="true"] .cover-lift:hover {
+  transform: none;
+}
+html[data-reduce-motion="true"] .nav-count-pop,
+html[data-reduce-motion="true"] a.nav-building {
+  animation: none;
+}
+
+/* Stop every animation and transition when the user asked for it, or the OS
+   already prefers reduced motion. Short durations (not none) keep
+   transitionend / animationend listeners working. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }

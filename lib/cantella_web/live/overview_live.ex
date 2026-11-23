@@ -640,7 +640,7 @@ defmodule CantellaWeb.OverviewLive do
       export default {
         mounted() {
           const to = Number(this.el.dataset.value)
-          if (!to || matchMedia("(prefers-reduced-motion: reduce)").matches) return
+          if (!to || window.cantellaReduceMotion?.()) return
           const format = new Intl.NumberFormat()
           const start = performance.now(), length = 900
           const step = (now) => {
@@ -658,7 +658,10 @@ defmodule CantellaWeb.OverviewLive do
           const track = this.el.querySelector("[data-track]")
           this.el.querySelectorAll("[data-scroll]").forEach((button) =>
             button.addEventListener("click", () =>
-              track.scrollBy({left: Number(button.dataset.scroll) * track.clientWidth * 0.8, behavior: "smooth"})))
+              track.scrollBy({
+                left: Number(button.dataset.scroll) * track.clientWidth * 0.8,
+                behavior: window.cantellaReduceMotion?.() ? "auto" : "smooth"
+              })))
         }
       }
     </script>

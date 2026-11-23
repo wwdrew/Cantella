@@ -158,7 +158,7 @@ defmodule CantellaWeb.LibraryCountLive do
           this.from = to
           const label = this.el.querySelector(".nav-count-value")
           if (!label) return
-          if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || from === to) {
+          if (window.cantellaReduceMotion?.() || from === to) {
             label.textContent = this.compact(to)
             this.flash(label)
             return
