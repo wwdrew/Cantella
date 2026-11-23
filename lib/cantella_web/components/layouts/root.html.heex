@@ -37,6 +37,32 @@
         try { sidebar(localStorage.getItem("cantella:sidebar") || "open") } catch (_e) { sidebar("open") }
         window.addEventListener("cantella:toggle-sidebar", () =>
           sidebar(document.documentElement.getAttribute("data-sidebar") === "collapsed" ? "open" : "collapsed"));
+
+        // Accessibility: stop animations for this browser, on top of the OS
+        // prefers-reduced-motion setting. Kept on <html> so LiveView never
+        // patches it away.
+        const setReduceMotion = (on) => {
+          if (on) {
+            try { localStorage.setItem("cantella:reduce-motion", "true") } catch (_e) {}
+            document.documentElement.setAttribute("data-reduce-motion", "true");
+          } else {
+            try { localStorage.removeItem("cantella:reduce-motion") } catch (_e) {}
+            document.documentElement.removeAttribute("data-reduce-motion");
+          }
+        };
+        try {
+          setReduceMotion(localStorage.getItem("cantella:reduce-motion") === "true");
+        } catch (_e) {
+          setReduceMotion(false);
+        }
+        window.addEventListener("phx:set-reduce-motion", (e) =>
+          setReduceMotion(e.target.dataset.reduceMotion === "true"));
+        window.addEventListener("storage", (e) => {
+          if (e.key === "cantella:reduce-motion") setReduceMotion(e.newValue === "true");
+        });
+        window.cantellaReduceMotion = () =>
+          document.documentElement.getAttribute("data-reduce-motion") === "true" ||
+          matchMedia("(prefers-reduced-motion: reduce)").matches;
       })();
     </script>
   </head>

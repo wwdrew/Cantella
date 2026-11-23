@@ -84,6 +84,27 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
         </p>
       </.form>
 
+      <section id="accessibility" class="mt-10 space-y-3">
+        <h2 class="text-lg font-semibold">Accessibility</h2>
+        <div class="space-y-1">
+          <label class="label cursor-pointer gap-3">
+            <input
+              type="checkbox"
+              id="reduce-motion"
+              class="toggle"
+              phx-hook=".ReduceMotion"
+              phx-update="ignore"
+            />
+            <span class="font-medium text-base-content">Stop animations</span>
+          </label>
+          <p class="text-sm text-muted">
+            Turn off motion across Cantella in this browser: rising cards, chart draws, count ticks,
+            and transitions. Your operating system's reduce-motion setting still applies when this is
+            off.
+          </p>
+        </div>
+      </section>
+
       <section id="discogs-account" class="mt-10 space-y-3">
         <h2 class="text-lg font-semibold">Your Discogs</h2>
         <p class="text-sm text-muted">
@@ -140,6 +161,30 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
         </div>
       </section>
     </Layouts.app>
+
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".ReduceMotion">
+      export default {
+        mounted() {
+          this.onStorage = () => this.sync()
+          this.sync()
+          this.el.addEventListener("change", () => {
+            this.el.dataset.reduceMotion = this.el.checked ? "true" : "false"
+            this.el.dispatchEvent(new CustomEvent("phx:set-reduce-motion", {bubbles: true}))
+          })
+          window.addEventListener("storage", this.onStorage)
+        },
+        destroyed() {
+          window.removeEventListener("storage", this.onStorage)
+        },
+        sync() {
+          try {
+            this.el.checked = localStorage.getItem("cantella:reduce-motion") === "true"
+          } catch (_e) {
+            this.el.checked = false
+          }
+        }
+      }
+    </script>
     """
   end
 end
