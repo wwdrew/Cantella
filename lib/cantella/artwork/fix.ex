@@ -200,6 +200,14 @@ defmodule Cantella.Artwork.Fix do
 
   # The picked image's bytes: kept already (an edition's cover), or from a
   # folder image or an embedded picture.
+  @doc """
+  Keeps a copy of one of the Release's own pictures in the `Store`, found
+  in its folders or files, so it can be shown at full size. Reads only.
+  """
+  def keep(release_id, sha) do
+    with {:ok, image} <- locate(release_id, sha), do: {:ok, Store.put(image)}
+  end
+
   defp locate(release_id, sha) do
     with {:error, _} <- Store.read(sha), do: find(release_id, sha)
   end

@@ -32,6 +32,7 @@ defmodule CantellaWeb.Router do
 
     delete "/logout", SessionController, :delete
     get "/artwork/:hash", ArtworkController, :show
+    get "/artwork/original/:hash", ArtworkController, :original
 
     # Each LiveView declares the permission it needs with
     # `on_mount {CantellaWeb.UserAuth, {:require, action}}`.

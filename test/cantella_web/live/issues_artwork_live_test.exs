@@ -80,6 +80,24 @@ defmodule CantellaWeb.IssuesArtworkLiveTest do
     %{artist: Repo.get_by!(Artist, name: "Shining"), release: release}
   end
 
+  test "covers are served at full size, to people signed in only", %{conn: conn, tmp_dir: dir} do
+    image = File.read!(image!(Path.join([dir, ".art", "full.png"]), "testsrc", 2000))
+    sha = Cantella.Artwork.Store.put(image)
+
+    assert conn |> get(~p"/artwork/original/#{sha}") |> redirected_to() =~ "/login"
+
+    conn = log_in_user(conn, Cantella.AccountsFixtures.user_fixture(:viewer))
+    full = get(conn, ~p"/artwork/original/#{sha}")
+    assert full.status == 200
+    assert hd(get_resp_header(full, "content-type")) =~ "image/png"
+    assert byte_size(full.resp_body) == byte_size(image)
+
+    # Not kept at full size: its cover-art copy instead.
+    missing = String.duplicate("a", 64)
+    assert get(conn, ~p"/artwork/original/#{missing}") |> redirected_to() == "/artwork/#{missing}"
+    assert get(conn, "/artwork/original/nope").status == 404
+  end
+
   describe "as an Editor" do
     setup :log_in_editor
 
@@ -113,10 +131,36 @@ defmodule CantellaWeb.IssuesArtworkLiveTest do
 
       assert has_element?(view, "#{card}-art", "1 folder image, embedded in 1 file")
 
-      # Any can be zoomed, or chosen instead.
-      store = element(view, ~s(#{card}-art [data-tier="store"] button[title="Zoom"]))
-      render_click(store)
-      assert has_element?(view, "#{card}-art-zoom")
+      # Any opens full screen, to compare with what's there and step through.
+      view
+      |> element(~s(#{card}-art [data-tier="store"] button[title="View large and compare"]))
+      |> render_click()
+
+      viewer = "#{card}-viewer"
+      assert has_element?(view, "#{viewer}-caption", "2 of 2 · 1600×1600")
+      assert has_element?(view, ~s(#{viewer}-image[src^="/artwork/original/"]))
+
+      view |> element("#{viewer}-mode-side") |> render_click()
+      assert has_element?(view, ~s(#{viewer}[data-mode="side"]), "No cover yet")
+
+      view |> element("#{viewer}-mode-swipe") |> render_click()
+      assert has_element?(view, "#{viewer}-swipe [data-swipe-range]")
+
+      view |> element("#{viewer}-next") |> render_click()
+      assert has_element?(view, "#{viewer}-caption", "1 of 2 · 1200×1200")
+      assert has_element?(view, "#{viewer}", "Chosen")
+
+      # Choosing in the viewer chooses for the card.
+      view |> element("#{viewer}-prev") |> render_click()
+      view |> element("#{viewer}-use") |> render_click()
+      assert has_element?(view, ~s(#{card}-art [data-tier="store"][data-picked="true"]))
+
+      view |> element("#{viewer}-close") |> render_click()
+      refute has_element?(view, viewer)
+
+      view
+      |> element(~s(#{card}-art [data-tier="edition"] button), "Use this")
+      |> render_click()
 
       view |> element("#{card}-art-write") |> render_click()
       assert has_element?(view, "#{card}-artwork-busy", "Writing the cover…")
