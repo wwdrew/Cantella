@@ -81,15 +81,17 @@ defmodule CantellaWeb.IssuesLiveTest do
 
       view |> element("#{row}-fix") |> render_click()
 
+      # Typing a value previews it in the row; the rest of the list stays.
       view
       |> form("#{row}-form", %{"choice" => "__other", "other" => "Shining"})
-      |> render_submit()
+      |> render_change()
 
-      assert has_element?(view, "#artist-fields-preview", "Set album artist sort to")
-      assert has_element?(view, "#artist-fields-preview", "4 files will change")
+      assert has_element?(view, "#{row}-preview", "4 files will change")
+      assert has_element?(view, "#{row}-preview li[data-file]", "empty → Shining")
+      assert has_element?(view, "#artist-fields-artist")
 
-      view |> element("#artist-fields-preview #write-tags") |> render_click()
-      assert has_element?(view, "#artist-fields-notice", "Writing 4 files.")
+      view |> form("#{row}-form") |> render_submit()
+      assert has_element?(view, "#artist-fields-notice", "writing 4 files.")
       render_async(view)
       Oban.drain_queue(queue: :tags)
 
