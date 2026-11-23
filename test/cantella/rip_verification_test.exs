@@ -276,7 +276,9 @@ defmodule Cantella.RipVerificationTest do
     })
 
     rescan(admin, root)
-    {:ok, _} = RipLogs.queue_verify(release.id, force: true)
+    assert {:error, :unauthorized} = RipLogs.verify_now(scope_fixture(:viewer), release.id)
+    assert {:error, :unauthorized} = RipLogs.read_again(scope_fixture(:viewer), release.id)
+    {:ok, _} = RipLogs.verify_now(admin, release.id)
     Oban.drain_queue(queue: :rip_verify)
 
     verdicts = RipLogs.verifications(release.id)
