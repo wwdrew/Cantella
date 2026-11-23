@@ -137,5 +137,11 @@ defmodule CantellaWeb.UpgradesLiveTest do
     bin |> element("#batch-#{batch.id} button", "Empty") |> render_click()
     refute has_element?(bin, "#batch-#{batch.id}")
     refute File.exists?(Path.join([dir, "bin", "Music", "Curve", "01.mp3"]))
+
+    # A second Empty (another tab, a double click) or a batch that's gone
+    # is told, not a crash.
+    assert render_hook(bin, "empty", %{"id" => batch.id}) =~ "already emptied"
+    assert render_hook(bin, "dismiss", %{"id" => Ecto.UUID.generate()}) =~ "already gone"
+    assert render_hook(bin, "empty", %{"id" => "not-an-id"}) =~ "already gone"
   end
 end
