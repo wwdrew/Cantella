@@ -50,6 +50,9 @@ config :cantella, :recover_interrupted_jobs, false
 # The Release page reloads on a library-wide change at once, not batched.
 config :cantella, :release_page_reload_ms, 0
 
+# A field being written looks again quickly, so tests see it finish.
+config :cantella, :bulk_fields_refresh_ms, 50
+
 # Lets tests decide when a Storage Root folder check finishes.
 config :cantella, :storage_check, Cantella.GatedStorageCheck
 

@@ -77,7 +77,7 @@ defmodule CantellaWeb.IssuesLiveTest do
       row = "#artist-fields-album_artist_sort"
       # Empty everywhere and nothing linked to say otherwise: listed, not flagged.
       assert has_element?(view, ~s(#{row}[data-needs-fix="false"]))
-      assert has_element?(view, ~s(#{row} [data-value=""]), "×4 in 2 Releases")
+      assert has_element?(view, ~s(#{row} [data-value=""]), "×4")
 
       view |> element("#{row}-fix") |> render_click()
 
@@ -86,14 +86,25 @@ defmodule CantellaWeb.IssuesLiveTest do
       |> form("#{row}-form", %{"choice" => "__other", "other" => "Shining"})
       |> render_change()
 
-      assert has_element?(view, "#{row}-preview", "4 files will change")
+      assert has_element?(view, "#{row}-write", "Write 4 files")
       assert has_element?(view, "#{row}-preview li[data-file]", "empty → Shining")
       assert has_element?(view, "#artist-fields-artist")
 
       view |> form("#{row}-form") |> render_submit()
-      assert has_element?(view, "#artist-fields-notice", "writing 4 files.")
       render_async(view)
+
+      # Being written: it says so, and can't be fixed again meanwhile.
+      assert has_element?(view, ~s(#{row}[data-writing="true"]))
+      assert has_element?(view, "#{row}-writing", "Writing 0 of 4")
+      refute has_element?(view, "#{row}-fix")
+
       Oban.drain_queue(queue: :tags)
+
+      # It looks again by itself, and shows the field done.
+      Process.sleep(150)
+      render_async(view)
+      assert has_element?(view, ~s(#{row}[data-writing="false"]))
+      assert has_element?(view, ~s(#{row} [data-value="Shining"]), "×4")
 
       for folder <- ["rips/bj", "rips/gs"], n <- [1, 2] do
         {:ok, %{tags: tags}} =
@@ -110,6 +121,25 @@ defmodule CantellaWeb.IssuesLiveTest do
       {:ok, history, _html} = live(conn, ~p"/tags/history")
       assert render(history) =~ "Bulk edit"
       assert render(history) =~ "Album artist sort set to Shining on Shining"
+    end
+
+    test "Fix opens with the best value chosen and previewed", %{conn: conn, artist: artist} do
+      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
+      render_async(view)
+
+      # Every file says Shining, so that's chosen; nothing would change.
+      view |> element("#artist-fields-album_artist-fix") |> render_click()
+
+      assert has_element?(
+               view,
+               ~s(#artist-fields-album_artist-form input[value="Shining"][checked])
+             )
+
+      assert has_element?(
+               view,
+               "#artist-fields-album_artist-form",
+               "Every file already has that value."
+             )
     end
 
     test "a Release's Issues tab lists only its own, and its chips open it", %{
