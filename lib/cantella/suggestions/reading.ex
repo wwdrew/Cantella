@@ -603,26 +603,13 @@ defmodule Cantella.Suggestions.Reading do
   MusicBrainz release group) but in different Release Groups, with no
   Editor's choice between them: `%{releases: {a, b}, sources, master,
   release_group}`. Accepting groups them; declining keeps them apart.
+
+  `release_id:` keeps only the pairs with that Release, reading only the
+  albums it's linked to rather than the whole library.
   """
-  def grouping do
-    linked =
-      Repo.all(
-        from l in ExternalLink,
-          join: r in Release,
-          on: r.id == l.subject_id,
-          where: l.subject_type == "release" and l.status == :linked,
-          where:
-            (l.source == "discogs" and fragment("?->>'master_id' IS NOT NULL", l.details)) or
-              (l.source == "musicbrainz" and
-                 fragment("?->'facts'->>'release_group_mbid' IS NOT NULL", l.details)),
-          select:
-            {l.source,
-             fragment(
-               "coalesce(?->>'master_id', ?->'facts'->>'release_group_mbid')",
-               l.details,
-               l.details
-             ), r}
-      )
+  def grouping(opts \\ []) do
+    release_id = Keyword.get(opts, :release_id)
+    linked = linked_albums(release_id)
 
     chosen =
       Repo.all(from c in ReleaseGroupChoice, select: {c.release_id, c.other_release_id})
@@ -650,7 +637,45 @@ defmodule Cantella.Suggestions.Reading do
         release_group: albums["musicbrainz"]
       }
     end)
+    |> Enum.filter(fn %{releases: {a, b}} -> is_nil(release_id) or release_id in [a.id, b.id] end)
     |> Enum.sort_by(fn %{releases: {a, b}} -> {a.title, a.id, b.id} end)
+  end
+
+  @album_id "coalesce(?->>'master_id', ?->'facts'->>'release_group_mbid')"
+
+  # `{source, album id, release}` for each Release linked to a Discogs
+  # Master or a MusicBrainz release group; for one Release, only its albums.
+  defp linked_albums(nil), do: Repo.all(linked_albums_query())
+
+  defp linked_albums(release_id) do
+    ours =
+      linked_albums_query()
+      |> where([l], l.subject_id == ^release_id)
+      |> Repo.all()
+      |> MapSet.new(fn {source, album, _release} -> {source, album} end)
+
+    if MapSet.size(ours) == 0 do
+      []
+    else
+      albums = Enum.map(ours, &elem(&1, 1))
+
+      linked_albums_query()
+      |> where([l], fragment(@album_id, l.details, l.details) in ^albums)
+      |> Repo.all()
+      |> Enum.filter(fn {source, album, _release} -> MapSet.member?(ours, {source, album}) end)
+    end
+  end
+
+  defp linked_albums_query do
+    from l in ExternalLink,
+      join: r in Release,
+      on: r.id == l.subject_id,
+      where: l.subject_type == "release" and l.status == :linked,
+      where:
+        (l.source == "discogs" and fragment("?->>'master_id' IS NOT NULL", l.details)) or
+          (l.source == "musicbrainz" and
+             fragment("?->'facts'->>'release_group_mbid' IS NOT NULL", l.details)),
+      select: {l.source, fragment(@album_id, l.details, l.details), r}
   end
 
   @doc "How many Releases and pairs wait, for Needs attention."
