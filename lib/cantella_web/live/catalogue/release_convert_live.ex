@@ -91,7 +91,11 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
   end
 
   defp preview(%{assigns: %{root_id: nil}} = socket),
-    do: assign(socket, plans: nil, error: "There's no Storage Root to put Copies in.")
+    do: assign(socket, plans: nil, error: :needs_own_root)
+
+  # Copies never go beside their originals, so one root can't take them.
+  defp preview(%{assigns: %{roots: [_only]}} = socket),
+    do: assign(socket, plans: nil, error: :needs_own_root)
 
   defp preview(socket) do
     %{current_scope: scope, releases: releases, root_id: root_id, format: format} =
@@ -180,7 +184,14 @@ defmodule CantellaWeb.Catalogue.ReleaseConvertLive do
         </span>
       </.form>
 
-      <p :if={@error} id="convert-error" class="mt-4 text-sm text-error">
+      <p :if={@error == :needs_own_root} id="convert-error" class="mt-4 text-sm text-error">
+        <.icon name="hero-exclamation-circle" class="size-4" />
+        Copies go in a Storage Root of their own, such as one for your phone, never beside their
+        originals.
+        <.link navigate={~p"/settings/storage-roots"} class="link">Add a Storage Root</.link>
+        to convert into.
+      </p>
+      <p :if={is_binary(@error)} id="convert-error" class="mt-4 text-sm text-error">
         <.icon name="hero-exclamation-circle" class="size-4" /> {@error}
       </p>
 
