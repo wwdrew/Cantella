@@ -19,7 +19,7 @@ defmodule Cantella.Tagging.BulkFields do
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Artist, Release, ReleaseGroup, Track}
   alias Cantella.Library.AudioFile
-  alias Cantella.Tagging.{Fields, Locks}
+  alias Cantella.Tagging.{Fields, Locks, TagChangeFile}
 
   # Fields of a Track's credit: read only where this Artist is the credit.
   @track_fields [:artist, :artist_sort, :artist_mbid]
@@ -46,8 +46,10 @@ defmodule Cantella.Tagging.BulkFields do
 
   @doc """
   Every field at the level: `[%{field, label, values: [%{value, files,
-  releases}], sources: [%{value, releases}], needs_fix?}]`, those needing
-  a fix first. `subject` is `{:artist, id}`, `{:album, release_group_id}`
+  releases}], sources: [%{value, releases}], needs_fix?, writing}]`,
+  those needing a fix first. `writing` is `%{done, total}` while a Tag
+  Change setting the field on the level's files is still being written,
+  nil otherwise; read from the database, so it holds across reloads. `subject` is `{:artist, id}`, `{:album, release_group_id}`
   or `{:release, id}`. Sources are shown to Editors only.
   """
   def read(%Scope{} = scope, subject) do
@@ -56,6 +58,7 @@ defmodule Cantella.Tagging.BulkFields do
       editor? = Authorization.can?(scope, :edit_library)
       files = files(level, subject, releases)
       sources = if editor?, do: sources(releases), else: %{}
+      writing = writing(files)
 
       rows =
         for field <- fields(level) do
@@ -68,6 +71,7 @@ defmodule Cantella.Tagging.BulkFields do
             label: Fields.label(field),
             values: values,
             sources: theirs,
+            writing: writing[to_string(field)],
             needs_fix?:
               length(values) > 1 or
                 Enum.any?(theirs, &(not MapSet.member?(ours, &1.value))) or
@@ -200,6 +204,32 @@ defmodule Cantella.Tagging.BulkFields do
       }
     end)
     |> Enum.sort_by(&{is_nil(&1.value), -&1.files})
+  end
+
+  # Per field, how far Tag Changes still being written on these files
+  # have got: a file is done once it's written, or found unwritable.
+  defp writing(files) do
+    ids = Enum.map(files, &elem(&1, 0).id)
+
+    Repo.all(
+      from f in TagChangeFile,
+        join: c in assoc(f, :tag_change),
+        where: c.status in [:pending, :running] and f.audio_file_id in ^ids,
+        select: {f.changes, f.status}
+    )
+    |> Enum.reduce(%{}, fn {changes, status}, acc ->
+      done = if status == :pending, do: 0, else: 1
+
+      for key <- Map.keys(changes || %{}), reduce: acc do
+        acc ->
+          Map.update(
+            acc,
+            key,
+            %{done: done, total: 1},
+            &%{done: &1.done + done, total: &1.total + 1}
+          )
+      end
+    end)
   end
 
   # What linked sources say of each field, Release by Release.

@@ -74,6 +74,12 @@ defmodule Cantella.Tagging.BulkFieldsTest do
            ]
 
     {:ok, _change} = BulkFields.create(editor, {:artist, shining.id}, plan)
+
+    # Until it's written, the field says so, however often it's read.
+    {:ok, rows} = BulkFields.read(editor, {:artist, shining.id})
+    assert %{writing: %{done: 0, total: 2}} = Enum.find(rows, &(&1.field == :album_artist_sort))
+    assert %{writing: nil} = Enum.find(rows, &(&1.field == :genre))
+
     Oban.drain_queue(queue: :tags)
 
     for rel <- ["gs/1.flac", "gs/2.flac"] do
@@ -88,6 +94,7 @@ defmodule Cantella.Tagging.BulkFieldsTest do
     sort = Enum.find(rows, &(&1.field == :album_artist_sort))
     assert [%{value: "Shining", files: 4}] = sort.values
     refute sort.needs_fix?
+    assert sort.writing == nil
   end
 
   test "an Artist's credit fields are never set on a guest's track", %{

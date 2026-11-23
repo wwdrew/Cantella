@@ -1,10 +1,12 @@
 defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   @moduledoc """
-  The fields of an Artist, album or Release (`Tagging.BulkFields`), with
-  every value their files hold, and a fix that sets one value on all of
-  them at once, all inside the field's own row: pick a value found, the
-  sources' one, or type another, and the row shows at once how many files
-  change (and which, a click away); Write sets it. The same at every level.
+  The fields of an Artist, album or Release (`Tagging.BulkFields`), one
+  line each, with every value their files hold, and a fix that sets one
+  value on all of them at once, inside the field's own line. Fix opens
+  with the best value already chosen and previewed (the sources' value,
+  else the one most files hold), so Write is usually one click. A field
+  being written shows its progress, read from the database so it holds
+  across reloads, and can't be fixed again until it's done.
   """
   use CantellaWeb, :live_component
 
@@ -14,18 +16,12 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   @impl true
   def mount(socket) do
     {:ok,
-     assign(socket,
-       rows: :loading,
-       fixing: nil,
-       choice: nil,
-       other: "",
-       plan: nil,
-       error: nil,
-       notice: nil
-     )}
+     assign(socket, rows: :loading, fixing: nil, choice: nil, other: "", plan: nil, error: nil)}
   end
 
   @impl true
+  def update(%{refresh: true}, socket), do: {:ok, load(socket)}
+
   def update(assigns, socket) do
     socket = assign(socket, assigns)
 
@@ -43,30 +39,43 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   end
 
   @impl true
-  def handle_async(:rows, {:ok, {:ok, rows}}, socket), do: {:noreply, assign(socket, :rows, rows)}
+  def handle_async(:rows, {:ok, {:ok, rows}}, socket) do
+    # Keep looking while anything is being written.
+    if Enum.any?(rows, & &1.writing),
+      do:
+        send_update_after(
+          self(),
+          __MODULE__,
+          %{id: socket.assigns.id, refresh: true},
+          # How often a field being written looks again.
+          Application.get_env(:cantella, :bulk_fields_refresh_ms, 1_000)
+        )
+
+    {:noreply, assign(socket, :rows, rows)}
+  end
+
   def handle_async(:rows, _failed, socket), do: {:noreply, assign(socket, :rows, :failed)}
 
   @impl true
   def handle_event("fix", %{"field" => field}, socket) do
-    {:noreply,
-     assign(socket, fixing: field, choice: nil, other: "", plan: nil, error: nil, notice: nil)}
+    row = Enum.find(socket.assigns.rows, &(to_string(&1.field) == field))
+    best = row && List.first(choices(row))
+
+    socket
+    |> assign(fixing: field, choice: best || "__other", other: "", plan: nil, error: nil)
+    |> preview(field, best)
+    |> then(&{:noreply, &1})
   end
 
   def handle_event("cancel", _params, socket),
     do: {:noreply, assign(socket, fixing: nil, plan: nil, error: nil)}
 
-  # Choosing or typing a value previews it in the row straight away.
   def handle_event("choose", %{"field" => field} = params, socket) do
     choice = params["choice"]
     other = params["other"] || ""
     value = if choice in [nil, "", "__other"], do: other, else: choice
-    socket = assign(socket, choice: choice, other: other)
 
-    case BulkFields.plan(socket.assigns.scope, socket.assigns.subject, field_atom(field), value) do
-      {:ok, plan} -> {:noreply, assign(socket, plan: plan, error: nil)}
-      {:error, :empty} -> {:noreply, assign(socket, plan: nil, error: nil)}
-      {:error, reason} -> {:noreply, assign(socket, plan: nil, error: error_text(reason))}
-    end
+    {:noreply, socket |> assign(choice: choice, other: other) |> preview(field, value)}
   end
 
   def handle_event("write", _params, %{assigns: %{plan: nil}} = socket),
@@ -76,19 +85,18 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
     %{scope: scope, subject: subject, plan: plan} = socket.assigns
 
     case BulkFields.create(scope, subject, plan) do
-      {:ok, _change} ->
-        notice =
-          "#{String.capitalize(Fields.label(plan.field))} set to " <>
-            "#{Fields.shown(plan.field, plan.value)}: " <>
-            ngettext("writing 1 file.", "writing %{count} files.", length(plan.files))
+      {:ok, _change} -> {:noreply, socket |> assign(fixing: nil, plan: nil, error: nil) |> load()}
+      {:error, _} -> {:noreply, assign(socket, error: "That couldn't be written.")}
+    end
+  end
 
-        {:noreply,
-         socket
-         |> assign(fixing: nil, plan: nil, error: nil, notice: notice)
-         |> load()}
+  defp preview(socket, _field, nil), do: assign(socket, plan: nil)
 
-      {:error, _} ->
-        {:noreply, assign(socket, error: "That couldn't be written.")}
+  defp preview(socket, field, value) do
+    case BulkFields.plan(socket.assigns.scope, socket.assigns.subject, field_atom(field), value) do
+      {:ok, plan} -> assign(socket, plan: plan, error: nil)
+      {:error, :empty} -> assign(socket, plan: nil, error: nil)
+      {:error, reason} -> assign(socket, plan: nil, error: error_text(reason))
     end
   end
 
@@ -106,7 +114,7 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   @impl true
   def render(assigns) do
     ~H"""
-    <section id={@id} class="space-y-3">
+    <section id={@id} class="space-y-2">
       <div class="flex items-baseline gap-2">
         <h2 class="font-semibold">{@title}</h2>
         <span :if={is_list(@rows)} class="text-sm text-muted">
@@ -114,161 +122,112 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
         </span>
       </div>
 
-      <p :if={@notice} id={"#{@id}-notice"} class="text-sm text-success">
-        <.icon name="hero-check-circle" class="size-4" /> {@notice}
-        <.link navigate={~p"/tags/history"} class="link">Undo from Tag History</.link>
-      </p>
-
       <p :if={@rows == :loading} id={"#{@id}-loading"} class="text-sm text-muted">
         <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" /> Reading the tags…
       </p>
       <p :if={@rows == :failed} class="text-sm text-error">Couldn't read the tags.</p>
 
-      <ul :if={is_list(@rows)} class="space-y-2">
+      <ul :if={is_list(@rows)} class="row-list text-sm">
         <li
           :for={row <- @rows}
-          :if={row.needs_fix? or @show_ok}
+          :if={row.needs_fix? or @show_ok or row.writing}
           id={"#{@id}-#{row.field}"}
           data-needs-fix={to_string(row.needs_fix?)}
-          class={[
-            "panel space-y-2",
-            !row.needs_fix? && @fixing != to_string(row.field) && "opacity-70"
-          ]}
+          data-writing={to_string(row.writing != nil)}
+          class="px-3 py-1.5"
         >
-          <div class="flex items-start gap-3">
-            <.icon
-              name={if row.needs_fix?, do: "hero-exclamation-triangle", else: "hero-check-circle"}
-              class={[
-                "mt-0.5 size-5 shrink-0",
-                if(row.needs_fix?, do: "text-warning", else: "text-success")
-              ]}
-            />
-            <div class="min-w-0 flex-1 space-y-1">
-              <p class="font-medium capitalize">{row.label}</p>
-              <ul class="flex flex-wrap gap-1.5 text-sm">
-                <li
-                  :for={v <- row.values}
-                  class={[
-                    "badge badge-lg gap-1",
-                    if(v.value, do: "badge-ghost", else: "badge-warning badge-outline")
-                  ]}
-                  data-value={v.value || ""}
-                >
-                  <span class={!v.value && "italic"}>{v.value || "empty"}</span>
-                  <span class="text-xs text-muted">
-                    ×{v.files}{if v.releases > 1, do: " in #{v.releases} Releases"}
-                  </span>
-                </li>
-              </ul>
-              <p :if={row.sources != []} class="text-sm text-subtle">
-                Sources say:
-                <span :for={{s, i} <- Enum.with_index(row.sources)}>
-                  {if i > 0, do: " · "}<span class="font-medium">{s.value}</span>
-                  <span class="text-xs text-muted">
-                    ({ngettext("1 Release", "%{count} Releases", s.releases)})
-                  </span>
+          <div class="flex min-h-8 items-center gap-2">
+            <.icon name={status_icon(row)} class={["size-4 shrink-0", status_class(row)]} />
+            <span class="w-40 shrink-0 truncate capitalize text-subtle" title={row.label}>
+              {row.label}
+            </span>
+            <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+              <span :for={v <- Enum.take(row.values, 3)} data-value={v.value || ""}>
+                <span class={if v.value, do: "font-medium", else: "italic text-warning"}>
+                  {v.value || "empty"}
                 </span>
-              </p>
-            </div>
+                <span class="text-xs text-muted">×{v.files}</span>
+              </span>
+              <span :if={length(row.values) > 3} class="text-xs text-muted">
+                +{length(row.values) - 3} more
+              </span>
+              <span :if={differing_sources(row) != []} class="truncate text-xs text-info">
+                sources: {Enum.map_join(differing_sources(row), " · ", & &1.value)}
+              </span>
+            </span>
+
+            <span
+              :if={row.writing}
+              id={"#{@id}-#{row.field}-writing"}
+              class="flex shrink-0 items-center gap-2 text-xs text-muted"
+            >
+              <progress
+                class="progress progress-primary w-20"
+                value={row.writing.done}
+                max={row.writing.total}
+              /> Writing {row.writing.done} of {row.writing.total}
+            </span>
             <button
-              :if={@can_edit and @fixing != to_string(row.field)}
+              :if={@can_edit and !row.writing and @fixing != to_string(row.field)}
               id={"#{@id}-#{row.field}-fix"}
               phx-click="fix"
               phx-value-field={row.field}
               phx-target={@myself}
-              class="btn btn-sm"
+              class={[
+                "btn btn-xs shrink-0",
+                if(row.needs_fix?, do: "btn-primary btn-soft", else: "btn-ghost")
+              ]}
             >
-              Fix…
+              Fix
             </button>
           </div>
 
           <.form
-            :if={@fixing == to_string(row.field)}
+            :if={@fixing == to_string(row.field) and !row.writing}
             for={%{}}
             id={"#{@id}-#{row.field}-form"}
             phx-change="choose"
             phx-submit="write"
             phx-target={@myself}
-            class="space-y-3 pl-8"
+            class="mt-1.5 space-y-2 pb-1 pl-6"
           >
             <input type="hidden" name="field" value={row.field} />
-            <fieldset class="space-y-1.5">
-              <legend class="mb-1 text-sm">Set every file's {row.label} to:</legend>
-              <label
-                :for={value <- choices(row)}
-                class="flex cursor-pointer items-center gap-2 text-sm"
-              >
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <label :for={value <- choices(row)} class="flex cursor-pointer items-center gap-1.5">
                 <input
                   type="radio"
                   name="choice"
                   value={value}
                   checked={@choice == value}
-                  class="radio radio-sm"
+                  class="radio radio-xs"
                 />
-                <span class="font-mono">{value}</span>
+                <span>{value}</span>
               </label>
-              <label class="flex items-center gap-2 text-sm">
+              <label class="flex items-center gap-1.5">
                 <input
                   type="radio"
                   name="choice"
                   value="__other"
-                  checked={@choice == "__other" or (choices(row) == [] and @choice == nil)}
-                  class="radio radio-sm"
+                  checked={@choice == "__other"}
+                  class="radio radio-xs"
                 />
                 <input
                   type="text"
                   name="other"
                   value={@other}
-                  placeholder="Another value"
+                  placeholder="Other…"
                   phx-debounce="300"
-                  class="input input-sm w-full max-w-md"
+                  class="input input-xs w-48"
                 />
               </label>
-            </fieldset>
-
-            <div
-              :if={@plan}
-              id={"#{@id}-#{row.field}-preview"}
-              class="space-y-1 rounded-box bg-base-200/60 p-3 text-sm"
-            >
-              <p class="font-medium">
-                {ngettext("1 file will change", "%{count} files will change", length(@plan.files))}
-                <span :if={@plan.unwritable != []} class="font-normal text-warning">
-                  · {ngettext(
-                    "1 can't be written now",
-                    "%{count} can't be written now",
-                    length(@plan.unwritable)
-                  )}
-                </span>
-              </p>
-              <p :for={notice <- @plan.notices} class="text-info">{notice}</p>
-              <details>
-                <summary class="cursor-pointer text-subtle">Show the files</summary>
-                <ul class="mt-1 max-h-64 space-y-0.5 overflow-y-auto">
-                  <li
-                    :for={entry <- @plan.files ++ @plan.unwritable}
-                    class="font-mono text-xs"
-                    data-file={entry.file.id}
-                  >
-                    {entry.file.relative_path}:
-                    <span class="text-muted">
-                      {preview_old(entry, @plan.field)}
-                    </span>
-                    → {Fields.shown(@plan.field, @plan.value)}
-                    <span :if={entry[:reason]} class="font-sans text-warning">· {entry.reason}</span>
-                  </li>
-                </ul>
-              </details>
             </div>
 
-            <p :if={@error} class="text-sm text-error">{@error}</p>
-
-            <div class="flex gap-2">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
               <button
                 type="submit"
                 id={"#{@id}-#{row.field}-write"}
                 disabled={is_nil(@plan) or @plan.files == []}
-                class="btn btn-sm btn-primary"
+                class="btn btn-xs btn-primary"
               >
                 {if @plan,
                   do: ngettext("Write 1 file", "Write %{count} files", length(@plan.files)),
@@ -278,17 +237,46 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
                 type="button"
                 phx-click="cancel"
                 phx-target={@myself}
-                class="btn btn-sm btn-ghost"
+                class="btn btn-xs btn-ghost"
               >
                 Cancel
               </button>
+              <span :if={@error} class="text-xs text-error">{@error}</span>
+              <span
+                :if={@plan && (@plan.unwritable != [] or @plan.notices != [])}
+                class="text-xs text-warning"
+              >
+                {Enum.join(
+                  @plan.notices ++
+                    if(@plan.unwritable == [],
+                      do: [],
+                      else: ["#{length(@plan.unwritable)} can't be written now"]
+                    ),
+                  " · "
+                )}
+              </span>
+              <details :if={@plan} id={"#{@id}-#{row.field}-preview"} class="text-xs">
+                <summary class="cursor-pointer text-subtle">Show the files</summary>
+                <ul class="mt-1 max-h-48 space-y-0.5 overflow-y-auto">
+                  <li
+                    :for={entry <- @plan.files ++ @plan.unwritable}
+                    class="font-mono"
+                    data-file={entry.file.id}
+                  >
+                    {entry.file.relative_path}:
+                    <span class="text-muted">{preview_old(entry, @plan.field)}</span>
+                    → {Fields.shown(@plan.field, @plan.value)}
+                    <span :if={entry[:reason]} class="font-sans text-warning">· {entry.reason}</span>
+                  </li>
+                </ul>
+              </details>
             </div>
           </.form>
         </li>
       </ul>
 
       <p
-        :if={is_list(@rows) and @rows != [] and not Enum.any?(@rows, & &1.needs_fix?)}
+        :if={is_list(@rows) and @rows != [] and not Enum.any?(@rows, &(&1.needs_fix? or &1.writing))}
         id={"#{@id}-all-ok"}
         class="text-sm text-muted"
       >
@@ -299,6 +287,20 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
     """
   end
 
+  defp status_icon(%{writing: %{}}), do: "hero-arrow-path"
+  defp status_icon(%{needs_fix?: true}), do: "hero-exclamation-triangle-mini"
+  defp status_icon(_row), do: "hero-check-circle-mini"
+
+  defp status_class(%{writing: %{}}), do: "text-primary motion-safe:animate-spin"
+  defp status_class(%{needs_fix?: true}), do: "text-warning"
+  defp status_class(_row), do: "text-success"
+
+  # Only what the sources say that the files don't already hold.
+  defp differing_sources(row) do
+    ours = MapSet.new(row.values, & &1.value)
+    Enum.reject(row.sources, &MapSet.member?(ours, &1.value))
+  end
+
   defp preview_old(entry, field) do
     case entry.fields[field] do
       {old, _new} -> Fields.shown(field, old) || "empty"
@@ -306,7 +308,8 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
     end
   end
 
-  # The sources' values first, then the files' own.
+  # Best first: the sources' value (most Releases), then the files' own
+  # (most files).
   defp choices(row) do
     (Enum.map(row.sources, & &1.value) ++ Enum.map(row.values, & &1.value))
     |> Enum.reject(&is_nil/1)
