@@ -134,7 +134,14 @@ defmodule Cantella.SuggestionsTest do
     assert [%{releases: {a, b}, master: "227594"}] = Suggestions.grouping()
     assert Enum.sort([a.id, b.id]) == Enum.sort([cd.id, web.id])
 
+    # One Release's pairs, read from its own albums only.
+    assert [%{releases: {^a, ^b}}] = Suggestions.grouping(release_id: cd.id)
+    assert [%{releases: {^a, ^b}}] = Suggestions.grouping(release_id: web.id)
+    hwp = release("Blackjazz Live at the Heavy Water Plant", 2024)
+    assert Suggestions.grouping(release_id: hwp.id) == []
+
     :ok = Suggestions.group(editor, cd.id, web.id, true)
+    assert Suggestions.grouping(release_id: cd.id) == []
     assert Repo.reload!(cd).release_group_id == Repo.reload!(web).release_group_id
     assert Suggestions.grouping() == []
 

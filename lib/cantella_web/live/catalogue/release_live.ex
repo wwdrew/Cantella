@@ -492,6 +492,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp load_discogs(socket) do
     id = socket.assigns.release.id
+    release = Repo.get(Cantella.Catalogue.Release, id)
 
     assign(socket,
       discogs_configured: Discogs.configured?(),
@@ -503,20 +504,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       musicbrainz_link: MusicBrainz.linked("release", id),
       musicbrainz_conflict: MusicBrainz.conflict("release", id),
       musicbrainz_search: Editions.search_for(id, "musicbrainz"),
-      suggestions:
-        case Repo.get(Cantella.Catalogue.Release, id) do
-          nil -> []
-          release -> Cantella.Suggestions.for_release(release)
-        end,
+      suggestions: if(release, do: Cantella.Suggestions.for_release(release), else: []),
       track_suggestions:
-        case Repo.get(Cantella.Catalogue.Release, id) do
-          nil -> []
-          release -> Cantella.Suggestions.tracks_for_release(release)
-        end,
-      grouping_suggestions:
-        Enum.filter(Cantella.Suggestions.grouping(), fn %{releases: {a, b}} ->
-          id in [a.id, b.id]
-        end)
+        if(release, do: Cantella.Suggestions.tracks_for_release(release), else: []),
+      grouping_suggestions: Cantella.Suggestions.grouping(release_id: id)
     )
   end
 
