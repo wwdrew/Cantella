@@ -56,7 +56,7 @@ defmodule CantellaWeb.FileFactsLiveTest do
     flac = file.("Shining/Blackjazz/02 Fisheye.flac", :flac, "flac", "flac-audio")
     aac = file.("Phone/Blackjazz/02 Fisheye.m4a", :m4a, "aac", "aac-audio")
 
-    %{release: release, flac: flac, aac: aac}
+    %{release: release, track: track, flac: flac, aac: aac}
   end
 
   test "Identity: the Track, its Recording, AcoustID and ISRC, and the Track's other files", %{
@@ -140,12 +140,20 @@ defmodule CantellaWeb.FileFactsLiveTest do
     assert has_element?(view, "#web-your-discogs", "not in it")
   end
 
-  test "a Release's track row opens that Track's best file", %{
+  test "a Release's track row links its files and expands to the best file's facts", %{
     conn: conn,
     release: release,
+    track: track,
     flac: flac
   } do
     {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}")
-    assert has_element?(view, "a.track-link[href='/library/files/#{flac.id}']", "Fisheye")
+
+    assert has_element?(view, "#track-#{track.id} a[href='/library/files/#{flac.id}']", "FLAC")
+    refute has_element?(view, "#track-detail-#{track.id}")
+
+    view |> element("#toggle-track-#{track.id}") |> render_click()
+
+    assert has_element?(view, "#toggle-track-#{track.id}[aria-expanded='true']")
+    assert has_element?(view, "#track-detail-#{track.id}")
   end
 end
