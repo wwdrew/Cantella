@@ -65,7 +65,13 @@ defmodule Cantella.Catalogue.GroupingTest do
              "DISCOGS_MASTER_RELEASE_ID" => "503",
              "MUSICBRAINZ_RELEASEGROUPID" => @hwp_rg,
              "BARCODE" => "3617387955389"
-           }}
+           }},
+          # Catalogue number stuck in the album tag is still one album.
+          {"dos-dedos", %{"album" => "Dos Dedos Mis Amigos", "date" => "1994"}},
+          {"dos-dedos-infect",
+           %{"album" => "Dos Dedos Mis Amigos (INFECT 10CD)", "date" => "1994"}},
+          # A remaster parenthetical is part of the title, not a catno.
+          {"animal-remaster", %{"album" => "Animal (2024 Remaster)", "date" => "2018"}}
         ] do
       audio_file!(Path.join([dir, folder, "1.flac"]),
         tags: shining |> Map.merge(tags) |> Map.merge(%{"title" => "One", "track" => "1"}),
@@ -98,7 +104,12 @@ defmodule Cantella.Catalogue.GroupingTest do
 
     assert %{catalog_number: "INDIE045CD", label: "Indie Recordings", barcode: nil} = cd
 
-    assert Repo.aggregate(ReleaseGroup, :count) == 6
+    dos = Repo.all(from r in Release, where: r.title == "Dos Dedos Mis Amigos")
+    assert Enum.any?(dos, &(&1.catalog_number == "INFECT 10CD"))
+    assert dos |> Enum.map(& &1.release_group_id) |> Enum.uniq() |> length() == 1
+    refute together?(release("Animal", 2018), release("Animal (2024 Remaster)", 2018))
+
+    assert Repo.aggregate(ReleaseGroup, :count) == 8
   end
 
   test "differing Edition details make editions; a missing one never splits", %{
@@ -140,6 +151,56 @@ defmodule Cantella.Catalogue.GroupingTest do
            ) == 2
 
     assert together?(cd, web)
+  end
+
+  test "catalogue numbers in folder names split editions, not FLAC copies", %{
+    admin: admin,
+    root: root,
+    dir: dir
+  } do
+    shining = %{
+      "artist" => "Shining",
+      "album_artist" => "Shining",
+      "album" => "One Word",
+      "date" => "2011"
+    }
+
+    for {folder, catno} <- [
+          {"One Word (CDBRED 569)", "CDBRED 569"},
+          {"One Word (MDCP-4044)", "MDCP-4044"}
+        ] do
+      audio_file!(Path.join([dir, folder, "1.flac"]),
+        tags: Map.merge(shining, %{"title" => "One", "track" => "1"}),
+        seconds: 0.1
+      )
+
+      assert catno
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+
+    editions =
+      Repo.all(
+        from r in Release,
+          where: r.title == "One Word",
+          order_by: r.catalog_number
+      )
+
+    assert Enum.map(editions, & &1.catalog_number) == ["CDBRED 569", "MDCP-4044"]
+    assert together?(hd(editions), List.last(editions))
+
+    for edition <- editions do
+      assert Repo.aggregate(
+               from(t in Cantella.Catalogue.Track,
+                 join: f in assoc(t, :audio_files),
+                 where: t.release_id == ^edition.id and is_nil(f.missing_since)
+               ),
+               :count
+             ) == 1
+    end
   end
 
   test "editing an edition's catalogue number keeps its Release", %{editor: editor} do
@@ -190,6 +251,56 @@ defmodule Cantella.Catalogue.GroupingTest do
     :ok = Grouping.settle(editor, cd.id, web.id, :follow)
     assert together?(cd, web)
     assert Grouping.disagreements(web.id) == []
+  end
+
+  test "already-catalogued titles with a stuck catno regroup as one album" do
+    shining = Repo.get_by!(Cantella.Catalogue.Artist, name: "Shining")
+
+    a =
+      Repo.insert!(%Release{
+        title: "One Word (INDIE 099)",
+        artist_id: shining.id,
+        year: 2011,
+        grouping_key: "tags:shining|one word (indie 099)|2011"
+      })
+
+    b =
+      Repo.insert!(%Release{
+        title: "One Word",
+        artist_id: shining.id,
+        year: 2011,
+        grouping_key: "tags:shining|one word|2011"
+      })
+
+    Grouping.regroup!()
+    assert together?(a, b)
+  end
+
+  test "reissues with different years and catalogue numbers are editions of one album" do
+    shining = Repo.get_by!(Cantella.Catalogue.Artist, name: "Shining")
+
+    uk =
+      Repo.insert!(%Release{
+        title: "Dos Dedos Mis Amigos (INFECT 10CD)",
+        artist_id: shining.id,
+        year: 1994,
+        catalog_number: "INFECT 10CD",
+        grouping_key: "tags:shining|dos dedos mis amigos (infect 10cd)|1994"
+      })
+
+    jp =
+      Repo.insert!(%Release{
+        title: "Dos Dedos Mis Amigos (INFECT/LIB D31352)",
+        artist_id: shining.id,
+        year: 1996,
+        catalog_number: "INFECT/LIB D31352",
+        grouping_key: "mb:00000000-0000-4000-8000-000000000099"
+      })
+
+    Grouping.regroup!()
+    assert together?(uk, jp)
+    # Same title alone still isn't enough across years.
+    refute together?(release("Animal", 2018), release("Animal", 2019))
   end
 
   test "Same album as… groups two Releases, and keeping it settles it", %{editor: editor} do

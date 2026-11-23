@@ -22,12 +22,57 @@ defmodule Cantella.Catalogue.Placer do
 
   # A file's tags, with any Tag Changes it doesn't have yet applied, so an
   # edit stands in the catalogue before it reaches the file (ADR-0009).
+  # Catalogue numbers stuck in the album title or album folder name are
+  # peeled into the catalogue-number field so each edition is its own
+  # Release — not three FLAC "copies" of one.
   defp effective_fields(file),
     do:
       file.tags
       |> Kernel.||(%{})
       |> TagFields.extract()
       |> TagFields.apply_edits(Pending.edits(file.id))
+      |> peel_album_catalog()
+      |> peel_folder_catalog(file)
+
+  defp peel_album_catalog(%{album: album} = fields) when is_binary(album) do
+    case Names.peel_catalog(album) do
+      {^album, _} ->
+        fields
+
+      {clean, catno} ->
+        fields
+        |> Map.put(:album, clean)
+        |> Map.put(:catalog_number, fields.catalog_number || catno)
+    end
+  end
+
+  defp peel_album_catalog(fields), do: fields
+
+  # Folder names like "Dos Dedos Mis Amigos (CDBRED 569)" carry the
+  # catalogue number when the tags don't. Only used when the folder's
+  # peeled title matches the album tag, so a differently named sibling
+  # folder can't invent a catno for this Release.
+  defp peel_folder_catalog(%{catalog_number: catno} = fields, _file) when is_binary(catno),
+    do: fields
+
+  defp peel_folder_catalog(fields, file) do
+    folder = Path.basename(album_folder(file.relative_path))
+
+    case Names.peel_catalog(folder) do
+      {base, catno} when is_binary(catno) ->
+        if album_matches_folder?(fields.album, base),
+          do: Map.put(fields, :catalog_number, catno),
+          else: fields
+
+      _ ->
+        fields
+    end
+  end
+
+  defp album_matches_folder?(nil, _base), do: false
+
+  defp album_matches_folder?(album, base),
+    do: Names.key(Names.peel_album(album)) == Names.key(base)
 
   @doc "Places one Audio File in the catalogue from its tags."
   def catalogue_file!(%AudioFile{} = file) do
@@ -303,9 +348,9 @@ defmodule Cantella.Catalogue.Placer do
       found = Enum.find(candidates, &compatible?(edition(&1), edition)) ->
         found.grouping_key
 
-      candidates == [] ->
-        base
-
+      # Own key when no compatible Release exists yet — including the first
+      # file with Edition details — so differently numbered editions stay
+      # separate Releases for the album overview.
       true ->
         own
     end
