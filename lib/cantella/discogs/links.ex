@@ -132,6 +132,8 @@ defmodule Cantella.Discogs.Links do
   @doc """
   How Discogs names compare: without its "(2)" disambiguation, then as
   catalogue names, ignoring punctuation. "Shining (2)" is "Shining".
+  Ellipsis and runs of dots are word breaks, so
+  "Day...This" and "Day… This" compare equal.
   """
   def name_key(nil), do: ""
 
@@ -139,6 +141,8 @@ defmodule Cantella.Discogs.Links do
     name
     |> String.replace(~r/\s*\(\d+\)\s*$/, "")
     |> Catalogue.key()
+    # "Day...This" must not become "daythis" — dots between words are spaces.
+    |> String.replace(~r/(?:\.{2,}|…)/u, " ")
     |> String.replace(~r/[^\p{L}\p{N}\s]/u, "")
     |> Catalogue.key()
   end
