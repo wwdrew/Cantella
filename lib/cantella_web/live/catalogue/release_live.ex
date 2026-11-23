@@ -333,7 +333,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> assign(:copies, Catalogue.copies(release))
     |> assign(:discs, Enum.group_by(release.tracks, & &1.disc_number) |> Enum.sort())
     |> assign(:change, recent(Tagging.latest_change(release.id)))
-    |> assign(:value_rows, value_rows(release))
+    |> assign(:value_rows, Tagging.release_value_rows(release))
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
@@ -365,33 +365,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         facts: facts,
         baseline: TagSnapshots.get_baseline(file),
         versions: versions,
-        value_rows: track_value_rows(file)
+        value_rows: Tagging.file_value_rows(file)
       }
     else
       _ -> nil
-    end
-  end
-
-  defp track_value_rows(%{track_id: nil}), do: []
-
-  defp track_value_rows(file) do
-    values = Tagging.file_values(file)
-    provenance = Tagging.Provenance.for_files([file.id])[file.id] || %{}
-    track = Repo.preload(Repo.get!(Catalogue.Track, file.track_id), :audio_files)
-    locks = Locks.for_release(track.release_id).tracks[track.id] || %{}
-
-    for field <- Locks.track_fields() do
-      lock = locks[field]
-      now = Locks.track_value(track, field)
-
-      %{
-        field: field,
-        value: Tagging.shown(field, values[field]),
-        mixed: false,
-        entry: provenance[to_string(field)],
-        lock: lock,
-        changed: if(lock && lock.value != now, do: now)
-      }
     end
   end
 
@@ -399,34 +376,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp lock_event(socket, fun) do
     case fun.(socket.assigns.current_scope) do
-      :ok -> {:noreply, assign(socket, :value_rows, value_rows(socket.assigns.release))}
-      _ -> {:noreply, put_flash(socket, :error, "That can't be locked.")}
-    end
-  end
+      :ok ->
+        {:noreply,
+         assign(socket, :value_rows, Tagging.release_value_rows(socket.assigns.release))}
 
-  # Each field as the files hold it, where it came from, and its lock (#150).
-  defp value_rows(release) do
-    values = Tagging.release_values(release)
-    locks = Locks.for_release(release.id).release
-
-    provenance =
-      for(track <- release.tracks, file <- track.audio_files, !file.missing_since, do: file.id)
-      |> Tagging.Provenance.for_files()
-      |> Tagging.Provenance.latest()
-
-    for field <- Locks.release_fields() do
-      %{value: value, variants: variants} = values[field]
-      lock = locks[field]
-      now = Locks.shown(field, values[field])
-
-      %{
-        field: field,
-        value: Tagging.shown(field, value),
-        mixed: length(variants) > 1,
-        entry: provenance[to_string(field)],
-        lock: lock,
-        changed: if(lock && lock.value != now, do: now)
-      }
+      _ ->
+        {:noreply, put_flash(socket, :error, "That can't be locked.")}
     end
   end
 

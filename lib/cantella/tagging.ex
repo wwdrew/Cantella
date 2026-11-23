@@ -12,7 +12,7 @@ defmodule Cantella.Tagging do
   new Tag Snapshot. A file that fails is left exactly as it was.
   """
 
-  alias Cantella.Tagging.{Changes, Editor, Fields, History, Planner, Unwritten}
+  alias Cantella.Tagging.{Changes, Editor, Fields, History, Planner, Unwritten, ValueRows}
 
   defdelegate release_fields(), to: Fields
   defdelegate track_fields(), to: Fields
@@ -26,6 +26,9 @@ defmodule Cantella.Tagging do
 
   defdelegate editor(scope, release_id), to: Editor
   defdelegate release_values(release), to: Editor
+
+  defdelegate release_value_rows(release), to: ValueRows, as: :for_release
+  defdelegate file_value_rows(file), to: ValueRows, as: :for_file
 
   defdelegate plan(scope, release, edits), to: Planner
   defdelegate plan(scope, release, edits, opts), to: Planner
