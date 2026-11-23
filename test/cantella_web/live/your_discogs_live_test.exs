@@ -3,6 +3,7 @@ defmodule CantellaWeb.YourDiscogsLiveTest do
   use CantellaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
+  import Ecto.Query, only: [from: 2]
   import Cantella.AudioFixtures
   import Cantella.DiscogsFixtures
 
@@ -83,6 +84,21 @@ defmodule CantellaWeb.YourDiscogsLiveTest do
                page,
                "#your-discogs-2222222[data-status=album]",
                "You have another edition, not a rip of this one"
+             )
+
+      # A file of the Release lists the collection's copies of it, each
+      # linking to its Discogs release.
+      file =
+        Repo.one!(
+          from f in Cantella.Library.AudioFile, where: like(f.relative_path, "blackjazz/1%")
+        )
+
+      {:ok, facts, _html} = live(conn, ~p"/library/files/#{file.id}")
+      assert has_element?(facts, "#web-your-discogs", "Your collection: Ripped")
+
+      assert has_element?(
+               facts,
+               ~s(#web-your-discogs li a[href="https://www.discogs.com/release/2131338"])
              )
 
       # A download reads as the wantlist does; a title alone never matches.

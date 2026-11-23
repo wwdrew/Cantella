@@ -277,17 +277,33 @@ defmodule CantellaWeb.AudioFileComponents do
             </a>
             <span :if={!@facts.discogs} class="text-faint">not linked</span>
           </li>
-          <li id={"#{@id_prefix}web-your-discogs"}>
+          <li :if={@facts.collection == []} id={"#{@id_prefix}web-your-discogs"}>
             <span class="text-muted">Your collection</span>
-            <span :if={@facts.collection == []} class="text-faint">not in it</span>
-            <span :for={row <- @facts.collection}>
-              {Cantella.Discogs.Collection.status_label(row.item, row.status)} ({Enum.join(
-                Cantella.Discogs.Collection.media(row.item),
-                ", "
-              )})
-            </span>
+            <span class="text-faint">not in it</span>
           </li>
         </ul>
+
+        <div
+          :if={@facts.collection != []}
+          id={"#{@id_prefix}web-your-discogs"}
+          class="mt-2 space-y-2 text-sm"
+        >
+          <div :for={{label, rows} <- collection_groups(@facts.collection)} class="space-y-1">
+            <p class="text-muted">Your collection: {label}</p>
+            <ul class="list-disc space-y-0.5 pl-5">
+              <li :for={row <- rows} data-discogs={row.item.discogs_release_id}>
+                <a
+                  href={"https://www.discogs.com/release/#{row.item.discogs_release_id}"}
+                  target="_blank"
+                  rel="noopener"
+                  class="link"
+                >
+                  {collection_edition(row.item)}
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
       </section>
 
       <section id={"#{@id_prefix}technical"} class={@section_class}>
@@ -525,4 +541,28 @@ defmodule CantellaWeb.AudioFileComponents do
   defp version_text(%{kind: :renamed} = v), do: "Renamed by Cantella from #{v.details["from"]}"
 
   defp short_hash(hash), do: hash |> Base.encode16(case: :lower) |> binary_part(0, 16)
+
+  # Collection rows that say the same, together, in the order first seen.
+  defp collection_groups(rows) do
+    rows
+    |> Enum.map(&{Cantella.Discogs.Collection.status_label(&1.item, &1.status), &1})
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.sort_by(fn {label, _} ->
+      Enum.find_index(
+        rows,
+        &(Cantella.Discogs.Collection.status_label(&1.item, &1.status) == label)
+      )
+    end)
+  end
+
+  # One Discogs item as an edition: its formats and year, else its title.
+  defp collection_edition(item) do
+    [item.formats || Enum.join(Cantella.Discogs.Collection.media(item), ", "), item.year]
+    |> Enum.reject(&(&1 in [nil, "", 0]))
+    |> Enum.join(" · ")
+    |> case do
+      "" -> item.title || "Discogs release #{item.discogs_release_id}"
+      text -> text
+    end
+  end
 end
