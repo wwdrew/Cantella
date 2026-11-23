@@ -29,7 +29,7 @@ defmodule Cantella.ConversionCopiesTest do
             "title" => "T#{n}",
             "track" => "#{n}",
             "MUSICBRAINZ_ALBUMID" => "1c4f8ba6-5e8a-4b8c-9d7e-2b6f7f0b8e01",
-            "ISRC" => "NOX001000#{n}",
+            "ISRC" => "NOX00100000#{n}",
             "COMMENT" => "Ripped with EAC",
             "REPLAYGAIN_TRACK_GAIN" => "-8.10 dB"
           },
@@ -95,7 +95,7 @@ defmodule Cantella.ConversionCopiesTest do
     {:ok, %{tags: tags, pictures: [_]}} = Mutagen.read(copy)
     assert tags["©alb"] == ["Blackjazz"]
     assert tags["©cmt"] == ["Ripped with EAC"]
-    assert tags["----:com.apple.iTunes:ISRC"] == ["NOX0010001"]
+    assert tags["----:com.apple.iTunes:ISRC"] == ["NOX001000001"]
     assert tags["----:com.apple.iTunes:MusicBrainz Album Id"]
     refute Enum.any?(Map.keys(tags), &(&1 =~ ~r/replaygain/i))
     {:ok, [%{type: 3, data: data}]} = Mutagen.pictures(copy)
@@ -124,7 +124,7 @@ defmodule Cantella.ConversionCopiesTest do
 
     {:ok, %{tags: tags}} = Mutagen.read(Path.join(phone_path, hd(plan.files).to))
     assert tags["DESCRIPTION"] == ["Ripped with EAC"]
-    assert tags["ISRC"] == ["NOX0010001"]
+    assert tags["ISRC"] == ["NOX001000001"]
     refute Map.has_key?(tags, "REPLAYGAIN_TRACK_GAIN")
 
     {:ok, alac} = Conversion.plan(editor, blackjazz.id, phone.id, "alac")
