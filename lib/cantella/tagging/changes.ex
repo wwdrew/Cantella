@@ -89,7 +89,9 @@ defmodule Cantella.Tagging.Changes do
             end
           else
             for entry <- plan.files, do: insert_file!(change, entry, :pending, nil)
-            for entry <- plan.unwritable, do: insert_file!(change, entry, :unwritten, entry.reason)
+
+            for entry <- plan.unwritable,
+                do: insert_file!(change, entry, :unwritten, entry.reason)
           end
 
           Repo.update_all(
@@ -100,7 +102,9 @@ defmodule Cantella.Tagging.Changes do
           unless propose? do
             {:ok, _job} =
               %{tag_change_id: change.id}
-              |> TagWriteWorker.new(meta: %{label: "Write tags · #{Keyword.fetch!(opts, :label)}"})
+              |> TagWriteWorker.new(
+                meta: %{label: "Write tags · #{Keyword.fetch!(opts, :label)}"}
+              )
               |> Oban.insert()
           end
 
