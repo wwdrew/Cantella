@@ -7,6 +7,7 @@ defmodule CantellaWeb.ReleaseComponents do
 
   import CantellaWeb.CatalogueComponents
   import CantellaWeb.ProvenanceComponents
+  import CantellaWeb.AudioFileComponents
 
   alias Cantella.Catalogue
   alias Cantella.Library.FileType
@@ -18,113 +19,210 @@ defmodule CantellaWeb.ReleaseComponents do
   attr :collection_media, :list, default: [], doc: "this edition's Discogs media, on the cover"
   attr :collection_others, :list, default: []
   attr :can_edit, :boolean, required: true
+  attr :edition_count, :integer, default: 1, doc: "held editions in this Release Group"
+  attr :group_path, :string, default: nil, doc: "overview path when edition_count > 1"
 
-  @doc "The cover, title and artist, what's held, and what can be done to it."
+  @doc "Calm hero: cover, title, Edit tags."
   def release_header(assigns) do
     ~H"""
-    <div class="flex flex-col gap-6 sm:flex-row sm:items-end">
-      <.cover
-        hash={@release.artwork_hash}
-        alt={@release.title}
-        file_types={@release.file_types}
-        media={@collection_media}
-        class="w-48 shrink-0 shadow-lg sm:w-56"
-      />
-      <div class="min-w-0 space-y-1">
-        <p class="text-xs font-medium uppercase tracking-wider text-muted">
-          {if @release.compilation, do: "Compilation", else: "Release"}
-        </p>
-        <h1 class="text-2xl font-semibold leading-tight sm:text-3xl">{@release.title}</h1>
-        <p class="text-base-content/80">
-          <.link
-            :if={@release.artist}
-            navigate={~p"/artists/#{@release.artist.id}"}
-            id="release-artist"
-            class="font-medium hover:underline"
-          >
-            {@release.artist.name}
-          </.link>
-          <span :if={!@release.artist}>Unknown artist</span>
-          <span :if={@release.date} class="text-muted">· {@release.date}</span>
-        </p>
-        <p class="text-sm text-muted">
-          {ngettext("1 track", "%{count} tracks", length(@release.tracks))}
-          <span :if={length(@discs) > 1}>· {length(@discs)} discs</span>
-          · {Format.duration(total_length(@release.tracks))}
-        </p>
-        <.edition_details release={@release} />
-        <p :if={@upgrade} id="release-upgrade" class="text-sm text-subtle">
-          Held as {Cantella.Acquisition.Rules.quality_name(@upgrade.held)}, below the cutoff ({Cantella.Acquisition.Rules.quality_name(
-            @upgrade.cutoff
-          )}). <span :if={@upgrade.wanted} class="text-primary">An upgrade is Wanted.</span>
-          <button
-            :if={!@upgrade.wanted and @can_edit}
-            id="want-upgrade"
-            phx-click="want-upgrade"
-            class="link"
-          >
-            Want an upgrade
-          </button>
-        </p>
-        <p
-          :if={@collection_others != []}
-          id="your-discogs-note"
-          class="text-sm text-subtle"
-        >
-          <.icon name="hero-circle-stack" class="size-4 align-text-bottom" />
-          <.link navigate={~p"/your-discogs"} class="hover:underline">
-            <span id="your-discogs-other-editions">
-              You also own this on {Enum.join(@collection_others, ", ")}.
-            </span>
-          </.link>
-        </p>
-        <.link
-          :if={@can_edit}
-          navigate={~p"/releases/#{@release.id}/edit"}
-          id="edit-tags"
-          class="btn btn-sm mt-2"
-        >
-          <.icon name="hero-pencil-square" class="size-4" /> Edit tags
-        </.link>
-        <.link
-          :if={@can_edit}
-          navigate={~p"/releases/#{@release.id}/revert"}
-          id="revert-tags"
-          class="btn btn-sm btn-ghost mt-2"
-        >
-          <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert…
-        </.link>
-        <.link
-          :if={@can_edit}
-          navigate={~p"/releases/#{@release.id}/move"}
-          id="move-tracks"
-          class="btn btn-sm btn-ghost mt-2"
-        >
-          <.icon name="hero-arrows-right-left" class="size-4" /> Move tracks…
-        </.link>
-        <.link
-          :if={@can_edit}
-          navigate={~p"/releases/#{@release.id}/rename"}
-          id="rename-files"
-          class="btn btn-sm btn-ghost mt-2"
-        >
-          <.icon name="hero-folder-arrow-down" class="size-4" /> Rename files…
-        </.link>
-        <.link
-          :if={@can_edit}
-          navigate={~p"/releases/#{@release.id}/convert"}
-          id="convert-release"
-          class="btn btn-sm btn-ghost mt-2"
-        >
-          <.icon name="hero-arrow-path-rounded-square" class="size-4" /> Convert…
-        </.link>
+    <section
+      id="release-hero"
+      class="animate-rise relative isolate z-10 -mx-1 rounded-3xl border border-base-300 bg-base-200/60 p-4 sm:p-6"
+    >
+      <div class="absolute inset-0 -z-10 overflow-hidden rounded-3xl" aria-hidden="true">
+        <img
+          :if={@release.artwork_hash}
+          src={~p"/artwork/#{@release.artwork_hash}"}
+          alt=""
+          class="size-full scale-125 object-cover opacity-25 blur-3xl saturate-150"
+        />
+        <div class="absolute inset-0 bg-linear-to-t from-base-100/90 via-base-100/40 to-transparent" />
       </div>
+
+      <div class="flex flex-col gap-4 sm:flex-row sm:items-center">
+        <.cover
+          hash={@release.artwork_hash}
+          alt={@release.title}
+          file_types={@release.file_types}
+          media={@collection_media}
+          class="size-32 shrink-0 shadow-md sm:size-40"
+        />
+        <div class="min-w-0 flex-1 space-y-1.5">
+          <p class="text-xs font-semibold uppercase tracking-wider text-muted">
+            {if @release.compilation, do: "Compilation", else: "Release"}
+          </p>
+          <h1 class="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
+            {@release.title}
+          </h1>
+          <p class="text-base-content/80">
+            <.link
+              :if={@release.artist}
+              navigate={~p"/artists/#{@release.artist.id}"}
+              id="release-artist"
+              class="font-medium hover:underline"
+            >
+              {@release.artist.name}
+            </.link>
+            <span :if={!@release.artist}>Unknown artist</span>
+            <span :if={@release.date} class="text-muted">· {@release.date}</span>
+          </p>
+          <p class="text-sm text-muted">
+            {ngettext("1 track", "%{count} tracks", length(@release.tracks))}
+            <span :if={length(@discs) > 1}>· {length(@discs)} discs</span>
+            · {Format.duration(total_length(@release.tracks))}
+            <span :if={summary = edition_summary(@release)} class="text-faint">
+              · {summary}
+            </span>
+          </p>
+          <div
+            :if={@edition_count > 1 and @group_path}
+            class="flex flex-wrap items-center gap-1.5 pt-0.5"
+          >
+            <.link
+              id="badge-editions"
+              navigate={@group_path}
+              class="badge badge-sm badge-ghost gap-1 border-base-300 hover:border-base-content/40"
+            >
+              {@edition_count} editions
+            </.link>
+          </div>
+          <p :if={@upgrade} id="release-upgrade" class="text-sm text-subtle">
+            Held as {Cantella.Acquisition.Rules.quality_name(@upgrade.held)}, below the cutoff ({Cantella.Acquisition.Rules.quality_name(
+              @upgrade.cutoff
+            )}). <span :if={@upgrade.wanted} class="text-primary">An upgrade is Wanted.</span>
+            <button
+              :if={!@upgrade.wanted and @can_edit}
+              id="want-upgrade"
+              phx-click="want-upgrade"
+              class="link"
+            >
+              Want an upgrade
+            </button>
+          </p>
+          <p
+            :if={@collection_others != []}
+            id="your-discogs-note"
+            class="text-sm text-subtle"
+          >
+            <.icon name="hero-circle-stack" class="size-4 align-text-bottom" />
+            <.link navigate={~p"/your-discogs"} class="hover:underline">
+              <span id="your-discogs-other-editions">
+                You also own this on {Enum.join(@collection_others, ", ")}.
+              </span>
+            </.link>
+          </p>
+        </div>
+
+        <div :if={@can_edit} class="flex items-center gap-2">
+          <.link
+            navigate={~p"/releases/#{@release.id}/edit"}
+            id="edit-tags"
+            class="btn btn-sm"
+          >
+            <.icon name="hero-pencil-square" class="size-4" /> Edit tags
+          </.link>
+          <div class="dropdown dropdown-end">
+            <div tabindex="0" role="button" class="btn btn-sm btn-ghost btn-square" title="More">
+              <.icon name="hero-ellipsis-horizontal" class="size-5" />
+            </div>
+            <ul
+              tabindex="0"
+              class="dropdown-content menu z-30 mt-2 w-52 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+            >
+              <li>
+                <.link navigate={~p"/releases/#{@release.id}/revert"} id="revert-tags">
+                  <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
+                </.link>
+              </li>
+              <li>
+                <.link navigate={~p"/releases/#{@release.id}/move"} id="move-tracks">
+                  <.icon name="hero-arrows-right-left" class="size-4" /> Move tracks…
+                </.link>
+              </li>
+              <li>
+                <.link navigate={~p"/releases/#{@release.id}/rename"} id="rename-files">
+                  <.icon name="hero-folder-arrow-down" class="size-4" /> Rename files…
+                </.link>
+              </li>
+              <li>
+                <.link navigate={~p"/releases/#{@release.id}/convert"} id="convert-release">
+                  <.icon name="hero-arrow-path-rounded-square" class="size-4" /> Convert…
+                </.link>
+              </li>
+              <li :if={!@release.uncatalogued_kind}>
+                <button id="uncatalogued-mark" type="button" phx-click="uncatalogued-edit">
+                  <.icon name="hero-archive-box" class="size-4" /> Mark as uncatalogued…
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  attr :chips, :list, required: true
+
+  @doc "Needs-attention chips that patch to the right tab (and section)."
+  def problem_chips(assigns) do
+    ~H"""
+    <div
+      :if={@chips != []}
+      id="release-problems"
+      class="flex flex-wrap gap-2"
+    >
+      <.link
+        :for={chip <- @chips}
+        id={chip.id}
+        patch={chip.patch}
+        class={[
+          "badge gap-1.5 border transition-colors",
+          chip[:tone] == :warning && "badge-warning badge-soft",
+          chip[:tone] == :error && "badge-error badge-soft",
+          chip[:tone] not in [:warning, :error] &&
+            "badge-ghost border-base-300 hover:border-base-content/40"
+        ]}
+      >
+        <.icon :if={chip[:icon]} name={chip.icon} class="size-3.5" />
+        {chip.label}
+      </.link>
     </div>
     """
   end
 
   attr :discs, :list, required: true
   attr :release, :map, required: true
+  attr :can_edit, :boolean, required: true
+  attr :accuracy_by_file, :map, default: %{}, doc: "AccurateRip/CTDB by Audio File ID"
+  attr :replaygain_by_file, :map, default: %{}, doc: "`%{tone, title}` by Audio File ID"
+  attr :expanded_track_id, :string, default: nil
+  attr :expanded_detail, :map, default: nil
+
+  @doc "Tracks tab: the tracklist takes the width (cover stays in the hero)."
+  def tracks_layout(assigns) do
+    ~H"""
+    <div id="release-tracks" class="min-w-0">
+      <.discs
+        discs={@discs}
+        release={@release}
+        can_edit={@can_edit}
+        accuracy_by_file={@accuracy_by_file}
+        replaygain_by_file={@replaygain_by_file}
+        expanded_track_id={@expanded_track_id}
+        expanded_detail={@expanded_detail}
+      />
+    </div>
+    """
+  end
+
+  attr :discs, :list, required: true
+  attr :release, :map, required: true
+  attr :can_edit, :boolean, default: false
+  attr :accuracy_by_file, :map, default: %{}
+  attr :replaygain_by_file, :map, default: %{}
+  attr :expanded_track_id, :string, default: nil
+  attr :expanded_detail, :map, default: nil
 
   @doc "Each disc's tracks, with the files that hold them."
   def discs(assigns) do
@@ -137,60 +235,184 @@ defmodule CantellaWeb.ReleaseComponents do
         <li
           :for={track <- tracks}
           id={"track-#{track.id}"}
-          class="relative flex items-center gap-3 px-3 py-2 text-sm hover:bg-base-200/60 sm:px-4"
+          class={[
+            "group text-sm transition-colors",
+            @expanded_track_id == track.id && "bg-base-200/35"
+          ]}
         >
-          <span class="w-6 shrink-0 text-right tabular-nums text-faint">
-            {track.track_number}
-          </span>
-          <div class="min-w-0 flex-1">
-            <.link
-              :if={best = List.first(best_first(track.audio_files))}
-              navigate={~p"/library/files/#{best.id}"}
-              class="track-link block truncate after:absolute after:inset-0"
+          <div class="relative flex items-center gap-2 px-2 py-2 hover:bg-base-200/50 sm:gap-3 sm:px-3">
+            <button
+              :if={track.audio_files != []}
+              id={"toggle-track-#{track.id}"}
+              type="button"
+              phx-click="toggle-track"
+              phx-value-id={track.id}
+              aria-expanded={to_string(@expanded_track_id == track.id)}
+              aria-controls={"track-detail-#{track.id}"}
+              class="btn btn-ghost btn-xs btn-square shrink-0 text-faint hover:bg-transparent hover:text-base-content"
+              title={if @expanded_track_id == track.id, do: "Collapse", else: "Expand"}
             >
-              {track.title}
-            </.link>
-            <p :if={track.audio_files == []} class="truncate">{track.title}</p>
-            <p
-              :if={track.artist && track.artist_id != @release.artist_id}
-              class="truncate text-xs text-muted"
+              <.icon
+                name="hero-chevron-right-mini"
+                class={[
+                  "size-4 transition-transform duration-150",
+                  @expanded_track_id == track.id && "rotate-90"
+                ]}
+              />
+            </button>
+            <span
+              :if={track.audio_files == []}
+              class="grid size-6 shrink-0 place-items-center text-faint"
             >
-              <.link
-                navigate={~p"/artists/#{track.artist.id}"}
-                class="relative z-10 hover:underline"
+              ·
+            </span>
+            <span class="w-6 shrink-0 text-right tabular-nums text-faint">
+              {track.track_number}
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="truncate">{track.title}</p>
+              <p
+                :if={track.artist && track.artist_id != @release.artist_id}
+                class="truncate text-xs text-muted"
               >
-                {track.artist.name}
-              </.link>
-            </p>
-          </div>
-          <span
-            :if={Catalogue.duplicate?(track)}
-            class="badge badge-warning badge-sm"
-            title="Held more than once in the same format and quality"
-          >
-            Duplicate
-          </span>
-          <span class="flex shrink-0 gap-1">
-            <.link
-              :for={file <- best_first(track.audio_files)}
-              navigate={~p"/library/files/#{file.id}"}
-              class={[
-                "relative z-10 badge badge-sm badge-ghost",
-                file.missing_since && "line-through opacity-60"
-              ]}
-              title={file.relative_path}
+                <.link navigate={~p"/artists/#{track.artist.id}"} class="hover:underline">
+                  {track.artist.name}
+                </.link>
+              </p>
+            </div>
+            <span
+              :if={Catalogue.duplicate?(track)}
+              class="badge badge-warning badge-sm"
+              title="Held more than once in the same format and quality"
             >
-              {Format.file_type(FileType.of(file))}
+              Duplicate
+            </span>
+            <span class="flex shrink-0 items-center gap-1">
+              <.track_glance
+                :if={best = List.first(best_first(track.audio_files))}
+                track_id={track.id}
+                accuracy={@accuracy_by_file[best.id]}
+                replaygain={@replaygain_by_file[best.id]}
+              />
+            </span>
+            <span class="flex shrink-0 gap-1">
+              <.link
+                :for={file <- best_first(track.audio_files)}
+                navigate={~p"/library/files/#{file.id}"}
+                class={[
+                  "badge badge-sm badge-ghost",
+                  file.missing_since && "line-through opacity-60"
+                ]}
+                title={file.relative_path}
+              >
+                {Format.file_type(FileType.of(file))}
+              </.link>
+            </span>
+            <span class="w-12 shrink-0 text-right tabular-nums text-muted">
+              {Format.duration(track.recording.length_ms)}
+            </span>
+            <.link
+              :if={@can_edit}
+              id={"edit-track-tags-#{track.id}"}
+              navigate={~p"/releases/#{@release.id}/edit#edit-track-#{track.id}"}
+              class="btn btn-ghost btn-xs btn-square opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+              title="Edit track tags"
+            >
+              <.icon name="hero-pencil-square-mini" class="size-4" />
             </.link>
-          </span>
-          <span class="w-12 shrink-0 text-right tabular-nums text-muted">
-            {Format.duration(track.recording.length_ms)}
-          </span>
+          </div>
+          <div
+            :if={@expanded_track_id == track.id and @expanded_detail}
+            id={"track-detail-#{track.id}"}
+            class="animate-rise pb-3 pl-8 pr-2 sm:pl-10 sm:pr-3"
+          >
+            <.file_detail
+              id_prefix={"track-#{track.id}-"}
+              file={@expanded_detail.file}
+              facts={@expanded_detail.facts}
+              baseline={@expanded_detail.baseline}
+              versions={@expanded_detail.versions}
+              value_rows={@expanded_detail.value_rows}
+              can_edit={false}
+              embedded?={true}
+            />
+          </div>
         </li>
       </ol>
     </section>
     """
   end
+
+  attr :track_id, :string, required: true
+  attr :accuracy, :any, default: nil
+  attr :replaygain, :map, default: nil
+
+  defp track_glance(assigns) do
+    assigns =
+      assign(assigns,
+        ar: accuraterip_icon(assigns.accuracy),
+        rg: replaygain_icon(assigns.replaygain)
+      )
+
+    ~H"""
+    <.track_status_icon
+      :if={@ar}
+      id={"track-ar-#{@track_id}"}
+      icon={@ar}
+      title={CantellaWeb.RipComponents.accuracy_label(@accuracy)}
+    />
+    <.track_status_icon :if={@rg} id={"track-rg-#{@track_id}"} icon={@rg} title={@rg.title} />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :icon, :map, required: true
+  attr :title, :string, required: true
+
+  defp track_status_icon(assigns) do
+    ~H"""
+    <span
+      id={@id}
+      title={@title}
+      class={[
+        "inline-flex",
+        @icon.tone == :ok && "text-success",
+        @icon.tone == :warning && "text-warning",
+        @icon.tone == :error && "text-error",
+        @icon.tone == :muted && "text-faint"
+      ]}
+    >
+      <.icon name={@icon.name} class="size-4" />
+      <span class="sr-only">{@title}</span>
+    </span>
+    """
+  end
+
+  defp accuraterip_icon(%{verdict: :accurate}),
+    do: %{name: "hero-check-badge-mini", tone: :ok}
+
+  defp accuraterip_icon(%{verdict: :disagrees}),
+    do: %{name: "hero-x-circle-mini", tone: :error}
+
+  defp accuraterip_icon(%{verdict: :not_found}),
+    do: %{name: "hero-question-mark-circle-mini", tone: :muted}
+
+  defp accuraterip_icon(_), do: nil
+
+  defp replaygain_icon(%{tone: tone, title: title})
+       when tone in [:ok, :warning, :error, :muted] do
+    name =
+      case tone do
+        :ok -> "hero-speaker-wave-mini"
+        :warning -> "hero-speaker-x-mark-mini"
+        :error -> "hero-speaker-x-mark-mini"
+        :muted -> "hero-speaker-wave-mini"
+      end
+
+    %{name: name, tone: tone, title: title}
+  end
+
+  defp replaygain_icon(_), do: nil
 
   attr :rows, :list, required: true
   attr :release, :map, required: true
@@ -200,11 +422,19 @@ defmodule CantellaWeb.ReleaseComponents do
   def release_values(assigns) do
     ~H"""
     <section :if={@release.tracks != []} id="release-values" class="space-y-1">
-      <div class="flex items-center gap-2 pt-2">
+      <div class="flex flex-wrap items-center gap-2 pt-2">
         <h2 class="text-sm font-semibold text-subtle">Values</h2>
         <span :if={Enum.all?(@rows, & &1.lock)} id="release-locked" class="badge badge-sm">
           <.icon name="hero-lock-closed" class="size-3" /> Locked
         </span>
+        <.link
+          :if={@can_edit}
+          navigate={~p"/releases/#{@release.id}/edit"}
+          id="edit-tags-metadata"
+          class="btn btn-ghost btn-xs"
+        >
+          <.icon name="hero-pencil-square" class="size-3.5" /> Edit tags
+        </.link>
         <button
           :if={@can_edit}
           id={if Enum.all?(@rows, & &1.lock), do: "unlock-all", else: "lock-all"}
@@ -229,7 +459,7 @@ defmodule CantellaWeb.ReleaseComponents do
 
   attr :release, :map, required: true
 
-  defp edition_details(assigns) do
+  def edition_details(assigns) do
     assigns =
       assign(assigns,
         details:
@@ -248,13 +478,25 @@ defmodule CantellaWeb.ReleaseComponents do
       )
 
     ~H"""
-    <dl :if={@details != []} id="edition-details" class="flex flex-wrap gap-x-4 text-sm">
-      <div :for={{field, label, value} <- @details} id={"edition-#{field}"} class="flex gap-1">
-        <dt class="text-muted">{label}</dt>
-        <dd class="font-medium">{value}</dd>
+    <dl :if={@details != []} id="edition-details" class="flex flex-col gap-1 text-sm">
+      <div :for={{field, label, value} <- @details} id={"edition-#{field}"} class="flex gap-2">
+        <dt class="shrink-0 text-muted">{label}</dt>
+        <dd class="min-w-0 font-medium">{value}</dd>
       </div>
     </dl>
     """
+  end
+
+  # Label / media / country for the hero line — not the title or year.
+  defp edition_summary(release) do
+    label = [release.label, release.catalog_number] |> Enum.reject(&is_nil/1) |> Enum.join(" ")
+
+    [release.media, label, release.country]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> case do
+      [] -> nil
+      parts -> Enum.join(parts, " · ")
+    end
   end
 
   defp best_first(files), do: FileType.best_first(files)

@@ -224,6 +224,19 @@ defmodule CantellaWeb.Catalogue.ReleaseEditLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <div id="release-edit-scroll" phx-hook=".ScrollHash" phx-update="ignore"></div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".ScrollHash">
+        export default {
+          mounted() {
+            const id = window.location.hash?.slice(1)
+            if (id) {
+              requestAnimationFrame(() =>
+                document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "center" })
+              )
+            }
+          }
+        }
+      </script>
       <.link
         navigate={~p"/releases/#{@editor.release.id}"}
         class="text-sm text-subtle hover:underline"
