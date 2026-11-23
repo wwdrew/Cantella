@@ -4,9 +4,14 @@ defmodule Cantella.Catalogue.Grouping do
 
   Only the files and Editors decide (ADR-0011). Releases are grouped when
   their tags share a MusicBrainz release group ID or a Discogs Master ID,
-  when they're editions split from one Release by their Edition details,
-  or when an Editor said "Same album as…"; never by title alone. An Editor's "Not
-  the same album" keeps two Releases apart whatever their tags say.
+  when they're editions split from one Release by their Edition details
+  (including catalogue numbers that were stuck in the album title, and
+  reissues whose years differ), or when an Editor said "Same album as…";
+  never by title alone. An Editor's "Not the same album" keeps two
+  Releases apart whatever their tags say.
+
+  One held edition opens that Release; several open the album overview
+  that lists each edition.
 
   Where tags and Editors disagree, the Editor's choice stands and the pair
   waits in Needs attention until an Editor keeps their choice or follows
@@ -21,7 +26,7 @@ defmodule Cantella.Catalogue.Grouping do
 
   alias Cantella.{Authorization, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Catalogue.{Release, ReleaseGroup, ReleaseGroupChoice}
+  alias Cantella.Catalogue.{Names, Release, ReleaseGroup, ReleaseGroupChoice}
 
   @pubsub Cantella.PubSub
   @topic "release_groups"
@@ -40,6 +45,9 @@ defmodule Cantella.Catalogue.Grouping do
               :title,
               :artist_id,
               :year,
+              :catalog_number,
+              :barcode,
+              :media,
               :release_group_id,
               :release_group_mbid,
               :discogs_master_id,
@@ -92,11 +100,82 @@ defmodule Cantella.Catalogue.Grouping do
           edge <- pairs(members),
           do: edge
 
-    Enum.map(by_mbid ++ by_master ++ split, fn {a, b} -> {a.id, b.id} end)
+    # Catalogue numbers left in the album tag (before peeling on place)
+    # still mean the same album as a clean title of the same year.
+    peeled =
+      for {key, members} <- Enum.group_by(releases, &peeled_album_year/1),
+          key != nil,
+          {a, b} = edge <- pairs(members),
+          not differ?(a.release_group_mbid, b.release_group_mbid),
+          not differ?(a.discogs_master_id, b.discogs_master_id),
+          do: edge
+
+    # Reissues keep their own year but are still editions of one album when
+    # their Edition details differ (never title+artist alone — "Animal"
+    # 2018 and 2019 stay apart).
+    reissues =
+      for {key, members} <- Enum.group_by(releases, &peeled_album/1),
+          key != nil,
+          {a, b} = edge <- pairs(members),
+          a.year != b.year,
+          not differ?(a.release_group_mbid, b.release_group_mbid),
+          not differ?(a.discogs_master_id, b.discogs_master_id),
+          distinct_editions?(a, b),
+          do: edge
+
+    Enum.map(by_mbid ++ by_master ++ split ++ peeled ++ reissues, fn {a, b} -> {a.id, b.id} end)
   end
 
   defp split_from(%{grouping_key: "tags:" <> _ = key}), do: key |> String.split("|ed:") |> hd()
   defp split_from(_release), do: nil
+
+  defp peeled_album(%{artist_id: nil}), do: nil
+  defp peeled_album(%{title: nil}), do: nil
+
+  defp peeled_album(%{artist_id: artist_id, title: title}),
+    do: {artist_id, Names.key(Names.peel_album(title))}
+
+  defp peeled_album_year(%{year: nil}), do: nil
+
+  defp peeled_album_year(release) do
+    case peeled_album(release) do
+      nil -> nil
+      {artist_id, title} -> {artist_id, title, release.year}
+    end
+  end
+
+  # Two Releases look like editions of one album when they carry different
+  # catalogue numbers, barcodes or media (from fields or peeled titles).
+  defp distinct_editions?(a, b) do
+    ea = edition_of(a)
+    eb = edition_of(b)
+
+    Enum.any?([:catalog_number, :barcode, :media], fn field ->
+      ea[field] != nil and eb[field] != nil and ea[field] != eb[field]
+    end)
+  end
+
+  defp edition_of(release) do
+    catno = release.catalog_number || peel_catno(release.title)
+
+    %{
+      catalog_number: comparable(catno),
+      barcode: comparable(release.barcode),
+      media: comparable(release.media)
+    }
+  end
+
+  defp peel_catno(nil), do: nil
+  defp peel_catno(title), do: elem(Names.peel_catalog(title), 1)
+
+  defp comparable(nil), do: nil
+
+  defp comparable(value) do
+    case value |> String.downcase() |> String.replace(~r/[\s._\/-]/u, "") do
+      "" -> nil
+      value -> value
+    end
+  end
 
   defp pairs(members),
     do: for({a, i} <- Enum.with_index(members), b <- Enum.drop(members, i + 1), do: {a, b})
