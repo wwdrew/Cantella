@@ -91,6 +91,7 @@ defmodule CantellaWeb.ReleaseGroupsLiveTest do
       refute has_element?(page, "#group-#{Repo.get_by!(Release, year: 2018).release_group_id}")
 
       {:ok, album, _html} = live(conn, ~p"/albums/#{cd.release_group_id}")
+      render_async(album)
       assert has_element?(album, "#album-hero", "Blackjazz")
 
       assert has_element?(

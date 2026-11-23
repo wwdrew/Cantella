@@ -10,6 +10,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
   import CantellaWeb.CatalogueComponents
   import CantellaWeb.DiscogsComponents
+  import CantellaWeb.IssuesComponents
 
   alias Cantella.{Authorization, Catalogue, Discogs}
   alias Cantella.Acquisition.{ArtistSetting, Rules, Wanting}
@@ -42,7 +43,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
          |> load_discogs()
          |> load_acquisition()
-         |> load_related()}
+         |> load_related()
+         |> assign(:issues, nil)}
 
       {:error, _} ->
         {:ok,
@@ -52,13 +54,53 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     end
   end
 
-  @tabs [albums: "Albums", discography: "Discography", related: "Related", sources: "Sources"]
+  @tabs [
+    albums: "Albums",
+    issues: "Issues",
+    discography: "Discography",
+    related: "Related",
+    sources: "Sources"
+  ]
 
   @impl true
   def handle_params(params, _uri, socket) do
     tab = Enum.find(Keyword.keys(@tabs), :albums, &(Atom.to_string(&1) == params["tab"]))
+
+    # Looked for only when Issues opens (slow for a big catalogue), and
+    # again each time, so fixes made elsewhere show.
+    socket =
+      if tab == :issues and socket.assigns.tab != :issues,
+        do: load_issues(socket),
+        else: socket
+
     {:noreply, assign(socket, :tab, tab)}
   end
+
+  # What needs fixing across their Releases, worked out after the tab shows.
+  defp load_issues(socket) do
+    if connected?(socket) do
+      scope = socket.assigns.current_scope
+      artist_id = socket.assigns.artist.id
+
+      # Earlier results stay up while looking again.
+      socket
+      |> assign(
+        :issues,
+        if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
+      )
+      |> start_async(:issues, fn ->
+        Cantella.Issues.for_releases(scope, Cantella.Issues.artist_release_ids(artist_id))
+      end)
+    else
+      socket
+    end
+  end
+
+  @impl true
+  def handle_async(:issues, {:ok, {:ok, issues}}, socket),
+    do: {:noreply, assign(socket, :issues, issues)}
+
+  def handle_async(:issues, _failed, socket), do: {:noreply, assign(socket, :issues, :failed)}
 
   # Artists the sources relate to this one, not in the library (#156).
   defp load_related(socket) do
@@ -427,6 +469,10 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         </section>
       </div>
 
+      <div id="artist-issues" class={[@tab != :issues && "hidden"]}>
+        <.issues_list id="artist-issues-list" issues={@issues} level={:artist} />
+      </div>
+
       <div id="artist-discography" class={["space-y-4", @tab != :discography && "hidden"]}>
         <details
           :if={@acquisition}
@@ -505,6 +551,10 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   # What the tabs count: missing albums on the Discography, related artists.
   defp tab_count(:discography, %{score: %{owned: owned, total: total}}), do: total - owned
   defp tab_count(:related, %{related: related}), do: length(related)
+
+  defp tab_count(:issues, %{issues: issues}) when is_list(issues),
+    do: Cantella.Issues.total(issues)
+
   defp tab_count(_tab, _assigns), do: nil
 
   defp years(releases) do
