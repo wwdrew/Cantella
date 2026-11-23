@@ -249,21 +249,40 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp grouping(socket, {:error, _}),
     do: {:noreply, put_flash(socket, :error, "That couldn't be done.")}
 
+  # These topics are library-wide: a bulk job (fingerprinting, artwork,
+  # rip checks) sends one per album. Each section reloads at most once
+  # per window, however many arrive.
+  @reloads %{
+    discogs: [:discogs],
+    musicbrainz: [:discogs],
+    acoustid: [:discogs],
+    artwork: [:artwork],
+    rip_logs: [:rips],
+    replaygain: [:replaygain],
+    release_groups: [:grouping, :discogs]
+  }
+
   @impl true
-  def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
-  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
-  def handle_info({:acoustid, :changed}, socket), do: {:noreply, load_discogs(socket)}
-  def handle_info({:artwork, :changed}, socket), do: {:noreply, load_artwork(socket)}
+  def handle_info({topic, :changed}, socket) when is_map_key(@reloads, topic) do
+    pending = socket.assigns[:reload_pending] || MapSet.new()
+    sections = Map.fetch!(@reloads, topic)
 
-  def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load_rips(socket)}
+    case Application.get_env(:cantella, :release_page_reload_ms, 500) do
+      0 ->
+        {:noreply, reload_sections(socket, sections)}
 
-  def handle_info({:replaygain, :changed}, socket),
-    do:
-      {:noreply,
-       assign(socket, :replaygain, Cantella.ReplayGain.compared(socket.assigns.release.id))}
+      ms ->
+        if MapSet.size(pending) == 0, do: Process.send_after(self(), :reload_pending, ms)
+        {:noreply, assign(socket, :reload_pending, MapSet.union(pending, MapSet.new(sections)))}
+    end
+  end
 
-  def handle_info({:release_groups, :changed}, socket),
-    do: {:noreply, socket |> load_grouping() |> load_discogs()}
+  def handle_info(:reload_pending, socket) do
+    pending = socket.assigns[:reload_pending] || MapSet.new()
+
+    {:noreply,
+     socket |> assign(:reload_pending, MapSet.new()) |> reload_sections(MapSet.to_list(pending))}
+  end
 
   # A Rename moves files, which changes the Copies' folders.
   def handle_info({:rename, _rename}, socket) do
@@ -293,6 +312,20 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         end
     end
   end
+
+  defp reload_sections(socket, sections) do
+    Enum.reduce([:grouping, :discogs, :artwork, :rips, :replaygain], socket, fn section, socket ->
+      if section in sections, do: reload_section(socket, section), else: socket
+    end)
+  end
+
+  defp reload_section(socket, :grouping), do: load_grouping(socket)
+  defp reload_section(socket, :discogs), do: load_discogs(socket)
+  defp reload_section(socket, :artwork), do: load_artwork(socket)
+  defp reload_section(socket, :rips), do: load_rips(socket)
+
+  defp reload_section(socket, :replaygain),
+    do: assign(socket, :replaygain, Cantella.ReplayGain.compared(socket.assigns.release.id))
 
   defp load(socket, release) do
     socket
