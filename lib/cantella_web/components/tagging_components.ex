@@ -117,6 +117,7 @@ defmodule CantellaWeb.TaggingComponents do
   end
 
   attr :plan, :map, required: true
+  attr :target, :any, default: nil, doc: "a LiveComponent to send Back / Write to"
 
   @doc """
   A plan's preview: notices, every file's field diffs (or the Tag Snapshot
@@ -219,7 +220,9 @@ defmodule CantellaWeb.TaggingComponents do
       </div>
 
       <div class="flex justify-end gap-2">
-        <button id="back-to-editor" phx-click="back" class="btn btn-ghost">Back</button>
+        <button id="back-to-editor" phx-click="back" phx-target={@target} class="btn btn-ghost">
+          Back
+        </button>
         <button
           :if={
             !Map.get(@plan, :blocked) and
@@ -228,6 +231,7 @@ defmodule CantellaWeb.TaggingComponents do
           }
           id="write-tags"
           phx-click="write"
+          phx-target={@target}
           class="btn btn-primary"
         >
           {cond do
@@ -289,6 +293,7 @@ defmodule CantellaWeb.TaggingComponents do
   defp kind_label(:replaygain), do: "ReplayGain"
   defp kind_label(:import), do: "Import"
   defp kind_label(:identify), do: "Identify"
+  defp kind_label(:bulk_edit), do: "Bulk edit"
 
   defp kind_class(:outside_edit), do: "badge-info badge-soft"
   defp kind_class(kind) when kind in [:undo, :revert, :restore], do: "badge-secondary badge-soft"

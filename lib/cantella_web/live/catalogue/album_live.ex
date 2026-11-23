@@ -110,9 +110,20 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
         </.link>
       </div>
 
+      <div class="mt-10">
+        <.live_component
+          module={CantellaWeb.Catalogue.BulkFieldsComponent}
+          id="album-fields"
+          title="Tags across every edition"
+          scope={@current_scope}
+          subject={{:album, @group.id}}
+          show_ok={true}
+        />
+      </div>
+
       <section class="mt-10 space-y-3">
         <h2 class="font-semibold">
-          Issues
+          Edition by edition
           <span :if={is_list(@issues) and @issues != []} class="text-muted">
             · {Cantella.Issues.total(@issues)}
           </span>
