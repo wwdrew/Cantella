@@ -7,27 +7,21 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
 
   import CantellaWeb.TaggingComponents
 
-  alias Cantella.{Authorization, Repo, Tagging}
-  alias Cantella.Tagging.{Revert, TagChange}
+  alias Cantella.{Authorization, Tagging}
+  alias Cantella.Tagging.Revert
   alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
-    case Ecto.UUID.cast(id) do
-      {:ok, id} when is_binary(id) ->
-        case Repo.get(TagChange, id) do
-          nil ->
-            {:ok, not_found(socket)}
-
-          change ->
-            if connected?(socket) && change.release_id, do: Tagging.subscribe(change.release_id)
-            {:ok, socket |> assign(:plan, nil) |> load(change.id)}
-        end
-
-      :error ->
+    case Tagging.get_change(id) do
+      nil ->
         {:ok, not_found(socket)}
+
+      change ->
+        if connected?(socket) && change.release_id, do: Tagging.subscribe(change.release_id)
+        {:ok, socket |> assign(:plan, nil) |> load(change.id)}
     end
   end
 

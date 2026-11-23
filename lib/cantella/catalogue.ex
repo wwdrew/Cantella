@@ -188,6 +188,25 @@ defmodule Cantella.Catalogue do
     :ok
   end
 
+  @doc "The Artist with this name (as catalogue names compare), or nil."
+  def artist_named(nil), do: nil
+  def artist_named(name), do: Repo.get_by(Artist, name_key: Names.key(name))
+
+  @doc "An Artist on their own, or nil when they're gone or `id` isn't one."
+  def find_artist(id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> Repo.get(Artist, id)
+      :error -> nil
+    end
+  end
+
+  @doc "A Release on its own, without tracks or files, or nil when it's gone."
+  def find_release(id), do: Repo.get(Release, id)
+
+  @doc "How many listed Artists or Albums the library has, for the sidebar."
+  def count(:artists), do: Repo.aggregate(listed_artists(), :count)
+  def count(:albums), do: Repo.aggregate(Release, :count)
+
   defdelegate grouping_key_for(fields, album_artist), to: Placer
   defdelegate catalogue_file!(file), to: Placer
   defdelegate artist_named!(name), to: Placer

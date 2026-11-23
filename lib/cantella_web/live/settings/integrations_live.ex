@@ -17,15 +17,12 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
     LastFm,
     ListenBrainz,
     MusicBrainz,
-    Repo,
     Tidal
   }
 
   alias Cantella.Discover.Similar
 
   alias CantellaWeb.Format
-
-  import Ecto.Query
 
   on_mount {CantellaWeb.UserAuth, {:require, :manage_settings}}
 
@@ -59,14 +56,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_info(_other, socket), do: {:noreply, socket}
 
   defp load(socket) do
-    links =
-      Repo.all(
-        from l in ExternalLink,
-          where: l.status == :linked,
-          group_by: [l.source, l.subject_type],
-          select: {{l.source, l.subject_type}, count()}
-      )
-      |> Map.new()
+    links = ExternalLink.linked_counts()
 
     assign(socket,
       status: Discogs.status(),

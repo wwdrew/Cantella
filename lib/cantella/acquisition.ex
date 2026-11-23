@@ -73,6 +73,8 @@ defmodule Cantella.Acquisition do
   defdelegate queue_import(download, release), to: Watching
   defdelegate after_cataloguing(), to: Watching
   defdelegate watching?(), to: Watching
+  defdelegate active_download_count(), to: Watching, as: :active_count
+  defdelegate wanted_count(), to: Cantella.Acquisition.Wanting, as: :waiting_count
   defdelegate queue(scope), to: Watching
   defdelegate history(scope), to: Watching
   defdelegate history(scope, limit), to: Watching

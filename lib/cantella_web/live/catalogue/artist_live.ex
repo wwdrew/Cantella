@@ -204,8 +204,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       {:error, _} ->
         name = change.details["name"]
 
-        merged =
-          name && Cantella.Repo.get_by(Cantella.Catalogue.Artist, name_key: Catalogue.key(name))
+        merged = Catalogue.artist_named(name)
 
         {:noreply,
          push_navigate(socket, to: if(merged, do: ~p"/artists/#{merged.id}", else: ~p"/artists"))}
