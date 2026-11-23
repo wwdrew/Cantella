@@ -13,20 +13,24 @@ defmodule Cantella.IssuesTest do
     admin = scope_fixture(:admin)
     {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
 
-    # Two Shining albums in folders the Naming Pattern wouldn't give, and
-    # one by Pantera, whose issues an Artist's list for Shining never shows.
-    for {artist, album, folder} <- [
-          {"Shining", "Blackjazz", "rips/bj"},
-          {"Shining", "Grindstone", "rips/gs"},
-          {"Pantera", "Cowboys from Hell", "rips/cfh"}
-        ],
-        n <- [1, 2] do
+    # Blackjazz's files disagree on the genre and sit in folders the Naming
+    # Pattern wouldn't give; Grindstone's agree; Pantera's is someone else's.
+    files = [
+      {"Shining", "Blackjazz", "rips/bj", 1, "Metal"},
+      {"Shining", "Blackjazz", "rips/bj", 2, "Jazz"},
+      {"Shining", "Grindstone", "rips/gs", 1, "Jazz"},
+      {"Shining", "Grindstone", "rips/gs", 2, "Jazz"},
+      {"Pantera", "Cowboys from Hell", "rips/cfh", 1, "Metal"}
+    ]
+
+    for {artist, album, folder, n, genre} <- files do
       audio_file!(Path.join([dir, folder, "track#{n}.flac"]),
         tags: %{
           artist: artist,
           album_artist: artist,
           album: album,
-          date: "2010",
+          date: "2007",
+          genre: genre,
           title: "T#{n}",
           track: n
         },
@@ -42,42 +46,39 @@ defmodule Cantella.IssuesTest do
     %{shining: Repo.get_by!(Artist, name: "Shining")}
   end
 
-  test "an Artist's list covers their Releases, kind by kind", %{shining: shining} do
-    ids = Issues.artist_release_ids(shining.id)
-    assert length(ids) == 2
+  test "each Release with something wrong, its wrong fields and problems together", %{
+    shining: shining
+  } do
+    {:ok, entries} =
+      Issues.by_release(scope_fixture(:editor), Issues.artist_release_ids(shining.id))
 
-    {:ok, issues} = Issues.for_releases(scope_fixture(:editor), ids)
-    names = Enum.find(issues, &(&1.kind == :file_names))
+    assert entries |> Enum.map(& &1.release.title) |> Enum.sort() == ["Blackjazz", "Grindstone"]
+    blackjazz = Enum.find(entries, &(&1.release.title == "Blackjazz"))
+    grindstone = Enum.find(entries, &(&1.release.title == "Grindstone"))
 
-    assert names.count == 4
-
-    assert names.releases |> Enum.map(& &1.release.title) |> Enum.sort() == [
-             "Blackjazz",
-             "Grindstone"
-           ]
-
-    assert Enum.all?(names.releases, &(&1.count == 2))
-    assert Issues.total(issues) >= 4
+    # Only the fields that need fixing, never the ones that are fine.
+    assert [:genre] == Enum.map(blackjazz.fields, & &1.field)
+    assert grindstone.fields == []
+    assert [%{count: 2}] = Enum.filter(blackjazz.problems, &(&1.kind == :file_names))
+    assert Issues.total(entries) >= 5
   end
 
   test "drilling down to one Release lists only its issues", %{shining: shining} do
     blackjazz = Repo.get_by!(Release, title: "Blackjazz", artist_id: shining.id)
-    {:ok, issues} = Issues.for_releases(scope_fixture(:editor), [blackjazz.id])
-
-    names = Enum.find(issues, &(&1.kind == :file_names))
-    assert [%{release: %{title: "Blackjazz"}, count: 2}] = names.releases
+    {:ok, [entry]} = Issues.by_release(scope_fixture(:editor), [blackjazz.id])
+    assert entry.release.id == blackjazz.id
   end
 
-  test "kinds only an Editor can act on aren't shown to Viewers; strangers see nothing", %{
+  test "problems only an Editor can act on aren't shown to Viewers; strangers see nothing", %{
     shining: shining
   } do
     ids = Issues.artist_release_ids(shining.id)
-    {:ok, issues} = Issues.for_releases(scope_fixture(:viewer), ids)
+    {:ok, entries} = Issues.by_release(scope_fixture(:viewer), ids)
 
-    refute Enum.any?(issues, &(&1.kind in [:tag_gaps, :tag_differences, :unlinked, :grouping]))
-    assert Enum.any?(issues, &(&1.kind == :file_names))
+    refute Enum.any?(entries, fn e ->
+             Enum.any?(e.problems, &(&1.kind in [:track_tags, :unlinked, :grouping]))
+           end)
 
-    assert {:error, :unauthorized} =
-             Issues.for_releases(%Cantella.Accounts.Scope{user: nil}, ids)
+    assert {:error, :unauthorized} = Issues.by_release(%Cantella.Accounts.Scope{user: nil}, ids)
   end
 end

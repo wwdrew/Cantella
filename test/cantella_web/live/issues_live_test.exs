@@ -13,14 +13,20 @@ defmodule CantellaWeb.IssuesLiveTest do
     admin = Cantella.AccountsFixtures.scope_fixture(:admin)
     {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
 
-    # Folders the Naming Pattern wouldn't give: File names to fix.
-    for {album, folder} <- [{"Blackjazz", "rips/bj"}, {"Grindstone", "rips/gs"}], n <- [1, 2] do
+    # Folders the Naming Pattern wouldn't give (file names to fix), and
+    # Blackjazz's genre differing between its files.
+    for {album, folder, genres} <- [
+          {"Blackjazz", "rips/bj", ["Metal", "Jazz"]},
+          {"Grindstone", "rips/gs", ["Jazz", "Jazz"]}
+        ],
+        {genre, n} <- Enum.with_index(genres, 1) do
       audio_file!(Path.join([dir, folder, "track#{n}.flac"]),
         tags: %{
           artist: "Shining",
           album_artist: "Shining",
           album: album,
           date: "2010",
+          genre: genre,
           title: "T#{n}",
           track: n
         },
@@ -35,17 +41,21 @@ defmodule CantellaWeb.IssuesLiveTest do
 
     %{
       artist: Repo.get_by!(Artist, name: "Shining"),
-      blackjazz: Repo.get_by!(Release, title: "Blackjazz")
+      blackjazz: Repo.get_by!(Release, title: "Blackjazz"),
+      grindstone: Repo.get_by!(Release, title: "Grindstone")
     }
   end
+
+  defp card(release), do: "#artist-issues-list-#{release.id}"
 
   describe "as an Editor" do
     setup :log_in_editor
 
-    test "an Artist's Issues tab lists every Release with something to fix", %{
+    test "an Artist's Issues: only what's wrong, each Release as a card with its problems", %{
       conn: conn,
       artist: artist,
-      blackjazz: blackjazz
+      blackjazz: blackjazz,
+      grindstone: grindstone
     } do
       {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}")
       refute has_element?(view, "#artist-issues-list-loading")
@@ -54,95 +64,79 @@ defmodule CantellaWeb.IssuesLiveTest do
       assert_patch(view, ~p"/artists/#{artist.id}?tab=issues")
       render_async(view)
 
-      names = "#artist-issues-list-file_names"
-      assert has_element?(view, names, "File names")
-      assert has_element?(view, ~s(#{names} [data-release="#{blackjazz.id}"]), "Blackjazz")
-      assert has_element?(view, "#{names} li[data-release]", "Grindstone")
+      # Fields every file agrees on aren't listed anywhere.
+      refute has_element?(view, "#artist-fields-album_artist")
+      assert has_element?(view, ~s(#artist-fields-genre[data-needs-fix="true"]))
 
-      assert has_element?(
-               view,
-               ~s(#{names} a[href="/releases/#{blackjazz.id}?tab=files"]),
-               "Blackjazz"
-             )
+      assert has_element?(view, "#artist-issues", "2 Releases need fixing")
+      assert has_element?(view, "#{card(blackjazz)} header", "Blackjazz")
+      assert has_element?(view, "#{card(blackjazz)} header", "2010")
+      assert has_element?(view, "#{card(blackjazz)}-fields-genre", "Metal")
+      assert has_element?(view, "#{card(blackjazz)}-file_names", "2 files not named")
+      refute has_element?(view, "#{card(grindstone)}-fields-genre")
+      assert has_element?(view, "#{card(grindstone)}-file_names")
     end
 
-    test "an Artist's tags are fixed across all their Releases in one go", %{
+    test "a Release's files are renamed from its card, without leaving the page", %{
       conn: conn,
       artist: artist,
+      grindstone: grindstone,
       tmp_dir: dir
     } do
       {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
       render_async(view)
 
-      row = "#artist-fields-album_artist_sort"
-      # Empty everywhere and nothing linked to say otherwise: listed, not flagged.
-      assert has_element?(view, ~s(#{row}[data-needs-fix="false"]))
-      assert has_element?(view, ~s(#{row} [data-value=""]), "×4")
+      view |> element("#{card(grindstone)}-file_names-action") |> render_click()
+      assert has_element?(view, "#{card(grindstone)}-rename-preview", "2 files move")
+      assert has_element?(view, "#{card(grindstone)}-rename-preview", "rips/gs/track1.flac")
 
-      view |> element("#{row}-fix") |> render_click()
-
-      # Typing a value previews it in the row; the rest of the list stays.
-      view
-      |> form("#{row}-form", %{"choice" => "__other", "other" => "Shining"})
-      |> render_change()
-
-      assert has_element?(view, "#{row}-write", "Write 4 files")
-      assert has_element?(view, "#{row}-preview li[data-file]", "empty → Shining")
-      assert has_element?(view, "#artist-fields-artist")
-
-      view |> form("#{row}-form") |> render_submit()
-      render_async(view)
-
-      # Being written: it says so, and can't be fixed again meanwhile.
-      assert has_element?(view, ~s(#{row}[data-writing="true"]))
-      assert has_element?(view, "#{row}-writing", "Writing 0 of 4")
-      refute has_element?(view, "#{row}-fix")
+      view |> element("#{card(grindstone)}-rename-go") |> render_click()
+      assert has_element?(view, "#{card(grindstone)}-file_names-busy", "Renaming…")
 
       Oban.drain_queue(queue: :tags)
-
-      # It looks again by itself, and shows the field done.
       Process.sleep(150)
       render_async(view)
-      assert has_element?(view, ~s(#{row}[data-writing="false"]))
-      assert has_element?(view, ~s(#{row} [data-value="Shining"]), "×4")
 
-      for folder <- ["rips/bj", "rips/gs"], n <- [1, 2] do
-        {:ok, %{tags: tags}} =
-          Cantella.Media.Mutagen.read(Path.join([dir, folder, "track#{n}.flac"]))
-
-        assert Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)["albumartistsort"] == [
-                 "Shining"
-               ]
-      end
-
-      # Writing reloads the page; let it finish before the test ends.
-      render_async(view)
-
-      {:ok, history, _html} = live(conn, ~p"/tags/history")
-      assert render(history) =~ "Bulk edit"
-      assert render(history) =~ "Album artist sort set to Shining on Shining"
+      refute has_element?(view, "#{card(grindstone)}-file_names")
+      assert File.exists?(Path.join([dir, "Shining", "Grindstone", "01 T1.flac"]))
     end
 
-    test "Fix opens with the best value chosen and previewed", %{conn: conn, artist: artist} do
+    test "fixing a field across the Artist shows in every Release's card", %{
+      conn: conn,
+      artist: artist,
+      blackjazz: blackjazz,
+      tmp_dir: dir
+    } do
       {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
       render_async(view)
 
-      # Every file says Shining, so that's chosen; nothing would change.
-      view |> element("#artist-fields-album_artist-fix") |> render_click()
+      # Jazz is on most files, so it's chosen and previewed already.
+      view |> element("#artist-fields-genre-fix") |> render_click()
+      assert has_element?(view, ~s(#artist-fields-genre-form input[value="Jazz"][checked]))
+      assert has_element?(view, "#artist-fields-genre-write", "Write 1 file")
 
-      assert has_element?(
-               view,
-               ~s(#artist-fields-album_artist-form input[value="Shining"][checked])
-             )
+      view |> form("#artist-fields-genre-form") |> render_submit()
+      render_async(view)
 
-      assert has_element?(
-               view,
-               "#artist-fields-album_artist-form",
-               "Every file already has that value."
-             )
+      # Being written: it says so, can't be fixed again meanwhile, and the
+      # Release's card below agrees.
+      assert has_element?(view, "#artist-fields-genre-writing", "Writing 0 of 1")
+      refute has_element?(view, "#artist-fields-genre-fix")
+      assert has_element?(view, ~s(#{card(blackjazz)}-fields-genre[data-writing="true"]))
+
+      Oban.drain_queue(queue: :tags)
+      Process.sleep(150)
+      render_async(view)
+
+      refute has_element?(view, "#artist-fields-genre")
+      {:ok, %{tags: tags}} = Cantella.Media.Mutagen.read(Path.join([dir, "rips/bj/track1.flac"]))
+      assert Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)["genre"] == ["Jazz"]
+
+      {:ok, history, _html} = live(conn, ~p"/tags/history")
+      assert render(history) =~ "Bulk edit"
     end
 
-    test "a Release's Issues tab lists only its own, and its chips open it", %{
+    test "a Release's Issues tab is its own card, and its chips open it", %{
       conn: conn,
       blackjazz: blackjazz
     } do
@@ -152,27 +146,24 @@ defmodule CantellaWeb.IssuesLiveTest do
       view |> element("#chip-naming") |> render_click()
       render_async(view)
 
-      assert has_element?(view, "#release-issues-file_names", "File names")
-      refute has_element?(view, "#release-issues li[data-release]", "Grindstone")
-      assert has_element?(view, "#release-tab-issues", "2")
-    end
-
-    test "landing straight on the Issues tab looks for them", %{conn: conn, artist: artist} do
-      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
-      render_async(view)
-      assert has_element?(view, "#artist-issues-list-file_names")
+      issues = "#release-issues-#{blackjazz.id}"
+      refute has_element?(view, "#{issues} header")
+      assert has_element?(view, "#{issues}-fields-genre")
+      assert has_element?(view, "#{issues}-file_names")
+      refute has_element?(view, "#release-issues", "Grindstone")
     end
   end
 
   describe "as a Viewer" do
     setup :log_in_viewer
 
-    test "sees the values but can't fix them", %{conn: conn, artist: artist} do
+    test "sees what's wrong but can't fix it", %{conn: conn, artist: artist, blackjazz: blackjazz} do
       {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
       render_async(view)
 
-      assert has_element?(view, "#artist-fields-album_artist_sort")
-      refute has_element?(view, "#artist-fields-album_artist_sort-fix")
+      assert has_element?(view, "#artist-fields-genre")
+      refute has_element?(view, "#artist-fields-genre-fix")
+      assert has_element?(view, "#{card(blackjazz)}-file_names")
     end
   end
 end

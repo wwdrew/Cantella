@@ -89,7 +89,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
       )
       |> start_async(:issues, fn ->
-        Cantella.Issues.for_releases(scope, Cantella.Issues.artist_release_ids(artist_id))
+        Cantella.Issues.by_release(scope, Cantella.Issues.artist_release_ids(artist_id))
       end)
     else
       socket
@@ -224,6 +224,9 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   end
 
   @impl true
+  # A fix made in one of the Issues lists: look again, so the others agree.
+  def handle_info(:issues_changed, socket), do: {:noreply, load_issues(socket)}
+
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:acquisition, :changed}, socket), do: {:noreply, load_acquisition(socket)}
@@ -474,14 +477,21 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           :if={@tab == :issues}
           module={CantellaWeb.Catalogue.BulkFieldsComponent}
           id="artist-fields"
-          title="Tags across all their Releases"
+          title="Across all their Releases"
           scope={@current_scope}
           subject={{:artist, @artist.id}}
-          show_ok={true}
+          show_ok={false}
         />
         <section class="space-y-3">
-          <h2 class="font-semibold">Release by Release</h2>
-          <.issues_list id="artist-issues-list" issues={@issues} level={:artist} />
+          <h2 :if={is_list(@issues) and @issues != []} class="font-semibold">
+            {ngettext("1 Release needs fixing", "%{count} Releases need fixing", length(@issues))}
+          </h2>
+          <.release_issues
+            id="artist-issues-list"
+            scope={@current_scope}
+            entries={@issues}
+            none="Nothing to fix on their Releases."
+          />
         </section>
       </div>
 

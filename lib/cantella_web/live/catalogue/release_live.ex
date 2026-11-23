@@ -96,7 +96,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         :issues,
         if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
       )
-      |> start_async(:issues, fn -> Cantella.Issues.for_releases(scope, [id]) end)
+      |> start_async(:issues, fn -> Cantella.Issues.by_release(scope, [id]) end)
     else
       socket
     end
@@ -296,6 +296,9 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   }
 
   @impl true
+  # A fix made in one of the Issues lists: look again, so the others agree.
+  def handle_info(:issues_changed, socket), do: {:noreply, load_issues(socket)}
+
   def handle_info({topic, :changed}, socket) when is_map_key(@reloads, topic) do
     pending = socket.assigns[:reload_pending] || MapSet.new()
     sections = Map.fetch!(@reloads, topic)
@@ -601,20 +604,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         />
       </div>
 
-      <div id="release-panel-issues" class={["space-y-8", @tab != :issues && "hidden"]}>
-        <.live_component
-          :if={@tab == :issues}
-          module={CantellaWeb.Catalogue.BulkFieldsComponent}
-          id="release-fields"
-          title="Tags across this Release's files"
+      <div id="release-panel-issues" class={[@tab != :issues && "hidden"]}>
+        <.release_issues
+          id="release-issues"
           scope={@current_scope}
-          subject={{:release, @release.id}}
-          show_ok={false}
+          entries={@issues}
+          header={false}
+          none="Nothing to fix on this Release."
         />
-        <section class="space-y-3">
-          <h2 class="font-semibold">Everything else</h2>
-          <.issues_list id="release-issues" issues={@issues} level={:release} />
-        </section>
       </div>
 
       <div id="release-panel-metadata" class={["space-y-4", @tab != :metadata && "hidden"]}>

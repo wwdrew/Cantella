@@ -52,7 +52,7 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
         :issues,
         if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
       )
-      |> start_async(:issues, fn -> Cantella.Issues.for_releases(scope, ids) end)
+      |> start_async(:issues, fn -> Cantella.Issues.by_release(scope, ids) end)
     else
       socket
     end
@@ -63,6 +63,10 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
     do: {:noreply, assign(socket, :issues, issues)}
 
   def handle_async(:issues, _failed, socket), do: {:noreply, assign(socket, :issues, :failed)}
+
+  # A fix made in one of the Issues lists: look again, so the others agree.
+  @impl true
+  def handle_info(:issues_changed, socket), do: {:noreply, load_issues(socket)}
 
   @impl true
   def render(%{group: _} = assigns) do
@@ -114,21 +118,23 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
         <.live_component
           module={CantellaWeb.Catalogue.BulkFieldsComponent}
           id="album-fields"
-          title="Tags across every edition"
+          title="Across every edition"
           scope={@current_scope}
           subject={{:album, @group.id}}
-          show_ok={true}
+          show_ok={false}
         />
       </div>
 
-      <section class="mt-10 space-y-3">
-        <h2 class="font-semibold">
-          Edition by edition
-          <span :if={is_list(@issues) and @issues != []} class="text-muted">
-            · {Cantella.Issues.total(@issues)}
-          </span>
+      <section class="mt-8 space-y-3">
+        <h2 :if={is_list(@issues) and @issues != []} class="font-semibold">
+          {ngettext("1 edition needs fixing", "%{count} editions need fixing", length(@issues))}
         </h2>
-        <.issues_list id="album-issues" issues={@issues} level={:album} />
+        <.release_issues
+          id="album-issues"
+          scope={@current_scope}
+          entries={@issues}
+          none="Nothing to fix on any edition."
+        />
       </section>
     </Layouts.app>
     """
