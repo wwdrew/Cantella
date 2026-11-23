@@ -1,11 +1,13 @@
 defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   @moduledoc """
-  One Release's issues, fixed where they're shown: its artwork, title and
-  what sets the edition apart, then every problem it has, one line each.
-  Its own fields are fixed in place (`BulkFieldsComponent`); waiting tag
-  changes, file names and ReplayGain each have a fix in their line,
-  previewed before anything is written. A fix running in the background
-  shows as such, and the card looks again until it's done.
+  One Release's issues, every one fixed where it's shown: its artwork,
+  title and what sets the edition apart, then each problem on its own
+  line. Its own fields are fixed in place (`BulkFieldsComponent`); waiting
+  tag changes, file names, ReplayGain and artwork here; rip checks,
+  links, editions, "same album?", changed locks and the sources' track
+  tags through `IssueFixes`. Anything written is previewed first. A fix
+  running in the background shows as such, and the card looks again
+  until it's done.
   """
   use CantellaWeb, :live_component
 
@@ -13,6 +15,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   alias Cantella.{Issues, Renaming, Tagging}
   alias Cantella.Artwork.{Fix, Search}
+  alias CantellaWeb.Catalogue.IssueFixes
 
   # How long a fix is shown as running before the card stops looking.
   @max_looks 60
@@ -26,6 +29,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
          rename: nil,
          art: nil,
          viewer: nil,
+         details: %{},
          busy: %{},
          looks: 0,
          errors: %{}
@@ -154,6 +158,16 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       kind == :artwork and socket.assigns.can_edit ->
         {:noreply, socket |> assign(open: MapSet.put(open, kind)) |> find_art()}
 
+      kind in IssueFixes.kinds() and socket.assigns.can_edit ->
+        %{scope: scope, entry: %{release: release}} = socket.assigns
+        detail = IssueFixes.load(kind, scope, release)
+
+        {:noreply,
+         assign(socket,
+           open: MapSet.put(open, kind),
+           details: Map.put(socket.assigns.details, kind, detail)
+         )}
+
       kind == :file_names and socket.assigns.can_edit ->
         socket = assign(socket, open: MapSet.put(open, kind))
 
@@ -164,6 +178,26 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
       true ->
         {:noreply, assign(socket, open: MapSet.put(open, kind))}
+    end
+  end
+
+  # A button in one of IssueFixes' lines.
+  def handle_event("fix", %{"act" => act} = params, socket) do
+    %{scope: scope, entry: %{release: release}, details: details} = socket.assigns
+    kind = IssueFixes.kind_of(act)
+
+    case IssueFixes.act(act, params, scope, release, details[kind]) do
+      {:started, kind} ->
+        {:noreply, socket |> assign(:details, Map.delete(details, kind)) |> started(kind)}
+
+      {:detail, kind, detail} ->
+        {:noreply,
+         socket
+         |> assign(:details, Map.put(details, kind, detail))
+         |> assign(:errors, Map.delete(socket.assigns.errors, kind))}
+
+      {:error, kind, text} ->
+        {:noreply, failed(socket, kind || :unknown, text)}
     end
   end
 
@@ -346,6 +380,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
               release={@release}
               rename={@rename}
               art={@art}
+              detail={@details[problem.kind]}
               can_edit={@can_edit}
               myself={@myself}
             />
@@ -642,6 +677,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   attr :release, :map, required: true
   attr :rename, :map, default: nil
   attr :art, :any, default: nil
+  attr :detail, :any, default: nil
   attr :can_edit, :boolean, required: true
   attr :myself, :any, required: true
 
@@ -786,39 +822,34 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     """
   end
 
+  defp problem_body(%{kind: kind, can_edit: true, detail: detail} = assigns)
+       when detail != nil do
+    if kind in IssueFixes.kinds() do
+      ~H"""
+      <IssueFixes.body kind={@kind} detail={@detail} id={@id} release={@release} myself={@myself} />
+      """
+    else
+      ~H""
+    end
+  end
+
   defp problem_body(%{kind: kind, can_edit: false} = assigns)
-       when kind in [:file_names, :replaygain, :waiting_tags, :artwork] do
+       when kind in [
+              :file_names,
+              :replaygain,
+              :waiting_tags,
+              :artwork,
+              :rips,
+              :link_conflicts,
+              :unlinked,
+              :grouping,
+              :locked_changed,
+              :track_tags
+            ] do
     ~H"""
     <p class="text-subtle">Only Editors can fix this.</p>
     """
   end
-
-  defp problem_body(assigns) do
-    ~H"""
-    <.link
-      id={"#{@id}-#{@kind}-open"}
-      navigate={fix_path(@kind, @release)}
-      class="link"
-    >
-      Fix this on the Release's {tab_name(@kind)} tab
-    </.link>
-    """
-  end
-
-  @fix_tabs %{
-    locked_changed: :metadata,
-    track_tags: :metadata,
-    grouping: :metadata,
-    artwork: :sources,
-    link_conflicts: :sources,
-    unlinked: :sources,
-    rips: :files
-  }
-
-  defp fix_path(kind, release), do: ~p"/releases/#{release.id}?tab=#{Map.fetch!(@fix_tabs, kind)}"
-
-  defp tab_name(kind),
-    do: @fix_tabs |> Map.fetch!(kind) |> Atom.to_string() |> String.capitalize()
 
   defp tier_text("edition"), do: "This edition"
   defp tier_text("album"), do: "The album: may not be your edition"

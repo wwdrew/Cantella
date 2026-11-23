@@ -1,0 +1,569 @@
+defmodule CantellaWeb.Catalogue.IssueFixes do
+  @moduledoc """
+  The fixes for a Release's Issues lines that act on more than its tags:
+  rip checks, links that disagree, editions to link, "same album?",
+  changed locks and the sources' track tags. Each kind has what its open
+  line shows (`load/3`) and what its buttons do (`act/5`); the Release's
+  Issues card (`ReleaseIssuesComponent`) holds the state and draws them.
+  """
+  use CantellaWeb, :html
+
+  import CantellaWeb.CatalogueComponents, only: [edition_line: 1]
+
+  alias Cantella.{Discogs, Editions, MusicBrainz, RipLogs, Suggestions, Tagging}
+  alias Cantella.Tagging.Locks
+
+  @kinds [:rips, :link_conflicts, :unlinked, :grouping, :locked_changed, :track_tags]
+
+  @doc "The kinds fixed here."
+  def kinds, do: @kinds
+
+  @doc "Which kind's line an action belongs to."
+  def kind_of("rips-" <> _), do: :rips
+  def kind_of("link-" <> _), do: :link_conflicts
+  def kind_of("edition-" <> _), do: :unlinked
+  def kind_of("group"), do: :grouping
+  def kind_of("lock-" <> _), do: :locked_changed
+  def kind_of("tracks-" <> _), do: :track_tags
+  def kind_of(_act), do: nil
+
+  ## What an open line shows
+
+  @doc "What `kind`'s open line shows for the Release."
+  def load(:rips, _scope, release) do
+    files = Map.new(for t <- release.tracks, f <- t.audio_files, do: {f.id, f.relative_path})
+
+    %{
+      logs:
+        for(
+          log <- RipLogs.for_release(release.id),
+          log.problems not in [nil, []],
+          do: %{name: Path.basename(log.path || "rip log"), problems: log.problems}
+        ),
+      mismatches:
+        for(
+          {id, v} <- RipLogs.verifications(release.id),
+          v.verdict == :mismatch,
+          do: %{path: files[id] || "a file", reason: v.reason}
+        )
+    }
+  end
+
+  def load(:link_conflicts, _scope, release) do
+    for {source, mod} <- [{"discogs", Discogs}, {"musicbrainz", MusicBrainz}],
+        conflict = mod.conflict("release", release.id),
+        conflict != nil,
+        do: %{source: source, conflict: conflict, current: mod.linked("release", release.id)}
+  end
+
+  def load(:unlinked, _scope, release) do
+    for {source, mod} <- [{"discogs", Discogs}, {"musicbrainz", MusicBrainz}],
+        mod.configured?(),
+        is_nil(mod.linked("release", release.id)),
+        is_nil(mod.conflict("release", release.id)) do
+      search = Editions.search_for(release.id, source)
+
+      %{
+        source: source,
+        searched?: search != nil and search.searched_at != nil,
+        candidates:
+          if(search,
+            do: search.candidates |> Enum.reject(& &1.rejection) |> Enum.take(5),
+            else: []
+          )
+      }
+    end
+  end
+
+  def load(:grouping, _scope, release) do
+    for %{releases: {a, b}, sources: sources} <- Suggestions.grouping(release_id: release.id) do
+      %{other: if(a.id == release.id, do: b, else: a), sources: sources}
+    end
+  end
+
+  def load(:locked_changed, _scope, release) do
+    for row <- Tagging.release_value_rows(release),
+        row.changed != nil,
+        do: %{
+          lock_id: row.lock.id,
+          field: row.field,
+          label: Tagging.label(row.field),
+          locked: row.lock.value,
+          now: row.changed
+        }
+  end
+
+  def load(:track_tags, _scope, release) do
+    changes =
+      for %{track: track, changes: changes} <- Suggestions.tracks_for_release(release),
+          change <- changes,
+          change.kind in [:gap, :differs],
+          do: Map.put(change, :track, track)
+
+    %{
+      gaps: Enum.filter(changes, &(&1.kind == :gap)),
+      differs: Enum.filter(changes, &(&1.kind == :differs)),
+      which: nil,
+      plan: nil
+    }
+  end
+
+  ## What a line's buttons do
+
+  @doc """
+  Runs one of a line's actions. `{:started, kind}` when the problem should
+  now go (shown as running until it does), `{:detail, kind, detail}` with
+  the line's new detail (a preview), or `{:error, kind, text}`.
+  """
+  def act("rips-verify", _params, scope, release, _detail),
+    do: started(:rips, RipLogs.verify_now(scope, release.id), "Couldn't check them.")
+
+  def act("rips-read", _params, scope, release, _detail),
+    do: started(:rips, RipLogs.read_again(scope, release.id), "Couldn't read them.")
+
+  def act("link-resolve", %{"source" => source, "id" => id, "choice" => choice}, scope, _r, _d)
+      when choice in ["use", "keep"] do
+    mod = if source == "discogs", do: Discogs, else: MusicBrainz
+
+    started(
+      :link_conflicts,
+      mod.resolve(scope, id, String.to_existing_atom(choice)),
+      "That didn't work."
+    )
+  end
+
+  def act("edition-choose", %{"id" => id}, scope, _release, _detail),
+    do: started(:unlinked, Editions.choose(scope, id), "That couldn't be linked.")
+
+  def act("edition-none", %{"source" => source}, scope, release, _detail)
+      when source in ["discogs", "musicbrainz"],
+      do: started(:unlinked, Editions.dismiss(scope, release.id, source), "That didn't work.")
+
+  def act("edition-search", %{"source" => source} = params, scope, release, _detail)
+      when source in ["discogs", "musicbrainz"] do
+    query = if params["query"] in [nil, ""], do: nil, else: params["query"]
+
+    started(
+      :unlinked,
+      Editions.search_again(scope, release.id, source, query),
+      "Couldn't search."
+    )
+  end
+
+  def act("edition-add", %{"source" => source, "url" => url}, scope, release, _detail)
+      when source in ["discogs", "musicbrainz"] do
+    mod = if source == "discogs", do: Discogs, else: MusicBrainz
+    started(:unlinked, mod.add_release_link(scope, release.id, url), "That isn't a release link.")
+  end
+
+  def act("group", %{"other" => other, "same" => same}, scope, release, _detail),
+    do:
+      started(
+        :grouping,
+        Suggestions.group(scope, release.id, other, same == "true"),
+        "That didn't work."
+      )
+
+  def act("lock-keep", %{"lock" => lock_id}, scope, _release, _detail),
+    do: started(:locked_changed, Locks.keep_new(scope, lock_id), "That didn't work.")
+
+  # Putting a locked value back writes it past the lock, after a preview.
+  def act("lock-preview", %{"lock" => lock_id}, scope, release, rows) do
+    with %{} = lock <- Locks.get(lock_id),
+         {:ok, editor} <- Tagging.editor(scope, release.id) do
+      field = Enum.find(Tagging.fields(), &(Atom.to_string(&1) == lock.field))
+      value = put_back_value(field, lock.value)
+
+      edits =
+        if lock.track_id,
+          do: %{release: %{}, tracks: %{lock.track_id => %{field => value}}},
+          else: %{release: %{field => value}, tracks: %{}}
+
+      {:ok, plan} = Tagging.plan(scope, editor.release, edits, ignore_locks: true)
+
+      {:detail, :locked_changed,
+       Enum.map(rows, &if(&1.lock_id == lock_id, do: Map.put(&1, :plan, plan), else: &1))}
+    else
+      _ -> {:error, :locked_changed, "That lock is gone."}
+    end
+  end
+
+  def act("lock-write", %{"lock" => lock_id}, scope, release, rows) do
+    case Enum.find(rows, &(&1.lock_id == lock_id))[:plan] do
+      %{} = plan ->
+        started(
+          :locked_changed,
+          Tagging.create_change(scope, release, plan),
+          "It couldn't be written."
+        )
+
+      nil ->
+        {:error, :locked_changed, "Preview it first."}
+    end
+  end
+
+  # The sources' track tags: the gaps, or the values that differ, all at once.
+  def act("tracks-preview", %{"which" => which}, scope, release, detail)
+      when which in ["gaps", "differs"] do
+    changes = if which == "gaps", do: detail.gaps, else: detail.differs
+    wanted = changes |> Enum.map(& &1.key) |> Enum.join(",") |> Suggestions.parse_wanted()
+
+    with {:ok, editor} <- Tagging.editor(scope, release.id),
+         tracks when tracks != %{} <- Suggestions.track_edits(editor.release, wanted),
+         {:ok, plan} <- Tagging.plan(scope, editor.release, %{release: %{}, tracks: tracks}) do
+      accepted = Suggestions.accepted(editor.release, wanted)
+      {:detail, :track_tags, %{detail | which: which, plan: Map.put(plan, :accepted, accepted)}}
+    else
+      _ -> {:error, :track_tags, "Those suggestions no longer apply."}
+    end
+  end
+
+  def act("tracks-write", _params, scope, release, %{plan: %{} = plan}) do
+    result =
+      Tagging.create_change(scope, release, plan,
+        details: %{"accepted" => Map.get(plan, :accepted, %{})}
+      )
+
+    started(:track_tags, result, "They couldn't be written.")
+  end
+
+  def act(_action, _params, _scope, _release, _detail),
+    do: {:error, nil, "That can't be done here."}
+
+  # A lock holds its value as shown: "3 of 12", "Yes", "Jazz, Metal".
+  defp put_back_value(_field, nil), do: nil
+  defp put_back_value(:compilation, shown), do: shown == "Yes"
+
+  defp put_back_value(:genre, shown),
+    do: shown |> String.split(",") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
+
+  defp put_back_value(field, shown) when field in [:track, :disc] do
+    case Integer.parse(shown) do
+      {n, _} -> n
+      :error -> nil
+    end
+  end
+
+  defp put_back_value(_field, shown), do: shown
+
+  defp started(kind, :ok, _text), do: {:started, kind}
+  defp started(kind, {:ok, _}, _text), do: {:started, kind}
+
+  defp started(kind, {:error, :unauthorized}, _text),
+    do: {:error, kind, "Only Editors can fix this."}
+
+  defp started(kind, {:error, text}, _fallback) when is_binary(text), do: {:error, kind, text}
+  defp started(kind, _result, text), do: {:error, kind, text}
+
+  ## Drawing an open line
+
+  attr :kind, :atom, required: true
+  attr :detail, :any, required: true
+  attr :id, :string, required: true
+  attr :release, :map, required: true
+  attr :myself, :any, required: true
+
+  def body(%{kind: :rips} = assigns) do
+    ~H"""
+    <ul class="space-y-0.5">
+      <li :for={log <- @detail.logs}>
+        <span class="font-mono">{log.name}</span>: {Enum.join(log.problems, "; ")}
+      </li>
+      <li :for={m <- @detail.mismatches}>
+        <span class="font-mono">{m.path}</span>: doesn't match its log<span :if={m.reason}> ({m.reason})</span>
+      </li>
+    </ul>
+    <div class="flex flex-wrap gap-2">
+      <.act_button id={"#{@id}-rips-verify"} act="rips-verify" myself={@myself} primary>
+        Check the files against their logs again
+      </.act_button>
+      <.act_button id={"#{@id}-rips-read"} act="rips-read" myself={@myself}>
+        Read the logs again
+      </.act_button>
+    </div>
+    """
+  end
+
+  def body(%{kind: :link_conflicts} = assigns) do
+    ~H"""
+    <div :for={c <- @detail} class="space-y-1" data-source={c.source}>
+      <p>
+        {source_name(c.source)}: your tags say
+        <a href={source_url(c.source, c.conflict)} target="_blank" rel="noopener" class="link">
+          {c.conflict.name || c.conflict.external_id}
+        </a>
+        <span :if={c.current}>
+          but it's linked to
+          <a href={source_url(c.source, c.current)} target="_blank" rel="noopener" class="link">
+            {c.current.name || c.current.external_id}
+          </a>
+        </span>
+      </p>
+      <div class="flex flex-wrap gap-2">
+        <.act_button
+          id={"#{@id}-#{c.source}-use"}
+          act="link-resolve"
+          values={%{source: c.source, id: c.conflict.id, choice: "use"}}
+          myself={@myself}
+          primary
+        >
+          Use what the tags say
+        </.act_button>
+        <.act_button
+          :if={c.current}
+          id={"#{@id}-#{c.source}-keep"}
+          act="link-resolve"
+          values={%{source: c.source, id: c.conflict.id, choice: "keep"}}
+          myself={@myself}
+        >
+          Keep the link
+        </.act_button>
+      </div>
+    </div>
+    """
+  end
+
+  def body(%{kind: :unlinked} = assigns) do
+    ~H"""
+    <div :for={s <- @detail} class="space-y-1.5" data-source={s.source}>
+      <p class="font-medium">{source_name(s.source)}</p>
+      <p :if={s.candidates == [] and s.searched?} class="text-muted">Nothing found.</p>
+      <p :if={!s.searched?} class="text-muted">Not searched yet.</p>
+      <ul :if={s.candidates != []} class="space-y-1">
+        <li
+          :for={c <- s.candidates}
+          id={"#{@id}-candidate-#{c.id}"}
+          class="flex flex-wrap items-center gap-x-2"
+        >
+          <a href={source_url(s.source, c)} target="_blank" rel="noopener" class="link">{c.title}</a>
+          <span class="text-muted">{candidate_line(c)}</span>
+          <span :for={a <- c.agrees} class="text-success">✓ {a}</span>
+          <span :for={d <- c.disagrees} class="text-warning">✗ {d}</span>
+          <.act_button
+            id={"#{@id}-choose-#{c.id}"}
+            act="edition-choose"
+            values={%{id: c.id}}
+            myself={@myself}
+            primary
+          >
+            This is mine
+          </.act_button>
+        </li>
+      </ul>
+      <div class="flex flex-wrap items-center gap-2">
+        <.act_button
+          :if={s.candidates != []}
+          id={"#{@id}-#{s.source}-none"}
+          act="edition-none"
+          values={%{source: s.source}}
+          myself={@myself}
+        >
+          None of these
+        </.act_button>
+        <form phx-submit="fix" phx-target={@myself} class="flex items-center gap-1">
+          <input type="hidden" name="act" value="edition-search" />
+          <input type="hidden" name="source" value={s.source} />
+          <input type="text" name="query" placeholder="Search for…" class="input input-xs w-44" />
+          <button id={"#{@id}-#{s.source}-search"} class="btn btn-xs">Search</button>
+        </form>
+        <form phx-submit="fix" phx-target={@myself} class="flex items-center gap-1">
+          <input type="hidden" name="act" value="edition-add" />
+          <input type="hidden" name="source" value={s.source} />
+          <input
+            type="text"
+            name="url"
+            placeholder={"#{source_name(s.source)} release link"}
+            class="input input-xs w-56"
+          />
+          <button id={"#{@id}-#{s.source}-add"} class="btn btn-xs">Link</button>
+        </form>
+      </div>
+    </div>
+    """
+  end
+
+  def body(%{kind: :grouping} = assigns) do
+    ~H"""
+    <div :for={g <- @detail} class="flex flex-wrap items-center gap-2">
+      <span>
+        <.link navigate={~p"/releases/#{g.other.id}"} class="link">{g.other.title}</.link>
+        <span class="text-muted">({edition_line(g.other)})</span>
+        · {Enum.map_join(g.sources, " and ", &source_name/1)} say it's the same album
+      </span>
+      <.act_button
+        id={"#{@id}-same-#{g.other.id}"}
+        act="group"
+        values={%{other: g.other.id, same: "true"}}
+        myself={@myself}
+        primary
+      >
+        Same album
+      </.act_button>
+      <.act_button
+        id={"#{@id}-apart-#{g.other.id}"}
+        act="group"
+        values={%{other: g.other.id, same: "false"}}
+        myself={@myself}
+      >
+        Not the same
+      </.act_button>
+    </div>
+    """
+  end
+
+  def body(%{kind: :locked_changed} = assigns) do
+    ~H"""
+    <div :for={row <- @detail} class="space-y-1" data-lock={row.lock_id}>
+      <p>
+        <span class="capitalize">{row.label}</span>: locked as <span class="font-medium">{row.locked || "empty"}</span>, the files now say
+        <span class="font-medium">{row.now || "empty"}</span>
+      </p>
+      <div class="flex flex-wrap items-center gap-2">
+        <.act_button
+          id={"#{@id}-lock-keep-#{row.lock_id}"}
+          act="lock-keep"
+          values={%{lock: row.lock_id}}
+          myself={@myself}
+        >
+          Keep the files' value
+        </.act_button>
+        <.act_button
+          :if={!row[:plan]}
+          id={"#{@id}-lock-preview-#{row.lock_id}"}
+          act="lock-preview"
+          values={%{lock: row.lock_id}}
+          myself={@myself}
+          primary
+        >
+          Put the locked value back…
+        </.act_button>
+        <span :if={row[:plan]} class="text-subtle">
+          {ngettext("1 file will change", "%{count} files will change", length(row.plan.files))}
+        </span>
+        <.act_button
+          :if={row[:plan]}
+          id={"#{@id}-lock-write-#{row.lock_id}"}
+          act="lock-write"
+          values={%{lock: row.lock_id}}
+          myself={@myself}
+          primary
+        >
+          Write it back
+        </.act_button>
+      </div>
+    </div>
+    """
+  end
+
+  def body(%{kind: :track_tags} = assigns) do
+    ~H"""
+    <div class="space-y-2">
+      <div :if={@detail.gaps != []} class="space-y-1">
+        <p class="font-medium">
+          {ngettext(
+            "1 empty track tag to fill",
+            "%{count} empty track tags to fill",
+            length(@detail.gaps)
+          )}
+        </p>
+        <.track_changes changes={@detail.gaps} />
+        <.act_button
+          :if={@detail.which != "gaps"}
+          id={"#{@id}-tracks-gaps"}
+          act="tracks-preview"
+          values={%{which: "gaps"}}
+          myself={@myself}
+          primary
+        >
+          Fill them…
+        </.act_button>
+      </div>
+
+      <div :if={@detail.differs != []} class="space-y-1">
+        <p class="font-medium">
+          {ngettext(
+            "1 track tag the sources say differently",
+            "%{count} track tags the sources say differently",
+            length(@detail.differs)
+          )}
+        </p>
+        <.track_changes changes={@detail.differs} />
+        <.act_button
+          :if={@detail.which != "differs"}
+          id={"#{@id}-tracks-differs"}
+          act="tracks-preview"
+          values={%{which: "differs"}}
+          myself={@myself}
+        >
+          Use the sources' values…
+        </.act_button>
+      </div>
+
+      <div :if={@detail.plan} class="flex flex-wrap items-center gap-2">
+        <span class="text-subtle">
+          {ngettext("1 file will change", "%{count} files will change", length(@detail.plan.files))}
+        </span>
+        <.act_button id={"#{@id}-tracks-write"} act="tracks-write" myself={@myself} primary>
+          Write {if @detail.which == "gaps", do: "the empty tags", else: "the sources' values"}
+        </.act_button>
+      </div>
+    </div>
+    """
+  end
+
+  attr :changes, :list, required: true
+
+  defp track_changes(assigns) do
+    ~H"""
+    <ul class="max-h-40 space-y-0.5 overflow-y-auto">
+      <li :for={c <- @changes}>
+        {c.track.track_number}. {c.track.title} · {Tagging.label(c.field)}:
+        <span class="text-muted">{Tagging.shown(c.field, c.ours) || "empty"}</span>
+        → {Tagging.shown(c.field, c.theirs)}
+      </li>
+    </ul>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :act, :string, required: true
+  attr :values, :map, default: %{}
+  attr :myself, :any, required: true
+  attr :primary, :boolean, default: false
+  slot :inner_block, required: true
+
+  defp act_button(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      type="button"
+      phx-click="fix"
+      phx-value-act={@act}
+      {for {k, v} <- @values, do: {"phx-value-#{k}", v}}
+      phx-target={@myself}
+      class={["btn btn-xs", @primary && "btn-primary"]}
+    >
+      {render_slot(@inner_block)}
+    </button>
+    """
+  end
+
+  defp candidate_line(c) do
+    [
+      c.year,
+      c.country,
+      Enum.join(c.formats, ", "),
+      Enum.join(c.labels, ", "),
+      Enum.join(c.catnos, ", ")
+    ]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.join(" · ")
+  end
+
+  defp source_name("discogs"), do: "Discogs"
+  defp source_name("musicbrainz"), do: "MusicBrainz"
+  defp source_name(other), do: Suggestions.source_name(other)
+
+  defp source_url("discogs", link), do: Discogs.url(link)
+  defp source_url("musicbrainz", link), do: MusicBrainz.url(link)
+end
