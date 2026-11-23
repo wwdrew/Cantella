@@ -19,4 +19,20 @@ defmodule Cantella.Catalogue.NamesTest do
     assert Names.peel_catalog("Animal (Deluxe Edition)") == {"Animal (Deluxe Edition)", nil}
   end
 
+  test "peel_catalog keeps years, year ranges and small numbers in the title" do
+    for title <- [
+          "Revolver (2009)",
+          "Hits (1970-1980)",
+          "Symphony No. 9 (1824)",
+          "OK Computer (OKNOTOK 1997 2017)",
+          "Peter Gabriel (3)"
+        ] do
+      assert Names.peel_catalog(title) == {title, nil}
+    end
+  end
+
+  test "peel_catalog still lifts catalogue numbers that are only digits" do
+    assert Names.peel_catalog("Wish (4509-91190-2)") == {"Wish", "4509-91190-2"}
+    assert Names.peel_catalog("One Word (MDCP-4044)") == {"One Word", "MDCP-4044"}
+  end
 end
