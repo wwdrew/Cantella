@@ -407,6 +407,30 @@ defmodule Cantella.Catalogue.Browse do
     end
   end
 
+  @doc """
+  A Release Group with every Release you hold for it, earliest first.
+  One held edition is still returned here — the album page redirects to it.
+  """
+  def get_album(%Scope{} = scope, id) do
+    with :ok <- Authorization.authorize(scope, :view_library),
+         {:ok, id} <- cast_id(id),
+         %ReleaseGroup{} = group <- Repo.get(ReleaseGroup, id) do
+      releases =
+        from(r in Release,
+          where: r.release_group_id == ^id,
+          order_by: [asc_nulls_last: r.year, asc: r.title],
+          preload: :artist
+        )
+        |> Repo.all()
+        |> with_file_types()
+
+      {:ok, %{group: Repo.preload(group, :artist), releases: releases}}
+    else
+      {:error, :unauthorized} = error -> error
+      _ -> {:error, :not_found}
+    end
+  end
+
   @doc "A page of Artists who have Releases or Tracks, by sort name."
   def list_artists(%Scope{} = scope, opts \\ []) do
     with :ok <- Authorization.authorize(scope, :view_library) do

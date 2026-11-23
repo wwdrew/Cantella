@@ -437,50 +437,36 @@ defmodule CantellaWeb.CatalogueComponents do
         types:
           releases
           |> Enum.flat_map(& &1.file_types)
-          |> Enum.uniq_by(&CantellaWeb.Format.file_type/1)
+          |> Enum.uniq_by(&CantellaWeb.Format.file_type/1),
+        path: ~p"/albums/#{first.release_group_id}"
       )
 
     ~H"""
-    <div id={@id} class="min-w-0" data-editions={length(@entry.releases)}>
-      <button
-        type="button"
-        phx-click={JS.toggle(to: "##{@id}-editions")}
-        class="group block w-full min-w-0 text-left"
-        aria-controls={"#{@id}-editions"}
-      >
-        <div class="relative">
-          <.cover
-            hash={@hash}
-            alt={@first.title}
-            file_types={@types}
-            linked={@entry.releases |> Enum.flat_map(& &1.linked) |> Enum.uniq() |> Enum.sort()}
-            class="cover-lift"
-          />
-          <span class="badge badge-sm badge-neutral absolute left-1.5 top-1.5">
-            {length(@entry.releases)} editions
-          </span>
-        </div>
-        <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@first.title}</p>
-        <p class="truncate text-xs text-muted">
-          <span :if={@show_artist}>{artist_name(@first.artist)}</span>
-          <span :if={@show_artist && @first.year}>·</span>
-          <span :if={@first.year}>{@first.year}</span>
-        </p>
-      </button>
-      <ul id={"#{@id}-editions"} class="mt-2 hidden space-y-1 text-xs">
-        <li :for={release <- @entry.releases} id={"edition-#{release.id}"}>
-          <.link
-            navigate={~p"/releases/#{release.id}"}
-            class="block rounded-box border border-base-300 px-2 py-1 hover:bg-base-200"
-          >
-            <span class="block truncate font-medium">{edition_line(release)}</span>
-            <span :if={release.file_types != []} class="block truncate text-muted">
-              {Enum.map_join(release.file_types, ", ", &CantellaWeb.Format.file_type/1)}
-            </span>
-          </.link>
-        </li>
-      </ul>
-    </div>
+    <.link
+      id={@id}
+      navigate={@path}
+      class="group block min-w-0"
+      data-editions={length(@entry.releases)}
+    >
+      <div class="relative">
+        <.cover
+          hash={@hash}
+          alt={@first.title}
+          file_types={@types}
+          linked={@entry.releases |> Enum.flat_map(& &1.linked) |> Enum.uniq() |> Enum.sort()}
+          class="cover-lift"
+        />
+        <span class="badge badge-sm badge-neutral absolute left-1.5 top-1.5">
+          {length(@entry.releases)} editions
+        </span>
+      </div>
+      <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@first.title}</p>
+      <p class="truncate text-xs text-muted">
+        <span :if={@show_artist}>{artist_name(@first.artist)}</span>
+        <span :if={@show_artist && @first.year}>·</span>
+        <span :if={@first.year}>{@first.year}</span>
+      </p>
+    </.link>
     """
   end
 
