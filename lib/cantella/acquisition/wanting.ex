@@ -149,6 +149,23 @@ defmodule Cantella.Acquisition.Wanting do
     do: Oban.insert(Worker.new(%{"task" => "search_wanted", "wanted_id" => id}))
 
   @doc """
+  An Editor's "Search" for one Wanted entry still waiting: it may grab
+  the best result, so Viewers can't. `{:ok, wanted}`, or `{:error,
+  :unauthorized | :not_found}`.
+  """
+  def search(%Scope{} = scope, wanted_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, id} <- Ecto.UUID.cast(wanted_id),
+         %Wanted{fulfilled_at: nil} = wanted <- Repo.get(Wanted, id),
+         {:ok, _job} <- queue_search(wanted) do
+      {:ok, wanted}
+    else
+      {:error, :unauthorized} = error -> error
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc """
   Searches for everything Wanted, missing or below its cutoff: when
   Prowlarr is connected or a Download Client added, so what was Wanted
   before there was anywhere to search, or anything to download with, is
