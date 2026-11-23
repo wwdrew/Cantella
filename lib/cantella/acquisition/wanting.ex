@@ -51,6 +51,14 @@ defmodule Cantella.Acquisition.Wanting do
     end
   end
 
+  @doc "How many Wanted entries still wait for a Release."
+  def waiting_count,
+    do:
+      Repo.aggregate(
+        from(w in Wanted, where: is_nil(w.fulfilled_at) and is_nil(w.release_id)),
+        :count
+      )
+
   @doc "An Artist's Wanted entries not yet fulfilled, by `{item_type, item_id, edition_id}`."
   def for_artist(artist_id) do
     Repo.all(from w in Wanted, where: w.artist_id == ^artist_id and is_nil(w.fulfilled_at))

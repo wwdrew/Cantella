@@ -1,7 +1,7 @@
 defmodule CantellaWeb.Library.AudioFileLive do
   use CantellaWeb, :live_view
 
-  alias Cantella.{Authorization, Library, Repo, TagSnapshots}
+  alias Cantella.{Authorization, Library, TagSnapshots}
   alias Cantella.Tagging.Locks
   alias CantellaWeb.Format
   import CantellaWeb.TaggingComponents
@@ -46,7 +46,14 @@ defmodule CantellaWeb.Library.AudioFileLive do
   def handle_event(event, %{"ids" => ids}, socket)
       when event in ["write-unwritten", "discard-unwritten"] do
     message = handle_unwritten(event, ids, socket.assigns.current_scope)
-    {:noreply, socket |> put_flash(:info, message) |> load(Repo.reload!(socket.assigns.file))}
+
+    case Library.get_audio_file(socket.assigns.current_scope, socket.assigns.file.id) do
+      {:ok, file} ->
+        {:noreply, socket |> put_flash(:info, message) |> load(file)}
+
+      {:error, _} ->
+        {:noreply, socket |> put_flash(:info, message) |> push_navigate(to: ~p"/library/files")}
+    end
   end
 
   def handle_event("join-move", %{"from" => old_id}, socket) do

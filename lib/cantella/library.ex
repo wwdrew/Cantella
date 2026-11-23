@@ -41,6 +41,7 @@ defmodule Cantella.Library do
   ## Scans
 
   defdelegate subscribe_scans(), to: Scans
+  defdelegate building_phase(), to: Scans
   defdelegate start_scan(scope, root), to: Scans
   defdelegate start_due_scans(), to: Scans
   defdelegate start_due_scans(now), to: Scans

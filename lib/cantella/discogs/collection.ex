@@ -28,6 +28,16 @@ defmodule Cantella.Discogs.Collection do
 
   ## The User's account
 
+  @doc "Your collection's copies of exactly this Discogs release."
+  def copies_of(%Scope{user: user}, discogs_release_id) do
+    Repo.all(
+      from i in CollectionItem,
+        join: a in assoc(i, :account),
+        where: a.user_id == ^user.id and i.list == "collection",
+        where: i.discogs_release_id == ^discogs_release_id
+    )
+  end
+
   @doc """
   The User's Discogs account, how many items each list holds, and whether
   a fetch is waiting; nil when they haven't given a username.

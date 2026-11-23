@@ -59,6 +59,16 @@ defmodule Cantella.Tagging.History do
   def get_change!(id),
     do: TagChange |> Repo.get!(id) |> Repo.preload([:user, files: [audio_file: :storage_root]])
 
+  @doc "A Tag Change, or nil when there's none with that id (or it isn't one)."
+  def get_change(id) do
+    with {:ok, id} <- Ecto.UUID.cast(id),
+         %TagChange{} = change <- Repo.get(TagChange, id) do
+      Repo.preload(change, [:user, files: [audio_file: :storage_root]])
+    else
+      _ -> nil
+    end
+  end
+
   @doc "The Release's most recent Tag Change (or Move into it), or nil."
   def latest_change(release_id) do
     Repo.one(

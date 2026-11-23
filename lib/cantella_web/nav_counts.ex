@@ -6,11 +6,9 @@ defmodule CantellaWeb.NavCounts do
   have their own sticky LiveView, so they climb live as the library grows.
   """
 
-  import Ecto.Query
   import Phoenix.Component, only: [assign: 3]
 
-  alias Cantella.{Authorization, Repo}
-  alias Cantella.Acquisition.{Download, Wanted}
+  alias Cantella.{Acquisition, Authorization}
 
   def on_mount(:default, _params, _session, socket) do
     scope = socket.assigns[:current_scope]
@@ -24,13 +22,8 @@ defmodule CantellaWeb.NavCounts do
   def counts(scope) do
     %{
       discogs: discogs(scope),
-      wanted:
-        Repo.aggregate(
-          from(w in Wanted, where: is_nil(w.fulfilled_at) and is_nil(w.release_id)),
-          :count
-        ),
-      downloads:
-        Repo.aggregate(from(d in Download, where: d.status in ^Download.active()), :count)
+      wanted: Acquisition.wanted_count(),
+      downloads: Acquisition.active_download_count()
     }
   end
 

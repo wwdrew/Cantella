@@ -8,9 +8,8 @@ defmodule CantellaWeb.Downloads.SearchLive do
   """
   use CantellaWeb, :live_view
 
-  alias Cantella.{Acquisition, Repo}
+  alias Cantella.Acquisition
   alias Cantella.Acquisition.{Quality, Result, Rules}
-  alias Cantella.Catalogue.Artist
   alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
@@ -41,8 +40,19 @@ defmodule CantellaWeb.Downloads.SearchLive do
   end
 
   def mount(%{"artist" => artist_id, "title" => title} = params, _session, socket) do
-    artist = Repo.get!(Artist, artist_id)
+    case Cantella.Catalogue.find_artist(artist_id) do
+      nil ->
+        {:ok,
+         socket
+         |> put_flash(:error, "That artist isn't in the catalogue.")
+         |> push_navigate(to: ~p"/downloads/search")}
 
+      artist ->
+        mount_for_artist(artist, title, params, socket)
+    end
+  end
+
+  defp mount_for_artist(artist, title, params, socket) do
     target = %{
       artist_id: artist.id,
       target_source: params["source"],

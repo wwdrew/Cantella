@@ -10,10 +10,10 @@ defmodule CantellaWeb.Catalogue.DiscographyVersionLive do
   import CantellaWeb.CatalogueComponents
   import CantellaWeb.DiscogsComponents
 
-  alias Cantella.{Authorization, Catalogue, Repo}
+  alias Cantella.{Authorization, Catalogue}
   alias Cantella.Acquisition.Wanting
   alias Cantella.Catalogue.ReleaseDetails
-  alias Cantella.Discogs.{Collection, CollectionItem}
+  alias Cantella.Discogs.Collection
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
@@ -49,16 +49,7 @@ defmodule CantellaWeb.Catalogue.DiscographyVersionLive do
   end
 
   # Your copies of exactly this version, on Discogs.
-  defp copies(scope, "discogs", id) do
-    import Ecto.Query
-
-    Repo.all(
-      from i in CollectionItem,
-        join: a in assoc(i, :account),
-        where: a.user_id == ^scope.user.id and i.list == "collection",
-        where: i.discogs_release_id == ^id
-    )
-  end
+  defp copies(scope, "discogs", id), do: Collection.copies_of(scope, id)
 
   defp copies(_scope, _source, _id), do: []
 

@@ -339,4 +339,30 @@ defmodule Cantella.Library.Scans do
     Phoenix.PubSub.broadcast(@pubsub, @scans_topic, {:scan, scan})
     scan
   end
+
+  @building_workers [
+    {"Cantella.Library.ScanWorker", :scanning},
+    {"Cantella.Library.InspectWorker", :reading},
+    {"Cantella.Catalogue.CatalogueWorker", :cataloguing}
+  ]
+
+  @doc """
+  What building the library is doing now, for the sidebar's pulse:
+  `:scanning`, `:reading` or `:cataloguing` (the earliest step with work
+  waiting), or nil.
+  """
+  def building_phase do
+    workers = Enum.map(@building_workers, &elem(&1, 0))
+
+    busy =
+      Repo.all(
+        from j in Oban.Job,
+          where: j.state in ^~w(available scheduled executing retryable),
+          where: j.worker in ^workers,
+          distinct: true,
+          select: j.worker
+      )
+
+    Enum.find_value(@building_workers, fn {worker, phase} -> if worker in busy, do: phase end)
+  end
 end

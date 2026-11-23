@@ -26,7 +26,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   alias Cantella.Catalogue.{Grouping, Uncatalogued}
   alias Cantella.Library.FileType
-  alias Cantella.Repo
   alias Cantella.Tagging.{Locks, Move}
   alias CantellaWeb.Format
 
@@ -448,7 +447,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   # The Release may be gone, merged into another a moment ago.
   defp load_grouping(socket) do
-    case Repo.get(Cantella.Catalogue.Release, socket.assigns.release.id) do
+    case Catalogue.find_release(socket.assigns.release.id) do
       nil -> assign(socket, editions: [], same_album_choices: [], disagreements: [])
       release -> load_grouping(socket, release)
     end
@@ -480,7 +479,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp load_discogs(socket) do
     id = socket.assigns.release.id
-    release = Repo.get(Cantella.Catalogue.Release, id)
+    release = Catalogue.find_release(id)
 
     assign(socket,
       discogs_configured: Discogs.configured?(),

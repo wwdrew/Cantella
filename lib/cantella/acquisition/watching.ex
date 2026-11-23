@@ -135,6 +135,10 @@ defmodule Cantella.Acquisition.Watching do
   @doc "Whether anything is being downloaded, so the queue is worth asking about."
   def watching?, do: Repo.exists?(from d in Download, where: d.status in ^Download.active())
 
+  @doc "How many Downloads are under way."
+  def active_count,
+    do: Repo.aggregate(from(d in Download, where: d.status in ^Download.active()), :count)
+
   @doc "The Queue: everything not finished with, newest first."
   def queue(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do

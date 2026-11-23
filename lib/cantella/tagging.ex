@@ -50,6 +50,7 @@ defmodule Cantella.Tagging do
   defdelegate list_changes(scope), to: History
   defdelegate list_changes(scope, opts), to: History
   defdelegate get_change!(id), to: History
+  defdelegate get_change(id), to: History
   defdelegate latest_change(release_id), to: History
   defdelegate subscribe(release_id), to: History
   defdelegate broadcast_change(change), to: History

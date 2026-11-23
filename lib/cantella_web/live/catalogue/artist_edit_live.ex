@@ -8,8 +8,8 @@ defmodule CantellaWeb.Catalogue.ArtistEditLive do
 
   import CantellaWeb.TaggingComponents, only: [tag_preview: 1]
 
-  alias Cantella.{Catalogue, Repo}
-  alias Cantella.Catalogue.Artist
+  alias Cantella.Catalogue
+
   alias Cantella.Tagging.ArtistEdit
 
   on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
@@ -116,7 +116,6 @@ defmodule CantellaWeb.Catalogue.ArtistEditLive do
   end
 
   defp existing(name, artist) do
-    key = Catalogue.key(name)
-    key != artist.name_key && Repo.get_by(Artist, name_key: key)
+    Catalogue.key(name) != artist.name_key && Catalogue.artist_named(name)
   end
 end

@@ -32,4 +32,17 @@ defmodule Cantella.ExternalLink do
 
     timestamps(type: :utc_datetime_usec)
   end
+
+  @doc "Linked subjects per `{source, subject_type}`, e.g. `{\"discogs\", \"artist\"}`."
+  def linked_counts do
+    import Ecto.Query
+
+    Cantella.Repo.all(
+      from l in __MODULE__,
+        where: l.status == :linked,
+        group_by: [l.source, l.subject_type],
+        select: {{l.source, l.subject_type}, count()}
+    )
+    |> Map.new()
+  end
 end

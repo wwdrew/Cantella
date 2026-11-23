@@ -6,21 +6,12 @@ defmodule CantellaWeb.LibraryCountLive do
   """
   use CantellaWeb, :live_view
 
-  import Ecto.Query
-
-  alias Cantella.{Activity, Catalogue, Library, Repo}
-  alias Cantella.Catalogue.Release
+  alias Cantella.{Activity, Catalogue, Library}
 
   on_mount {CantellaWeb.UserAuth, :require_authenticated}
 
   # Scans and cataloguing fire often; don't thrash the DB.
   @recount_ms 750
-
-  @building_workers ~w(
-    Cantella.Library.ScanWorker
-    Cantella.Library.InspectWorker
-    Cantella.Catalogue.CatalogueWorker
-  )
 
   @impl true
   def mount(_params, session, socket) do
@@ -65,41 +56,13 @@ defmodule CantellaWeb.LibraryCountLive do
   end
 
   defp recount(socket) do
-    {building?, phase} = building()
+    phase = Library.building_phase()
 
     assign(socket,
-      count: count(socket.assigns.kind),
-      building?: building?,
+      count: Catalogue.count(socket.assigns.kind),
+      building?: phase != nil,
       phase: phase
     )
-  end
-
-  defp count(:artists), do: Repo.aggregate(Catalogue.listed_artists(), :count)
-  defp count(:albums), do: Repo.aggregate(Release, :count)
-
-  defp building do
-    jobs =
-      Repo.all(
-        from j in Oban.Job,
-          where: j.state in ^~w(available scheduled executing retryable),
-          where: j.worker in ^@building_workers,
-          select: {j.worker, j.state},
-          limit: 8
-      )
-
-    cond do
-      Enum.any?(jobs, fn {w, _} -> w == "Cantella.Library.ScanWorker" end) ->
-        {true, :scanning}
-
-      Enum.any?(jobs, fn {w, _} -> w == "Cantella.Library.InspectWorker" end) ->
-        {true, :reading}
-
-      Enum.any?(jobs, fn {w, _} -> w == "Cantella.Catalogue.CatalogueWorker" end) ->
-        {true, :cataloguing}
-
-      true ->
-        {false, nil}
-    end
   end
 
   @impl true
