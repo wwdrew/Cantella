@@ -4,6 +4,8 @@ defmodule Cantella.Acquisition.Import.Place do
 
   import Ecto.Query
 
+  require Logger
+
   alias Cantella.{Authorization, MusicBrainz, Naming, Repo, Tagging}
   alias Cantella.Accounts.{Scope, User}
   alias Cantella.Acquisition
@@ -427,7 +429,7 @@ defmodule Cantella.Acquisition.Import.Place do
     Cantella.Artwork.Sources.refresh(release_id)
     Cantella.Artwork.Fix.apply(scope, release_id)
   rescue
-    _ -> :error
+    exception -> best_effort_failed("cover", release_id, exception, __STACKTRACE__)
   end
 
   defp replaygain(scope, release_id) do
@@ -436,6 +438,16 @@ defmodule Cantella.Acquisition.Import.Place do
       Cantella.ReplayGain.write(scope, [release_id])
     end
   rescue
-    _ -> :error
+    exception -> best_effort_failed("ReplayGain", release_id, exception, __STACKTRACE__)
+  end
+
+  # Cover and ReplayGain never undo an Import, but a failure is logged.
+  defp best_effort_failed(step, release_id, exception, stacktrace) do
+    Logger.warning(
+      "Import #{step} for Release #{release_id} failed: " <>
+        Exception.format(:error, exception, stacktrace)
+    )
+
+    :error
   end
 end
