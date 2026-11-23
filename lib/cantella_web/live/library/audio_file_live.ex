@@ -67,8 +67,12 @@ defmodule CantellaWeb.Library.AudioFileLive do
 
   defp lock_event(socket, fun) do
     case fun.(socket.assigns.current_scope) do
-      :ok -> {:noreply, assign(socket, :value_rows, value_rows(socket.assigns.file))}
-      _ -> {:noreply, put_flash(socket, :error, "That can't be locked.")}
+      :ok ->
+        {:noreply,
+         assign(socket, :value_rows, Cantella.Tagging.file_value_rows(socket.assigns.file))}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That can't be locked.")}
     end
   end
 
@@ -81,32 +85,8 @@ defmodule CantellaWeb.Library.AudioFileLive do
     |> assign(:unwritten, Cantella.Tagging.unwritten(audio_file_id: file.id))
     |> assign(:baseline, TagSnapshots.get_baseline(file))
     |> assign(:versions, versions)
-    |> assign(:value_rows, value_rows(file))
+    |> assign(:value_rows, Cantella.Tagging.file_value_rows(file))
     |> assign_facts(file)
-  end
-
-  # The Track's own fields, where each came from, and its lock (#150).
-  defp value_rows(%{track_id: nil}), do: []
-
-  defp value_rows(file) do
-    values = Cantella.Tagging.file_values(file)
-    provenance = Cantella.Tagging.Provenance.for_files([file.id])[file.id] || %{}
-    track = Repo.preload(Repo.get!(Cantella.Catalogue.Track, file.track_id), :audio_files)
-    locks = Locks.for_release(track.release_id).tracks[track.id] || %{}
-
-    for field <- Locks.track_fields() do
-      lock = locks[field]
-      now = Locks.track_value(track, field)
-
-      %{
-        field: field,
-        value: Cantella.Tagging.shown(field, values[field]),
-        mixed: false,
-        entry: provenance[to_string(field)],
-        lock: lock,
-        changed: if(lock && lock.value != now, do: now)
-      }
-    end
   end
 
   defp assign_facts(socket, file) do
