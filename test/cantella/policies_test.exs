@@ -49,7 +49,11 @@ defmodule Cantella.PoliciesTest do
     Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
     Oban.drain_queue(queue: :musicbrainz, with_safety: false, with_recursion: true)
 
-    %{admin: admin, editor: scope_fixture(:editor), release: Repo.get_by!(Release, title: "Blackjazz")}
+    %{
+      admin: admin,
+      editor: scope_fixture(:editor),
+      release: Repo.get_by!(Release, title: "Blackjazz")
+    }
   end
 
   test "Policies start off; an Admin switches one on", %{admin: admin, editor: editor} do
@@ -95,14 +99,24 @@ defmodule Cantella.PoliciesTest do
 
   test "scheduled run proposes for enabled Policies only", %{admin: admin} do
     assert :ok = Policies.run_due()
-    refute Repo.exists?(from c in TagChange, where: fragment("?->>'policy' = ?", c.details, "fill_agreed"))
+
+    refute Repo.exists?(
+             from c in TagChange, where: fragment("?->>'policy' = ?", c.details, "fill_agreed")
+           )
 
     :ok = Policies.set_enabled(admin, "fill_agreed", true)
     assert :ok = Policies.run_due()
-    assert Repo.exists?(from c in TagChange, where: fragment("?->>'policy' = ?", c.details, "fill_agreed"))
+
+    assert Repo.exists?(
+             from c in TagChange, where: fragment("?->>'policy' = ?", c.details, "fill_agreed")
+           )
   end
 
-  test "Policy only proposes empty gaps, not differs", %{admin: admin, editor: editor, release: release} do
+  test "Policy only proposes empty gaps, not differs", %{
+    admin: admin,
+    editor: editor,
+    release: release
+  } do
     s = Map.new(Suggestions.for_release(release), &{&1.field, &1})
     assert s.country.kind == :differs
 
