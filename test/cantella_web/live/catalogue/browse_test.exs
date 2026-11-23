@@ -111,6 +111,9 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     {:ok, view, _html} = live(conn, ~p"/releases/#{low.id}")
     assert has_element?(view, "h1", "Low")
     assert has_element?(view, "#release-artist", "David Bowie")
+    assert has_element?(view, "#release-tab-tracks")
+    assert has_element?(view, "#release-panel-tracks")
+    assert has_element?(view, "#release-tab-files")
 
     [_one, two] =
       Repo.all(from t in Track, where: t.release_id == ^low.id, order_by: t.track_number)
@@ -120,6 +123,10 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     assert view |> element("#track-#{two.id}") |> render() =~ ~r/FLAC.*MP3/s
     assert has_element?(view, "#track-#{two.id}", "3:05")
 
+    # Incomplete MP3 copy surfaces as a chip that opens Files.
+    assert has_element?(view, ~s(#chip-copies[href="/releases/#{low.id}?tab=files"]))
+    view |> element("#release-tab-files") |> render_click()
+    assert_patch(view, ~p"/releases/#{low.id}?tab=files")
     assert has_element?(view, ~s(#copies [data-format="flac"]), "2 of 2 tracks")
     assert has_element?(view, ~s(#copies [data-format="mp3"]), "1 of 2 tracks")
     assert has_element?(view, ~s(#copies [data-format="mp3"]), "mp3/Low")

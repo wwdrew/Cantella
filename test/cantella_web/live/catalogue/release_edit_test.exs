@@ -5,8 +5,10 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
 
+  import Ecto.Query
+
   alias Cantella.{Library, Repo}
-  alias Cantella.Catalogue.Release
+  alias Cantella.Catalogue.{Release, Track}
   alias Cantella.Media.Mutagen
 
   @moduletag :tmp_dir
@@ -54,7 +56,21 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
     } do
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(page, "#edit-tags")
+      assert has_element?(page, "#release-tab-metadata")
       assert has_element?(page, ~s(#release-value-date[data-provenance="tags"]), "2010")
+
+      track =
+        Repo.one!(
+          from t in Track, where: t.release_id == ^release.id, order_by: t.track_number, limit: 1
+        )
+
+      assert has_element?(
+               page,
+               ~s(#edit-track-tags-#{track.id}[href="/releases/#{release.id}/edit#edit-track-#{track.id}"])
+             )
+
+      page |> element("#release-tab-metadata") |> render_click()
+      assert has_element?(page, "#edit-tags-metadata")
 
       {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
 

@@ -12,8 +12,20 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   import CantellaWeb.ReplayGainComponents
   import CantellaWeb.ReleaseComponents
 
-  alias Cantella.{Authorization, Catalogue, Discogs, Editions, MusicBrainz, Renaming, Tagging}
+  alias Cantella.{
+    Authorization,
+    Catalogue,
+    Discogs,
+    Editions,
+    Library,
+    MusicBrainz,
+    Renaming,
+    TagSnapshots,
+    Tagging
+  }
+
   alias Cantella.Catalogue.{Grouping, Uncatalogued}
+  alias Cantella.Library.FileType
   alias Cantella.Repo
   alias Cantella.Tagging.{Locks, Move}
   alias CantellaWeb.Format
@@ -36,7 +48,11 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           Cantella.ReplayGain.subscribe()
         end
 
-        {:ok, socket |> assign(:page_title, release.title) |> load(release)}
+        {:ok,
+         socket
+         |> assign(:page_title, release.title)
+         |> assign(:tab, :tracks)
+         |> load(release)}
 
       {:error, _} ->
         {:ok,
@@ -44,6 +60,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
          |> put_flash(:error, "That Release isn't in the catalogue.")
          |> push_navigate(to: ~p"/releases")}
     end
+  end
+
+  @tabs [
+    tracks: "Tracks",
+    metadata: "Metadata",
+    sources: "Sources",
+    files: "Files"
+  ]
+
+  @impl true
+  def handle_params(params, _uri, socket) do
+    tab = Enum.find(Keyword.keys(@tabs), :tracks, &(Atom.to_string(&1) == params["tab"]))
+    {:noreply, assign(socket, :tab, tab)}
   end
 
   @impl true
@@ -74,6 +103,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     case Cantella.ReplayGain.write(socket.assigns.current_scope, [socket.assigns.release.id]) do
       :ok -> {:noreply, put_flash(socket, :info, "Writing ReplayGain; see Tag History.")}
       _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("toggle-track", %{"id" => track_id}, socket) do
+    cond do
+      socket.assigns.expanded_track_id == track_id ->
+        {:noreply, assign(socket, expanded_track_id: nil, expanded_detail: nil)}
+
+      detail = track_detail(socket, track_id) ->
+        {:noreply, assign(socket, expanded_track_id: track_id, expanded_detail: detail)}
+
+      true ->
+        {:noreply, socket}
     end
   end
 
@@ -118,7 +160,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         do: {params["kind"], ""},
         else: socket.assigns.uncatalogued_hint
 
-    {:noreply, assign(socket, uncatalogued_editing: true, uncatalogued_hint: hint)}
+    {:noreply,
+     socket
+     |> assign(uncatalogued_editing: true, uncatalogued_hint: hint)
+     |> push_patch(to: ~p"/releases/#{socket.assigns.release.id}?tab=sources")}
   end
 
   def handle_event("uncatalogued-cancel", _params, socket),
@@ -267,7 +312,54 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> load_collection()
     |> assign(:uncatalogued_hint, Uncatalogued.hint(release))
     |> assign(:uncatalogued_editing, false)
+    |> assign(:expanded_track_id, nil)
+    |> assign(:expanded_detail, nil)
     |> load_upgrade()
+  end
+
+  # Best file for a Track, with the same facts the file page shows.
+  defp track_detail(socket, track_id) do
+    track = Enum.find(socket.assigns.release.tracks, &(&1.id == track_id))
+    file = track && List.first(FileType.best_first(track.audio_files || []))
+
+    with %{} <- file,
+         {:ok, file} <- Library.get_audio_file(socket.assigns.current_scope, file.id),
+         {:ok, versions} <- Library.list_versions(socket.assigns.current_scope, file) do
+      facts = Cantella.FileFacts.for_file(socket.assigns.current_scope, file)
+
+      %{
+        file: file,
+        facts: facts,
+        baseline: TagSnapshots.get_baseline(file),
+        versions: versions,
+        value_rows: track_value_rows(file)
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  defp track_value_rows(%{track_id: nil}), do: []
+
+  defp track_value_rows(file) do
+    values = Tagging.file_values(file)
+    provenance = Tagging.Provenance.for_files([file.id])[file.id] || %{}
+    track = Repo.preload(Repo.get!(Catalogue.Track, file.track_id), :audio_files)
+    locks = Locks.for_release(track.release_id).tracks[track.id] || %{}
+
+    for field <- Locks.track_fields() do
+      lock = locks[field]
+      now = Locks.track_value(track, field)
+
+      %{
+        field: field,
+        value: Tagging.shown(field, values[field]),
+        mixed: false,
+        entry: provenance[to_string(field)],
+        lock: lock,
+        changed: if(lock && lock.value != now, do: now)
+      }
+    end
   end
 
   defp lock_field(name), do: Enum.find(Locks.release_fields(), &(to_string(&1) == name))
@@ -430,6 +522,30 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   @impl true
   def render(assigns) do
+    can_edit = Authorization.can?(assigns.current_scope, :edit_library)
+
+    edition_count = 1 + length(assigns.editions)
+
+    assigns =
+      assign(assigns,
+        tabs: @tabs,
+        can_edit: can_edit,
+        chips: problem_chips(assigns, can_edit),
+        tab_counts: tab_counts(assigns, can_edit),
+        accuracy_by_file:
+          accuracy_by_file(
+            assigns.rip_logs,
+            assigns.rip_verifications,
+            assigns.rip_lookups
+          ),
+        replaygain_by_file: replaygain_by_file(assigns.replaygain),
+        edition_count: edition_count,
+        group_path:
+          if(edition_count > 1 and assigns.release.release_group_id,
+            do: ~p"/albums/#{assigns.release.release_group_id}"
+          )
+      )
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.release_header
@@ -438,179 +554,208 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         upgrade={@upgrade}
         collection_media={@collection_media}
         collection_others={@collection_others}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
+        can_edit={@can_edit}
+        edition_count={@edition_count}
+        group_path={@group_path}
       />
 
-      <.uncatalogued
-        release={@release}
-        hint={@uncatalogued_hint}
-        editing={@uncatalogued_editing}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-      <button
-        :if={
-          Authorization.can?(@current_scope, :edit_library) and !@release.uncatalogued_kind and
-            !@uncatalogued_editing and !@uncatalogued_hint
-        }
-        id="uncatalogued-mark"
-        phx-click="uncatalogued-edit"
-        class="btn btn-xs btn-ghost self-start"
-      >
-        Mark as uncatalogued…
-      </button>
+      <.problem_chips chips={@chips} />
 
-      <.discogs_conflict
-        :if={@discogs_conflict}
-        conflict={@discogs_conflict}
-        current={@discogs_link}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-      <.discogs_link
-        :if={@discogs_link}
-        link={@discogs_link}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-      <p
-        :if={!@discogs_link && @discogs_unlinked}
-        id="discogs-unlinked-note"
-        class="text-sm text-muted"
-      >
-        <.icon name="hero-link-slash" class="size-4" />
-        Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
-      </p>
-      <.musicbrainz_conflict
-        :if={@musicbrainz_conflict}
-        conflict={@musicbrainz_conflict}
-        current={@musicbrainz_link}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-      <.musicbrainz_link
-        :if={@musicbrainz_link}
-        link={@musicbrainz_link}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-      <.artwork_status
-        :if={
-          @artwork &&
-            (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept or
-               @artwork.check.extras != [])
-        }
-        id="release-artwork"
-        row={@artwork}
-        title={false}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-      <%= if Authorization.can?(@current_scope, :edit_library) do %>
-        <.grouping_suggestion
-          :for={pair <- @grouping_suggestions}
-          id={"grouping-suggestion-#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"}
-          pair={pair}
-        />
-        <.suggested_values
-          :if={@suggestions != [] or @track_suggestions != []}
-          id="suggested"
+      <.tabs>
+        <:tab
+          :for={{tab, label} <- @tabs}
+          id={"release-tab-#{tab}"}
+          patch={
+            if tab == :tracks,
+              do: ~p"/releases/#{@release.id}",
+              else: ~p"/releases/#{@release.id}?tab=#{tab}"
+          }
+          active={@tab == tab}
+          count={@tab_counts[tab]}
+        >
+          {label}
+        </:tab>
+      </.tabs>
+
+      <div id="release-panel-tracks" class={[@tab != :tracks && "hidden"]}>
+        <.tracks_layout
+          discs={@discs}
           release={@release}
-          suggestions={@suggestions}
-          tracks={@track_suggestions}
+          can_edit={@can_edit}
+          accuracy_by_file={@accuracy_by_file}
+          replaygain_by_file={@replaygain_by_file}
+          expanded_track_id={@expanded_track_id}
+          expanded_detail={@expanded_detail}
         />
-      <% end %>
-      <.edition_picker
-        :if={
-          !@discogs_link and @discogs_configured and
-            Authorization.can?(@current_scope, :edit_library)
-        }
-        id="discogs-edition"
-        source="discogs"
-        release={@release}
-        search={@edition_search}
-      />
-      <.edition_picker
-        :if={
-          !@musicbrainz_link and @musicbrainz_configured and
-            Authorization.can?(@current_scope, :edit_library)
-        }
-        id="musicbrainz-edition"
-        source="musicbrainz"
-        release={@release}
-        search={@musicbrainz_search}
-      />
+      </div>
 
-      <.release_grouping
-        release={@release}
-        editions={@editions}
-        choices={@same_album_choices}
-        disagreements={@disagreements}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-
-      <.change_status :if={@change} change={@change} />
-      <.rename_status :if={@rename} rename={@rename} />
-      <.unwritten_changes
-        id="unwritten-changes"
-        unwritten={@unwritten}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
-
-      <p :if={@mismatched > 0} id="naming-note" class="text-sm text-muted">
-        <.icon name="hero-document-text" class="size-4" />
-        {ngettext(
-          "1 file name doesn't match your Naming Pattern",
-          "%{count} file names don't match your Naming Pattern",
-          @mismatched
-        )}
-        <.link
-          :if={Authorization.can?(@current_scope, :edit_library)}
-          navigate={~p"/releases/#{@release.id}/rename"}
-          class="link"
+      <div id="release-panel-metadata" class={["space-y-4", @tab != :metadata && "hidden"]}>
+        <%= if @can_edit do %>
+          <.grouping_suggestion
+            :for={pair <- @grouping_suggestions}
+            id={"grouping-suggestion-#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"}
+            pair={pair}
+          />
+          <.suggested_values
+            :if={@suggestions != [] or @track_suggestions != []}
+            id="suggested"
+            release={@release}
+            suggestions={@suggestions}
+            tracks={@track_suggestions}
+          />
+        <% end %>
+        <.release_values
+          :if={@release.tracks != []}
+          rows={@value_rows}
+          release={@release}
+          can_edit={@can_edit}
+        />
+        <.edition_details release={@release} />
+        <.release_grouping
+          release={@release}
+          editions={@editions}
+          choices={@same_album_choices}
+          disagreements={@disagreements}
+          can_edit={@can_edit}
+        />
+        <.empty
+          :if={
+            @release.tracks == [] and @suggestions == [] and @track_suggestions == [] and
+              @grouping_suggestions == [] and @editions == [] and @disagreements == [] and
+              not (@can_edit and @same_album_choices != [])
+          }
+          id="release-metadata-empty"
         >
-          · Rename files…
-        </.link>
-      </p>
+          No metadata to show yet.
+        </.empty>
+      </div>
 
-      <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
-        <li
-          :for={copy <- @copies}
-          data-format={copy.type.format}
-          class={[
-            "rounded-box border px-3 py-1.5 text-xs",
-            if(copy.tracks < length(@release.tracks),
-              do: "border-warning/50 bg-warning/5",
-              else: "border-base-300"
-            )
-          ]}
+      <div id="release-panel-sources" class={["space-y-4", @tab != :sources && "hidden"]}>
+        <.uncatalogued
+          release={@release}
+          hint={@uncatalogued_hint}
+          editing={@uncatalogued_editing}
+          can_edit={@can_edit}
+        />
+        <.discogs_conflict
+          :if={@discogs_conflict}
+          conflict={@discogs_conflict}
+          current={@discogs_link}
+          can_edit={@can_edit}
+        />
+        <.discogs_link :if={@discogs_link} link={@discogs_link} can_edit={@can_edit} />
+        <p
+          :if={!@discogs_link && @discogs_unlinked}
+          id="discogs-unlinked-note"
+          class="text-sm text-muted"
         >
-          <span class="font-semibold">{Format.file_type(copy.type)}</span>
-          <span class="text-subtle">
-            · {copy.tracks} of {length(@release.tracks)} tracks
-          </span>
-          <span class="font-mono text-muted" title={Enum.join(copy.folders, "\n")}>
-            · {hd(copy.folders)}<span :if={length(copy.folders) > 1}> +{length(copy.folders) - 1}</span>
-          </span>
-        </li>
-      </ul>
+          <.icon name="hero-link-slash" class="size-4" />
+          Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
+        </p>
+        <.musicbrainz_conflict
+          :if={@musicbrainz_conflict}
+          conflict={@musicbrainz_conflict}
+          current={@musicbrainz_link}
+          can_edit={@can_edit}
+        />
+        <.musicbrainz_link :if={@musicbrainz_link} link={@musicbrainz_link} can_edit={@can_edit} />
+        <.artwork_status
+          :if={
+            @artwork &&
+              (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept or
+                 @artwork.check.extras != [])
+          }
+          id="release-artwork"
+          row={@artwork}
+          title={false}
+          can_edit={@can_edit}
+        />
+        <.edition_picker
+          :if={!@discogs_link and @discogs_configured and @can_edit}
+          id="discogs-edition"
+          source="discogs"
+          release={@release}
+          search={@edition_search}
+        />
+        <.edition_picker
+          :if={!@musicbrainz_link and @musicbrainz_configured and @can_edit}
+          id="musicbrainz-edition"
+          source="musicbrainz"
+          release={@release}
+          search={@musicbrainz_search}
+        />
+        <.empty
+          :if={
+            !@discogs_link and !@musicbrainz_link and !@discogs_conflict and !@musicbrainz_conflict and
+              !@uncatalogued_hint and !@release.uncatalogued_kind and !@uncatalogued_editing and
+              is_nil(@artwork)
+          }
+          id="release-sources-empty"
+        >
+          Not linked to Discogs or MusicBrainz yet.
+        </.empty>
+      </div>
 
-      <.discs discs={@discs} release={@release} />
+      <div id="release-panel-files" class={["space-y-4", @tab != :files && "hidden"]}>
+        <.change_status :if={@change} change={@change} />
+        <.rename_status :if={@rename} rename={@rename} />
+        <.unwritten_changes id="unwritten-changes" unwritten={@unwritten} can_edit={@can_edit} />
 
-      <.release_values
-        :if={@release.tracks != []}
-        rows={@value_rows}
-        release={@release}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
+        <p :if={@mismatched > 0} id="naming-note" class="text-sm text-muted">
+          <.icon name="hero-document-text" class="size-4" />
+          {ngettext(
+            "1 file name doesn't match your Naming Pattern",
+            "%{count} file names don't match your Naming Pattern",
+            @mismatched
+          )}
+          <.link :if={@can_edit} navigate={~p"/releases/#{@release.id}/rename"} class="link">
+            · Rename files…
+          </.link>
+        </p>
 
-      <.replaygain
-        :if={@replaygain != []}
-        sets={@replaygain}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
+        <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
+          <li
+            :for={copy <- @copies}
+            data-format={copy.type.format}
+            class={[
+              "rounded-box border px-3 py-1.5 text-xs",
+              if(copy.tracks < length(@release.tracks),
+                do: "border-warning/50 bg-warning/5",
+                else: "border-base-300"
+              )
+            ]}
+          >
+            <span class="font-semibold">{Format.file_type(copy.type)}</span>
+            <span class="text-subtle">
+              · {copy.tracks} of {length(@release.tracks)} tracks
+            </span>
+            <span class="font-mono text-muted" title={Enum.join(copy.folders, "\n")}>
+              · {hd(copy.folders)}<span :if={length(copy.folders) > 1}>
+                +{length(copy.folders) - 1}
+              </span>
+            </span>
+          </li>
+        </ul>
 
-      <.rip_summary
-        :if={@rip_logs != []}
-        logs={@rip_logs}
-        verifications={@rip_verifications}
-        lookups={@rip_lookups}
-        can_edit={Authorization.can?(@current_scope, :edit_library)}
-      />
+        <.replaygain :if={@replaygain != []} sets={@replaygain} can_edit={@can_edit} />
+
+        <.rip_summary
+          :if={@rip_logs != []}
+          logs={@rip_logs}
+          verifications={@rip_verifications}
+          lookups={@rip_lookups}
+          can_edit={@can_edit}
+        />
+        <.empty
+          :if={
+            is_nil(@change) and is_nil(@rename) and @unwritten == [] and @mismatched == 0 and
+              @copies == [] and @replaygain == [] and @rip_logs == []
+          }
+          id="release-files-empty"
+        >
+          No file notes for this Release.
+        </.empty>
+      </div>
     </Layouts.app>
     """
   end
@@ -621,4 +766,206 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp recent(change),
     do: if(DateTime.diff(DateTime.utc_now(), change.updated_at) < 3600, do: change)
+
+  defp tab_path(release_id, :tracks), do: ~p"/releases/#{release_id}"
+  defp tab_path(release_id, tab), do: ~p"/releases/#{release_id}?tab=#{tab}"
+
+  defp problem_chips(assigns, can_edit) do
+    id = assigns.release.id
+
+    []
+    |> maybe_chip(
+      can_edit and (assigns.suggestions != [] or assigns.track_suggestions != []),
+      %{
+        id: "chip-suggestions",
+        label: suggestions_label(assigns),
+        patch: tab_path(id, :metadata),
+        icon: "hero-sparkles-mini",
+        tone: :warning
+      }
+    )
+    |> maybe_chip(can_edit and assigns.grouping_suggestions != [], %{
+      id: "chip-grouping",
+      label: "Same album?",
+      patch: tab_path(id, :metadata),
+      icon: "hero-rectangle-group-mini",
+      tone: :warning
+    })
+    |> maybe_chip(assigns.discogs_conflict != nil or assigns.musicbrainz_conflict != nil, %{
+      id: "chip-link-conflict",
+      label: "Link conflict",
+      patch: tab_path(id, :sources),
+      icon: "hero-exclamation-triangle-mini",
+      tone: :error
+    })
+    |> maybe_chip(
+      can_edit and needs_source_link?(assigns),
+      %{
+        id: "chip-link",
+        label: "Link edition",
+        patch: tab_path(id, :sources),
+        icon: "hero-link-mini"
+      }
+    )
+    |> maybe_chip(artwork_attention?(assigns.artwork), %{
+      id: "chip-artwork",
+      label: "Artwork",
+      patch: tab_path(id, :sources),
+      icon: "hero-photo-mini",
+      tone: :warning
+    })
+    |> maybe_chip(assigns.unwritten != [], %{
+      id: "chip-unwritten",
+      label: "Unwritten tags",
+      patch: tab_path(id, :files),
+      icon: "hero-pencil-square-mini",
+      tone: :warning
+    })
+    |> maybe_chip(assigns.mismatched > 0, %{
+      id: "chip-naming",
+      label: "File names",
+      patch: tab_path(id, :files),
+      icon: "hero-document-text-mini",
+      tone: :warning
+    })
+    |> maybe_chip(incomplete_copies?(assigns), %{
+      id: "chip-copies",
+      label: "Incomplete copy",
+      patch: tab_path(id, :files),
+      icon: "hero-square-2-stack-mini",
+      tone: :warning
+    })
+    |> maybe_chip(replaygain_attention?(assigns.replaygain), %{
+      id: "chip-replaygain",
+      label: "ReplayGain",
+      patch: tab_path(id, :files),
+      icon: "hero-speaker-wave-mini",
+      tone: :warning
+    })
+    |> maybe_chip(rip_attention?(assigns), %{
+      id: "chip-rips",
+      label: "Rip check",
+      patch: tab_path(id, :files),
+      icon: "hero-exclamation-circle-mini",
+      tone: :warning
+    })
+    |> maybe_chip(assigns.upgrade != nil and assigns.upgrade.wanted != true, %{
+      id: "chip-upgrade",
+      label: "Below cutoff",
+      patch: tab_path(id, :tracks),
+      icon: "hero-arrow-up-circle-mini",
+      tone: :warning
+    })
+  end
+
+  defp maybe_chip(chips, true, chip), do: chips ++ [chip]
+  defp maybe_chip(chips, false, _chip), do: chips
+
+  defp suggestions_label(%{suggestions: s, track_suggestions: t}) do
+    n = length(s) + length(t)
+    ngettext("1 suggestion", "%{count} suggestions", n)
+  end
+
+  defp needs_source_link?(assigns) do
+    (assigns.discogs_configured and is_nil(assigns.discogs_link) and
+       is_nil(assigns.discogs_conflict)) or
+      (assigns.musicbrainz_configured and is_nil(assigns.musicbrainz_link) and
+         is_nil(assigns.musicbrainz_conflict))
+  end
+
+  defp artwork_attention?(nil), do: false
+
+  defp artwork_attention?(row),
+    do: row.problems != [] or row.warnings != []
+
+  defp incomplete_copies?(%{copies: copies, release: release}) do
+    Enum.any?(copies, &(&1.tracks < length(release.tracks)))
+  end
+
+  defp replaygain_attention?(sets),
+    do: Enum.any?(sets, &(&1.status in [:missing, :outdated]))
+
+  defp rip_attention?(%{rip_logs: logs, rip_verifications: verifications}) do
+    # verifications is `%{audio_file_id => Verification}` (#rips).
+    Enum.any?(logs, &(&1.problems not in [nil, []])) or
+      Enum.any?(verifications, fn {_id, v} -> v.verdict == :mismatch end)
+  end
+
+  # AccurateRip/CTDB answers keyed by the Audio File each log track describes.
+  defp accuracy_by_file(logs, verifications, lookups) do
+    for log <- logs,
+        track <- log.tracks || [],
+        id <- track["audio_file_ids"] || [],
+        v = Map.get(verifications, id),
+        acc = Cantella.RipLogs.accuracy(log, track, v, lookups),
+        into: %{} do
+      {id, acc}
+    end
+  end
+
+  # ReplayGain glance status keyed by Audio File.
+  defp replaygain_by_file(sets) do
+    for %{set: set, files: rows} <- sets,
+        row <- rows,
+        badge = replaygain_file_badge(row, set),
+        into: %{} do
+      {row.file.id, badge}
+    end
+  end
+
+  defp replaygain_file_badge(%{tags: tags, measured: measured}, set) do
+    cond do
+      is_nil(tags.track_gain) or is_nil(tags.album_gain) ->
+        %{tone: :warning, title: "No ReplayGain, or only some of it"}
+
+      tags.version == 1 ->
+        %{tone: :warning, title: "ReplayGain 1"}
+
+      outdated_gains?(tags, measured, set) ->
+        %{tone: :warning, title: "ReplayGain is out of date"}
+
+      true ->
+        %{tone: :ok, title: "ReplayGain is up to date"}
+    end
+  end
+
+  defp outdated_gains?(tags, %{"lufs" => lufs}, %{album_lufs: album})
+       when is_number(lufs) and is_number(album) do
+    abs(tags.track_gain - Cantella.ReplayGain.gain(lufs)) > 1.0 or
+      abs(tags.album_gain - Cantella.ReplayGain.gain(album)) > 1.0
+  end
+
+  defp outdated_gains?(_tags, _measured, _set), do: false
+
+  defp tab_counts(assigns, can_edit) do
+    %{
+      tracks: nil,
+      metadata:
+        count_if(
+          can_edit,
+          length(assigns.suggestions) + length(assigns.track_suggestions) +
+            length(assigns.grouping_suggestions)
+        ),
+      sources:
+        count_if(
+          true,
+          if(assigns.discogs_conflict || assigns.musicbrainz_conflict, do: 1, else: 0) +
+            if(artwork_attention?(assigns.artwork), do: 1, else: 0) +
+            if(can_edit and needs_source_link?(assigns), do: 1, else: 0)
+        ),
+      files:
+        count_if(
+          true,
+          if(assigns.unwritten != [], do: 1, else: 0) +
+            if(assigns.mismatched > 0, do: 1, else: 0) +
+            if(incomplete_copies?(assigns), do: 1, else: 0) +
+            if(replaygain_attention?(assigns.replaygain), do: 1, else: 0) +
+            if(rip_attention?(assigns), do: 1, else: 0)
+        )
+    }
+  end
+
+  defp count_if(_ok, 0), do: nil
+  defp count_if(true, n) when n > 0, do: n
+  defp count_if(false, _n), do: nil
 end
