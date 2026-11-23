@@ -262,7 +262,7 @@ defmodule CantellaWeb.AudioFileComponents do
             >
               {@facts.musicbrainz.name || "linked"}
             </a>
-            <span :if={!@facts.musicbrainz} class="text-faint">—</span>
+            <span :if={!@facts.musicbrainz} class="text-faint">not linked</span>
           </li>
           <li id={"#{@id_prefix}web-discogs"}>
             <span class="text-muted">Discogs</span>
@@ -275,11 +275,11 @@ defmodule CantellaWeb.AudioFileComponents do
             >
               {@facts.discogs.name || "linked"}
             </a>
-            <span :if={!@facts.discogs} class="text-faint">—</span>
+            <span :if={!@facts.discogs} class="text-faint">not linked</span>
           </li>
           <li id={"#{@id_prefix}web-your-discogs"}>
             <span class="text-muted">Your collection</span>
-            <span :if={@facts.collection == []} class="text-faint">—</span>
+            <span :if={@facts.collection == []} class="text-faint">not in it</span>
             <span :for={row <- @facts.collection}>
               {Cantella.Discogs.Collection.status_label(row.item, row.status)} ({Enum.join(
                 Cantella.Discogs.Collection.media(row.item),
