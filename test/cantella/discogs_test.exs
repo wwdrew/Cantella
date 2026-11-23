@@ -379,4 +379,16 @@ defmodule Cantella.DiscogsTest do
     assert [%{"composer" => "Ada; Bea"}, %{"title" => "Two"} = two] = tracks
     refute Map.has_key?(two, "composer")
   end
+
+  test "name_key treats ellipsis as a word break, not glue" do
+    dots = "This Is The Day...This Is The Hour...This Is This!"
+    ellipsis = "This Is the Day… This Is the Hour… This Is This!"
+
+    assert Discogs.name_key(dots) == Discogs.name_key(ellipsis)
+    assert Discogs.name_key(dots) =~ "day this"
+    refute Discogs.name_key(dots) =~ "daythis"
+    # Artist punctuation stays glued so AC/DC keeps matching.
+    assert Discogs.name_key("AC/DC") == "acdc"
+    assert Discogs.name_key("Shining (2)") == "shining"
+  end
 end
