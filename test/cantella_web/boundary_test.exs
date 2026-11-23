@@ -22,4 +22,18 @@ defmodule CantellaWeb.BoundaryTest do
     #{Enum.join(offences, "\n")}
     """
   end
+
+  test "PubSub goes through Cantella.Events, so tests hear only their own broadcasts" do
+    offences =
+      for path <- Path.wildcard("lib/**/*.ex"),
+          path != "lib/cantella/events.ex",
+          Regex.match?(~r/Phoenix\.PubSub\.(subscribe|broadcast)/, File.read!(path)),
+          do: path
+
+    assert offences == [], """
+    Use Cantella.Events.subscribe/1 and broadcast/2 instead of Phoenix.PubSub:
+
+    #{Enum.join(offences, "\n")}
+    """
+  end
 end
