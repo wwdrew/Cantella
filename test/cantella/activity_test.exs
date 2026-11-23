@@ -101,8 +101,12 @@ defmodule Cantella.ActivityTest do
 
   defp finish!(job, "available"), do: job
 
+  # Times come from the database's clock, as a job's inserted_at does:
+  # Postgres in Docker runs ms ahead of the app, so a job finished "now"
+  # by the app's clock could look finished before its line appeared.
   defp finish!(job, state) do
-    now = DateTime.utc_now()
+    {:ok, %{rows: [[now]]}} = Repo.query("select clock_timestamp() at time zone 'UTC'")
+    now = DateTime.from_naive!(now, "Etc/UTC")
 
     at =
       case state do
