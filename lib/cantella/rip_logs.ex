@@ -73,6 +73,18 @@ defmodule Cantella.RipLogs do
     Oban.insert(VerifyWorker.new(args, meta: %{label: "Verifying rips"}))
   end
 
+  @doc "An Editor's \"Verify now\": every file of a Release checked against its logs."
+  def verify_now(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         do: queue_verify(release_id, force: true)
+  end
+
+  @doc "An Editor's \"Read again\": a Release's logs read again."
+  def read_again(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         do: queue_check(release_id)
+  end
+
   @doc "Starts the audit now: every checked file checked again."
   def audit_now(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :manage_settings) do

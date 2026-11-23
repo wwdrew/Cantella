@@ -120,20 +120,20 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   def handle_event("rip-verify-now", _params, socket) do
-    if Authorization.can?(socket.assigns.current_scope, :edit_library) do
-      {:ok, _} = Cantella.RipLogs.queue_verify(socket.assigns.release.id, force: true)
-      {:noreply, put_flash(socket, :info, "Checking this Release's files against its rip logs.")}
-    else
-      {:noreply, socket}
+    case Cantella.RipLogs.verify_now(socket.assigns.current_scope, socket.assigns.release.id) do
+      {:ok, _} ->
+        {:noreply,
+         put_flash(socket, :info, "Checking this Release's files against its rip logs.")}
+
+      {:error, _} ->
+        {:noreply, socket}
     end
   end
 
   def handle_event("rip-read-again", _params, socket) do
-    if Authorization.can?(socket.assigns.current_scope, :edit_library) do
-      {:ok, _} = Cantella.RipLogs.queue_check(socket.assigns.release.id)
-      {:noreply, put_flash(socket, :info, "Reading this Release's rip logs again.")}
-    else
-      {:noreply, socket}
+    case Cantella.RipLogs.read_again(socket.assigns.current_scope, socket.assigns.release.id) do
+      {:ok, _} -> {:noreply, put_flash(socket, :info, "Reading this Release's rip logs again.")}
+      {:error, _} -> {:noreply, socket}
     end
   end
 
