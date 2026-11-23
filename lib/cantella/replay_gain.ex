@@ -23,8 +23,8 @@ defmodule Cantella.ReplayGain do
   @topic "replaygain"
   @reference -18.0
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:replaygain, :changed})
+  def subscribe, do: Cantella.Events.subscribe(@topic)
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:replaygain, :changed})
 
   @doc "The ReplayGain 2.0 reference loudness, in LUFS."
   def reference, do: @reference

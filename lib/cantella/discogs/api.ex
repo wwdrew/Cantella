@@ -53,7 +53,7 @@ defmodule Cantella.Discogs.API do
 
     if Map.take(before, ["refused", "failing_since"]) !=
          Map.take(Settings.get("discogs_status"), ["refused", "failing_since"]) do
-      Phoenix.PubSub.broadcast(Cantella.PubSub, "discogs", {:discogs, :changed})
+      Cantella.Events.broadcast("discogs", {:discogs, :changed})
       Cantella.Artwork.queue_sources_due()
     end
   end

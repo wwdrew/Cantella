@@ -6,7 +6,6 @@ defmodule Cantella.MusicBrainz.Connection do
 
   alias Cantella.{Repo, Settings}
 
-  @pubsub Cantella.PubSub
   @topic "musicbrainz"
 
   @doc "The contact MusicBrainz is told, or nil when MusicBrainz isn't switched on."
@@ -51,11 +50,11 @@ defmodule Cantella.MusicBrainz.Connection do
   def connected,
     do: if(configured?(), do: :ok, else: {:error, "MusicBrainz isn't switched on."})
 
-  def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
   def broadcast do
-    Phoenix.PubSub.broadcast(@pubsub, @topic, {:musicbrainz, :changed})
+    Cantella.Events.broadcast(@topic, {:musicbrainz, :changed})
     # Links may have changed, so may the edition covers to fetch.
     Cantella.Artwork.queue_sources_due()
     :ok

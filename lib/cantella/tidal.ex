@@ -14,10 +14,10 @@ defmodule Cantella.Tidal do
   @topic "tidal"
   @status "tidal_status"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:tidal, :changed})
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:tidal, :changed})
 
   @doc "The app's credentials, or nil when TIDAL isn't switched on."
   def credentials do

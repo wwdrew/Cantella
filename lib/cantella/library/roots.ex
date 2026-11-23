@@ -9,7 +9,6 @@ defmodule Cantella.Library.Roots do
   alias Cantella.Accounts.Scope
   alias Cantella.Library.{AudioFile, FileHistory, StorageCheck, StorageRoot}
 
-  @pubsub Cantella.PubSub
   @storage_roots_topic "storage_roots"
 
   @doc false
@@ -45,10 +44,10 @@ defmodule Cantella.Library.Roots do
   end
 
   @doc "Subscribes the caller to `:storage_roots_changed`, sent whenever any Storage Root changes."
-  def subscribe_storage_roots, do: Phoenix.PubSub.subscribe(@pubsub, @storage_roots_topic)
+  def subscribe_storage_roots, do: Cantella.Events.subscribe(@storage_roots_topic)
 
   defp broadcast_storage_roots({:ok, _} = result) do
-    Phoenix.PubSub.broadcast(@pubsub, @storage_roots_topic, :storage_roots_changed)
+    Cantella.Events.broadcast(@storage_roots_topic, :storage_roots_changed)
     result
   end
 

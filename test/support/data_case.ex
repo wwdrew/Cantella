@@ -36,6 +36,8 @@ defmodule Cantella.DataCase do
   Sets up the sandbox based on the test tags.
   """
   def setup_sandbox(tags) do
+    # Only this test's broadcasts reach the LiveViews and tasks it starts.
+    Cantella.Events.own_events()
     pid = Ecto.Adapters.SQL.Sandbox.start_owner!(Cantella.Repo, shared: not tags[:async])
     on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
   end

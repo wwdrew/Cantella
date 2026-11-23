@@ -11,7 +11,6 @@ defmodule Cantella.Discogs.Links do
 
   @source "discogs"
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
-  @pubsub Cantella.PubSub
   @topic "discogs"
 
   @doc """
@@ -157,7 +156,7 @@ defmodule Cantella.Discogs.Links do
   end
 
   defp notify do
-    Phoenix.PubSub.broadcast(@pubsub, @topic, {:discogs, :changed})
+    Cantella.Events.broadcast(@topic, {:discogs, :changed})
     Cantella.Artwork.queue_sources_due()
     :ok
   end

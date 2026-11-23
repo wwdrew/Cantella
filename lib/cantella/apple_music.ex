@@ -16,11 +16,11 @@ defmodule Cantella.AppleMusic do
   @topic "apple_music"
   @status "apple_music_status"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
   def broadcast,
-    do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:apple_music, :changed})
+    do: Cantella.Events.broadcast(@topic, {:apple_music, :changed})
 
   @doc "`{team_id, key_id, private_key}`, or nil when Apple Music isn't switched on."
   def credentials do

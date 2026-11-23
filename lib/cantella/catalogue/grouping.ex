@@ -28,7 +28,6 @@ defmodule Cantella.Catalogue.Grouping do
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Names, Release, ReleaseGroup, ReleaseGroupChoice}
 
-  @pubsub Cantella.PubSub
   @topic "release_groups"
 
   ## Regrouping
@@ -419,7 +418,7 @@ defmodule Cantella.Catalogue.Grouping do
   ## Updates
 
   @doc "Subscribes to `{:release_groups, :changed}`."
-  def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
-  defp broadcast, do: Phoenix.PubSub.broadcast(@pubsub, @topic, {:release_groups, :changed})
+  defp broadcast, do: Cantella.Events.broadcast(@topic, {:release_groups, :changed})
 end

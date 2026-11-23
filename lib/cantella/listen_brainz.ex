@@ -12,11 +12,11 @@ defmodule Cantella.ListenBrainz do
 
   @topic "listenbrainz"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
   def broadcast,
-    do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:listenbrainz, :changed})
+    do: Cantella.Events.broadcast(@topic, {:listenbrainz, :changed})
 
   @doc "Whether Cantella asks ListenBrainz for similar artists."
   def enabled?, do: Settings.get("listenbrainz_enabled", true)

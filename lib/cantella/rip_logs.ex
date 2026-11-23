@@ -33,8 +33,8 @@ defmodule Cantella.RipLogs do
 
   @topic "rip_logs"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:rip_logs, :changed})
+  def subscribe, do: Cantella.Events.subscribe(@topic)
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:rip_logs, :changed})
 
   ## Queueing
 

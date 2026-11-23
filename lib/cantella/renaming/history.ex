@@ -8,8 +8,6 @@ defmodule Cantella.Renaming.History do
   alias Cantella.Accounts.Scope
   alias Cantella.Renaming.{Rename, RenameFile}
 
-  @pubsub Cantella.PubSub
-
   @doc """
   Interrupted Renames not yet undone, for Needs attention. Read in one
   query, so the count always matches the examples.
@@ -79,12 +77,12 @@ defmodule Cantella.Renaming.History do
   end
 
   @doc "Subscribes to `{:rename, rename}` for a Release's Renames."
-  def subscribe(release_id), do: Phoenix.PubSub.subscribe(@pubsub, topic(release_id))
+  def subscribe(release_id), do: Cantella.Events.subscribe(topic(release_id))
 
   def broadcast(%Rename{release_id: nil}), do: :ok
 
   def broadcast(%Rename{} = rename),
-    do: Phoenix.PubSub.broadcast(@pubsub, topic(rename.release_id), {:rename, rename})
+    do: Cantella.Events.broadcast(topic(rename.release_id), {:rename, rename})
 
   defp topic(release_id), do: "renames:#{release_id}"
 

@@ -24,7 +24,6 @@ defmodule Cantella.AcoustID do
   alias Cantella.AcoustID.{Client, Fingerprint, Worker}
   alias Cantella.Library.{AudioFile, StorageRoot}
 
-  @pubsub Cantella.PubSub
   @topic "acoustid"
   @sure 0.9
 
@@ -554,11 +553,11 @@ defmodule Cantella.AcoustID do
 
   ## Updates
 
-  def subscribe, do: Phoenix.PubSub.subscribe(@pubsub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
   def broadcast do
-    Phoenix.PubSub.broadcast(@pubsub, @topic, {:acoustid, :changed})
+    Cantella.Events.broadcast(@topic, {:acoustid, :changed})
     :ok
   end
 end

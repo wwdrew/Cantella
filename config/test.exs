@@ -12,9 +12,14 @@ config :cantella, Cantella.Repo,
   database: "cantella_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
   pool_size: System.schedulers_online() * 2,
-  # Activity broadcasts are global, so a test's LiveViews also reload on
-  # other tests' jobs and briefly share its sandboxed connection. Let them wait.
-  queue_target: 5_000
+  queue_target: 5_000,
+  # Each test is a transaction never committed, so tests run at once that
+  # write the same unique value (the "shining" artist key, a Storage Root
+  # named Music, an audio hash, a setting) wait for each other to roll
+  # back. Behind a slow test that's more than the default 15s, and the
+  # timeout's cancel then failed other tests. A real deadlock still fails
+  # at once: Postgres detects it.
+  timeout: 120_000
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
@@ -49,6 +54,12 @@ config :cantella, :recover_interrupted_jobs, false
 
 # The Release page reloads on a library-wide change at once, not batched.
 config :cantella, :release_page_reload_ms, 0
+
+# LiveViews finish what they're doing before a test stops them (GracefulStop).
+config :cantella, :graceful_live_stop, true
+
+# Each test hears only its own broadcasts (Cantella.Events).
+config :cantella, :scope_events_to_tests, true
 
 # A field being written looks again quickly, so tests see it finish.
 config :cantella, :bulk_fields_refresh_ms, 50

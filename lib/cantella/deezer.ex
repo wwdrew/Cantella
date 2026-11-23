@@ -13,10 +13,10 @@ defmodule Cantella.Deezer do
   @topic "deezer"
   @status "deezer_status"
 
-  def subscribe, do: Phoenix.PubSub.subscribe(Cantella.PubSub, @topic)
+  def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
-  def broadcast, do: Phoenix.PubSub.broadcast(Cantella.PubSub, @topic, {:deezer, :changed})
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:deezer, :changed})
 
   @doc "Whether Cantella asks Deezer for similar artists."
   def enabled?, do: Settings.get("deezer_enabled", true)

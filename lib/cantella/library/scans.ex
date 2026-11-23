@@ -18,11 +18,10 @@ defmodule Cantella.Library.Scans do
     StorageRoot
   }
 
-  @pubsub Cantella.PubSub
   @scans_topic "scans"
 
   @doc "Subscribes the caller to `{:scan, %Scan{}}` messages for every Scan."
-  def subscribe_scans, do: Phoenix.PubSub.subscribe(@pubsub, @scans_topic)
+  def subscribe_scans, do: Cantella.Events.subscribe(@scans_topic)
 
   @doc """
   Queues a Scan of a Storage Root. Returns `{:error, :already_scanning}` if
@@ -336,7 +335,7 @@ defmodule Cantella.Library.Scans do
   end
 
   defp broadcast(%Scan{} = scan) do
-    Phoenix.PubSub.broadcast(@pubsub, @scans_topic, {:scan, scan})
+    Cantella.Events.broadcast(@scans_topic, {:scan, scan})
     scan
   end
 
