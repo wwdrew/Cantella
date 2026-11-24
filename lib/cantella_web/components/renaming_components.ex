@@ -9,6 +9,7 @@ defmodule CantellaWeb.RenamingComponents do
   attr :action, :string, required: true, doc: "the button's text"
   attr :can_act, :boolean, default: true
   attr :undo, :boolean, default: false, doc: "whether it puts files back"
+  attr :target, :any, default: nil, doc: "a LiveComponent to send the rename to"
 
   @doc """
   A Rename's preview: old → new path for each file, the other files that
@@ -92,7 +93,12 @@ defmodule CantellaWeb.RenamingComponents do
       </div>
 
       <div :if={@can_act and @plan.files ++ @plan.others != []} class="flex justify-end">
-        <button id="rename-files-button" phx-click="rename" class="btn btn-primary">
+        <button
+          id="rename-files-button"
+          phx-click="rename"
+          phx-target={@target}
+          class="btn btn-primary"
+        >
           {@action}
         </button>
       </div>
