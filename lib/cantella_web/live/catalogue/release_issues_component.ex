@@ -28,6 +28,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
          open: MapSet.new(),
          rename: nil,
          pattern: "",
+         advanced: false,
          rename_error: nil,
          art: nil,
          viewer: nil,
@@ -193,7 +194,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
         {:noreply,
          socket
-         |> assign(open: MapSet.put(open, kind), pattern: pattern)
+         |> assign(open: MapSet.put(open, kind), pattern: pattern, advanced: false)
          |> plan_rename()}
 
       true ->
@@ -238,6 +239,9 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       _ -> {:noreply, failed(socket, :waiting_tags, "They couldn't be discarded.")}
     end
   end
+
+  def handle_event("toggle-advanced", _params, socket),
+    do: {:noreply, assign(socket, :advanced, !socket.assigns.advanced)}
 
   # The pattern being typed: previewed as it goes, saved only when asked.
   def handle_event("rename-pattern", %{"pattern" => pattern}, socket),
@@ -437,6 +441,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
               release={@release}
               rename={@rename}
               pattern={@pattern}
+              advanced={@advanced}
               rename_error={@rename_error}
               art={@art}
               detail={@details[problem.kind]}
@@ -736,6 +741,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   attr :release, :map, required: true
   attr :rename, :map, default: nil
   attr :pattern, :string, default: ""
+  attr :advanced, :boolean, default: false
   attr :rename_error, :string, default: nil
   attr :art, :any, default: nil
   attr :detail, :any, default: nil
@@ -751,62 +757,6 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       )
 
     ~H"""
-    <form
-      id={"#{@id}-rename-form"}
-      phx-change="rename-pattern"
-      phx-target={@myself}
-      class="space-y-1"
-    >
-      <label for={"#{@id}-rename-pattern"} class="text-subtle">
-        Naming pattern for this Release
-        <span :if={@saved} class="badge badge-xs badge-soft badge-primary ml-1">saved</span>
-      </label>
-      <textarea
-        name="pattern"
-        id={"#{@id}-rename-pattern"}
-        rows="2"
-        spellcheck="false"
-        phx-debounce="300"
-        placeholder={@library}
-        class="textarea textarea-sm w-full font-mono text-xs"
-      >{@pattern}</textarea>
-      <p class="text-muted">
-        Picard's naming script, e.g. <code>%album% (Custom Remaster)</code>
-        for the folder. Blank uses the usual pattern.
-      </p>
-      <p :if={@rename_error} id={"#{@id}-rename-error"} class="text-error">
-        <.icon name="hero-exclamation-circle" class="size-4" /> {@rename_error}
-      </p>
-    </form>
-    <div class="flex flex-wrap gap-2">
-      <button
-        :if={@pattern == ""}
-        id={"#{@id}-start-pattern"}
-        phx-click="start-pattern"
-        phx-target={@myself}
-        class="btn btn-xs btn-ghost"
-      >
-        Start from the usual pattern
-      </button>
-      <button
-        :if={@pattern != (@saved || "") and !@rename_error}
-        id={"#{@id}-save-pattern"}
-        phx-click="save-pattern"
-        phx-target={@myself}
-        class="btn btn-xs"
-      >
-        Save for this Release
-      </button>
-      <button
-        :if={@saved}
-        id={"#{@id}-clear-pattern"}
-        phx-click="clear-pattern"
-        phx-target={@myself}
-        class="btn btn-xs btn-ghost"
-      >
-        Use the usual pattern
-      </button>
-    </div>
     <div :if={@rename} id={"#{@id}-rename-preview"} class="space-y-1">
       <p class="text-subtle">
         {ngettext("1 file moves", "%{count} files move", length(@rename.files))}
@@ -832,6 +782,76 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     >
       {ngettext("Rename 1 file", "Rename %{count} files", length(@rename.files))}
     </button>
+    <button
+      id={"#{@id}-advanced-toggle"}
+      phx-click="toggle-advanced"
+      phx-target={@myself}
+      aria-expanded={to_string(@advanced)}
+      class="flex items-center gap-1 text-muted hover:text-base-content"
+    >
+      <.icon
+        name={if @advanced, do: "hero-chevron-down-mini", else: "hero-chevron-right-mini"}
+        class="size-4"
+      /> Advanced: naming pattern
+      <span :if={@saved} class="badge badge-xs badge-soft badge-primary">saved</span>
+    </button>
+    <div :if={@advanced} id={"#{@id}-advanced"} class="space-y-1">
+      <form
+        id={"#{@id}-rename-form"}
+        phx-change="rename-pattern"
+        phx-target={@myself}
+        class="space-y-1"
+      >
+        <label for={"#{@id}-rename-pattern"} class="text-subtle">
+          Naming pattern for this Release
+        </label>
+        <textarea
+          name="pattern"
+          id={"#{@id}-rename-pattern"}
+          rows="2"
+          spellcheck="false"
+          phx-debounce="300"
+          placeholder={@library}
+          class="textarea textarea-sm w-full font-mono text-xs"
+        >{@pattern}</textarea>
+        <p class="text-muted">
+          Picard's naming script, e.g. <code>%album% (Custom Remaster)</code>
+          for the folder. Blank uses the usual pattern.
+        </p>
+        <p :if={@rename_error} id={"#{@id}-rename-error"} class="text-error">
+          <.icon name="hero-exclamation-circle" class="size-4" /> {@rename_error}
+        </p>
+      </form>
+      <div class="flex flex-wrap gap-2">
+        <button
+          :if={@pattern == ""}
+          id={"#{@id}-start-pattern"}
+          phx-click="start-pattern"
+          phx-target={@myself}
+          class="btn btn-xs btn-ghost"
+        >
+          Start from the usual pattern
+        </button>
+        <button
+          :if={@pattern != (@saved || "") and !@rename_error}
+          id={"#{@id}-save-pattern"}
+          phx-click="save-pattern"
+          phx-target={@myself}
+          class="btn btn-xs"
+        >
+          Save for this Release
+        </button>
+        <button
+          :if={@saved}
+          id={"#{@id}-clear-pattern"}
+          phx-click="clear-pattern"
+          phx-target={@myself}
+          class="btn btn-xs btn-ghost"
+        >
+          Use the usual pattern
+        </button>
+      </div>
+    </div>
     <p :if={@pattern != (@saved || "") and @pattern != ""} class="text-muted">
       Not saved yet: after renaming, this Release will show as needing a rename again.
     </p>
