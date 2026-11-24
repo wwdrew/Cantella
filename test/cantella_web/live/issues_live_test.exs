@@ -101,6 +101,51 @@ defmodule CantellaWeb.IssuesLiveTest do
       assert File.exists?(Path.join([dir, "Shining", "Grindstone", "01 T1.flac"]))
     end
 
+    test "a Release's own file naming is set and saved in its card, then its files follow it", %{
+      conn: conn,
+      artist: artist,
+      grindstone: grindstone,
+      tmp_dir: dir
+    } do
+      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
+      render_async(view)
+      row = card(grindstone)
+
+      view |> element("#{row}-file_names-toggle") |> render_click()
+      assert has_element?(view, "#{row}-rename-preview", "Shining/Grindstone/01 T1.flac")
+      refute has_element?(view, "#{row}-save-pattern")
+
+      view |> element("#{row}-start-pattern") |> render_click()
+      assert render(view) =~ "$if2(%albumartist%,%artist%)"
+      refute has_element?(view, "#{row}-start-pattern")
+
+      custom = "%albumartist%/%album% (Custom Remaster)/$num(%tracknumber%,2) %title%"
+      view |> form("#{row}-rename-form", pattern: custom) |> render_change()
+
+      assert has_element?(
+               view,
+               "#{row}-rename-preview",
+               "Shining/Grindstone (Custom Remaster)/01 T1.flac"
+             )
+
+      assert has_element?(view, "#{row}-rename-go")
+      view |> element("#{row}-save-pattern") |> render_click()
+      assert Repo.reload!(grindstone).naming_pattern == custom
+      assert has_element?(view, "#{row}-clear-pattern")
+
+      view |> element("#{row}-rename-go") |> render_click()
+      Oban.drain_queue(queue: :tags)
+      Process.sleep(150)
+      render_async(view)
+
+      assert File.exists?(
+               Path.join([dir, "Shining", "Grindstone (Custom Remaster)", "01 T1.flac"])
+             )
+
+      # It matches its own pattern now, so it's no longer an Issue.
+      refute has_element?(view, "#{row}-file_names")
+    end
+
     test "fixing a field across the Artist shows in every Release's card", %{
       conn: conn,
       artist: artist,

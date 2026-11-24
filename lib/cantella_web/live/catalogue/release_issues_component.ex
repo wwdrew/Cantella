@@ -13,7 +13,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   import CantellaWeb.CatalogueComponents, only: [cover: 1, edition_line: 1]
 
-  alias Cantella.{Issues, Renaming, Tagging}
+  alias Cantella.{Issues, Naming, Renaming, Tagging}
   alias Cantella.Artwork.{Fix, Search}
   alias CantellaWeb.Catalogue.IssueFixes
 
@@ -27,6 +27,8 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
        assign(socket,
          open: MapSet.new(),
          rename: nil,
+         pattern: "",
+         rename_error: nil,
          art: nil,
          viewer: nil,
          details: %{},
@@ -138,6 +140,24 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     )
   end
 
+  # What renaming would do with the pattern typed; blank previews the usual
+  # pattern, even when the Release has a saved one.
+  defp plan_rename(socket) do
+    %{scope: scope, entry: %{release: release}, pattern: pattern} = socket.assigns
+    release = if String.trim(pattern) == "", do: %{release | naming_pattern: nil}, else: release
+
+    case Renaming.plan(scope, release, pattern: pattern) do
+      {:ok, plan} ->
+        assign(socket, rename: plan, rename_error: nil)
+
+      {:error, message} when is_binary(message) ->
+        assign(socket, rename: nil, rename_error: message)
+
+      {:error, _} ->
+        socket |> assign(rename: nil) |> failed(:file_names, "Its files can't be renamed now.")
+    end
+  end
+
   defp failed(socket, kind, text),
     do: assign(socket, :errors, Map.put(socket.assigns.errors, kind, text))
 
@@ -169,12 +189,12 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
          )}
 
       kind == :file_names and socket.assigns.can_edit ->
-        socket = assign(socket, open: MapSet.put(open, kind))
+        pattern = socket.assigns.entry.release.naming_pattern || ""
 
-        case Renaming.plan(socket.assigns.scope, socket.assigns.entry.release) do
-          {:ok, plan} -> {:noreply, assign(socket, rename: plan)}
-          {:error, _} -> {:noreply, failed(socket, kind, "Its files can't be renamed now.")}
-        end
+        {:noreply,
+         socket
+         |> assign(open: MapSet.put(open, kind), pattern: pattern)
+         |> plan_rename()}
 
       true ->
         {:noreply, assign(socket, open: MapSet.put(open, kind))}
@@ -217,6 +237,43 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       {:ok, _} -> {:noreply, started(socket, :waiting_tags)}
       _ -> {:noreply, failed(socket, :waiting_tags, "They couldn't be discarded.")}
     end
+  end
+
+  # The pattern being typed: previewed as it goes, saved only when asked.
+  def handle_event("rename-pattern", %{"pattern" => pattern}, socket),
+    do: {:noreply, socket |> assign(:pattern, pattern) |> plan_rename()}
+
+  # Fills the box with the usual pattern, to edit from there.
+  def handle_event("start-pattern", _params, socket),
+    do: {:noreply, socket |> assign(:pattern, Naming.library_pattern()) |> plan_rename()}
+
+  def handle_event("save-pattern", _params, socket) do
+    %{scope: scope, entry: %{release: release}, pattern: pattern} = socket.assigns
+
+    case Naming.put_release_pattern(scope, release, pattern) do
+      {:ok, release} ->
+        {:noreply,
+         socket
+         |> assign(:entry, %{socket.assigns.entry | release: release})
+         |> assign(:pattern, release.naming_pattern || "")
+         |> plan_rename()
+         |> look_again()}
+
+      {:error, _} ->
+        {:noreply, failed(socket, :file_names, "That pattern can't be saved. Fix it first.")}
+    end
+  end
+
+  def handle_event("clear-pattern", _params, socket) do
+    %{scope: scope, entry: %{release: release}} = socket.assigns
+    {:ok, release} = Naming.put_release_pattern(scope, release, "")
+
+    {:noreply,
+     socket
+     |> assign(:entry, %{socket.assigns.entry | release: release})
+     |> assign(:pattern, "")
+     |> plan_rename()
+     |> look_again()}
   end
 
   def handle_event("rename", _params, socket) do
@@ -379,6 +436,8 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
               id={@id}
               release={@release}
               rename={@rename}
+              pattern={@pattern}
+              rename_error={@rename_error}
               art={@art}
               detail={@details[problem.kind]}
               can_edit={@can_edit}
@@ -676,6 +735,8 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   attr :id, :string, required: true
   attr :release, :map, required: true
   attr :rename, :map, default: nil
+  attr :pattern, :string, default: ""
+  attr :rename_error, :string, default: nil
   attr :art, :any, default: nil
   attr :detail, :any, default: nil
   attr :can_edit, :boolean, required: true
@@ -683,7 +744,69 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   # What an open line holds: its fix, or where it's fixed today.
   defp problem_body(%{kind: :file_names, can_edit: true} = assigns) do
+    assigns =
+      assign(assigns,
+        saved: assigns.release.naming_pattern,
+        library: Naming.library_pattern()
+      )
+
     ~H"""
+    <form
+      id={"#{@id}-rename-form"}
+      phx-change="rename-pattern"
+      phx-target={@myself}
+      class="space-y-1"
+    >
+      <label for={"#{@id}-rename-pattern"} class="text-subtle">
+        Naming pattern for this Release
+        <span :if={@saved} class="badge badge-xs badge-soft badge-primary ml-1">saved</span>
+      </label>
+      <textarea
+        name="pattern"
+        id={"#{@id}-rename-pattern"}
+        rows="2"
+        spellcheck="false"
+        phx-debounce="300"
+        placeholder={@library}
+        class="textarea textarea-sm w-full font-mono text-xs"
+      >{@pattern}</textarea>
+      <p class="text-muted">
+        Picard's naming script, e.g. <code>%album% (Custom Remaster)</code>
+        for the folder. Blank uses the usual pattern.
+      </p>
+      <p :if={@rename_error} id={"#{@id}-rename-error"} class="text-error">
+        <.icon name="hero-exclamation-circle" class="size-4" /> {@rename_error}
+      </p>
+    </form>
+    <div class="flex flex-wrap gap-2">
+      <button
+        :if={@pattern == ""}
+        id={"#{@id}-start-pattern"}
+        phx-click="start-pattern"
+        phx-target={@myself}
+        class="btn btn-xs btn-ghost"
+      >
+        Start from the usual pattern
+      </button>
+      <button
+        :if={@pattern != (@saved || "") and !@rename_error}
+        id={"#{@id}-save-pattern"}
+        phx-click="save-pattern"
+        phx-target={@myself}
+        class="btn btn-xs"
+      >
+        Save for this Release
+      </button>
+      <button
+        :if={@saved}
+        id={"#{@id}-clear-pattern"}
+        phx-click="clear-pattern"
+        phx-target={@myself}
+        class="btn btn-xs btn-ghost"
+      >
+        Use the usual pattern
+      </button>
+    </div>
     <div :if={@rename} id={"#{@id}-rename-preview"} class="space-y-1">
       <p class="text-subtle">
         {ngettext("1 file moves", "%{count} files move", length(@rename.files))}
@@ -709,6 +832,9 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     >
       {ngettext("Rename 1 file", "Rename %{count} files", length(@rename.files))}
     </button>
+    <p :if={@pattern != (@saved || "") and @pattern != ""} class="text-muted">
+      Not saved yet: after renaming, this Release will show as needing a rename again.
+    </p>
     """
   end
 
