@@ -115,7 +115,7 @@ defmodule CantellaWeb.ReleaseComponents do
 
         <div :if={@can_edit} class="flex items-center gap-2">
           <.link
-            navigate={~p"/releases/#{@release.id}/edit"}
+            patch={~p"/releases/#{@release.id}?panel=edit"}
             id="edit-tags"
             class="btn btn-sm"
           >
@@ -314,7 +314,7 @@ defmodule CantellaWeb.ReleaseComponents do
             <.link
               :if={@can_edit}
               id={"edit-track-tags-#{track.id}"}
-              navigate={~p"/releases/#{@release.id}/edit#edit-track-#{track.id}"}
+              patch={~p"/releases/#{@release.id}?#{[panel: "edit", track: track.id]}"}
               class="btn btn-ghost btn-xs btn-square opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
               title="Edit track tags"
             >
@@ -429,7 +429,7 @@ defmodule CantellaWeb.ReleaseComponents do
         </span>
         <.link
           :if={@can_edit}
-          navigate={~p"/releases/#{@release.id}/edit"}
+          patch={~p"/releases/#{@release.id}?panel=edit"}
           id="edit-tags-metadata"
           class="btn btn-ghost btn-xs"
         >

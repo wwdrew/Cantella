@@ -85,11 +85,11 @@ defmodule CantellaWeb.SuggestedValuesSourcesLiveTest do
     assert has_element?(page, "#suggested-barcode", "from Discogs")
     assert has_element?(page, "#suggested-media", "from Discogs and MusicBrainz")
 
-    {:ok, editor, _html} =
-      page
-      |> form("#suggested-form", use: ["media"], choose: %{"label" => "musicbrainz"})
-      |> render_submit()
-      |> follow_redirect(conn)
+    page
+    |> form("#suggested-form", use: ["media"], choose: %{"label" => "musicbrainz"})
+    |> render_submit()
+
+    editor = page
 
     assert has_element?(editor, "#tag-preview", "Indie Recordings Norway")
     assert has_element?(editor, "#tag-preview", "CD")

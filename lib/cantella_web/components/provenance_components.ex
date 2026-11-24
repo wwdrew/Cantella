@@ -48,7 +48,7 @@ defmodule CantellaWeb.ProvenanceComponents do
               <div :if={@can_edit} class="mt-1 flex gap-2">
                 <.link
                   id={"#{@id}-#{row.field}-put-back"}
-                  navigate={~p"/releases/#{@release_id}/edit?#{[put_back: row.lock.id]}"}
+                  patch={~p"/releases/#{@release_id}?#{[panel: "edit", put_back: row.lock.id]}"}
                   class="btn btn-xs"
                 >
                   Put it back

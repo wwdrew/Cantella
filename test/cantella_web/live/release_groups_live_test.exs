@@ -181,7 +181,7 @@ defmodule CantellaWeb.ReleaseGroupsLiveTest do
     end
 
     test "the Release editor edits Edition details", %{conn: conn, cd: cd} do
-      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}/edit")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}?panel=edit")
       assert has_element?(page, "#release-catalog_number[value='INDIE045CD']")
       assert has_element?(page, "#release-barcode")
     end
