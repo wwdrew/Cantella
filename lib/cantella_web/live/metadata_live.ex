@@ -69,41 +69,31 @@ defmodule CantellaWeb.MetadataLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Manage" icon="hero-tag">
-        Metadata
-        <:subtitle>Your tags and catalogue values: what's waiting for you to check.</:subtitle>
-      </.header>
+      <.header eyebrow="Manage" icon="hero-tag">Metadata</.header>
 
-      <div :if={@failing} id="metadata-connections" role="alert" class="alert alert-warning">
-        <.icon name="hero-signal-slash" class="size-5" />
-        <div class="min-w-0 flex-1">
-          <p class="font-medium">A connection is failing, so these counts may stall.</p>
-          <ul class="text-sm">
-            <.discogs_failing discogs={@discogs} />
-            <.musicbrainz_failing musicbrainz={@musicbrainz} />
-            <.acoustid_failing acoustid={@acoustid} />
-          </ul>
+      <div class="space-y-4">
+        <div :if={@failing} id="metadata-connections" role="alert" class="alert alert-warning">
+          <.icon name="hero-signal-slash" class="size-5" />
+          <div class="min-w-0 flex-1">
+            <p class="font-medium">A connection is failing, so these counts may stall.</p>
+            <ul class="text-sm">
+              <.discogs_failing discogs={@discogs} />
+              <.musicbrainz_failing musicbrainz={@musicbrainz} />
+              <.acoustid_failing acoustid={@acoustid} />
+            </ul>
+          </div>
         </div>
-      </div>
 
-      <section id="metadata-review" class="space-y-4">
-        <h2 class="text-lg font-semibold">Review</h2>
+        <.panel id="metadata-review" title="To review" class="space-y-1">
+          <.empty :if={!@from_sources and !@your_tags and hinted(@hinted) == 0} id="nothing-to-review">
+            Nothing to review.
+          </.empty>
 
-        <p
-          :if={!@from_sources and !@your_tags and hinted(@hinted) == 0}
-          id="nothing-to-review"
-          class="text-sm text-muted"
-        >
-          Nothing to review.
-        </p>
-
-        <div
-          :if={@from_sources or hinted(@hinted) > 0}
-          id="review-from-sources"
-          class="rounded-box border border-base-300 bg-base-100 p-4"
-        >
-          <h3 class="mb-1 font-semibold">From sources</h3>
-          <ul class="divide-y divide-base-200">
+          <ul
+            :if={@from_sources or hinted(@hinted) > 0}
+            id="review-from-sources"
+            class="divide-y divide-base-200"
+          >
             <.fill_empty gaps={Cantella.Suggestions.gaps(@suggestions.values)} />
             <.suggested_values suggestions={@suggestions} />
             <.discogs_editions discogs={@discogs} />
@@ -115,85 +105,132 @@ defmodule CantellaWeb.MetadataLive do
             <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
             <.uncatalogued_hints :if={hinted(@hinted) > 0} hinted={@hinted.result} />
           </ul>
-        </div>
 
-        <div
-          :if={@your_tags}
-          id="review-your-tags"
-          class="rounded-box border border-base-300 bg-base-100 p-4"
-        >
-          <h3 class="mb-1 font-semibold">Your tags</h3>
-          <ul class="divide-y divide-base-200">
+          <ul
+            :if={@your_tags}
+            id="review-your-tags"
+            class={[
+              "divide-y divide-base-200",
+              (@from_sources or hinted(@hinted) > 0) && "border-t border-base-200"
+            ]}
+          >
             <.tag_conflicts tagging={@tagging} />
             <.ready_to_write tagging={@tagging} />
             <.unwritten tagging={@tagging} />
             <.locked_changed locked={@locked} />
           </ul>
-        </div>
-      </section>
+        </.panel>
 
-      <section id="metadata-completeness" class="space-y-2">
-        <h2 class="text-lg font-semibold">Completeness</h2>
-        <p class="text-sm text-muted">
-          Releases lacking each field, or whose files hold it differently. From your files' tags.
-        </p>
-        <.async_result :let={report} assign={@completeness}>
-          <:loading>
-            <p class="text-sm text-muted">Counting…</p>
-          </:loading>
-          <:failed>
-            <p class="text-sm text-error">Couldn't count them.</p>
-          </:failed>
-          <p :if={report.releases == 0} class="text-sm text-muted">No Releases yet.</p>
-          <div
-            :for={{group, fields} <- Enum.group_by(report.fields, & &1.group) |> in_order()}
-            :if={report.releases > 0}
-            id={"completeness-group-#{group}"}
-            class="rounded-box border border-base-300 bg-base-100 p-4"
-          >
-            <h3 class="mb-1 font-semibold">{group_name(group)}</h3>
-            <p :if={group in [:edition, :link]} class="mb-1 text-xs text-muted">
-              Uncatalogued Releases aren't counted.
-            </p>
-            <table class="w-full text-sm">
-              <tbody class="divide-y divide-base-200">
-                <tr :for={row <- fields} id={"completeness-#{row.field}"}>
-                  <td class="py-1.5 capitalize">{field_name(row.field)}</td>
-                  <td class="py-1.5 text-right tabular-nums">
-                    <.link
-                      :if={MapSet.size(row.missing) > 0}
-                      id={"completeness-#{row.field}-missing"}
-                      navigate={~p"/releases?#{[missing: row.field]}"}
-                      class="link"
-                    >
-                      {MapSet.size(row.missing)} missing
-                    </.link>
-                    <span :if={MapSet.size(row.missing) > 0} class="text-xs text-muted">
-                      · {percent(MapSet.size(row.missing), row.of)}
-                    </span>
-                    <span :if={MapSet.size(row.missing) == 0} class="text-success">
-                      <.icon name="hero-check" class="size-4" /> all
-                    </span>
-                  </td>
-                  <td class="w-40 py-1.5 text-right tabular-nums">
-                    <.link
-                      :if={row.mixed && MapSet.size(row.mixed) > 0}
-                      id={"completeness-#{row.field}-mixed"}
-                      navigate={~p"/releases?#{[mixed: row.field]}"}
-                      class="link"
-                    >
-                      {MapSet.size(row.mixed)} mixed
-                    </.link>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </.async_result>
-      </section>
+        <.panel id="metadata-completeness" title="Completeness" class="space-y-3">
+          <:actions>
+            <span
+              class="text-faint"
+              title="Releases lacking each field, or whose files hold it differently, from your files' tags. Edition details and Links leave out uncatalogued Releases."
+            >
+              <.icon name="hero-information-circle" class="size-4" />
+            </span>
+          </:actions>
+          <.async_result :let={report} assign={@completeness}>
+            <:loading>
+              <.empty id="completeness-loading">Counting…</.empty>
+            </:loading>
+            <:failed>
+              <p class="text-sm text-error">Couldn't count them.</p>
+            </:failed>
+            <.empty :if={report.releases == 0} id="completeness-none">No Releases yet.</.empty>
+            <.completeness :if={report.releases > 0} report={report} />
+          </.async_result>
+        </.panel>
+      </div>
     </Layouts.app>
     """
   end
+
+  attr :report, :map, required: true
+
+  defp completeness(assigns) do
+    by_group = Enum.group_by(assigns.report.fields, & &1.group)
+
+    {open, done} =
+      Enum.reduce(Completeness.groups(), {[], []}, fn {group, _}, {open, done} ->
+        {complete, rest} = Enum.split_with(by_group[group] || [], &complete?/1)
+        {if(rest == [], do: open, else: open ++ [{group, rest}]), done ++ complete}
+      end)
+
+    assigns = assign(assigns, open: open, done: done)
+
+    ~H"""
+    <div class="gap-x-8 md:columns-2">
+      <div
+        :for={{group, rows} <- @open}
+        id={"completeness-group-#{group}"}
+        class="mb-4 break-inside-avoid"
+      >
+        <h3 class="mb-1 text-xs font-semibold uppercase tracking-wider text-muted">
+          {group_name(group)}
+        </h3>
+        <.completeness_row :for={row <- rows} row={row} />
+      </div>
+    </div>
+    <p :if={@done != []} id="completeness-complete" class="text-sm text-muted">
+      <.icon name="hero-check" class="size-4 text-success" />
+      Complete: {Enum.map_join(@done, ", ", &field_name(&1.field))}
+    </p>
+    """
+  end
+
+  attr :row, :map, required: true
+
+  defp completeness_row(assigns) do
+    %{row: %{of: of, missing: missing}} = assigns
+    missing = MapSet.size(missing)
+    assigns = assign(assigns, missing: missing, share: share(of - missing, of))
+
+    ~H"""
+    <div id={"completeness-#{@row.field}"} class="flex items-center gap-3 py-1.5 text-sm">
+      <span class="w-40 shrink-0 truncate capitalize">{field_name(@row.field)}</span>
+      <div
+        role="meter"
+        aria-valuemin="0"
+        aria-valuemax="100"
+        aria-valuenow={@share}
+        class="h-1.5 min-w-8 flex-1 overflow-hidden rounded-full bg-base-300"
+      >
+        <div
+          class="h-full rounded-full"
+          style={"width: #{@share}%; background: var(--color-lossless)"}
+        />
+      </div>
+      <span class="w-10 shrink-0 text-right text-xs tabular-nums text-muted">{@share}%</span>
+      <span class="w-20 shrink-0 text-right tabular-nums">
+        <.link
+          :if={@missing > 0}
+          id={"completeness-#{@row.field}-missing"}
+          navigate={~p"/releases?#{[missing: @row.field]}"}
+          class="link"
+        >
+          {@missing} missing
+        </.link>
+      </span>
+      <span class="w-16 shrink-0 text-right tabular-nums">
+        <.link
+          :if={@row.mixed && MapSet.size(@row.mixed) > 0}
+          id={"completeness-#{@row.field}-mixed"}
+          navigate={~p"/releases?#{[mixed: @row.field]}"}
+          class="badge badge-warning badge-soft badge-sm"
+        >
+          {MapSet.size(@row.mixed)} mixed
+        </.link>
+      </span>
+    </div>
+    """
+  end
+
+  defp complete?(%{missing: missing, mixed: mixed}),
+    do: MapSet.size(missing) == 0 and (is_nil(mixed) or MapSet.size(mixed) == 0)
+
+  defp share(_part, 0), do: 100
+  defp share(part, whole), do: round(part * 100 / whole)
 
   defp from_sources(assigns) do
     %{discogs: d, musicbrainz: mb, acoustid: a, suggestions: s, grouping: g} = assigns
@@ -206,8 +243,6 @@ defmodule CantellaWeb.MetadataLive do
   defp your_tags(%{tagging: t, locked: locked}),
     do: t.conflicts.count + t.ready.count + t.unwritten.count + locked.count > 0
 
-  defp in_order(groups), do: for({group, _} <- Completeness.groups(), do: {group, groups[group]})
-
   defp group_name(:release), do: "Release"
   defp group_name(:edition), do: "Edition details"
   defp group_name(:track), do: "Tracks"
@@ -216,9 +251,6 @@ defmodule CantellaWeb.MetadataLive do
   defp field_name(:musicbrainz), do: "MusicBrainz release"
   defp field_name(:discogs), do: "Discogs release"
   defp field_name(field), do: Cantella.Tagging.label(field)
-
-  defp percent(_part, 0), do: "0%"
-  defp percent(part, whole), do: "#{round(part * 100 / whole)}%"
 
   defp hinted(%{ok?: true, result: %{count: count}}), do: count
   defp hinted(_async), do: 0

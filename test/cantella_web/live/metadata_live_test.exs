@@ -132,7 +132,8 @@ defmodule CantellaWeb.MetadataLiveTest do
       assert has_element?(page, "#completeness-genre-missing", "1 missing")
       assert has_element?(page, "#completeness-genre", "50%")
       assert has_element?(page, "#completeness-genre-mixed", "1 mixed")
-      assert has_element?(page, "#completeness-album_artist", "all")
+      assert has_element?(page, "#completeness-complete", "album artist")
+      refute has_element?(page, "#completeness-album_artist")
 
       {:ok, releases, _html} =
         page

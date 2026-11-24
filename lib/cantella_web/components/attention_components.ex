@@ -12,6 +12,8 @@ defmodule CantellaWeb.AttentionComponents do
   attr :detail, :string, required: true
   attr :navigate, :any, required: true, doc: "where to see them all, or false"
   attr :files, :list, default: [], doc: "a few of the Audio Files, linked directly"
+  attr :unit, :any, default: nil, doc: "what the count counts, as {one, many}"
+  attr :tone, :string, default: "text-warning", doc: "the icon's colour class"
 
   def attention(assigns) do
     ~H"""
@@ -43,14 +45,20 @@ defmodule CantellaWeb.AttentionComponents do
 
   defp attention_row(assigns) do
     ~H"""
-    <.icon name={@icon} class="size-5 shrink-0 text-warning" />
+    <.icon name={@icon} class={["size-5 shrink-0", @tone]} />
     <div class="min-w-0">
       <p class="font-medium group-hover:underline">{@title}</p>
-      <p class="text-xs text-muted">{@detail}</p>
+      <p class="truncate text-xs text-muted" title={@detail}>{@detail}</p>
     </div>
-    <span class="ml-auto text-lg font-semibold tabular-nums">{@count}</span>
+    <span class="ml-auto shrink-0 text-right leading-tight">
+      <span class="block text-lg font-semibold tabular-nums">{@count}</span>
+      <span :if={@unit} class="block text-xs text-faint">{unit_label(@unit, @count)}</span>
+    </span>
     """
   end
+
+  defp unit_label({one, _many}, 1), do: one
+  defp unit_label({_one, many}, _count), do: many
 
   attr :tagging, :any, required: true
 
@@ -59,6 +67,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@tagging.conflicts.count > 0}
       id="attention-tag-conflicts"
+      unit={{"file", "files"}}
       icon="hero-exclamation-circle"
       count={@tagging.conflicts.count}
       title="Tag conflicts"
@@ -76,6 +85,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@tagging.ready.count > 0}
       id="attention-ready-to-write"
+      unit={{"file", "files"}}
       icon="hero-pencil-square"
       count={@tagging.ready.count}
       title="Ready to write"
@@ -93,6 +103,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@tagging.unwritten.count > 0}
       id="attention-unwritten"
+      unit={{"file", "files"}}
       icon="hero-pencil-square"
       count={@tagging.unwritten.count}
       title="Unsaved tag changes"
@@ -110,6 +121,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@discogs.candidates.count > 0}
       id="attention-discogs-candidates"
+      unit={{"artist", "artists"}}
       icon="hero-user-group"
       count={@discogs.candidates.count}
       title="Artists to link to Discogs"
@@ -126,6 +138,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@discogs.editions.count > 0}
       id="attention-discogs-editions"
+      unit={{"release", "releases"}}
       icon="hero-queue-list"
       count={@discogs.editions.count}
       title="Editions to find on Discogs"
@@ -142,6 +155,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@musicbrainz.editions.count > 0}
       id="attention-musicbrainz-editions"
+      unit={{"release", "releases"}}
       icon="hero-queue-list"
       count={@musicbrainz.editions.count}
       title="Editions to find on MusicBrainz"
@@ -158,6 +172,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@suggestions.values != [] or @suggestions.grouping != []}
       id="attention-suggested-values"
+      tone="text-primary"
       icon="hero-light-bulb"
       count={length(@suggestions.values) + length(@suggestions.grouping)}
       title="Suggested values"
@@ -206,6 +221,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@grouping != []}
       id="attention-grouping"
+      unit={{"pair", "pairs"}}
       icon="hero-square-2-stack"
       count={length(@grouping)}
       title="Editions to sort out"
@@ -262,6 +278,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@identify_count > 0}
       id="attention-acoustid-doubtful"
+      unit={{"recording", "recordings"}}
       icon="hero-question-mark-circle"
       count={@identify_count}
       title="Recordings to identify"
@@ -356,6 +373,8 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@fields > 0}
       id="attention-fill-empty"
+      tone="text-primary"
+      unit={{"field", "fields"}}
       icon="hero-sparkles"
       count={@fields}
       title="Fill where sources agree"
@@ -388,6 +407,7 @@ defmodule CantellaWeb.AttentionComponents do
     <.attention
       :if={@hinted.count > 0}
       id="attention-uncatalogued-hints"
+      unit={{"release", "releases"}}
       icon="hero-question-mark-circle"
       count={@hinted.count}
       title="Possibly uncatalogued"
