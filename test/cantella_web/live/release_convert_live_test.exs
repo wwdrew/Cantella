@@ -56,7 +56,9 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(page, "#convert-release")
 
-      {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}/convert")
+      # Opens in place on the Release page.
+      page |> element("#convert-release") |> render_click()
+      convert = page
       assert has_element?(convert, "#convert-root option[selected]", "Phone")
       assert has_element?(convert, ".convert-files tr[data-action=convert]")
       assert has_element?(convert, "#convert-size", "free on Phone")
@@ -64,8 +66,9 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
       convert |> form("#convert-form", %{"format" => "opus"}) |> render_change()
       assert render(convert) =~ ".opus"
 
-      {:ok, progress, _html} =
-        convert |> element("#convert-go") |> render_click() |> follow_redirect(conn)
+      convert |> element("#convert-go") |> render_click()
+      {path, _flash} = assert_redirect(convert)
+      {:ok, progress, _html} = live(conn, path)
 
       assert has_element?(progress, "#conversion-status[data-status=running]")
       Oban.drain_queue(queue: :conversion)
@@ -79,7 +82,7 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
 
     test "each file is skipped with why, not left out", %{conn: conn, release: release} do
       music = Repo.get_by!(Cantella.Library.StorageRoot, name: "Music")
-      {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}/convert")
+      {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}?panel=convert")
 
       convert |> form("#convert-form", %{"root" => music.id}) |> render_change()
 
@@ -93,7 +96,7 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
       release: release
     } do
       Repo.delete!(Repo.get_by!(Cantella.Library.StorageRoot, name: "Phone"))
-      {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}/convert")
+      {:ok, convert, _html} = live(conn, ~p"/releases/#{release.id}?panel=convert")
 
       assert has_element?(convert, "#convert-error", "Storage Root of their own")
       assert has_element?(convert, "#convert-error a[href='/settings/storage-roots']")
@@ -129,8 +132,9 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
       assert has_element?(convert, "h3", "Grindstone")
       assert has_element?(convert, "#convert-go", "Convert 3 files")
 
-      {:ok, progress, _html} =
-        convert |> element("#convert-go") |> render_click() |> follow_redirect(conn)
+      convert |> element("#convert-go") |> render_click()
+      {path, _flash} = assert_redirect(convert)
+      {:ok, progress, _html} = live(conn, path)
 
       # Each Copy's job is in Activity, linked to this page.
       {:ok, %{active: active}} =
@@ -163,6 +167,9 @@ defmodule CantellaWeb.ReleaseConvertLiveTest do
 
     test "can't convert", %{conn: conn, release: release} do
       assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release.id}/convert")
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}?panel=convert")
+      refute has_element?(page, "#convert-panel")
     end
   end
 end
