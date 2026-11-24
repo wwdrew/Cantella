@@ -736,6 +736,102 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     """
   end
 
+  attr :id, :string, required: true
+  attr :release, :map, required: true
+
+  # A plain-language guide to the pattern, with what each variable gives
+  # for this Release's first track.
+  defp naming_help(assigns) do
+    assigns = assign(assigns, :rows, help_rows(assigns.release))
+
+    ~H"""
+    <div id={@id} class="space-y-2 rounded-box border border-base-300 p-3">
+      <p class="text-subtle">
+        A pattern is the file's path, built from the album's details. Write a detail between
+        <code>%</code>
+        signs, for example <code>%album%</code>, and Cantella swaps in this
+        Release's value.
+      </p>
+      <ul class="list-disc space-y-0.5 pl-5 text-muted">
+        <li>
+          A <code>/</code>
+          starts a new folder. What comes after the last <code>/</code>
+          is the file name, and the extension (<code>.flac</code>) is added for you.
+        </li>
+        <li>
+          Anything else you type stays as written, such as <code> (Custom Remaster)</code>.
+        </li>
+        <li>
+          <code>$num(%tracknumber%,2)</code> pads the track number to two digits: 01, 02…
+        </li>
+      </ul>
+      <table :if={@rows != []} class="w-full">
+        <thead>
+          <tr class="text-left text-muted">
+            <th class="pb-1 font-normal">Write</th>
+            <th class="pb-1 font-normal">It means</th>
+            <th class="pb-1 font-normal">On this Release</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-base-200">
+          <tr :for={{name, meaning, example} <- @rows}>
+            <td class="py-0.5 pr-3 font-mono">%{name}%</td>
+            <td class="py-0.5 pr-3 text-subtle">{meaning}</td>
+            <td class="py-0.5 font-mono">{example}</td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="text-muted">
+        This is MusicBrainz Picard's naming script, so Picard's guides apply:
+        <.link
+          href="https://picard-docs.musicbrainz.org/en/latest/tutorials/naming_script.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="link"
+        >
+          writing a file naming script
+        </.link>
+        and <.link
+          href="https://picard-docs.musicbrainz.org/en/latest/variables/variables.html"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="link"
+        >
+          every tag and variable
+        </.link>.
+      </p>
+    </div>
+    """
+  end
+
+  @help_variables [
+    {"albumartist", "The album's artist"},
+    {"album", "The album's title"},
+    {"date", "Release date"},
+    {"originalyear", "Year first released"},
+    {"tracknumber", "Track number"},
+    {"title", "Track title"},
+    {"artist", "The track's artist"},
+    {"discnumber", "Disc number"},
+    {"label", "Record label"},
+    {"catalognumber", "Catalogue number"}
+  ]
+
+  # `{name, meaning, example}` for the variables worth knowing, using the
+  # Release's first file; variables it has no value for are left out.
+  defp help_rows(release) do
+    with %{} = track <- Enum.find(release.tracks, &(&1.audio_files != [])),
+         [file | _] <- track.audio_files do
+      vars = Cantella.Naming.variables(release, track, file)
+
+      for {name, meaning} <- @help_variables, value = vars[name], value not in [nil, ""] do
+        {name, meaning, value}
+      end
+    else
+      _ -> []
+    end
+  end
+
   attr :kind, :atom, required: true
   attr :id, :string, required: true
   attr :release, :map, required: true
@@ -811,13 +907,9 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
           rows="2"
           spellcheck="false"
           phx-debounce="300"
-          placeholder={@library}
+          placeholder="Empty: this Release uses the usual pattern"
           class="textarea textarea-sm w-full font-mono text-xs"
         >{@pattern}</textarea>
-        <p class="text-muted">
-          Picard's naming script, e.g. <code>%album% (Custom Remaster)</code>
-          for the folder. Blank uses the usual pattern.
-        </p>
         <p :if={@rename_error} id={"#{@id}-rename-error"} class="text-error">
           <.icon name="hero-exclamation-circle" class="size-4" /> {@rename_error}
         </p>
@@ -851,6 +943,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
           Use the usual pattern
         </button>
       </div>
+      <.naming_help id={"#{@id}-naming-help"} release={@release} />
     </div>
     <p :if={@pattern != (@saved || "") and @pattern != ""} class="text-muted">
       Not saved yet: after renaming, this Release will show as needing a rename again.

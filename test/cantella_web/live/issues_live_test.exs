@@ -120,6 +120,11 @@ defmodule CantellaWeb.IssuesLiveTest do
       assert has_element?(view, "#{row}-rename-form")
       refute has_element?(view, "#{row}-save-pattern")
 
+      # A guide to the syntax, what each variable gives here, and Picard's docs.
+      assert has_element?(view, "#{row}-naming-help", "%album%")
+      assert has_element?(view, "#{row}-naming-help", "Grindstone")
+      assert has_element?(view, "#{row}-naming-help a[href*='picard-docs.musicbrainz.org']")
+
       view |> element("#{row}-start-pattern") |> render_click()
       assert render(view) =~ "$if2(%albumartist%,%artist%)"
       refute has_element?(view, "#{row}-start-pattern")
