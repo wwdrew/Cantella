@@ -109,6 +109,25 @@ defmodule Cantella.TrackSuggestionsTest do
     refute Map.has_key?(changes, {"Fisheye", :title})
   end
 
+  test "in Title Case the sources' spellings agree, and exceptions are kept", %{cd: cd} do
+    admin = scope_fixture(:admin)
+    :ok = Cantella.Casing.set_style(admin, :title)
+
+    # "…And The…" and "…and the…" are one title now.
+    assert %{
+             kind: :differs,
+             theirs: "The Madness And The Damage Done",
+             sources: ["discogs", "musicbrainz"]
+           } = changes(cd)[{"Madness", :title}]
+
+    :ok = Cantella.Casing.set_exceptions(admin, "damage done")
+
+    assert %{theirs: "The Madness And The damage done"} = changes(cd)[{"Madness", :title}]
+
+    # Artist names and the like are never changed.
+    assert %{theirs: "Shining"} = changes(cd)[{"Fisheye", :artist}]
+  end
+
   test "accepted Track details are written through the preview", %{
     cd: cd,
     editor: editor,
