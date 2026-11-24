@@ -98,7 +98,7 @@ defmodule CantellaWeb.Layouts do
     CantellaWeb.Settings.ConversionLive,
     CantellaWeb.Settings.RipsLive,
     CantellaWeb.Settings.ReplayGainLive,
-    CantellaWeb.Settings.CapitalisationLive,
+    CantellaWeb.Settings.MetadataRulesLive,
     CantellaWeb.Admin.UsersLive
   ]
 
@@ -451,23 +451,13 @@ defmodule CantellaWeb.Layouts do
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
-          label="Capitalisation"
-          id="nav-capitalisation"
-          icon="hero-language"
-          navigate={~p"/settings/capitalisation"}
-          active={@view == CantellaWeb.Settings.CapitalisationLive}
+          label="Metadata rules"
+          id="nav-metadata-rules"
+          icon="hero-adjustments-horizontal"
+          navigate={~p"/settings/metadata-rules"}
+          active={@view == CantellaWeb.Settings.MetadataRulesLive}
         >
-          Capitalisation
-        </.nav_item>
-        <.nav_item
-          :if={can?(@current_scope, :manage_settings)}
-          label="Policies"
-          id="nav-policies"
-          icon="hero-clipboard-document-check"
-          navigate={~p"/settings/policies"}
-          active={@view == CantellaWeb.Settings.PoliciesLive}
-        >
-          Policies
+          Metadata rules
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_users)}
