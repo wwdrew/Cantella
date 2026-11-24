@@ -140,7 +140,7 @@ defmodule CantellaWeb.ReleaseComponents do
                 </.link>
               </li>
               <li>
-                <.link navigate={~p"/releases/#{@release.id}/rename"} id="rename-files">
+                <.link patch={~p"/releases/#{@release.id}?panel=rename"} id="rename-release">
                   <.icon name="hero-folder-arrow-down" class="size-4" /> Rename files…
                 </.link>
               </li>

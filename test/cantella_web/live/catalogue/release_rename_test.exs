@@ -41,7 +41,7 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
       conn: conn,
       release: release
     } do
-      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}/rename")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}?panel=rename")
       assert has_element?(page, "#save-pattern[disabled]")
 
       custom = "%artist%/%album% (Custom Remaster)/$num(%tracknumber%,2) %title%"
@@ -57,7 +57,7 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
       assert Repo.reload!(release).naming_pattern == custom
 
       # Back on the page it's still there, and clearing it previews the usual one.
-      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}/rename")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}?panel=rename")
       assert has_element?(page, "#rename-advanced[open]")
       assert has_element?(page, "#rename-files", "Low (Custom Remaster)")
 
@@ -76,8 +76,9 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(page, "#naming-note", "2 file names don't match your Naming Pattern")
 
-      {:ok, rename_page, _html} =
-        page |> element("#rename-files") |> render_click() |> follow_redirect(conn)
+      # Opens in place on the Release page.
+      page |> element("#rename-release") |> render_click()
+      rename_page = page
 
       assert has_element?(rename_page, "#rename-files", "low/1.flac")
       assert has_element?(rename_page, "#rename-files", "David Bowie/Low/01 Speed of Life.flac")
@@ -87,8 +88,8 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
       assert has_element?(rename_page, "#rename-error", "$nope isn't supported")
       rename_page |> form("#rename-form", pattern: "") |> render_change()
 
-      {:ok, page, _html} =
-        rename_page |> element("#rename-files-button") |> render_click() |> follow_redirect(conn)
+      rename_page |> element("#rename-files-button") |> render_click()
+      refute has_element?(page, "#rename-panel")
 
       Oban.drain_queue(queue: :tags)
       assert has_element?(page, "#rename-status[data-status=completed]", "Renamed 2 files.")
@@ -143,8 +144,11 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
     test "sees the note, but can't rename", %{conn: conn, release: release} do
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(page, "#naming-note")
-      refute has_element?(page, "#rename-files")
+      refute has_element?(page, "#rename-release")
       assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release.id}/rename")
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}?panel=rename")
+      refute has_element?(page, "#rename-panel")
     end
   end
 end

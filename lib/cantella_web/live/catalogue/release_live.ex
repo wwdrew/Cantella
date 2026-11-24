@@ -106,6 +106,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :cover}
   end
 
+  defp panel(%{"panel" => "rename"}, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :rename}
+  end
+
   defp panel(_params, _socket), do: nil
 
   # The same list as the Artist and album pages, for this Release alone.
@@ -333,6 +337,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     socket = if message, do: put_flash(socket, :info, message), else: socket
     {:noreply, push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")}
   end
+
+  def handle_info({:rename_closed, _how, message}, socket) do
+    socket = if message, do: put_flash(socket, :info, message), else: socket
+    {:noreply, push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")}
+  end
+
+  def handle_info({:rename_flash, kind, message}, socket),
+    do: {:noreply, put_flash(socket, kind, message)}
 
   def handle_info({:cover_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
@@ -649,6 +661,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         release_id={@release.id}
       />
 
+      <.live_component
+        :if={@panel && @panel.kind == :rename}
+        module={CantellaWeb.Catalogue.RenameComponent}
+        id="rename-panel-host"
+        scope={@current_scope}
+        release_id={@release.id}
+      />
+
       <.problem_chips chips={@chips} />
 
       <.tabs>
@@ -808,7 +828,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
             "%{count} file names don't match your Naming Pattern",
             @mismatched
           )}
-          <.link :if={@can_edit} navigate={~p"/releases/#{@release.id}/rename"} class="link">
+          <.link :if={@can_edit} patch={~p"/releases/#{@release.id}?panel=rename"} class="link">
             · Rename files…
           </.link>
         </p>
