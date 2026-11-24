@@ -110,6 +110,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :rename}
   end
 
+  defp panel(%{"panel" => "move"}, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :move}
+  end
+
   defp panel(_params, _socket), do: nil
 
   # The same list as the Artist and album pages, for this Release alone.
@@ -344,6 +348,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   def handle_info({:rename_flash, kind, message}, socket),
+    do: {:noreply, put_flash(socket, kind, message)}
+
+  # After a merge the source is emptied, so follow the tracks to `path`.
+  def handle_info({:move_closed, _how, message, path}, socket) do
+    socket = if message, do: put_flash(socket, :info, message), else: socket
+    here = ~p"/releases/#{socket.assigns.release.id}"
+
+    if path && path != here,
+      do: {:noreply, push_navigate(socket, to: path)},
+      else: {:noreply, push_patch(socket, to: here)}
+  end
+
+  def handle_info({:move_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
 
   def handle_info({:cover_flash, kind, message}, socket),
@@ -665,6 +682,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         :if={@panel && @panel.kind == :rename}
         module={CantellaWeb.Catalogue.RenameComponent}
         id="rename-panel-host"
+        scope={@current_scope}
+        release_id={@release.id}
+      />
+
+      <.live_component
+        :if={@panel && @panel.kind == :move}
+        module={CantellaWeb.Catalogue.MoveComponent}
+        id="move-panel-host"
         scope={@current_scope}
         release_id={@release.id}
       />
