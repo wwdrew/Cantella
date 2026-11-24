@@ -14,7 +14,6 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   import CantellaWeb.CatalogueComponents, only: [cover: 1, edition_line: 1]
 
   alias Cantella.{Issues, Naming, Renaming, Tagging}
-  alias Cantella.Artwork.{Fix, Search}
   alias CantellaWeb.Catalogue.IssueFixes
 
   # How long a fix is shown as running before the card stops looking.
@@ -30,8 +29,6 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
          pattern: "",
          advanced: false,
          rename_error: nil,
-         art: nil,
-         viewer: nil,
          details: %{},
          busy: %{},
          looks: 0,
@@ -40,6 +37,13 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   @impl true
   def update(%{look_again: true}, socket), do: {:ok, look_again(socket)}
+
+  # The Cover chooser inside the artwork line is done: close the line, and
+  # show the write running if one was approved.
+  def update(%{cover_closed: {how, _message}}, socket) do
+    socket = assign(socket, :open, MapSet.delete(socket.assigns.open, :artwork))
+    {:ok, if(how == :written, do: started(socket, :artwork), else: socket)}
+  end
 
   def update(assigns, socket) do
     socket = socket |> assign(assigns) |> assign_new(:header, fn -> true end)
@@ -77,47 +81,6 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   end
 
   def handle_async(:entry, _failed, socket), do: {:noreply, socket}
-
-  def handle_async(:art, {:ok, {choices, pick}}, socket) do
-    {:noreply,
-     socket
-     |> assign(:art, %{choices: choices, pick: nil, plan: nil})
-     |> pick_art(pick)}
-  end
-
-  def handle_async(:art, _failed, socket),
-    do: {:noreply, socket |> assign(:art, nil) |> failed(:artwork, "Couldn't look for covers.")}
-
-  # Searches every source, then offers the pictures with the best chosen.
-  defp find_art(socket) do
-    id = socket.assigns.entry.release.id
-
-    socket
-    |> assign(:art, :searching)
-    |> start_async(:art, fn ->
-      Search.run(id)
-      Cantella.Artwork.check(id)
-      choices = Fix.choices(id)
-      # Its own pictures, kept so the viewer shows them full size.
-      for %{own: own} when is_binary(own) <- choices, do: Fix.keep(id, own)
-      best = Fix.best(choices)
-      {choices, best && best.sha256}
-    end)
-  end
-
-  defp pick_art(socket, nil), do: socket
-
-  defp pick_art(%{assigns: %{art: %{} = art}} = socket, sha) do
-    case Fix.plan(socket.assigns.scope, socket.assigns.entry.release.id, sha) do
-      {:ok, plan} ->
-        assign(socket, :art, %{art | pick: sha, plan: plan})
-
-      _ ->
-        socket
-        |> assign(:art, %{art | pick: sha, plan: nil})
-        |> failed(:artwork, "That cover can't be used.")
-    end
-  end
 
   defp schedule(socket),
     do:
@@ -175,9 +138,6 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
       MapSet.member?(open, kind) ->
         {:noreply, assign(socket, open: MapSet.delete(open, kind))}
-
-      kind == :artwork and socket.assigns.can_edit ->
-        {:noreply, socket |> assign(open: MapSet.put(open, kind)) |> find_art()}
 
       kind in IssueFixes.kinds() and socket.assigns.can_edit ->
         %{scope: scope, entry: %{release: release}} = socket.assigns
@@ -289,52 +249,6 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     end
   end
 
-  def handle_event("art-pick", %{"sha" => sha}, socket),
-    do:
-      {:noreply,
-       socket |> assign(:errors, Map.delete(socket.assigns.errors, :artwork)) |> pick_art(sha)}
-
-  # The viewer: one cover large, beside the current one, or swiped over
-  # it; stepping through every cover found.
-  def handle_event("art-view", %{"sha" => sha}, %{assigns: %{art: %{choices: choices}}} = socket) do
-    index = Enum.find_index(choices, &(&1.sha256 == sha)) || 0
-    mode = (socket.assigns.viewer && socket.assigns.viewer.mode) || "single"
-    {:noreply, assign(socket, :viewer, %{index: index, mode: mode})}
-  end
-
-  def handle_event(
-        "art-step",
-        %{"by" => by},
-        %{assigns: %{viewer: %{} = viewer, art: art}} = socket
-      ) do
-    count = length(art.choices)
-    by = if is_binary(by), do: String.to_integer(by), else: by
-    {:noreply, assign(socket, :viewer, %{viewer | index: Integer.mod(viewer.index + by, count)})}
-  end
-
-  def handle_event("art-mode", %{"mode" => mode}, %{assigns: %{viewer: %{} = viewer}} = socket)
-      when mode in ["single", "side", "swipe"],
-      do: {:noreply, assign(socket, :viewer, %{viewer | mode: mode})}
-
-  def handle_event("art-close", _params, socket), do: {:noreply, assign(socket, :viewer, nil)}
-
-  def handle_event(event, _params, socket) when event in ["art-step", "art-mode"],
-    do: {:noreply, socket}
-
-  def handle_event("art-write", _params, %{assigns: %{art: %{pick: pick}}} = socket)
-      when is_binary(pick) do
-    case Fix.apply(socket.assigns.scope, socket.assigns.entry.release.id, pick) do
-      {:ok, _change} ->
-        {:noreply, socket |> assign(:art, nil) |> started(:artwork)}
-
-      {:error, :nothing_to_do} ->
-        {:noreply, failed(socket, :artwork, "Every folder and file already has this cover.")}
-
-      _ ->
-        {:noreply, failed(socket, :artwork, "It couldn't be written.")}
-    end
-  end
-
   def handle_event("write-replaygain", _params, socket) do
     case Cantella.ReplayGain.write(socket.assigns.scope, [socket.assigns.entry.release.id]) do
       :ok -> {:noreply, started(socket, :replaygain)}
@@ -443,8 +357,8 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
               pattern={@pattern}
               advanced={@advanced}
               rename_error={@rename_error}
-              art={@art}
               detail={@details[problem.kind]}
+              scope={@scope}
               can_edit={@can_edit}
               myself={@myself}
             />
@@ -452,287 +366,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
           </div>
         </li>
       </ul>
-
-      <.art_viewer
-        :if={@viewer != nil and is_map(@art) and @art.choices != []}
-        id={"#{@id}-viewer"}
-        art={@art}
-        viewer={@viewer}
-        release={@release}
-        myself={@myself}
-      />
     </article>
-    """
-  end
-
-  attr :id, :string, required: true
-  attr :art, :map, required: true
-  attr :viewer, :map, required: true
-  attr :release, :map, required: true
-  attr :myself, :any, required: true
-
-  # Full screen: the cover as large as it'll go, beside the current one,
-  # or swiped over it; arrows (and ←/→) step through every cover found,
-  # 1/2/3 switch views, Esc closes.
-  defp art_viewer(assigns) do
-    choices = assigns.art.choices
-    shown = Enum.at(choices, assigns.viewer.index)
-    # What the Release has now: its own copy, not a bigger one found elsewhere.
-    current =
-      case Enum.find(choices, & &1.own) do
-        nil -> nil
-        c -> %{sha256: c.own, size: if(c.own == c.sha256, do: "#{c.width}×#{c.height}")}
-      end
-
-    assigns = assign(assigns, shown: shown, current: current, count: length(choices))
-
-    ~H"""
-    <div
-      id={@id}
-      role="dialog"
-      aria-modal="true"
-      aria-label={"Covers for #{@release.title}"}
-      phx-hook=".ArtViewer"
-      phx-target={@myself}
-      data-mode={@viewer.mode}
-      tabindex="-1"
-      class="fixed inset-0 z-50 flex flex-col bg-black/90 text-white outline-none"
-    >
-      <header class="flex flex-wrap items-center gap-3 px-4 py-3">
-        <div class="min-w-0 flex-1">
-          <p class="truncate font-medium">{@release.title}</p>
-          <p class="truncate text-sm text-white/70" id={"#{@id}-caption"}>
-            {@viewer.index + 1} of {@count} · {@shown.width}×{@shown.height} · {if @shown.own,
-              do: "Yours",
-              else: hd(@shown.where)} · {tier_text(@shown.tier)}
-          </p>
-        </div>
-
-        <div class="join" role="tablist">
-          <button
-            :for={
-              {mode, label, key} <- [
-                {"single", "Single", "1"},
-                {"side", "Side by side", "2"},
-                {"swipe", "Swipe", "3"}
-              ]
-            }
-            id={"#{@id}-mode-#{mode}"}
-            role="tab"
-            aria-selected={to_string(@viewer.mode == mode)}
-            phx-click="art-mode"
-            phx-value-mode={mode}
-            phx-target={@myself}
-            title={"#{label} (#{key})"}
-            class={[
-              "btn btn-sm join-item",
-              if(@viewer.mode == mode, do: "btn-primary", else: "btn-ghost text-white")
-            ]}
-          >
-            {label}
-          </button>
-        </div>
-
-        <button
-          :if={@art.pick != @shown.sha256}
-          id={"#{@id}-use"}
-          phx-click="art-pick"
-          phx-value-sha={@shown.sha256}
-          phx-target={@myself}
-          class="btn btn-sm btn-primary"
-        >
-          Use this
-        </button>
-        <span :if={@art.pick == @shown.sha256} class="badge badge-primary">Chosen</span>
-
-        <button
-          id={"#{@id}-close"}
-          phx-click="art-close"
-          phx-target={@myself}
-          title="Close (Esc)"
-          class="btn btn-sm btn-ghost btn-square text-white"
-        >
-          <.icon name="hero-x-mark" class="size-5" />
-        </button>
-      </header>
-
-      <div class="relative flex min-h-0 flex-1 items-center justify-center gap-4 px-14 pb-2">
-        <button
-          :if={@count > 1}
-          id={"#{@id}-prev"}
-          phx-click="art-step"
-          phx-value-by="-1"
-          phx-target={@myself}
-          title="Previous (←)"
-          class="btn btn-circle btn-ghost absolute left-2 top-1/2 -translate-y-1/2 text-white"
-        >
-          <.icon name="hero-chevron-left" class="size-7" />
-        </button>
-
-        <img
-          :if={@viewer.mode == "single"}
-          id={"#{@id}-image"}
-          src={~p"/artwork/original/#{@shown.sha256}"}
-          alt=""
-          class="max-h-full max-w-full object-contain"
-        />
-
-        <div :if={@viewer.mode == "side"} class="grid h-full w-full grid-cols-2 gap-4">
-          <figure class="flex min-h-0 flex-col items-center justify-center gap-2">
-            <img
-              :if={@current}
-              src={~p"/artwork/original/#{@current.sha256}"}
-              alt=""
-              class="min-h-0 max-w-full flex-1 object-contain"
-            />
-            <p :if={!@current} class="flex flex-1 items-center text-white/60">No cover yet</p>
-            <figcaption class="text-sm text-white/70">
-              Now{if @current && @current.size, do: " · #{@current.size}"}
-            </figcaption>
-          </figure>
-          <figure class="flex min-h-0 flex-col items-center justify-center gap-2">
-            <img
-              src={~p"/artwork/original/#{@shown.sha256}"}
-              alt=""
-              class="min-h-0 max-w-full flex-1 object-contain"
-            />
-            <figcaption class="text-sm text-white/70">
-              {if @shown.own, do: "Yours", else: "New"} · {@shown.width}×{@shown.height}
-            </figcaption>
-          </figure>
-        </div>
-
-        <div
-          :if={@viewer.mode == "swipe"}
-          id={"#{@id}-swipe"}
-          data-swipe
-          class="relative aspect-square h-full max-h-full max-w-full cursor-ew-resize touch-none select-none"
-          style="--split: 50%"
-        >
-          <img
-            :if={@current}
-            src={~p"/artwork/original/#{@current.sha256}"}
-            alt=""
-            draggable="false"
-            class="absolute inset-0 h-full w-full object-contain"
-          />
-          <div
-            :if={!@current}
-            class="absolute inset-0 grid place-items-center bg-white/5 text-white/60"
-          >
-            No cover yet
-          </div>
-          <img
-            src={~p"/artwork/original/#{@shown.sha256}"}
-            alt=""
-            draggable="false"
-            class="absolute inset-0 h-full w-full object-contain"
-            style="clip-path: inset(0 0 0 var(--split))"
-          />
-          <div
-            class="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_8px_rgba(0,0,0,0.8)]"
-            style="left: var(--split)"
-          >
-            <span class="absolute top-1/2 left-1/2 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white text-black shadow-lg">
-              <.icon name="hero-arrows-right-left-mini" class="size-5" />
-            </span>
-          </div>
-          <span class="absolute top-2 left-2 rounded bg-black/60 px-2 py-0.5 text-xs">Now</span>
-          <span class="absolute top-2 right-2 rounded bg-black/60 px-2 py-0.5 text-xs">New</span>
-          <input
-            type="range"
-            min="0"
-            max="100"
-            value="50"
-            aria-label="Show more of the new cover or the current one"
-            class="sr-only"
-            data-swipe-range
-          />
-        </div>
-
-        <button
-          :if={@count > 1}
-          id={"#{@id}-next"}
-          phx-click="art-step"
-          phx-value-by="1"
-          phx-target={@myself}
-          title="Next (→)"
-          class="btn btn-circle btn-ghost absolute right-2 top-1/2 -translate-y-1/2 text-white"
-        >
-          <.icon name="hero-chevron-right" class="size-7" />
-        </button>
-      </div>
-
-      <nav class="flex justify-center gap-2 overflow-x-auto px-4 pb-4 pt-2" aria-label="Every cover">
-        <button
-          :for={{choice, i} <- Enum.with_index(@art.choices)}
-          phx-click="art-view"
-          phx-value-sha={choice.sha256}
-          phx-target={@myself}
-          title={"#{choice.width}×#{choice.height} · #{tier_text(choice.tier)}"}
-          class={[
-            "relative size-16 shrink-0 overflow-hidden rounded border-2 transition",
-            if(i == @viewer.index,
-              do: "border-white",
-              else: "border-transparent opacity-60 hover:opacity-100"
-            )
-          ]}
-        >
-          <img src={~p"/artwork/#{choice.sha256}"} alt="" class="size-full object-cover" />
-          <span
-            :if={@art.pick == choice.sha256}
-            class="absolute right-0.5 bottom-0.5 size-2.5 rounded-full bg-primary ring-2 ring-black"
-          />
-        </button>
-      </nav>
-    </div>
-
-    <script :type={Phoenix.LiveView.ColocatedHook} name=".ArtViewer">
-      export default {
-        mounted() {
-          this.el.focus()
-          document.body.classList.add("overflow-hidden")
-          this.onKey = (e) => {
-            const send = (event, payload) => this.pushEventTo(this.el, event, payload)
-            if (e.key === "ArrowLeft") { e.preventDefault(); send("art-step", {by: -1}) }
-            else if (e.key === "ArrowRight") { e.preventDefault(); send("art-step", {by: 1}) }
-            else if (e.key === "Escape") { e.preventDefault(); send("art-close", {}) }
-            else if (e.key === "1") send("art-mode", {mode: "single"})
-            else if (e.key === "2") send("art-mode", {mode: "side"})
-            else if (e.key === "3") send("art-mode", {mode: "swipe"})
-          }
-          window.addEventListener("keydown", this.onKey)
-          this.bindSwipe()
-        },
-        updated() { this.bindSwipe() },
-        destroyed() {
-          window.removeEventListener("keydown", this.onKey)
-          document.body.classList.remove("overflow-hidden")
-        },
-        // Drag (or arrow-key the hidden range) to move the divide; where it
-        // sits is kept as covers change, without asking the server.
-        bindSwipe() {
-          const box = this.el.querySelector("[data-swipe]")
-          if (!box || box.dataset.bound) { if (box && this.split) box.style.setProperty("--split", this.split); return }
-          box.dataset.bound = "1"
-          if (this.split) box.style.setProperty("--split", this.split)
-          const range = box.querySelector("[data-swipe-range]")
-          const set = (pct) => {
-            pct = Math.max(0, Math.min(100, pct))
-            this.split = pct + "%"
-            box.style.setProperty("--split", this.split)
-            if (range) range.value = pct
-          }
-          const at = (e) => {
-            const r = box.getBoundingClientRect()
-            set(((e.clientX - r.left) / r.width) * 100)
-          }
-          box.addEventListener("pointerdown", (e) => { box.setPointerCapture(e.pointerId); at(e) })
-          box.addEventListener("pointermove", (e) => { if (box.hasPointerCapture(e.pointerId)) at(e) })
-          if (range) range.addEventListener("input", () => set(Number(range.value)))
-        }
-      }
-    </script>
     """
   end
 
@@ -839,10 +473,10 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   attr :pattern, :string, default: ""
   attr :advanced, :boolean, default: false
   attr :rename_error, :string, default: nil
-  attr :art, :any, default: nil
   attr :detail, :any, default: nil
   attr :can_edit, :boolean, required: true
   attr :myself, :any, required: true
+  attr :scope, :map, default: nil
 
   # What an open line holds: its fix, or where it's fixed today.
   defp problem_body(%{kind: :file_names, can_edit: true} = assigns) do
@@ -992,72 +626,15 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   defp problem_body(%{kind: :artwork, can_edit: true} = assigns) do
     ~H"""
-    <p :if={@art == :searching} id={"#{@id}-art-searching"} class="text-muted">
-      <.icon name="hero-arrow-path" class="size-3.5 motion-safe:animate-spin" />
-      Looking for covers on MusicBrainz, Discogs, Apple Music and Deezer…
-    </p>
-
-    <div :if={is_map(@art)} id={"#{@id}-art"} class="space-y-2">
-      <p :if={@art.choices == []} class="text-muted">No covers found anywhere.</p>
-
-      <div class="flex flex-wrap gap-2">
-        <div
-          :for={choice <- @art.choices}
-          id={"#{@id}-art-#{choice.sha256}"}
-          data-tier={choice.tier}
-          data-picked={to_string(@art.pick == choice.sha256)}
-          class={[
-            "w-40 space-y-0.5 rounded-box border p-1.5",
-            if(@art.pick == choice.sha256, do: "border-primary bg-primary/5", else: "border-base-300")
-          ]}
-        >
-          <button
-            type="button"
-            phx-click="art-view"
-            phx-value-sha={choice.sha256}
-            phx-target={@myself}
-            title="View large and compare"
-            class="block w-full cursor-zoom-in"
-          >
-            <img
-              src={~p"/artwork/#{choice.sha256}"}
-              alt=""
-              loading="lazy"
-              class="aspect-square w-full rounded object-cover"
-            />
-          </button>
-          <p class="truncate font-medium">{choice.width}×{choice.height}</p>
-          <p class="truncate text-muted" title={Enum.join(choice.where, ", ")}>
-            {if choice.own, do: "Yours", else: hd(choice.where)}
-          </p>
-          <p class={["truncate", tier_class(choice.tier)]}>{tier_text(choice.tier)}</p>
-          <button
-            :if={@art.pick != choice.sha256}
-            type="button"
-            phx-click="art-pick"
-            phx-value-sha={choice.sha256}
-            phx-target={@myself}
-            class="btn btn-ghost btn-xs w-full"
-          >
-            Use this
-          </button>
-          <p :if={@art.pick == choice.sha256} class="text-center font-medium text-primary">Chosen</p>
-        </div>
-      </div>
-
-      <div :if={@art.plan} class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <button
-          id={"#{@id}-art-write"}
-          phx-click="art-write"
-          phx-target={@myself}
-          disabled={@art.plan.folder == [] and @art.plan.files == []}
-          class="btn btn-xs btn-primary"
-        >
-          Write cover
-        </button>
-        <span class="text-subtle">{art_summary(@art.plan)}</span>
-      </div>
-    </div>
+    <.live_component
+      module={CantellaWeb.Catalogue.CoverComponent}
+      id={"#{@id}-cover"}
+      scope={@scope}
+      release_id={@release.id}
+      notify={{CantellaWeb.Catalogue.ReleaseIssuesComponent, @id}}
+      embedded
+      search
+    />
     """
   end
 
@@ -1088,28 +665,6 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     ~H"""
     <p class="text-subtle">Only Editors can fix this.</p>
     """
-  end
-
-  defp tier_text("edition"), do: "This edition"
-  defp tier_text("album"), do: "The album: may not be your edition"
-  defp tier_text(_store), do: "Store artwork"
-
-  defp tier_class("edition"), do: "text-success"
-  defp tier_class(_tier), do: "text-muted"
-
-  defp art_summary(plan) do
-    [
-      plan.folder != [] &&
-        ngettext("1 folder image", "%{count} folder images", length(plan.folder)),
-      plan.files != [] &&
-        ngettext("embedded in 1 file", "embedded in %{count} files", length(plan.files)),
-      plan.unwritable != [] && "#{length(plan.unwritable)} can't be written now"
-    ]
-    |> Enum.filter(& &1)
-    |> case do
-      [] -> "Every folder and file already has this cover."
-      parts -> Enum.join(parts, ", ")
-    end
   end
 
   defp busy_text(:artwork), do: "Writing the cover…"

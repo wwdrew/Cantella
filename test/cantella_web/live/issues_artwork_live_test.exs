@@ -114,29 +114,22 @@ defmodule CantellaWeb.IssuesArtworkLiveTest do
       assert has_element?(view, "#{card}-artwork", "artwork problems")
 
       view |> element("#{card}-artwork-toggle") |> render_click()
+      cover = "#{card}-cover"
       render_async(view)
 
-      # This edition's cover is chosen over the store's bigger one.
-      assert has_element?(
-               view,
-               ~s(#{card}-art [data-tier="edition"][data-picked="true"]),
-               "1200×1200"
-             )
-
-      assert has_element?(
-               view,
-               ~s(#{card}-art [data-tier="store"][data-picked="false"]),
-               "1600×1600"
-             )
-
-      assert has_element?(view, "#{card}-art", "1 folder image, embedded in 1 file")
+      # Both are offered; the best is this edition's, not the store's bigger one.
+      assert has_element?(view, ~s(#{cover} [data-tier="edition"]), "1200×1200")
+      assert has_element?(view, ~s(#{cover} [data-tier="store"]), "1600×1600")
+      view |> element("#best-cover") |> render_click()
+      assert has_element?(view, ~s(#{cover} [data-tier="edition"][data-picked="true"]))
+      assert has_element?(view, ~s(#{cover} [data-tier="store"][data-picked="false"]))
 
       # Any opens full screen, to compare with what's there and step through.
       view
-      |> element(~s(#{card}-art [data-tier="store"] button[title="View large and compare"]))
+      |> element(~s(#{cover} [data-tier="store"] button[title="View large and compare"]))
       |> render_click()
 
-      viewer = "#{card}-viewer"
+      viewer = "#{cover}-viewer"
       assert has_element?(view, "#{viewer}-caption", "2 of 2 · 1600×1600")
       assert has_element?(view, ~s(#{viewer}-image[src^="/artwork/original/"]))
 
@@ -152,17 +145,16 @@ defmodule CantellaWeb.IssuesArtworkLiveTest do
 
       # Choosing in the viewer chooses for the card.
       view |> element("#{viewer}-prev") |> render_click()
-      view |> element("#{viewer}-use") |> render_click()
-      assert has_element?(view, ~s(#{card}-art [data-tier="store"][data-picked="true"]))
+      view |> element("#{viewer}-use-both") |> render_click()
+      assert has_element?(view, ~s(#{cover} [data-tier="store"][data-picked="true"]))
 
       view |> element("#{viewer}-close") |> render_click()
       refute has_element?(view, viewer)
 
-      view
-      |> element(~s(#{card}-art [data-tier="edition"] button), "Use this")
-      |> render_click()
-
-      view |> element("#{card}-art-write") |> render_click()
+      view |> element("#best-cover") |> render_click()
+      view |> element("#preview-cover") |> render_click()
+      assert has_element?(view, "#tag-preview")
+      view |> element("#write-tags") |> render_click()
       assert has_element?(view, "#{card}-artwork-busy", "Writing the cover…")
 
       Oban.drain_queue(queue: :tags)
