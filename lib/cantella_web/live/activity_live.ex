@@ -33,7 +33,7 @@ defmodule CantellaWeb.ActivityLive do
     ~H"""
     <div
       id="activity-drawer"
-      class="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 shadow-lg lg:left-(--sidebar-room) lg:right-3 lg:bottom-3 lg:rounded-xl lg:border"
+      class="fixed inset-x-0 bottom-0 z-40 border-t border-base-300 bg-base-100 shadow-lg lg:left-(--sidebar-room) lg:right-3 lg:transition-[left] lg:duration-300 lg:ease-out lg:bottom-3 lg:rounded-xl lg:border"
     >
       <div class="mx-auto max-w-5xl px-4 sm:px-6">
         <div :if={@open?} id="activity-panel" class="border-b border-base-200">
