@@ -116,17 +116,20 @@ defmodule CantellaWeb.Layouts do
     <aside
       id="sidebar"
       class={[
-        "flex min-h-full w-64 flex-col gap-5 bg-base-200 px-3 py-4 transition-[width] duration-200",
-        "lg:sticky lg:top-3 lg:m-3 lg:h-[calc(100dvh-1.5rem)] lg:min-h-0 lg:overflow-y-auto lg:rounded-2xl lg:border lg:border-base-300 lg:shadow-xl",
+        "flex min-h-full w-64 flex-col gap-5 bg-base-200 px-3 py-4 transition-[width,padding,translate]! duration-300 ease-out",
+        "lg:sticky lg:top-3 lg:m-3 lg:h-[calc(100dvh-1.5rem)] lg:min-h-0 lg:overflow-y-auto lg:overflow-x-hidden lg:rounded-2xl lg:border lg:border-base-300 lg:shadow-xl",
         "lg:collapsed:w-[4.25rem] lg:collapsed:px-2"
       ]}
     >
-      <div class="flex items-center gap-2 lg:collapsed:flex-col">
-        <.link navigate={~p"/"} class="flex min-w-0 flex-1 items-center gap-3 px-1">
+      <div class="flex items-center gap-2 lg:collapsed:flex-col lg:collapsed:items-center">
+        <.link
+          navigate={~p"/"}
+          class="flex min-w-0 flex-1 items-center gap-3 px-1 transition-[gap] duration-300 lg:collapsed:flex-none lg:collapsed:justify-center lg:collapsed:gap-0 lg:collapsed:px-0"
+        >
           <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-content shadow-[0_0_24px_-4px_var(--color-primary)]">
             <.icon name="hero-musical-note" class="size-5" />
           </span>
-          <span class="truncate text-lg font-semibold tracking-tight lg:collapsed:hidden">
+          <span class="truncate text-lg font-semibold tracking-tight transition-[opacity,max-width] duration-300 lg:collapsed:max-w-0 lg:collapsed:opacity-0">
             Cantella
           </span>
         </.link>
@@ -138,7 +141,10 @@ defmodule CantellaWeb.Layouts do
           aria-label="Fold the sidebar"
           title="Fold or unfold the sidebar"
         >
-          <.icon name="hero-chevron-double-left" class="size-4 collapsed:rotate-180" />
+          <.icon
+            name="hero-chevron-double-left"
+            class="size-4 transition-transform duration-300 collapsed:rotate-180"
+          />
         </button>
       </div>
 
@@ -346,7 +352,9 @@ defmodule CantellaWeb.Layouts do
         >
           <.icon name="hero-cog-6-tooth" class="size-5" />
         </.link>
-        <div class="ml-auto lg:collapsed:hidden"><.theme_toggle /></div>
+        <div class="ml-auto transition-opacity duration-200 lg:collapsed:hidden lg:collapsed:opacity-0">
+          <.theme_toggle />
+        </div>
       </div>
     </aside>
     """
@@ -477,10 +485,12 @@ defmodule CantellaWeb.Layouts do
         "flex cursor-pointer list-none items-center justify-between px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-faint hover:text-muted [&::-webkit-details-marker]:hidden",
         "lg:collapsed:pointer-events-none lg:collapsed:mx-2 lg:collapsed:mb-2 lg:collapsed:h-px lg:collapsed:overflow-hidden lg:collapsed:bg-base-300 lg:collapsed:p-0"
       ]}>
-        <span class="lg:collapsed:hidden">{@title}</span>
+        <span class="whitespace-nowrap transition-opacity duration-200 lg:collapsed:opacity-0">
+          {@title}
+        </span>
         <.icon
           name="hero-chevron-down-mini"
-          class="size-4 transition-transform group-[:not([open])]:-rotate-90 lg:collapsed:hidden"
+          class="size-4 transition-[transform,opacity] group-[:not([open])]:-rotate-90 lg:collapsed:opacity-0"
         />
       </summary>
       <ul class="space-y-0.5">{render_slot(@inner_block)}</ul>
@@ -520,7 +530,7 @@ defmodule CantellaWeb.Layouts do
         aria-current={@active && "page"}
         title={@label}
         class={[
-          "relative flex items-center gap-3 rounded-lg px-2 py-1.5 transition-colors lg:collapsed:justify-center",
+          "relative flex items-center gap-3 rounded-lg px-2 py-1.5 transition-[colors,gap] duration-300 lg:collapsed:justify-center lg:collapsed:gap-0",
           if(@active,
             do:
               "bg-primary/10 font-medium text-primary before:absolute before:inset-y-1.5 before:-left-3 before:w-0.5 before:rounded-full before:bg-primary",
@@ -529,11 +539,21 @@ defmodule CantellaWeb.Layouts do
         ]}
       >
         <.icon name={@icon} class="size-5 shrink-0" />
-        <span class="flex-1 truncate lg:collapsed:sr-only">{render_slot(@inner_block)}</span>
-        <span :if={(@count || 0) > 0} class="text-xs tabular-nums text-muted lg:collapsed:hidden">
+        <span class="flex-1 truncate transition-[opacity,max-width,flex] duration-300 lg:collapsed:max-w-0 lg:collapsed:flex-none lg:collapsed:opacity-0">
+          {render_slot(@inner_block)}
+        </span>
+        <span
+          :if={(@count || 0) > 0}
+          class="text-xs tabular-nums text-muted transition-opacity duration-200 lg:collapsed:hidden lg:collapsed:opacity-0"
+        >
           {compact(@count)}
         </span>
-        <span :if={@badge != []} class="lg:collapsed:hidden">{render_slot(@badge)}</span>
+        <span
+          :if={@badge != []}
+          class="transition-opacity duration-200 lg:collapsed:hidden lg:collapsed:opacity-0"
+        >
+          {render_slot(@badge)}
+        </span>
       </.link>
     </li>
     """

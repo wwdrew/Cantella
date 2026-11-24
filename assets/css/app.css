@@ -324,3 +324,15 @@ html[data-reduce-motion="true"] *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* The sidebar folds without easing for those who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  #sidebar, #sidebar *, #activity-drawer {
+    transition-duration: 0s !important;
+  }
+}
+html[data-reduce-motion="true"] #sidebar,
+html[data-reduce-motion="true"] #sidebar *,
+html[data-reduce-motion="true"] #activity-drawer {
+  transition-duration: 0s !important;
+}
