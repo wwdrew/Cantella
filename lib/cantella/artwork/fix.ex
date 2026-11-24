@@ -53,6 +53,7 @@ defmodule Cantella.Artwork.Fix do
         searched_covers = Sources.covers(release_id, search: true)
         searched = located(searched_covers)
         own_shas = MapSet.new(own, &elem(&1, 0).sha256)
+        edition_shas = MapSet.new(edition, &elem(&1, 0).sha256)
         # Searched covers are offered, never chosen for you: like the album's.
         album_shas = MapSet.new(album ++ searched, &elem(&1, 0).sha256)
         located = own ++ edition ++ album ++ searched
@@ -64,9 +65,26 @@ defmodule Cantella.Artwork.Fix do
           |> Map.merge(Map.new(searched_covers, &{&1["sha256"], &1["tier"] || "album"}))
           |> Map.merge(Map.new(own ++ edition, &{elem(&1, 0).sha256, "edition"}))
 
-        located
+        # The Release's own pictures and its edition's are grouped by what
+        # they show; a picture found elsewhere (the album's, a store's)
+        # joins one only when it isn't the Release's own, so a `cover.jpg`
+        # made for this Release is always offered as itself (#169), never
+        # folded into a larger lookalike that would replace it.
+        {specific, foreign} =
+          Enum.split_with(located, fn {image, _} ->
+            image.sha256 in own_shas or image.sha256 in edition_shas
+          end)
+
+        specific
         |> Enum.map(&elem(&1, 0))
         |> Image.pictures()
+        |> then(fn groups ->
+          foreign
+          |> Enum.map(&elem(&1, 0))
+          |> Enum.uniq_by(& &1.sha256)
+          |> Enum.reject(&Enum.any?(groups, fn g -> &1 in g end))
+          |> Enum.reduce(groups, &join_foreign(&1, &2, own_shas))
+        end)
         |> Enum.map(fn group ->
           best = Enum.max_by(group, &area/1)
           shas = MapSet.new(group, & &1.sha256)
@@ -89,6 +107,20 @@ defmodule Cantella.Artwork.Fix do
       nil ->
         []
     end
+  end
+
+  # A found picture joins a group showing the same one, unless that group
+  # holds one of the Release's own; else it stands alone.
+  defp join_foreign(image, groups, own_shas) do
+    idx =
+      Enum.find_index(groups, fn [first | _] = group ->
+        Image.same_picture?(first, image) and
+          not Enum.any?(group, &MapSet.member?(own_shas, &1.sha256))
+      end)
+
+    if idx,
+      do: List.update_at(groups, idx, &(&1 ++ [image])),
+      else: groups ++ [[image]]
   end
 
   defp located(covers) do
