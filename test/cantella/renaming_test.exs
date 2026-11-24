@@ -76,6 +76,73 @@ defmodule Cantella.RenamingTest do
     |> Enum.sort()
   end
 
+  describe "a Release's own Naming Pattern" do
+    setup %{admin: admin, editor: editor, root: root} do
+      blackjazz!(root, "Shining/Blackjazz (Custom Remaster)")
+      catalogue!(admin, root)
+      %{release: release!(editor, "Blackjazz")}
+    end
+
+    @custom "%albumartist%/%album% (Custom Remaster)/$num(%tracknumber%,2) %title%"
+
+    test "replaces the Storage Root's pattern in the preview and the mismatch count", %{
+      editor: editor,
+      release: release
+    } do
+      assert Renaming.mismatched(release) == 2
+      {:ok, plan} = Renaming.plan(editor, release)
+
+      assert Enum.any?(
+               plan.files,
+               &(&1.to == "Shining/Blackjazz/01 The Madness and the Damage Done.flac")
+             )
+
+      {:ok, _} = Cantella.Naming.put_release_pattern(editor, release, @custom)
+      release = release!(editor, "Blackjazz")
+      assert release.naming_pattern == @custom
+
+      {:ok, plan} = Renaming.plan(editor, release)
+
+      assert Enum.map(plan.files, & &1.to) |> Enum.sort() == [
+               "Shining/Blackjazz (Custom Remaster)/01 The Madness and the Damage Done.flac",
+               "Shining/Blackjazz (Custom Remaster)/02 Fisheye.flac"
+             ]
+
+      # Once renamed, its files match: the nag doesn't ask to strip the suffix.
+      rename!(editor, release)
+      assert Renaming.mismatched(release!(editor, "Blackjazz")) == 0
+    end
+
+    test "a one-off pattern still wins over it", %{editor: editor, release: release} do
+      {:ok, release} = Cantella.Naming.put_release_pattern(editor, release, @custom)
+      {:ok, plan} = Renaming.plan(editor, release, pattern: "%title%")
+
+      assert Enum.map(plan.files, & &1.to) |> Enum.sort() == [
+               "Fisheye.flac",
+               "The Madness and the Damage Done.flac"
+             ]
+    end
+
+    test "rejects a pattern that doesn't parse, and a blank one clears it", %{
+      editor: editor,
+      release: release
+    } do
+      assert {:error, changeset} =
+               Cantella.Naming.put_release_pattern(editor, release, "$nope(x)")
+
+      assert %{naming_pattern: [_]} = errors_on(changeset)
+
+      {:ok, release} = Cantella.Naming.put_release_pattern(editor, release, @custom)
+      {:ok, release} = Cantella.Naming.put_release_pattern(editor, release, "  ")
+      assert release.naming_pattern == nil
+    end
+
+    test "only Editors can set it", %{release: release} do
+      assert {:error, :unauthorized} =
+               Cantella.Naming.put_release_pattern(scope_fixture(:viewer), release, @custom)
+    end
+  end
+
   test "renames a Release's files to their pattern, and other files follow", %{
     admin: admin,
     editor: editor,

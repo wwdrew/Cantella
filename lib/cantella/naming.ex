@@ -58,6 +58,23 @@ defmodule Cantella.Naming do
     end
   end
 
+  @doc """
+  Sets a Release's own Naming Pattern, for names the library's pattern can't
+  give it (a "(Custom Remaster)" folder, say); blank goes back to the
+  Storage Root's. Returns the updated Release, or an error changeset when the
+  pattern doesn't parse.
+  """
+  def put_release_pattern(%Scope{} = scope, %Cantella.Catalogue.Release{} = release, pattern) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      pattern = String.trim(pattern || "")
+
+      release
+      |> Ecto.Changeset.change(naming_pattern: if(pattern == "", do: nil, else: pattern))
+      |> validate_pattern(:naming_pattern)
+      |> Repo.update()
+    end
+  end
+
   @doc "The Naming Pattern files in `root` use."
   def pattern_for(%StorageRoot{naming_pattern: pattern}) when pattern not in [nil, ""],
     do: pattern

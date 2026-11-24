@@ -31,6 +31,10 @@ defmodule Cantella.Catalogue.Release do
     field :artwork_hash, :string
     field :artwork_checked_at, :utc_datetime
 
+    # This Release's own Naming Pattern (Cantella.Naming); nil uses its
+    # Storage Root's or the library's.
+    field :naming_pattern, :string
+
     # An Uncatalogued Release (Cantella.Catalogue.Uncatalogued).
     field :uncatalogued_kind, :string
     field :uncatalogued_note, :string

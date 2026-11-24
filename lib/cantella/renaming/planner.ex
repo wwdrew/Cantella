@@ -68,7 +68,7 @@ defmodule Cantella.Renaming.Planner do
     files = for track <- release.tracks, file <- track.audio_files, do: {track, file}
     roots = files |> Enum.map(&elem(&1, 1).storage_root_id) |> Enum.uniq() |> roots()
 
-    with {:ok, patterns} <- patterns(roots, one_off) do
+    with {:ok, patterns} <- patterns(roots, present(one_off) || present(release.naming_pattern)) do
       {:ok,
        Enum.map(files, fn {track, file} ->
          root = roots[file.storage_root_id]
@@ -88,9 +88,9 @@ defmodule Cantella.Renaming.Planner do
   defp roots(ids),
     do: Repo.all(from r in StorageRoot, where: r.id in ^ids) |> Map.new(&{&1.id, &1})
 
-  defp patterns(roots, one_off) do
+  defp patterns(roots, override) do
     Enum.reduce_while(roots, {:ok, %{}}, fn {id, root}, {:ok, acc} ->
-      case Pattern.parse(present(one_off) || Naming.pattern_for(root)) do
+      case Pattern.parse(override || Naming.pattern_for(root)) do
         {:ok, nodes} -> {:cont, {:ok, Map.put(acc, id, nodes)}}
         {:error, _} = error -> {:halt, error}
       end
