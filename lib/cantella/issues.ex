@@ -110,7 +110,9 @@ defmodule Cantella.Issues do
   end
 
   defp artwork(nil), do: 0
-  defp artwork(row), do: length(row.problems) + length(row.warnings)
+  # One cover to fix, however many ways it falls short (a folder-only
+  # cover that's also small is one issue, as the page's chip says).
+  defp artwork(row), do: if(row.problems == [] and row.warnings == [], do: 0, else: 1)
 
   defp rips(id) do
     logs = Cantella.RipLogs.for_release(id)
