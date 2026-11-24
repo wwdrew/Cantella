@@ -30,11 +30,8 @@ defmodule CantellaWeb.AcoustIDLiveTest do
 
       assert has_element?(page, "#suggested-track_ids", "from AcoustID")
 
-      {:ok, editor, _html} =
-        page
-        |> form("#suggested-form", use: ["track_ids"])
-        |> render_submit()
-        |> follow_redirect(conn)
+      page |> form("#suggested-form", use: ["track_ids"]) |> render_submit()
+      editor = page
 
       assert has_element?(editor, "#tag-preview", "MusicBrainz recording ID")
       assert has_element?(editor, "#tag-preview", "AcoustID ID")

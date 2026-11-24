@@ -69,11 +69,8 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       assert has_element?(page, "#suggested-country[data-kind=differs]", "Discogs says")
       refute has_element?(page, "#suggested-country input[checked]")
 
-      {:ok, editor, _html} =
-        page
-        |> form("#suggested-form", use: ["label", "discogs_master_id"])
-        |> render_submit()
-        |> follow_redirect(conn)
+      page |> form("#suggested-form", use: ["label", "discogs_master_id"]) |> render_submit()
+      editor = page
 
       assert has_element?(editor, "#tag-preview", "Indie Recordings")
       assert has_element?(editor, "#tag-preview", "227594")

@@ -256,7 +256,7 @@ defmodule CantellaWeb.SuggestionComponents do
 
     case (params["use"] || []) ++ chosen do
       [] -> {:error, "Tick the values to write first."}
-      wanted -> {:navigate, ~p"/releases/#{id}/edit?#{[use: Enum.join(wanted, ",")]}"}
+      wanted -> {:navigate, ~p"/releases/#{id}?#{[panel: "edit", use: Enum.join(wanted, ",")]}"}
     end
   end
 

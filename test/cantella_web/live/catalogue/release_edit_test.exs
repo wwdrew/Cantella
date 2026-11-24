@@ -66,13 +66,16 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
 
       assert has_element?(
                page,
-               ~s(#edit-track-tags-#{track.id}[href="/releases/#{release.id}/edit#edit-track-#{track.id}"])
+               ~s(#edit-track-tags-#{track.id}[href="/releases/#{release.id}?panel=edit&track=#{track.id}"])
              )
 
       page |> element("#release-tab-metadata") |> render_click()
       assert has_element?(page, "#edit-tags-metadata")
 
-      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      # Opens in place, under the header: no new screen.
+      view = page
+      view |> element("#edit-tags-metadata") |> render_click()
+      assert_patch(view, ~p"/releases/#{release.id}?panel=edit")
 
       # The phone Copy's title differs: Mixed, best Copy first.
       assert has_element?(view, "#release-editor .mixed", "T1 (phone)")
@@ -87,10 +90,9 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       assert has_element?(view, "#tag-preview", "Shining")
       assert has_element?(view, "#preview-notices", "M4A holds one genre")
 
-      assert {:error, {:live_redirect, %{to: to}}} =
-               view |> element("#write-tags") |> render_click()
-
-      assert to == ~p"/releases/#{release.id}"
+      view |> element("#write-tags") |> render_click()
+      assert_patch(view, ~p"/releases/#{release.id}")
+      refute has_element?(view, "#release-editor")
 
       assert has_element?(page, ~s(#tag-change-status[data-status="pending"]))
       Oban.drain_queue(queue: :tags)
@@ -122,7 +124,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       conn: conn,
       release: release
     } do
-      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?panel=edit")
 
       view |> form("#release-editor") |> render_submit()
       assert has_element?(view, "#tag-preview", "Nothing to change")
@@ -148,7 +150,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       page |> element("#release-value-date-lock") |> render_click()
       assert has_element?(page, ~s(#release-value-date[data-locked="true"]))
 
-      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?panel=edit")
       assert has_element?(view, "#release-date[readonly]")
       assert has_element?(view, "#unlock-date", "Unlock to edit")
 
@@ -209,14 +211,11 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(page, "#release-value-date-changed", "Locked as “2011”")
 
-      {:ok, view, _html} =
-        page
-        |> element("#release-value-date-put-back")
-        |> render_click()
-        |> follow_redirect(conn)
+      view = page
+      view |> element("#release-value-date-put-back") |> render_click()
 
       assert has_element?(view, "#tag-preview", "2011")
-      {:error, {:live_redirect, _}} = view |> element("#write-tags") |> render_click()
+      view |> element("#write-tags") |> render_click()
       Oban.drain_queue(queue: :tags)
 
       {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "Blackjazz/02.flac"))
@@ -230,7 +229,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
 
     defp write_edit!(view) do
       view |> form("#release-editor", release: %{album_artist: "Shining (NO)"}) |> render_submit()
-      {:error, {:live_redirect, _}} = view |> element("#write-tags") |> render_click()
+      view |> element("#write-tags") |> render_click()
       Oban.drain_queue(queue: :tags)
     end
 
@@ -239,7 +238,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       root: root,
       release: release
     } do
-      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?panel=edit")
       write_edit!(view)
 
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
@@ -266,7 +265,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       path = Path.join(root.path, "Blackjazz/02.flac")
       original = File.read!(path)
 
-      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?panel=edit")
       write_edit!(view)
 
       {:ok, revert, _html} = live(conn, ~p"/releases/#{release.id}/revert")
@@ -297,13 +296,13 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       release: release,
       dirs: dirs
     } do
-      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}/edit")
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?panel=edit")
       view |> form("#release-editor", release: %{album_artist: "Shining"}) |> render_submit()
       assert has_element?(view, "#preview-unwritable", "Its Storage Root is read-only")
 
       # Nothing is writable, but the edit can still be kept.
       assert has_element?(view, "#write-tags", "Keep the edit")
-      {:error, {:live_redirect, _}} = view |> element("#write-tags") |> render_click()
+      view |> element("#write-tags") |> render_click()
       Oban.drain_queue(queue: :tags)
 
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
@@ -332,6 +331,8 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
     %{conn: conn} = log_in_viewer(%{conn: conn})
     {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
     refute has_element?(page, "#edit-tags")
+    {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}?panel=edit")
+    refute has_element?(page, "#release-editor")
     assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release.id}/edit")
     assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release.id}/revert")
     refute has_element?(page, "#revert-tags")

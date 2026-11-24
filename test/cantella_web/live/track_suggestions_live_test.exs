@@ -72,11 +72,11 @@ defmodule CantellaWeb.TrackSuggestionsLiveTest do
              "The Madness and the Damage Done"
            )
 
-    {:ok, editor, _html} =
-      page
-      |> form("#suggested-form", choose: %{"track:#{madness.id}:title" => "musicbrainz"})
-      |> render_submit()
-      |> follow_redirect(conn)
+    page
+    |> form("#suggested-form", choose: %{"track:#{madness.id}:title" => "musicbrainz"})
+    |> render_submit()
+
+    editor = page
 
     assert has_element?(editor, "#tag-preview", "The Madness and the Damage Done")
   end

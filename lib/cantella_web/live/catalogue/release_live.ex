@@ -82,8 +82,22 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         do: load_issues(socket),
         else: socket
 
-    {:noreply, assign(socket, :tab, tab)}
+    {:noreply, socket |> assign(:tab, tab) |> assign(:panel, panel(params, socket))}
   end
+
+  # An editor open in place under the header (#169), by the URL so a link
+  # and the back button both work. Only those who can edit get one.
+  defp panel(%{"panel" => "edit"} = params, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library),
+      do: %{
+        kind: :edit,
+        use: params["use"],
+        put_back: params["put_back"],
+        track: params["track"]
+      }
+  end
+
+  defp panel(_params, _socket), do: nil
 
   # The same list as the Artist and album pages, for this Release alone.
   defp load_issues(socket) do
@@ -172,7 +186,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   def handle_event("suggestions-" <> _ = event, params, socket) do
     case handle_suggestion_event(event, params, socket.assigns.current_scope) do
-      {:navigate, path} -> {:noreply, push_navigate(socket, to: path)}
+      {:navigate, path} -> {:noreply, push_patch(socket, to: path)}
       {kind, message} -> {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
     end
   end
@@ -296,6 +310,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   }
 
   @impl true
+  def handle_info({:editor_closed, _how, message}, socket) do
+    socket = if message, do: put_flash(socket, :info, message), else: socket
+    {:noreply, push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")}
+  end
+
+  def handle_info({:editor_flash, kind, message}, socket),
+    do: {:noreply, put_flash(socket, kind, message)}
+
   # A fix made in one of the Issues lists: look again, so the others agree.
   def handle_info(:issues_changed, socket), do: {:noreply, load_issues(socket)}
 
@@ -572,6 +594,17 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         can_edit={@can_edit}
         edition_count={@edition_count}
         group_path={@group_path}
+      />
+
+      <.live_component
+        :if={@panel && @panel.kind == :edit}
+        module={CantellaWeb.Catalogue.ReleaseEditorComponent}
+        id="release-editor"
+        scope={@current_scope}
+        release_id={@release.id}
+        use={@panel.use}
+        put_back={@panel.put_back}
+        focus_track={@panel.track}
       />
 
       <.problem_chips chips={@chips} />
