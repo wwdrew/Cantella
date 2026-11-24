@@ -37,6 +37,37 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
   describe "as an Editor" do
     setup :log_in_editor
 
+    test "saves a naming pattern on the Release, and the preview and the nag use it", %{
+      conn: conn,
+      release: release
+    } do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}/rename")
+      assert has_element?(page, "#save-pattern[disabled]")
+
+      custom = "%artist%/%album% (Custom Remaster)/$num(%tracknumber%,2) %title%"
+      page |> form("#rename-form", pattern: custom) |> render_change()
+
+      assert has_element?(
+               page,
+               "#rename-files",
+               "David Bowie/Low (Custom Remaster)/01 Speed of Life.flac"
+             )
+
+      page |> element("#save-pattern") |> render_click()
+      assert Repo.reload!(release).naming_pattern == custom
+
+      # Back on the page it's still there, and clearing it previews the usual one.
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}/rename")
+      assert has_element?(page, "#rename-advanced[open]")
+      assert has_element?(page, "#rename-files", "Low (Custom Remaster)")
+
+      page |> form("#rename-form", pattern: "") |> render_change()
+      refute has_element?(page, "#rename-files", "Custom Remaster")
+
+      page |> element("#clear-pattern") |> render_click()
+      assert Repo.reload!(release).naming_pattern == nil
+    end
+
     test "previews, renames, and undoes from the release page", %{
       conn: conn,
       root: root,
