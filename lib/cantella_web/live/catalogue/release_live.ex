@@ -97,6 +97,11 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       }
   end
 
+  defp panel(%{"panel" => "revert"} = params, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library),
+      do: %{kind: :revert, undo: params["undo"]}
+  end
+
   defp panel(_params, _socket), do: nil
 
   # The same list as the Artist and album pages, for this Release alone.
@@ -314,6 +319,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     socket = if message, do: put_flash(socket, :info, message), else: socket
     {:noreply, push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")}
   end
+
+  def handle_info({:revert_closed, _how, message}, socket) do
+    socket = if message, do: put_flash(socket, :info, message), else: socket
+    {:noreply, push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")}
+  end
+
+  def handle_info({:revert_flash, kind, message}, socket),
+    do: {:noreply, put_flash(socket, kind, message)}
 
   def handle_info({:editor_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
@@ -605,6 +618,15 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         use={@panel.use}
         put_back={@panel.put_back}
         focus_track={@panel.track}
+      />
+
+      <.live_component
+        :if={@panel && @panel.kind == :revert}
+        module={CantellaWeb.Catalogue.RevertComponent}
+        id="revert"
+        scope={@current_scope}
+        ref={{:release, @release.id}}
+        undo={@panel.undo}
       />
 
       <.problem_chips chips={@chips} />

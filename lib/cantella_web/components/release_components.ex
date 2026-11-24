@@ -130,7 +130,7 @@ defmodule CantellaWeb.ReleaseComponents do
               class="dropdown-content menu z-30 mt-2 w-52 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
             >
               <li>
-                <.link navigate={~p"/releases/#{@release.id}/revert"} id="revert-tags">
+                <.link patch={~p"/releases/#{@release.id}?panel=revert"} id="revert-tags">
                   <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
                 </.link>
               </li>
@@ -633,7 +633,7 @@ defmodule CantellaWeb.ReleaseComponents do
           <.icon name="hero-check-circle" class="size-5" />
           <.link
             id="undo-change"
-            navigate={undo_path(@change)}
+            {undo_link(@change)}
             class="btn btn-xs order-last"
           >
             Undo
@@ -715,8 +715,9 @@ defmodule CantellaWeb.ReleaseComponents do
   end
 
   # A Move's files may have left this Release, so it's undone from its own page.
-  defp undo_path(%{kind: :move} = change), do: ~p"/tags/changes/#{change.id}?undo=1"
+  defp undo_link(%{kind: :move} = change), do: %{navigate: ~p"/tags/changes/#{change.id}?undo=1"}
 
-  defp undo_path(change),
-    do: ~p"/releases/#{change.release_id}/revert?undo=#{change.id}"
+  # Anything else opens Revert in place, on this page.
+  defp undo_link(change),
+    do: %{patch: ~p"/releases/#{change.release_id}?#{[panel: "revert", undo: change.id]}"}
 end
