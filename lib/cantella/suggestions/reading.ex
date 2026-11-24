@@ -4,7 +4,7 @@ defmodule Cantella.Suggestions.Reading do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Editions, ExternalLink, Repo}
+  alias Cantella.{Authorization, Casing, Editions, ExternalLink, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Release, ReleaseGroupChoice, TagFields, Track}
   alias Cantella.Library.AudioFile
@@ -133,7 +133,7 @@ defmodule Cantella.Suggestions.Reading do
       # What each source says, less what the files already agree with.
       differing =
         for {source, theirs} <- said,
-            value = theirs[field],
+            value = Casing.apply(field, theirs[field]),
             not is_nil(value),
             not Editions.same?(field, ours, value),
             do: {source, value}
@@ -469,7 +469,9 @@ defmodule Cantella.Suggestions.Reading do
 
   defp their_track_value(theirs, :track), do: theirs["number"]
   defp their_track_value(theirs, :disc), do: theirs["disc"]
-  defp their_track_value(theirs, field), do: theirs[to_string(field)]
+
+  defp their_track_value(theirs, field),
+    do: Casing.apply(field, theirs[to_string(field)])
 
   # These live only in file tags, not on the Release row.
   @file_fields [

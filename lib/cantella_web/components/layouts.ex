@@ -98,6 +98,7 @@ defmodule CantellaWeb.Layouts do
     CantellaWeb.Settings.ConversionLive,
     CantellaWeb.Settings.RipsLive,
     CantellaWeb.Settings.ReplayGainLive,
+    CantellaWeb.Settings.CapitalisationLive,
     CantellaWeb.Admin.UsersLive
   ]
 
@@ -447,6 +448,16 @@ defmodule CantellaWeb.Layouts do
           active={@view == CantellaWeb.Settings.ReplayGainLive}
         >
           ReplayGain
+        </.nav_item>
+        <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Capitalisation"
+          id="nav-capitalisation"
+          icon="hero-language"
+          navigate={~p"/settings/capitalisation"}
+          active={@view == CantellaWeb.Settings.CapitalisationLive}
+        >
+          Capitalisation
         </.nav_item>
         <.nav_item
           :if={can?(@current_scope, :manage_settings)}
