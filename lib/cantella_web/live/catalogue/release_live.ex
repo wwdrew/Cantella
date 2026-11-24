@@ -644,7 +644,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       <.live_component
         :if={@panel && @panel.kind == :cover}
         module={CantellaWeb.Catalogue.CoverComponent}
-        id="cover"
+        id="cover-panel"
         scope={@current_scope}
         release_id={@release.id}
       />
