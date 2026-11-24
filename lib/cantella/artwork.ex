@@ -401,6 +401,21 @@ defmodule Cantella.Artwork do
     end
   end
 
+  @doc "Other images in `dir`: any picture file that isn't a folder cover name."
+  def other_images(dir) do
+    case File.ls(dir) do
+      {:ok, names} ->
+        covers = candidates(dir)
+
+        names
+        |> Enum.filter(&(String.downcase(Path.extname(&1)) in @extensions and &1 not in covers))
+        |> Enum.sort()
+
+      _ ->
+        []
+    end
+  end
+
   defp problems_of(folders) do
     per_folder = Enum.map(folders, &folder_problems/1)
 

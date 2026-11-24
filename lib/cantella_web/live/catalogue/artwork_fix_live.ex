@@ -23,21 +23,9 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
     end
   end
 
-  def handle_params(%{"id" => id} = params, _uri, socket) do
-    case Fix.plan(socket.assigns.current_scope, id, params["pick"]) do
-      {:ok, plan} ->
-        {:noreply, assign(socket, page_title: "Fix the cover", plan: plan, plans: nil)}
-
-      {:error, :no_artwork} ->
-        {:noreply,
-         socket
-         |> put_flash(:error, "There's no art to fix this from yet.")
-         |> push_navigate(to: ~p"/releases/artwork")}
-
-      {:error, _} ->
-        {:noreply, push_navigate(socket, to: ~p"/releases/artwork")}
-    end
-  end
+  # One Release's cover is chosen in place on its page now (#169).
+  def handle_params(%{"id" => id}, _uri, socket),
+    do: {:noreply, push_navigate(socket, to: ~p"/releases/#{id}?panel=cover")}
 
   def handle_params(params, _uri, socket) do
     plans =
