@@ -157,6 +157,52 @@ defmodule Cantella.ArtworkFixTest do
     assert %{problems: ["embedded_only", "not_front"]} = row("Shut Up")
   end
 
+  test "the folder and the files are chosen apart, and each undoes", %{editor: editor, dir: dir} do
+    mixed = release("Mixed")
+    cover_jpg = Path.join([dir, "Mixed", "Cover.jpg"])
+    folder_before = File.read!(cover_jpg)
+    file = Path.join([dir, "Mixed", "1.flac"])
+    [embedded_before] = pictures(file)
+
+    choices = Fix.choices(mixed.id)
+    in_folder = Enum.find(choices, &(&1.folder == ["Cover.jpg"]))
+    in_files = Enum.find(choices, &(&1.embedded == 2))
+    assert in_folder && in_files && in_folder != in_files
+
+    # Files only: the folder's picture is embedded; Cover.jpg is untouched.
+    {:ok, plan} = Fix.plan_picks(editor, mixed.id, %{embed: in_folder.sha256, folder: nil})
+    assert plan.folder == []
+    assert length(plan.files) == 2
+
+    {:ok, change} = Fix.apply_picks(editor, mixed.id, %{embed: in_folder.sha256, folder: nil})
+    drain()
+
+    assert [%{"type" => 3, "sha256" => sha}] = pictures(file)
+    assert sha != embedded_before["sha256"]
+    assert File.read!(cover_jpg) == folder_before
+
+    {:ok, undo} = Revert.plan(editor, {:release, mixed.id}, {:undo, change.id})
+    {:ok, _} = Revert.create(editor, {:release, mixed.id}, undo)
+    drain()
+    assert [%{"sha256" => back}] = pictures(file)
+    assert back == embedded_before["sha256"]
+
+    # Folder only: the files' picture becomes the folder's; files untouched.
+    {:ok, plan} = Fix.plan_picks(editor, mixed.id, %{embed: nil, folder: in_files.sha256})
+    assert plan.files == []
+    assert [%{"to" => nil}, %{"from" => nil}] = plan.folder
+
+    {:ok, change} = Fix.apply_picks(editor, mixed.id, %{embed: nil, folder: in_files.sha256})
+    drain()
+    refute File.exists?(cover_jpg)
+    assert [%{"sha256" => ^back}] = pictures(file)
+
+    {:ok, undo} = Revert.plan(editor, {:release, mixed.id}, {:undo, change.id})
+    {:ok, _} = Revert.create(editor, {:release, mixed.id}, undo)
+    drain()
+    assert File.read!(cover_jpg) == folder_before
+  end
+
   test "when the art disagrees, the Editor picks; the old cover is kept for undo",
        %{editor: editor, dir: dir} do
     mixed = release("Mixed")

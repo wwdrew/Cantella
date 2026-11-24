@@ -55,6 +55,14 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
 
   defp release(title), do: Repo.get_by!(Release, title: title)
 
+  # The sha of the Release's own picture the filter picks out.
+  defp own(release, filter),
+    do:
+      release.id
+      |> Cantella.Artwork.Fix.choices()
+      |> Enum.find(&(&1.own && filter.(&1)))
+      |> Map.fetch!(:sha256)
+
   describe "as an Editor" do
     setup :log_in_editor
 
@@ -66,30 +74,40 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
         list
         |> element("#artwork-#{cowboys.id}-fix")
         |> render_click()
-        |> follow_redirect(conn, ~p"/releases/#{cowboys.id}/artwork")
+        |> follow_redirect(conn, ~p"/releases/#{cowboys.id}?panel=cover")
 
+      # Opens in place on the Release; the cover goes to the files and folder.
+      sha = own(cowboys, &(&1.folder != []))
+      page |> element("#pick-both-#{sha}") |> render_click()
+      page |> element("#preview-cover") |> render_click()
       assert has_element?(page, "#tag-preview", "Front cover 1000×1000")
       page |> element("#write-tags") |> render_click()
-      assert_redirect(page, ~p"/releases/#{cowboys.id}")
+      refute has_element?(page, "#cover-panel")
       drain()
 
       {:ok, list, _html} = live(conn, ~p"/releases/artwork")
       refute has_element?(list, "#artwork-#{cowboys.id}")
     end
 
-    test "picks between pictures that disagree", %{conn: conn} do
+    test "chooses the files' and the folder's pictures apart", %{conn: conn} do
       mixed = release("Mixed")
-      {:ok, page, _html} = live(conn, ~p"/releases/#{mixed.id}/artwork")
-      assert has_element?(page, "#artwork-choices", "Which is the cover?")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{mixed.id}?panel=cover")
       refute has_element?(page, "#tag-preview")
 
-      # The folder's picture: only the files change.
-      page |> element("#artwork-choices a", "folder.jpg") |> render_click()
+      # The folder's picture, in the files only: the folder isn't touched.
+      folder = own(mixed, &(&1.folder == ["folder.jpg"]))
+      files = own(mixed, &(&1.embedded == 2))
+      page |> element("#pick-embed-#{folder}") |> render_click()
+      page |> element("#preview-cover") |> render_click()
       refute has_element?(page, "#preview-folder")
       assert has_element?(page, "#tag-preview [data-file]")
+      page |> element("#back-to-editor") |> render_click()
 
-      # The files' picture: written beside folder.jpg, which is left alone.
-      page |> element("#artwork-choices a", "embedded in 2") |> render_click()
+      # The files' picture, in the folder only: written beside folder.jpg,
+      # which is left alone; the files aren't touched.
+      page |> element("#clear-cover") |> render_click()
+      page |> element("#pick-folder-#{files}") |> render_click()
+      page |> element("#preview-cover") |> render_click()
       assert has_element?(page, "#preview-folder", "cover.png")
       assert has_element?(page, "#preview-notices", "folder.jpg in Mixed shows another picture")
       refute has_element?(page, "#tag-preview [data-file]")
@@ -126,7 +144,10 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
       page |> form("#artwork-embed-sizes", sizes: %{"flac" => "800"}) |> render_submit()
       assert Cantella.Artwork.embed_size("flac") == 800
 
-      {:ok, page, _html} = live(conn, ~p"/releases/#{release("Cowboys").id}/artwork")
+      cowboys = release("Cowboys")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{cowboys.id}?panel=cover")
+      page |> element("#pick-both-#{own(cowboys, &(&1.folder != []))}") |> render_click()
+      page |> element("#preview-cover") |> render_click()
       assert has_element?(page, "#tag-preview", "Front cover 800×800")
     end
   end
@@ -136,6 +157,9 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
 
     test "can't open a fix", %{conn: conn} do
       assert {:error, {:redirect, _}} = live(conn, ~p"/releases/#{release("Cowboys").id}/artwork")
+
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release("Cowboys").id}?panel=cover")
+      refute has_element?(page, "#cover-panel")
     end
   end
 end

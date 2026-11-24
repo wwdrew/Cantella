@@ -48,6 +48,25 @@ defmodule Cantella.Artwork.Fix do
           end
           |> Enum.reject(&is_nil(elem(&1, 0)))
 
+        # Every other image in its folders is a candidate too (back, booklet,
+        # a differently named cover): the picker offers all of them.
+        own = own ++ other_images(release_id)
+
+        in_folder =
+          for folder <- folders, image <- folder["images"], reduce: %{} do
+            acc -> Map.update(acc, image["sha256"], [image["name"]], &(&1 ++ [image["name"]]))
+          end
+
+        in_folder =
+          Enum.reduce(other_images(release_id), in_folder, fn {image, name}, acc ->
+            Map.update(acc, image.sha256, [name], &(&1 ++ [name]))
+          end)
+
+        embedded =
+          for folder <- folders, e <- folder["embedded"], reduce: %{} do
+            acc -> Map.update(acc, e["sha256"], e["count"], &(&1 + e["count"]))
+          end
+
         edition = located(Sources.covers(release_id))
         album = located(Sources.covers(release_id, album: true))
         searched_covers = Sources.covers(release_id, search: true)
@@ -96,6 +115,10 @@ defmodule Cantella.Artwork.Fix do
             # Only the album's usual cover shows it: never chosen for you.
             album: Enum.all?(group, &MapSet.member?(album_shas, &1.sha256)),
             members: Enum.map(group, & &1.sha256),
+            # Where the Release has it now: folder file names, and how many
+            # files embed it.
+            folder: Enum.flat_map(shas, &Map.get(in_folder, &1, [])) |> Enum.uniq(),
+            embedded: shas |> Enum.map(&Map.get(embedded, &1, 0)) |> Enum.sum(),
             tier: group |> Enum.map(&tiers[&1.sha256]) |> Enum.min_by(&tier_rank/1),
             width: best.width,
             height: best.height,
@@ -152,6 +175,19 @@ defmodule Cantella.Artwork.Fix do
     end)
   end
 
+  # The images in the Release's folders that aren't a recognised folder
+  # cover: `[{image, name}]`, measured and kept so they can be shown.
+  defp other_images(release_id) do
+    for dir <- release_id |> files() |> Enum.map(&Path.dirname(path(&1))) |> Enum.uniq(),
+        name <- Artwork.other_images(dir),
+        {:ok, bytes} <- [File.read(Path.join(dir, name))],
+        image = Image.measure(bytes),
+        image.width != nil do
+      Store.put(bytes)
+      {image, name}
+    end
+  end
+
   defp area(image), do: (image.width || 0) * (image.height || 0)
 
   @doc """
@@ -194,6 +230,115 @@ defmodule Cantella.Artwork.Fix do
       end
     end
   end
+
+  @doc """
+  Plans fixing a Release's cover with the folder and the files chosen
+  apart (#169): `picks` is `%{embed: sha | nil, folder: sha | nil}`, each
+  any copy's SHA-256 of a picture from `choices/1`; nil leaves that side
+  as it is. Like `plan/3` otherwise, and just as reversible: whatever a
+  folder step replaces is kept, and every file's Tag Snapshot is taken
+  before it's written.
+  """
+  def plan_picks(%Scope{} = scope, release_id, %{} = picks) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Release{} = release <- Repo.get(Release, release_id) || {:error, :not_found} do
+      choices = choices(release_id)
+
+      resolve = fn sha ->
+        sha && choices |> Enum.find(&(sha in &1.members)) |> then(&(&1 && &1.sha256))
+      end
+
+      embed = resolve.(picks[:embed])
+      folder = resolve.(picks[:folder])
+
+      base = %{
+        release: release,
+        choices: choices,
+        pick: %{embed: embed, folder: folder},
+        needs_pick: false,
+        files: [],
+        unwritable: [],
+        unchanged: 0,
+        notices: [],
+        folder: []
+      }
+
+      {:ok, planned_apart(base, release, embed, folder)}
+    end
+  end
+
+  defp planned_apart(base, release, embed, folder) do
+    embed_cover = embed && cover_of(release.id, embed)
+    folder_cover = folder && cover_of(release.id, folder)
+
+    folders =
+      files(release.id)
+      |> Enum.group_by(&Path.dirname(path(&1)))
+      |> Enum.sort_by(&elem(&1, 0))
+
+    {steps, notices} =
+      if folder_cover do
+        {_image, cover} = folder_cover
+
+        folders
+        |> Enum.map(fn {dir, _} -> folder_steps(dir, cover, elem(folder_cover, 0), true) end)
+        |> Enum.reduce({[], []}, fn {s, n}, {steps, notices} -> {steps ++ s, notices ++ n} end)
+      else
+        {[], []}
+      end
+
+    entries =
+      if embed_cover do
+        {_image, cover} = embed_cover
+
+        for {_dir, files} <- folders,
+            file <- files,
+            entry = file_entry(file, cover, true),
+            entry != nil,
+            do: entry
+      else
+        []
+      end
+
+    plan = Tagging.split_writable(entries)
+    total = if embed_cover, do: folders |> Enum.map(&length(elem(&1, 1))) |> Enum.sum(), else: 0
+
+    %{
+      base
+      | files: plan.files,
+        unwritable: plan.unwritable,
+        unchanged: total - length(entries),
+        notices: plan.notices ++ notices,
+        folder: steps
+    }
+  end
+
+  defp cover_of(release_id, sha) do
+    {:ok, image} = locate(release_id, sha)
+    stored = Store.put(image)
+    {image, Repo.get!(Image, stored)}
+  end
+
+  @doc "Records an approved split fix (`plan_picks/3`) as an Artwork Change and queues writing it."
+  def apply_picks(%Scope{} = scope, release_id, %{} = picks) do
+    with {:ok, plan} <- plan_picks(scope, release_id, picks) do
+      if plan.files == [] and plan.unwritable == [] and plan.folder == [] do
+        {:error, :nothing_to_do}
+      else
+        Tagging.record_change(scope, plan,
+          kind: :artwork,
+          summary: "#{plan.release.title}: #{summary_of(picks)}",
+          release_id: release_id,
+          label: plan.release.title,
+          details: %{"folder" => plan.folder}
+        )
+      end
+    end
+  end
+
+  defp summary_of(%{embed: e, folder: f}) when e != nil and f != nil, do: "front cover"
+  defp summary_of(%{embed: e}) when e != nil, do: "embedded cover"
+  defp summary_of(_picks), do: "folder cover"
 
   defp planned(base, release, source, picked?) do
     {:ok, image} = locate(release.id, source)

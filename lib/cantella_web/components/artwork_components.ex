@@ -133,7 +133,7 @@ defmodule CantellaWeb.ArtworkComponents do
           <.link
             :if={!@row.kept and fixable?(@row)}
             id={"#{@id}-fix"}
-            navigate={~p"/releases/#{@row.release.id}/artwork"}
+            navigate={~p"/releases/#{@row.release.id}?panel=cover"}
             class="btn btn-xs btn-primary"
           >
             {fix_label(@row)}
@@ -213,7 +213,7 @@ defmodule CantellaWeb.ArtworkComponents do
         class="text-xs"
       >
         You can also
-        <.link navigate={~p"/releases/#{@row.release.id}/artwork"} class="link">
+        <.link navigate={~p"/releases/#{@row.release.id}?panel=cover"} class="link">
           look at the album's usual cover
         </.link>
         for it, though yours is what it is.
