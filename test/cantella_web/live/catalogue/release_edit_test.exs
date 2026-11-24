@@ -243,14 +243,14 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
 
       {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
 
-      assert {:error, {:live_redirect, %{to: to}}} =
-               page |> element("#undo-change") |> render_click()
-
-      {:ok, revert, _html} = live(conn, to)
+      # Opens in place on the Release page.
+      page |> element("#undo-change") |> render_click()
+      revert = page
       assert has_element?(revert, "#revert-summary", "Undo: Blackjazz: album artist")
       assert has_element?(revert, "#tag-preview", "3 files will change")
 
-      {:error, {:live_redirect, _}} = revert |> element("#write-tags") |> render_click()
+      revert |> element("#write-tags") |> render_click()
+      refute has_element?(revert, "#revert-panel")
       Oban.drain_queue(queue: :tags)
 
       {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, "Blackjazz/01.flac"))
@@ -268,12 +268,12 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?panel=edit")
       write_edit!(view)
 
-      {:ok, revert, _html} = live(conn, ~p"/releases/#{release.id}/revert")
+      {:ok, revert, _html} = live(conn, ~p"/releases/#{release.id}?panel=revert")
       assert has_element?(revert, "#tag-history", "Blackjazz: album artist")
 
       revert |> element("#back-to-found") |> render_click()
       assert has_element?(revert, "#tag-preview", "Goes back exactly to its Tag Snapshot")
-      {:error, {:live_redirect, _}} = revert |> element("#write-tags") |> render_click()
+      revert |> element("#write-tags") |> render_click()
       Oban.drain_queue(queue: :tags)
 
       assert File.read!(path) == original
