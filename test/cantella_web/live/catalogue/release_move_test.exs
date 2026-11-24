@@ -58,10 +58,9 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveTest do
     } do
       {:ok, page, _html} = live(conn, ~p"/releases/#{typo.id}")
 
-      assert {:error, {:live_redirect, %{to: to}}} =
-               page |> element("#move-tracks") |> render_click()
-
-      {:ok, view, _html} = live(conn, to)
+      # Opens in place on the Release page.
+      page |> element("#move-tracks") |> render_click()
+      view = page
 
       # The same artist's other Release is offered before anything is typed.
       assert has_element?(view, "#move-to-#{good.id}")
@@ -81,10 +80,9 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveTest do
       # A view of the source left open follows the tracks to where they went.
       {:ok, source, _html} = live(conn, ~p"/releases/#{typo.id}")
 
-      assert {:error, {:live_redirect, %{to: landed}}} =
-               view |> element("#write-tags") |> render_click()
-
-      assert landed == ~p"/releases/#{good.id}"
+      view |> element("#write-tags") |> render_click()
+      landed = ~p"/releases/#{good.id}"
+      assert_redirect(view, landed)
       Oban.drain_queue(queue: :tags)
 
       assert_redirect(source, ~p"/releases/#{good.id}")
@@ -106,7 +104,7 @@ defmodule CantellaWeb.Catalogue.ReleaseMoveTest do
     end
 
     test "splitting into a new Release can't land back in its source", %{conn: conn, good: good} do
-      {:ok, view, _html} = live(conn, ~p"/releases/#{good.id}/move")
+      {:ok, view, _html} = live(conn, ~p"/releases/#{good.id}?panel=move")
       [first | _] = Repo.preload(good, :tracks).tracks
 
       view

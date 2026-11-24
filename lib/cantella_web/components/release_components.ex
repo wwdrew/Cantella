@@ -135,7 +135,7 @@ defmodule CantellaWeb.ReleaseComponents do
                 </.link>
               </li>
               <li>
-                <.link navigate={~p"/releases/#{@release.id}/move"} id="move-tracks">
+                <.link patch={~p"/releases/#{@release.id}?panel=move"} id="move-tracks">
                   <.icon name="hero-arrows-right-left" class="size-4" /> Move tracks…
                 </.link>
               </li>
