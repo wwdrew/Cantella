@@ -99,6 +99,36 @@ defmodule Cantella.ArtworkFixTest do
              Image.measure(File.read!(Path.join([dir, "Cowboys", "Cover.jpg"])))
   end
 
+  test "a Release's own cover.jpg is offered as itself, not folded into a larger lookalike", %{
+    dir: dir
+  } do
+    cowboys = release("Cowboys")
+    Artwork.check(cowboys.id)
+
+    # The same picture, bigger, found at a store.
+    bigger = File.read!(image!(Path.join(dir, ".art/store.jpg"), "testsrc", 2400))
+    sha = Artwork.Store.put(bigger)
+    Image.measure(bigger)
+
+    Repo.insert!(%Artwork.Source{
+      release_id: cowboys.id,
+      source: "deezer",
+      external_id: "1",
+      images: [%{"sha256" => sha, "front" => true}],
+      fetched_at: DateTime.utc_now(:second)
+    })
+
+    choices = Fix.choices(cowboys.id)
+    own = Enum.filter(choices, & &1.own)
+
+    assert [%{where: ["Cover.jpg"], width: 1200}] = own
+    assert Enum.any?(choices, &(is_nil(&1.own) and &1.width == 2400))
+
+    # Picking the store's is a choice; Cover.jpg stays as it was until then.
+    {:ok, plan} = Fix.plan(scope_fixture(:editor), cowboys.id, hd(own).sha256)
+    assert plan.pick == hd(own).sha256
+  end
+
   test "a lone picture is re-marked as front and written out as it is, and undo puts it all back",
        %{editor: editor, dir: dir} do
     shut = release("Shut Up")
