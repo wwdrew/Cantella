@@ -113,6 +113,11 @@ defmodule CantellaWeb.IssuesLiveTest do
 
       view |> element("#{row}-file_names-toggle") |> render_click()
       assert has_element?(view, "#{row}-rename-preview", "Shining/Grindstone/01 T1.flac")
+      # The pattern field stays out of the way until Advanced is opened.
+      refute has_element?(view, "#{row}-rename-form")
+      refute has_element?(view, "#{row}-save-pattern")
+      view |> element("#{row}-advanced-toggle") |> render_click()
+      assert has_element?(view, "#{row}-rename-form")
       refute has_element?(view, "#{row}-save-pattern")
 
       view |> element("#{row}-start-pattern") |> render_click()
