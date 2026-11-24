@@ -145,7 +145,7 @@ defmodule CantellaWeb.ReleaseComponents do
                 </.link>
               </li>
               <li>
-                <.link navigate={~p"/releases/#{@release.id}/convert"} id="convert-release">
+                <.link patch={~p"/releases/#{@release.id}?panel=convert"} id="convert-release">
                   <.icon name="hero-arrow-path-rounded-square" class="size-4" /> Convert…
                 </.link>
               </li>

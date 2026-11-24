@@ -114,6 +114,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :move}
   end
 
+  defp panel(%{"panel" => "convert"}, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :convert}
+  end
+
   defp panel(_params, _socket), do: nil
 
   # The same list as the Artist and album pages, for this Release alone.
@@ -361,6 +365,20 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   def handle_info({:move_flash, kind, message}, socket),
+    do: {:noreply, put_flash(socket, kind, message)}
+
+  # The conversion's progress has a page of its own.
+  def handle_info({:convert_closed, _how, message, path}, socket) do
+    socket = if message, do: put_flash(socket, :info, message), else: socket
+
+    {:noreply,
+     if(path,
+       do: push_navigate(socket, to: path),
+       else: push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")
+     )}
+  end
+
+  def handle_info({:convert_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
 
   def handle_info({:cover_flash, kind, message}, socket),
@@ -692,6 +710,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         id="move-panel-host"
         scope={@current_scope}
         release_id={@release.id}
+      />
+
+      <.live_component
+        :if={@panel && @panel.kind == :convert}
+        module={CantellaWeb.Catalogue.ConvertComponent}
+        id="convert-panel-host"
+        scope={@current_scope}
+        release_ids={[@release.id]}
       />
 
       <.problem_chips chips={@chips} />
