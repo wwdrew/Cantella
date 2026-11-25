@@ -7,7 +7,8 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
   """
   use CantellaWeb, :live_view
 
-  alias Cantella.{Casing, Policies, TitleCase}
+  alias Cantella.{Casing, Library, Naming, Policies, TitleCase}
+  alias Cantella.Naming.Pattern
 
   on_mount {CantellaWeb.UserAuth, {:require, :manage_settings}}
 
@@ -15,7 +16,22 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    {:ok, socket |> assign(:page_title, "Metadata rules") |> assign(:sample, @sample) |> load()}
+    scope = socket.assigns.current_scope
+    {:ok, roots} = Library.list_storage_roots(scope)
+
+    {:ok,
+     socket
+     |> assign(:page_title, "Metadata rules")
+     |> assign(:sample, @sample)
+     |> assign(:roots, roots)
+     |> assign(:library, Naming.library_pattern())
+     |> assign(:samples, Naming.samples(scope))
+     |> assign(:drafts, Map.new(roots, &{&1.id, &1.naming_pattern || ""}))
+     |> assign(
+       :root_samples,
+       Map.new(roots, &{&1.id, Naming.samples(scope, storage_root_id: &1.id)})
+     )
+     |> load()}
   end
 
   defp load(socket) do
@@ -69,6 +85,44 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
     end
   end
 
+  def handle_event("change", %{"library" => pattern}, socket),
+    do: {:noreply, assign(socket, :library, pattern)}
+
+  def handle_event("change", %{"root" => id, "pattern" => pattern}, socket),
+    do: {:noreply, update(socket, :drafts, &Map.put(&1, id, pattern))}
+
+  def handle_event("save", %{"library" => pattern}, socket) do
+    case Naming.put_library_pattern(socket.assigns.current_scope, pattern) do
+      :ok ->
+        {:noreply,
+         socket
+         |> assign(:library, Naming.library_pattern())
+         |> put_flash(:info, "Saved the library's Naming Pattern.")}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
+  def handle_event("default", _params, socket),
+    do: {:noreply, assign(socket, :library, Naming.default_pattern())}
+
+  def handle_event("save", %{"root" => id, "pattern" => pattern}, socket) do
+    root = Enum.find(socket.assigns.roots, &(&1.id == id))
+
+    case Naming.put_root_pattern(socket.assigns.current_scope, root, pattern) do
+      {:ok, root} ->
+        {:noreply,
+         socket
+         |> update(:roots, &Enum.map(&1, fn r -> if r.id == id, do: root, else: r end))
+         |> update(:drafts, &Map.put(&1, id, root.naming_pattern || ""))
+         |> put_flash(:info, "Saved #{root.name}'s Naming Pattern.")}
+
+      {:error, %Ecto.Changeset{errors: [{_, {message, _}} | _]}} ->
+        {:noreply, put_flash(socket, :error, message)}
+    end
+  end
+
   defp shown(sample, :title, exceptions),
     do: TitleCase.convert(sample, String.split(exceptions, "\n", trim: true))
 
@@ -81,7 +135,7 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
       <.header>
         Metadata rules
         <:subtitle>
-          How metadata is established across the library. Nothing is written until you accept it.
+          How titles and file names are decided across the library. Nothing is written until you accept it.
         </:subtitle>
       </.header>
 
@@ -148,6 +202,75 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
         </div>
       </section>
 
+      <section id="library-pattern" class="mt-10 space-y-3">
+        <h2 class="text-lg font-semibold">
+          Naming Pattern
+          <a
+            href="https://picard-docs.musicbrainz.org/en/extending/scripts.html"
+            target="_blank"
+            rel="noopener"
+            class="link text-sm font-normal"
+          >
+            Picard syntax
+          </a>
+        </h2>
+        <.form for={%{}} id="library-form" phx-change="change" phx-submit="save" class="space-y-2">
+          <textarea
+            name="library"
+            id="library-pattern-input"
+            rows="5"
+            spellcheck="false"
+            class="textarea w-full font-mono text-sm"
+          >{@library}</textarea>
+          <div class="flex justify-end gap-2">
+            <button type="button" id="use-default" phx-click="default" class="btn btn-sm btn-ghost">
+              Picard's default
+            </button>
+            <button id="save-library" class="btn btn-sm btn-primary">Save</button>
+          </div>
+        </.form>
+        <.preview id="library-preview" pattern={@library} samples={@samples} />
+      </section>
+
+      <section :if={@roots != []} id="root-patterns" class="space-y-4">
+        <h3 class="font-medium">
+          Per Storage Root <span class="font-normal text-muted">— blank uses the library's</span>
+        </h3>
+        <div
+          :for={root <- @roots}
+          id={"root-#{root.id}"}
+          class="space-y-2 panel"
+        >
+          <h4 class="font-medium">
+            {root.name} <span class="font-mono text-xs text-muted">{root.path}</span>
+          </h4>
+          <.form
+            for={%{}}
+            id={"root-form-#{root.id}"}
+            phx-change="change"
+            phx-submit="save"
+            class="space-y-2"
+          >
+            <input type="hidden" name="root" value={root.id} />
+            <textarea
+              name="pattern"
+              rows="2"
+              spellcheck="false"
+              placeholder="The library's pattern"
+              class="textarea w-full font-mono text-sm"
+            >{@drafts[root.id]}</textarea>
+            <div class="flex justify-end">
+              <button class="btn btn-sm">Save</button>
+            </div>
+          </.form>
+          <.preview
+            id={"root-preview-#{root.id}"}
+            pattern={if @drafts[root.id] in ["", nil], do: @library, else: @drafts[root.id]}
+            samples={@root_samples[root.id]}
+          />
+        </div>
+      </section>
+
       <section id="policies-section" class="mt-10">
         <h2 class="text-lg font-semibold">Policies</h2>
         <ul id="policies" class="row-list mt-3">
@@ -199,5 +322,39 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
       </section>
     </Layouts.app>
     """
+  end
+
+  attr :id, :string, required: true
+  attr :pattern, :string, required: true
+  attr :samples, :list, required: true
+
+  # What the pattern names a few of the library's files.
+  defp preview(assigns) do
+    assigns = assign(assigns, :error, parse_error(assigns.pattern))
+
+    ~H"""
+    <div id={@id} class="text-sm">
+      <p :if={@error} class="text-error">
+        <.icon name="hero-exclamation-circle" class="size-4" /> {@error}
+      </p>
+      <p :if={!@error and @samples == []} class="text-muted">
+        Add some music to see examples.
+      </p>
+      <ul :if={!@error and @samples != []} class="space-y-1">
+        <li :for={{sample, result} <- Naming.preview(@pattern, @samples)} class="font-mono text-xs">
+          <span class="text-faint">{sample.file.relative_path}</span>
+          <br />→ <span :if={match?({:ok, _}, result)}>{elem(result, 1)}</span>
+          <span :if={match?({:error, _}, result)} class="text-error">{elem(result, 1)}</span>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  defp parse_error(pattern) do
+    case Pattern.parse(pattern) do
+      {:ok, _} -> nil
+      {:error, message} -> message
+    end
   end
 end

@@ -275,13 +275,12 @@ defmodule CantellaWeb.Layouts do
             Metadata
           </.nav_item>
           <.nav_item
-            label="Organisation"
-            id="nav-organisation"
+            label="Files"
+            id="nav-files"
             icon="hero-folder"
-            navigate={~p"/organisation"}
+            navigate={~p"/library/files"}
             active={
               @view in [
-                CantellaWeb.OrganisationLive,
                 CantellaWeb.Library.AudioFilesLive,
                 CantellaWeb.Library.AudioFileLive,
                 CantellaWeb.RecycleBinLive,
@@ -290,7 +289,7 @@ defmodule CantellaWeb.Layouts do
               ]
             }
           >
-            Organisation
+            Files
           </.nav_item>
           <.nav_item
             label="Tag History"

@@ -91,7 +91,6 @@ defmodule CantellaWeb.Router do
            Catalogue.DiscographyVersionLive
 
       live "/library/files/:id/revert", Catalogue.RevertLive, :file
-      live "/organisation", OrganisationLive
       live "/renames", Renaming.RenamesLive
       live "/renames/:id", Renaming.RenameLive
       live "/conversions/copies", Catalogue.CopiesLive

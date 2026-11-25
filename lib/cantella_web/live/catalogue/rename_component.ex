@@ -146,9 +146,9 @@ defmodule CantellaWeb.Catalogue.RenameComponent do
             <p class="text-xs text-muted">
               Picard's naming script, for example <code>%album% (Custom Remaster)</code>
               for the folder. Blank uses the patterns in <.link
-                navigate={~p"/organisation"}
+                navigate={~p"/settings/metadata-rules"}
                 class="link"
-              >Organisation</.link>.
+              >Metadata rules</.link>.
             </p>
             <p :if={@error} id="rename-error" class="text-sm text-error">
               <.icon name="hero-exclamation-circle" class="size-4" /> {@error}
