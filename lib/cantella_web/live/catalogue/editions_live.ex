@@ -47,13 +47,13 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         {@page_title}
-        <:subtitle>
+        <:hint>
           Doubtful matches and editions {Editions.source_name(@source)} couldn't find. Each shows
           which of your Edition details it agrees with — or search and paste when nothing turned up.
           Nothing is linked until you choose.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <p :if={@waiting == []} id={"#{@source}-editions-empty"} class="text-sm text-muted">

@@ -35,11 +35,11 @@ defmodule CantellaWeb.Catalogue.DiscogsCandidatesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         Link to Discogs
-        <:subtitle>
+        <:hint>
           Choose which Discogs artist each of these is. Nothing is linked until you choose.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <.empty :if={@waiting == []} id="discogs-candidates-empty">

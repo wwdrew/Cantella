@@ -87,12 +87,12 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         Artwork
-        <:subtitle>
+        <:hint>
           Releases whose front cover is missing, in only one place, or disagrees with itself.
           Nothing is changed here.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <nav id="artwork-rules" class="flex flex-wrap gap-2 text-sm" aria-label="Rules">

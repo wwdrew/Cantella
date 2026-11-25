@@ -235,10 +235,10 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         Acquisition
-        <:subtitle>
+        <:hint>
           Where Cantella searches for music, and what downloads it. Prowlarr is only searched;
           Cantella talks to each Download Client itself, as Lidarr does.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <section id="prowlarr" class="space-y-3 panel">
@@ -551,11 +551,14 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
 
       <.panel id="import" title="Importing" class="mt-6 space-y-3">
         <p class="text-sm text-muted">
-          A finished download is checked against what it was grabbed for. A sure match is copied
-          (torrents, which keep seeding) or moved (Usenet, Soulseek) into the library for its kind of
-          audio, named by its Naming Pattern, tagged from MusicBrainz, and given its cover and
-          ReplayGain. Anything else waits for you under Downloads. The downloaded files themselves are
-          never changed. What each Storage Root holds is set on the Storage Roots page.
+          What happens to a finished download
+          <.info>
+            It's checked against what it was grabbed for. A sure match is copied (torrents, which
+            keep seeding) or moved (Usenet, Soulseek) into the library for its kind of audio, named
+            by its Naming Pattern, tagged from MusicBrainz, and given its cover and ReplayGain.
+            Anything else waits for you under Downloads. The downloaded files themselves are never
+            changed. What each Storage Root holds is set on the Storage Roots page.
+          </.info>
         </p>
         <form
           :for={

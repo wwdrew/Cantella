@@ -72,9 +72,9 @@ defmodule CantellaWeb.AddArtistLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         Add Artist
-        <:subtitle>
+        <:hint>
           Find an artist you have nothing by yet, and choose what of theirs is Wanted.
-        </:subtitle>
+        </:hint>
         <:actions>
           <.link navigate={~p"/wanted"} class="btn btn-sm btn-ghost">Wanted</.link>
         </:actions>
@@ -112,7 +112,7 @@ defmodule CantellaWeb.AddArtistLive do
             @mode
           )}
         </select>
-        <span class="text-muted">of the kinds the Metadata Profile counts</span>
+        <.info>Of the kinds the Metadata Profile counts.</.info>
       </form>
 
       <div :if={@found} class="mt-6 grid gap-6 md:grid-cols-2">

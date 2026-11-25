@@ -29,12 +29,12 @@ defmodule CantellaWeb.MetadataFillLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         Fill where sources agree
-        <:subtitle>
+        <:hint>
           Empty fields and values that differ from every linked source's agreed answer.
           Untick any you don't want; nothing is written until you confirm.
-        </:subtitle>
+        </:hint>
         <:actions>
           <.link navigate={~p"/metadata"} class="btn btn-ghost btn-sm">Back to Metadata</.link>
         </:actions>

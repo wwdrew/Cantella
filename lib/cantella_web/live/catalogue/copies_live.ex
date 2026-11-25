@@ -95,11 +95,10 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Files">
         Copies
-        <:subtitle>
-          Copies Cantella converted, and whether they're up with their originals. {@current} up to date.
-        </:subtitle>
+        <:meta>{@current} up to date</:meta>
+        <:hint>Copies Cantella converted, and whether they're up with their originals.</:hint>
       </.header>
 
       <p

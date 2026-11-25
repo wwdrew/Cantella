@@ -78,9 +78,11 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
           <span class="font-medium text-base-content">Completionist</span>
         </label>
         <p class="text-sm text-muted">
-          Track every edition of each album on Discogs, not just the album: each one counts as owned
-          only when one of your Releases is linked to exactly it. Artists and albums can still be set
-          On or Off on their own.
+          Track every edition of each album on Discogs.
+          <.info>
+            Each edition counts as owned only when one of your Releases is linked to exactly it.
+            Artists and albums can still be set On or Off on their own.
+          </.info>
         </p>
       </.form>
 
@@ -98,9 +100,11 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
             <span class="font-medium text-base-content">Stop animations</span>
           </label>
           <p class="text-sm text-muted">
-            Turn off motion across Cantella in this browser: rising cards, chart draws, count ticks,
-            and transitions. Your operating system's reduce-motion setting still applies when this is
-            off.
+            Turn off motion in this browser.
+            <.info>
+              Rising cards, chart draws, count ticks and transitions. Your operating system's
+              reduce-motion setting still applies when this is off.
+            </.info>
           </p>
         </div>
       </section>
@@ -108,8 +112,8 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
       <section id="discogs-account" class="mt-10 space-y-3">
         <h2 class="text-lg font-semibold">Your Discogs</h2>
         <p class="text-sm text-muted">
-          Your Discogs username, so Cantella can read your collection and wantlist and compare them
-          with the library. Only read, never changed.
+          Your Discogs username, to compare your collection and wantlist with the library.
+          <.info>Only read, never changed.</.info>
         </p>
         <p :if={!@discogs_configured} id="discogs-not-connected" class="text-sm text-warning">
           Discogs isn't connected yet; an Admin can set it up in Integrations.

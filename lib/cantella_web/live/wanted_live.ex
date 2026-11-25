@@ -81,10 +81,10 @@ defmodule CantellaWeb.WantedLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header eyebrow="Discover" icon="hero-star">
         Wanted
-        <:subtitle>
+        <:hint>
           What Cantella downloads by itself: it searches when something's Wanted, and reads the
           indexers' feeds every 15 minutes for it.
-        </:subtitle>
+        </:hint>
         <:actions>
           <.link
             :if={@can_edit}
@@ -117,12 +117,10 @@ defmodule CantellaWeb.WantedLive do
       </.tabs>
 
       <.empty :if={@wanted == [] and @tab == :missing} id="wanted-empty">
-        Nothing's Wanted. Want an album from its artist's Discography, or have an artist's albums
-        Wanted for you on their page.
+        Nothing's Wanted.
       </.empty>
       <.empty :if={@wanted == [] and @tab == :cutoff} id="cutoff-empty">
-        Everything Wanted is held at its cutoff. An album you have below it can be Wanted for an
-        upgrade from its page.
+        Nothing below its cutoff.
       </.empty>
 
       <ul
