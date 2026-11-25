@@ -587,60 +587,71 @@ defmodule CantellaWeb.DiscogsComponents do
     ~H"""
     <div
       :if={@count > 0}
-      id="discography-selection"
-      class="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-2xl border border-base-300 bg-base-200/90 p-2 shadow-lg backdrop-blur"
+      class="pointer-events-none fixed inset-x-0 bottom-16 z-30 flex justify-center px-4 lg:bottom-16 lg:left-(--sidebar-room) lg:right-3"
     >
-      <span class="px-2 text-sm font-medium">{@count} selected</span>
-      <button
-        :if={@can_search}
-        id="bulk-want"
-        phx-click="dg-bulk"
-        phx-value-action="want"
-        class="btn btn-sm btn-primary"
+      <div
+        id="discography-selection"
+        class="pointer-events-auto flex max-w-full flex-wrap items-center gap-2 rounded-2xl border border-base-300 bg-base-200/90 p-2 shadow-2xl backdrop-blur"
       >
-        <.icon name="hero-star" class="size-4" /> Want
-      </button>
-      <button
-        :if={@can_search}
-        id="bulk-unwant"
-        phx-click="dg-bulk"
-        phx-value-action="unwant"
-        class="btn btn-sm btn-ghost"
-      >
-        Stop wanting
-      </button>
-      <button id="bulk-skip" phx-click="dg-bulk" phx-value-action="skip" class="btn btn-sm btn-ghost">
-        <.icon name="hero-eye-slash" class="size-4" /> Not interested
-      </button>
-      <button
-        id="bulk-unskip"
-        phx-click="dg-bulk"
-        phx-value-action="unskip"
-        class="btn btn-sm btn-ghost"
-      >
-        Count again
-      </button>
-      <div class="dropdown dropdown-top">
-        <button type="button" tabindex="0" id="bulk-editions" class="btn btn-sm btn-ghost">
-          Every edition <.icon name="hero-chevron-up-mini" class="size-4" />
-        </button>
-        <ul
-          tabindex="0"
-          class="dropdown-content menu menu-sm z-30 mb-1 w-44 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+        <span class="px-2 text-sm font-medium">{@count} selected</span>
+        <button
+          :if={@can_search}
+          id="bulk-want"
+          phx-click="dg-bulk"
+          phx-value-action="want"
+          class="btn btn-sm btn-primary"
         >
-          <li :for={{value, label} <- [on: "On", off: "Off", inherit: "Like the artist"]}>
-            <button
-              type="button"
-              id={"bulk-editions-#{value}"}
-              phx-click="dg-bulk"
-              phx-value-action={"editions-#{value}"}
-            >
-              {label}
-            </button>
-          </li>
-        </ul>
+          <.icon name="hero-star" class="size-4" /> Want
+        </button>
+        <button
+          :if={@can_search}
+          id="bulk-unwant"
+          phx-click="dg-bulk"
+          phx-value-action="unwant"
+          class="btn btn-sm btn-ghost"
+        >
+          Stop wanting
+        </button>
+        <button
+          id="bulk-skip"
+          phx-click="dg-bulk"
+          phx-value-action="skip"
+          class="btn btn-sm btn-ghost"
+        >
+          <.icon name="hero-eye-slash" class="size-4" /> Not interested
+        </button>
+        <button
+          id="bulk-unskip"
+          phx-click="dg-bulk"
+          phx-value-action="unskip"
+          class="btn btn-sm btn-ghost"
+        >
+          Count again
+        </button>
+        <div class="dropdown dropdown-top">
+          <button type="button" tabindex="0" id="bulk-editions" class="btn btn-sm btn-ghost">
+            Every edition <.icon name="hero-chevron-up-mini" class="size-4" />
+          </button>
+          <ul
+            tabindex="0"
+            class="dropdown-content menu menu-sm z-30 mb-1 w-44 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+          >
+            <li :for={{value, label} <- [on: "On", off: "Off", inherit: "Like the artist"]}>
+              <button
+                type="button"
+                id={"bulk-editions-#{value}"}
+                phx-click="dg-bulk"
+                phx-value-action={"editions-#{value}"}
+              >
+                {label}
+              </button>
+            </li>
+          </ul>
+        </div>
+        <button id="bulk-clear" phx-click="dg-select-clear" class="btn btn-sm btn-ghost">
+          Clear
+        </button>
       </div>
-      <button id="bulk-clear" phx-click="dg-select-clear" class="btn btn-sm btn-ghost">Clear</button>
     </div>
     """
   end
