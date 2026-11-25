@@ -75,7 +75,7 @@ defmodule CantellaWeb.CompletionistLiveTest do
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
       refute has_element?(page, "#editions-227594")
 
-      page |> form("#completionist-master-227594", value: "on") |> render_change()
+      page |> element("#completionist-master-227594-on") |> render_click()
       Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
 
       assert has_element?(page, "#edition-score-227594", "1 of 3 editions")

@@ -193,5 +193,30 @@ defmodule CantellaWeb.DiscographyLiveTest do
       refute "Blackjazz" in titles
       assert has_element?(page, "#want-master-500[data-wanted]")
     end
+
+    test "select albums and Want, skip or stop wanting them together", %{
+      conn: conn,
+      shining: shining
+    } do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
+      refute has_element?(page, "#select-master-500")
+      refute has_element?(page, "#discography-selection")
+
+      page |> element("#discography-select") |> render_click()
+      page |> element("#select-master-500") |> render_click()
+      assert has_element?(page, "#discography-selection", "1 selected")
+
+      page |> element("#bulk-want") |> render_click()
+      assert has_element?(page, "#want-master-500[data-wanted]")
+      refute has_element?(page, "#discography-selection")
+
+      page |> element("#select-master-500") |> render_click()
+      page |> element("#bulk-unwant") |> render_click()
+      refute has_element?(page, "#want-master-500[data-wanted]")
+
+      page |> element("#select-master-500") |> render_click()
+      page |> element("#bulk-skip") |> render_click()
+      assert has_element?(page, "#item-master-500", "Not interested")
+    end
   end
 end
