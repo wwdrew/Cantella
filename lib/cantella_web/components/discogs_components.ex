@@ -243,13 +243,6 @@ defmodule CantellaWeb.DiscogsComponents do
           </span>
           editions
         </span>
-        <.completionist_select
-          id="completionist-artist"
-          level="artist"
-          subject={@artist.id}
-          value={@checklist.completionist}
-          label="Every edition"
-        />
         <span :if={@checklist.discography.refreshed_at}>
           · refreshed {Format.datetime(@checklist.discography.refreshed_at)}
         </span>
@@ -449,7 +442,7 @@ defmodule CantellaWeb.DiscogsComponents do
 
   attr :entry, :map, required: true
 
-  @doc "An album's own Every edition setting, for its page."
+  @doc "An album's own Completionist setting, for its page."
   def album_completionist(assigns) do
     ~H"""
     <.completionist_select
@@ -457,8 +450,74 @@ defmodule CantellaWeb.DiscogsComponents do
       level="master"
       subject={@entry.item.discogs_id}
       value={@entry.completionist}
-      label="Every edition"
+      label="Completionist"
     />
+    """
+  end
+
+  attr :artist, :any, required: true
+  attr :value, :atom, required: true, doc: ":inherit, :on or :off"
+
+  @doc """
+  The artist's Completionist setting, as a pill that opens its three
+  choices: track every edition of each of their albums, or not.
+  """
+  def completionist_pill(assigns) do
+    ~H"""
+    <div class="dropdown">
+      <button
+        type="button"
+        tabindex="0"
+        id="completionist-artist"
+        class={[
+          "badge cursor-pointer gap-1.5",
+          if(@value == :on,
+            do: "border-primary/40 bg-primary/10 text-primary",
+            else: "badge-ghost hover:border-base-content/40"
+          )
+        ]}
+      >
+        <.icon name="hero-square-3-stack-3d-mini" class="size-3.5" /> Completionist
+        <span class="font-semibold">
+          {case @value do
+            :on -> "on"
+            :off -> "off"
+            :inherit -> "default"
+          end}
+        </span>
+      </button>
+      <div
+        tabindex="0"
+        class="dropdown-content z-30 mt-2 w-72 rounded-box border border-base-300 bg-base-200 p-3 text-left shadow-lg"
+      >
+        <p class="mb-2 text-sm text-subtle">
+          Track every edition of each album, not just the album. An edition counts as owned when
+          one of your Releases is linked to exactly it.
+        </p>
+        <ul class="menu menu-sm p-0">
+          <li :for={
+            {value, label} <- [
+              inherit: "Your default (Your settings)",
+              on: "On for this artist",
+              off: "Off for this artist"
+            ]
+          }>
+            <button
+              type="button"
+              id={"completionist-artist-#{value}"}
+              phx-click="discogs-completionist"
+              phx-value-level="artist"
+              phx-value-subject={@artist.id}
+              phx-value-value={value}
+              class={@value == value && "menu-active"}
+            >
+              {label}
+              <.icon :if={@value == value} name="hero-check" class="ml-auto size-4" />
+            </button>
+          </li>
+        </ul>
+      </div>
+    </div>
     """
   end
 
@@ -556,9 +615,9 @@ defmodule CantellaWeb.DiscogsComponents do
             {if @entry.not_interested, do: "Undo", else: "Not interested"}
           </button>
         </li>
-        <li :if={@master?} class="menu-title mt-1">Track every edition</li>
+        <li :if={@master?} class="menu-title mt-1">Completionist</li>
         <li
-          :for={{value, label} <- [inherit: "Like the artist", on: "On", off: "Off"]}
+          :for={{value, label} <- [inherit: "Artist's setting", on: "On", off: "Off"]}
           :if={@master?}
         >
           <button
@@ -630,13 +689,13 @@ defmodule CantellaWeb.DiscogsComponents do
         </button>
         <div class="dropdown dropdown-top">
           <button type="button" tabindex="0" id="bulk-editions" class="btn btn-sm btn-ghost">
-            Every edition <.icon name="hero-chevron-up-mini" class="size-4" />
+            Completionist <.icon name="hero-chevron-up-mini" class="size-4" />
           </button>
           <ul
             tabindex="0"
             class="dropdown-content menu menu-sm z-30 mb-1 w-44 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
           >
-            <li :for={{value, label} <- [on: "On", off: "Off", inherit: "Like the artist"]}>
+            <li :for={{value, label} <- [on: "On", off: "Off", inherit: "Artist's setting"]}>
               <button
                 type="button"
                 id={"bulk-editions-#{value}"}

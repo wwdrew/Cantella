@@ -426,6 +426,11 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
                 <.icon name="hero-chart-pie-mini" class="size-3.5" />
                 {@score.owned} of {@score.total} studio albums
               </span>
+              <.completionist_pill
+                :if={@checklist}
+                artist={@artist}
+                value={@checklist.completionist}
+              />
               <a
                 :if={@discogs_link}
                 href={"https://www.discogs.com/artist/#{@discogs_link.external_id}"}
