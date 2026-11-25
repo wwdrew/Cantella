@@ -205,6 +205,12 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
                 Not in your library
               </span>
               <span :if={@entry.not_interested} class="badge badge-ghost">Not interested</span>
+              <.completionist_pill
+                :if={@entry.item.item_type in ["master", "release-group"]}
+                level="master"
+                subject={@entry.item.discogs_id}
+                value={@entry.completionist}
+              />
             </div>
           </div>
 
@@ -293,7 +299,6 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
       </.panel>
 
       <div :if={@entry.item.item_type in ["master", "release-group"]} class="space-y-3">
-        <.album_completionist entry={@entry} />
         <.editions
           :if={@entry.tracked}
           entry={@entry}

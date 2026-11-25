@@ -71,6 +71,22 @@ defmodule CantellaWeb.CompletionistLiveTest do
       assert has_element?(page, "#discography-editions", "editions")
     end
 
+    test "is set from the artist's header and from the album's Release page", %{
+      conn: conn,
+      shining: shining
+    } do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
+      assert has_element?(page, "#completionist-artist", "Completionist default")
+      page |> element("#completionist-artist-on") |> render_click()
+      assert has_element?(page, "#completionist-artist", "Completionist on")
+
+      release = Repo.one!(Cantella.Catalogue.Release)
+      {:ok, release_page, _html} = live(conn, ~p"/releases/#{release.id}")
+      assert has_element?(release_page, "#release-hero #completionist-master", "default")
+      release_page |> element("#completionist-master-off") |> render_click()
+      assert has_element?(release_page, "#release-hero #completionist-master", "off")
+    end
+
     test "turns it on for one album only", %{conn: conn, shining: shining} do
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
       refute has_element?(page, "#editions-227594")

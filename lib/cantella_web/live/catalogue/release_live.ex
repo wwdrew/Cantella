@@ -608,11 +608,32 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     )
   end
 
+  # The Completionist setting of the album this Release is, when the
+  # artist's Discography knows it: `%{subject, value}`.
+  defp completionist_of(_scope, nil), do: nil
+  defp completionist_of(_scope, %{artist_id: nil}), do: nil
+
+  defp completionist_of(scope, %{id: id, artist_id: artist_id}) do
+    with %{sections: sections} <- Cantella.Discogs.Checklist.checklist(scope, artist_id),
+         %{item: item} = entry <-
+           sections
+           |> Enum.flat_map(&elem(&1, 1))
+           |> Enum.find(fn entry ->
+             entry.item.item_type in ["master", "release-group"] and
+               Enum.any?(entry.owned, &(&1.id == id))
+           end) do
+      %{subject: item.discogs_id, value: entry.completionist}
+    else
+      _ -> nil
+    end
+  end
+
   defp load_discogs(socket) do
     id = socket.assigns.release.id
     release = Catalogue.find_release(id)
 
     assign(socket,
+      completionist: completionist_of(socket.assigns.current_scope, release),
       discogs_configured: Discogs.configured?(),
       discogs_link: Discogs.linked("release", id),
       discogs_conflict: Discogs.conflict("release", id),
@@ -666,7 +687,15 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         can_edit={@can_edit}
         edition_count={@edition_count}
         group_path={@group_path}
-      />
+      >
+        <:badges :if={@completionist}>
+          <.completionist_pill
+            level="master"
+            subject={@completionist.subject}
+            value={@completionist.value}
+          />
+        </:badges>
+      </.release_header>
 
       <.live_component
         :if={@panel && @panel.kind == :edit}
