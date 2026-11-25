@@ -33,7 +33,7 @@ defmodule CantellaWeb.AddArtistLiveTest do
     render_async(view)
 
     assert has_element?(view, "#found-musicbrainz", "Leprous")
-    assert has_element?(view, "#found-discogs", "Nothing found")
+    assert has_element?(view, "#found-discogs", "isn't connected")
 
     view |> form("#add-artist-mode", %{mode: "future"}) |> render_change()
 

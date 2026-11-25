@@ -122,9 +122,7 @@ defmodule CantellaWeb.AddArtistLive do
         >
           <h2 class="mb-2 font-semibold">{title}</h2>
           <p :if={@found[source] == []} class="text-sm text-muted">
-            Nothing found{if source == :discogs,
-              do: ", or Discogs isn't connected",
-              else: ", or MusicBrainz isn't connected"}.
+            {nothing_found(@found.problems[source], title)}
           </p>
           <ul class="row-list">
             <li
@@ -167,4 +165,8 @@ defmodule CantellaWeb.AddArtistLive do
     </Layouts.app>
     """
   end
+
+  defp nothing_found(:not_connected, title), do: "#{title} isn't connected."
+  defp nothing_found(:unavailable, title), do: "#{title} didn't answer. Try again in a moment."
+  defp nothing_found(nil, _title), do: "No match."
 end
