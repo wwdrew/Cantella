@@ -45,7 +45,7 @@ defmodule CantellaWeb.Library.AudioFilesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Organisation" icon="hero-document">
+      <.header eyebrow="Files" icon="hero-document">
         Files
         <:subtitle>
           <span :if={!@filter}>
@@ -56,6 +56,14 @@ defmodule CantellaWeb.Library.AudioFilesLive do
             <.link patch={~p"/library/files"} class="link">Show all</.link>
           </span>
         </:subtitle>
+        <:actions>
+          <.link navigate={~p"/renames"} id="rename-history" class="btn btn-sm btn-ghost">
+            <.icon name="hero-clock" class="size-4" /> Rename history
+          </.link>
+          <.link navigate={~p"/recycle-bin"} id="files-recycle-bin" class="btn btn-sm btn-ghost">
+            <.icon name="hero-trash" class="size-4" /> Recycle Bin
+          </.link>
+        </:actions>
       </.header>
 
       <p :if={@total == 0 && !@filter} id="files-empty" class="text-sm text-subtle">
