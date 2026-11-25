@@ -171,14 +171,27 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
       <.header eyebrow="Browse" icon="hero-user-group">
         Artists
         <:meta>{ngettext("1 artist", "%{count} artists", @total)}</:meta>
-        <:actions :if={@discogs_waiting > 0}>
-          <.link navigate={~p"/artists/discogs"} id="link-to-discogs" class="btn btn-sm">
+        <:actions>
+          <.link
+            :if={@discogs_waiting > 0}
+            navigate={~p"/artists/discogs"}
+            id="link-to-discogs"
+            class="btn btn-sm"
+          >
             <.icon name="hero-link" class="size-4" />
             {ngettext(
               "Link 1 Artist to Discogs",
               "Link %{count} Artists to Discogs",
               @discogs_waiting
             )}
+          </.link>
+          <.link
+            :if={@can_edit}
+            navigate={~p"/wanted/add"}
+            id="artists-add-artist"
+            class="btn btn-sm btn-primary"
+          >
+            <.icon name="hero-plus" class="size-4" /> Add Artist
           </.link>
         </:actions>
       </.header>
