@@ -88,22 +88,22 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
       </.link>
 
       <%= if @plan && Map.has_key?(@plan, :extras) do %>
-        <.header>
+        <.header eyebrow="Metadata">
           Add images · {@plan.release.title}
-          <:subtitle>
+          <:hint>
             Your edition's other images from the Cover Art Archive, written to its folder and never embedded.
             Each is downloaded when it's written.
-          </:subtitle>
+          </:hint>
         </.header>
         <.tag_preview plan={@plan} />
       <% end %>
 
       <%= if @plan && !Map.has_key?(@plan, :extras) do %>
-        <.header>
+        <.header eyebrow="Metadata">
           Fix the cover · {@plan.release.title}
-          <:subtitle>
+          <:hint>
             Nothing is written until you approve it, and an Artwork Change can be undone.
-          </:subtitle>
+          </:hint>
         </.header>
 
         <section :if={length(@plan.choices) > 1} id="artwork-choices" class="space-y-2">
@@ -137,11 +137,11 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
       <% end %>
 
       <%= if !@plan do %>
-        <.header>
+        <.header eyebrow="Metadata">
           Fix covers
-          <:subtitle>
+          <:hint>
             Each Release gets its own Artwork Change, which can be undone. Nothing is written until you approve.
-          </:subtitle>
+          </:hint>
         </.header>
 
         <.empty :if={@plans == []} id="artwork-fix-empty">
