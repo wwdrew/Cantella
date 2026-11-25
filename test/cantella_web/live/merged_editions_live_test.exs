@@ -65,7 +65,7 @@ defmodule CantellaWeb.MergedEditionsLiveTest do
     artist: artist
   } do
     {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
-    page |> element("#completionist-master-227594") |> render_change(%{"value" => "on"})
+    page |> element("#completionist-master-227594-on") |> render_click()
     drain()
 
     {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")

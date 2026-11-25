@@ -219,6 +219,8 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :can_edit, :boolean, default: false
   attr :can_search, :boolean, default: false, doc: "offer Manual search on what's missing (#119)"
   attr :wanted, :map, default: %{}, doc: "Wanted entries by `{type, id, edition_id}` (#121)"
+  attr :selecting, :boolean, default: false
+  attr :selected, :any, default: MapSet.new(), doc: "the `type:id` keys of the selected entries"
 
   @doc "A linked Artist's Discography: owned items with your covers, missing ones dimmed."
   def discography(assigns) do
@@ -263,6 +265,14 @@ defmodule CantellaWeb.DiscogsComponents do
         >
           <.icon name="hero-arrow-path" class="size-3" /> Refresh now
         </button>
+        <button
+          id="discography-select"
+          phx-click="dg-select-mode"
+          class={["btn btn-xs ml-auto gap-1", if(@selecting, do: "btn-active", else: "btn-ghost")]}
+        >
+          <.icon name="hero-check-circle" class="size-3.5" />
+          {if @selecting, do: "Done", else: "Select"}
+        </button>
       </div>
 
       <section :for={{kind, entries} <- @checklist.sections} id={"discography-#{kind || "unsorted"}"}>
@@ -273,25 +283,36 @@ defmodule CantellaWeb.DiscogsComponents do
               :if={entry.owned != []}
               id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}"}
               data-owned
+              class="relative min-w-0"
             >
+              <.select_box :if={@selecting} entry={entry} selected={@selected} />
               <.release_card
                 release={hd(entry.owned)}
                 show_artist={false}
                 media={collected_media(entry)}
               />
               <.your_discogs entry={entry} />
-              <.album_completionist
+              <div
                 :if={entry.item.item_type in ["master", "release-group"]}
-                entry={entry}
-              />
+                class="mt-1 flex justify-end"
+              >
+                <.entry_menu
+                  entry={entry}
+                  artist={@artist}
+                  can_edit={@can_edit}
+                  can_search={false}
+                  wanted={nil}
+                />
+              </div>
             </div>
             <div
               :if={entry.owned == []}
               id={"item-#{entry.item.item_type}-#{entry.item.discogs_id}"}
               data-missing
               data-collected={Cantella.Discogs.Checklist.collected?(entry)}
-              class={["min-w-0", entry.not_interested && "opacity-40"]}
+              class={["relative min-w-0", entry.not_interested && "opacity-40"]}
             >
+              <.select_box :if={@selecting} entry={entry} selected={@selected} />
               <.link
                 navigate={
                   ~p"/artists/#{@artist.id}/albums/#{entry.item.item_type}/#{entry.item.discogs_id}"
@@ -314,7 +335,7 @@ defmodule CantellaWeb.DiscogsComponents do
                   {entry.item.title}
                 </p>
               </.link>
-              <p class="flex items-center gap-1 text-xs text-faint">
+              <div class="flex items-center gap-1 text-xs text-faint">
                 <span :if={entry.item.year}>{entry.item.year}</span>
                 <span
                   :if={entry.only}
@@ -333,35 +354,22 @@ defmodule CantellaWeb.DiscogsComponents do
                   {Cantella.Catalogue.Uncatalogued.label(release.uncatalogued_kind)}
                 </.link>
                 <span :if={entry.not_interested}>· Not interested</span>
-                <button
-                  phx-click="discogs-not-interested"
-                  phx-value-type={entry.item.item_type}
-                  phx-value-id={entry.item.discogs_id}
-                  phx-value-skip={to_string(!entry.not_interested)}
-                  class="link ml-auto"
-                >
-                  {if entry.not_interested, do: "Undo", else: "Not interested"}
-                </button>
-              </p>
-              <div :if={@can_search} class="mt-1 flex flex-wrap gap-1">
-                <.want_button
-                  id={"want-#{entry.item.item_type}-#{entry.item.discogs_id}"}
-                  item={entry.item}
-                  wanted={Cantella.Acquisition.Wanting.entry_wanted(@wanted, entry)}
+                <.icon
+                  :if={Cantella.Acquisition.Wanting.entry_wanted(@wanted, entry)}
+                  name="hero-star-solid"
+                  class="size-3 text-primary"
                 />
-                <.link
-                  id={"search-#{entry.item.item_type}-#{entry.item.discogs_id}"}
-                  navigate={search_path(@artist, entry.item)}
-                  class="btn btn-xs btn-ghost"
-                >
-                  <.icon name="hero-magnifying-glass" class="size-3" /> Manual search
-                </.link>
+                <span class="ml-auto">
+                  <.entry_menu
+                    entry={entry}
+                    artist={@artist}
+                    can_edit={@can_edit}
+                    can_search={@can_search}
+                    wanted={Cantella.Acquisition.Wanting.entry_wanted(@wanted, entry)}
+                  />
+                </span>
               </div>
               <.your_discogs entry={entry} />
-              <.album_completionist
-                :if={entry.item.item_type in ["master", "release-group"]}
-                entry={entry}
-              />
             </div>
             <.editions
               :if={entry.tracked}
@@ -423,7 +431,7 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :value, :atom, required: true
   attr :label, :string, required: true
 
-  # On, Off or Inherit for this User, at an Artist or a Master.
+  # On, Off or Inherit for this User, at an Artist.
   defp completionist_select(assigns) do
     ~H"""
     <form id={@id} phx-change="discogs-completionist" class="flex items-center gap-1 text-xs">
@@ -436,6 +444,204 @@ defmodule CantellaWeb.DiscogsComponents do
         <option value="off" selected={@value == :off}>Off</option>
       </select>
     </form>
+    """
+  end
+
+  attr :entry, :map, required: true
+
+  @doc "An album's own Every edition setting, for its page."
+  def album_completionist(assigns) do
+    ~H"""
+    <.completionist_select
+      id={"completionist-master-#{@entry.item.discogs_id}"}
+      level="master"
+      subject={@entry.item.discogs_id}
+      value={@entry.completionist}
+      label="Every edition"
+    />
+    """
+  end
+
+  @doc "The key an entry is selected by."
+  def entry_key(entry), do: "#{entry.item.item_type}:#{entry.item.discogs_id}"
+
+  attr :entry, :map, required: true
+  attr :selected, :any, required: true
+
+  # While selecting, a layer over the whole album: a click selects it rather
+  # than opening it. It sits over the card, so nothing moves.
+  defp select_box(assigns) do
+    assigns = assign(assigns, :on, MapSet.member?(assigns.selected, entry_key(assigns.entry)))
+
+    ~H"""
+    <button
+      type="button"
+      id={"select-#{@entry.item.item_type}-#{@entry.item.discogs_id}"}
+      phx-click="dg-select"
+      phx-value-key={entry_key(@entry)}
+      aria-pressed={to_string(@on)}
+      aria-label={"Select #{@entry.item.title}"}
+      class={[
+        "group/select absolute -inset-1.5 z-10 cursor-pointer rounded-box transition",
+        if(@on,
+          do: "bg-primary/15 ring-2 ring-primary",
+          else: "hover:bg-base-content/5 hover:ring-1 hover:ring-base-content/20"
+        )
+      ]}
+    >
+      <span class={[
+        "absolute left-3.5 top-3.5 grid size-6 place-items-center rounded-full border-2 shadow-md transition",
+        if(@on,
+          do: "border-primary bg-primary text-primary-content",
+          else: "border-white/80 bg-black/40 text-transparent group-hover/select:text-white/70"
+        )
+      ]}>
+        <.icon name="hero-check-mini" class="size-4" />
+      </span>
+    </button>
+    """
+  end
+
+  attr :entry, :map, required: true
+  attr :artist, :any, required: true
+  attr :can_edit, :boolean, default: false
+  attr :can_search, :boolean, default: false
+  attr :wanted, :any, default: nil
+
+  # An album's rarely-used actions, kept behind one ⋯ so the grid stays quiet.
+  defp entry_menu(assigns) do
+    item = assigns.entry.item
+    assigns = assign(assigns, item: item, master?: item.item_type in ["master", "release-group"])
+
+    ~H"""
+    <div class="dropdown dropdown-end">
+      <button
+        type="button"
+        tabindex="0"
+        id={"menu-#{@item.item_type}-#{@item.discogs_id}"}
+        class="btn btn-ghost btn-xs btn-square text-faint hover:text-base-content"
+        aria-label={"Options for #{@item.title}"}
+      >
+        <.icon name="hero-ellipsis-horizontal" class="size-4" />
+      </button>
+      <ul
+        tabindex="0"
+        class="dropdown-content menu menu-sm z-30 w-60 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+      >
+        <li :if={@can_search and @entry.owned == []}>
+          <.want_button
+            id={"want-#{@item.item_type}-#{@item.discogs_id}"}
+            item={@item}
+            wanted={@wanted}
+            class="btn-block justify-start"
+          />
+        </li>
+        <li :if={@can_search and @entry.owned == []}>
+          <.link
+            id={"search-#{@item.item_type}-#{@item.discogs_id}"}
+            navigate={search_path(@artist, @item)}
+          >
+            <.icon name="hero-magnifying-glass" class="size-4" /> Manual search
+          </.link>
+        </li>
+        <li :if={@entry.owned == []}>
+          <button
+            type="button"
+            phx-click="discogs-not-interested"
+            phx-value-type={@item.item_type}
+            phx-value-id={@item.discogs_id}
+            phx-value-skip={to_string(!@entry.not_interested)}
+          >
+            <.icon name="hero-eye-slash" class="size-4" />
+            {if @entry.not_interested, do: "Undo", else: "Not interested"}
+          </button>
+        </li>
+        <li :if={@master?} class="menu-title mt-1">Track every edition</li>
+        <li
+          :for={{value, label} <- [inherit: "Like the artist", on: "On", off: "Off"]}
+          :if={@master?}
+        >
+          <button
+            type="button"
+            id={"completionist-#{@item.item_type}-#{@item.discogs_id}-#{value}"}
+            phx-click="discogs-completionist"
+            phx-value-level="master"
+            phx-value-subject={@item.discogs_id}
+            phx-value-value={value}
+            class={@entry.completionist == value && "menu-active"}
+          >
+            {label}
+            <.icon :if={@entry.completionist == value} name="hero-check" class="ml-auto size-4" />
+          </button>
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  attr :count, :integer, required: true
+  attr :can_search, :boolean, default: false
+
+  @doc "What can be done to the selected Discography entries at once."
+  def selection_bar(assigns) do
+    ~H"""
+    <div
+      :if={@count > 0}
+      id="discography-selection"
+      class="sticky bottom-4 z-20 mx-auto flex w-fit max-w-full flex-wrap items-center gap-2 rounded-2xl border border-base-300 bg-base-200/90 p-2 shadow-lg backdrop-blur"
+    >
+      <span class="px-2 text-sm font-medium">{@count} selected</span>
+      <button
+        :if={@can_search}
+        id="bulk-want"
+        phx-click="dg-bulk"
+        phx-value-action="want"
+        class="btn btn-sm btn-primary"
+      >
+        <.icon name="hero-star" class="size-4" /> Want
+      </button>
+      <button
+        :if={@can_search}
+        id="bulk-unwant"
+        phx-click="dg-bulk"
+        phx-value-action="unwant"
+        class="btn btn-sm btn-ghost"
+      >
+        Stop wanting
+      </button>
+      <button id="bulk-skip" phx-click="dg-bulk" phx-value-action="skip" class="btn btn-sm btn-ghost">
+        <.icon name="hero-eye-slash" class="size-4" /> Not interested
+      </button>
+      <button
+        id="bulk-unskip"
+        phx-click="dg-bulk"
+        phx-value-action="unskip"
+        class="btn btn-sm btn-ghost"
+      >
+        Count again
+      </button>
+      <div class="dropdown dropdown-top">
+        <button type="button" tabindex="0" id="bulk-editions" class="btn btn-sm btn-ghost">
+          Every edition <.icon name="hero-chevron-up-mini" class="size-4" />
+        </button>
+        <ul
+          tabindex="0"
+          class="dropdown-content menu menu-sm z-30 mb-1 w-44 rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+        >
+          <li :for={{value, label} <- [on: "On", off: "Off", inherit: "Like the artist"]}>
+            <button
+              type="button"
+              id={"bulk-editions-#{value}"}
+              phx-click="dg-bulk"
+              phx-value-action={"editions-#{value}"}
+            >
+              {label}
+            </button>
+          </li>
+        </ul>
+      </div>
+      <button id="bulk-clear" phx-click="dg-select-clear" class="btn btn-sm btn-ghost">Clear</button>
+    </div>
     """
   end
 
@@ -470,20 +676,6 @@ defmodule CantellaWeb.DiscogsComponents do
         On your wantlist
       </.link>
     </p>
-    """
-  end
-
-  attr :entry, :map, required: true
-
-  def album_completionist(assigns) do
-    ~H"""
-    <.completionist_select
-      id={"completionist-master-#{@entry.item.discogs_id}"}
-      level="master"
-      subject={@entry.item.discogs_id}
-      value={@entry.completionist}
-      label="Every edition"
-    />
     """
   end
 

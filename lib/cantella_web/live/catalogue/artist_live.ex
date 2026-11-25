@@ -40,6 +40,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          )
          |> assign(result)
          |> assign(:tab, :albums)
+         |> assign(selecting: false, selected: MapSet.new())
          |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
          |> load_discogs()
          |> load_acquisition()
@@ -158,6 +159,38 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   end
 
   @impl true
+  def handle_event("dg-select-mode", _params, socket),
+    do: {:noreply, assign(socket, selecting: !socket.assigns.selecting, selected: MapSet.new())}
+
+  def handle_event("dg-select", %{"key" => key}, socket) do
+    selected = socket.assigns.selected
+
+    selected =
+      if MapSet.member?(selected, key),
+        do: MapSet.delete(selected, key),
+        else: MapSet.put(selected, key)
+
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("dg-select-clear", _params, socket),
+    do: {:noreply, assign(socket, :selected, MapSet.new())}
+
+  def handle_event("dg-bulk", %{"action" => action}, socket) do
+    entries = selected_entries(socket)
+    scope = socket.assigns.current_scope
+
+    count =
+      Enum.count(entries, fn entry -> bulk(action, entry, scope, socket.assigns) end)
+
+    {:noreply,
+     socket
+     |> assign(:selected, MapSet.new())
+     |> put_flash(:info, bulk_message(action, count))
+     |> load_discogs()
+     |> load_acquisition()}
+  end
+
   def handle_event("acq-want", params, socket) do
     attrs = %{
       artist_id: socket.assigns.artist.id,
@@ -221,6 +254,87 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   def handle_event("discogs-" <> _ = event, params, socket) do
     {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+  end
+
+  defp selected_entries(%{assigns: %{checklist: nil}}), do: []
+
+  defp selected_entries(%{assigns: %{checklist: checklist, selected: selected}}) do
+    checklist.sections
+    |> Enum.flat_map(&elem(&1, 1))
+    |> Enum.filter(&MapSet.member?(selected, entry_key(&1)))
+  end
+
+  # One action on one selected entry; true when it applied.
+  defp bulk("want", %{owned: []} = entry, scope, %{can_search: true} = assigns) do
+    if Wanting.entry_wanted(assigns.wanted, entry) do
+      false
+    else
+      item = entry.item
+
+      {:ok, _} =
+        Wanting.want(scope, %{
+          artist_id: assigns.artist.id,
+          source: if(item.item_type == "release-group", do: "musicbrainz", else: "discogs"),
+          item_type: item.item_type,
+          item_id: item.discogs_id,
+          title: item.title,
+          year: item.year
+        })
+
+      true
+    end
+  end
+
+  defp bulk("unwant", entry, scope, %{can_search: true} = assigns) do
+    case Wanting.entry_wanted(assigns.wanted, entry) do
+      nil -> false
+      wanted -> Wanting.unwant(scope, wanted.id) == :ok
+    end
+  end
+
+  defp bulk(action, %{owned: []} = entry, scope, _assigns) when action in ["skip", "unskip"] do
+    item = entry.item
+
+    match?(
+      {:info, _},
+      handle_discogs_event(
+        "discogs-not-interested",
+        %{
+          "type" => item.item_type,
+          "id" => item.discogs_id,
+          "skip" => to_string(action == "skip")
+        },
+        scope
+      )
+    )
+  end
+
+  defp bulk("editions-" <> value, %{item: %{item_type: type}} = entry, scope, _assigns)
+       when type in ["master", "release-group"] and value in ["on", "off", "inherit"] do
+    match?(
+      {:info, _},
+      handle_discogs_event(
+        "discogs-completionist",
+        %{"level" => "master", "subject" => entry.item.discogs_id, "value" => value},
+        scope
+      )
+    )
+  end
+
+  defp bulk(_action, _entry, _scope, _assigns), do: false
+
+  defp bulk_message(_action, 0), do: "Nothing to change in that selection."
+
+  defp bulk_message(action, count) do
+    what = ngettext("1 album", "%{count} albums", count)
+
+    case action do
+      "want" -> "Wanted: searching for #{what}."
+      "unwant" -> "No longer Wanted: #{what}."
+      "skip" -> "Not interested in #{what}."
+      "unskip" -> "Counting #{what} again."
+      _ -> "Every-edition setting saved for #{what}."
+    end
   end
 
   @impl true
@@ -522,7 +636,10 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           can_edit={@can_edit}
           can_search={@can_search}
           wanted={@wanted}
+          selecting={@selecting}
+          selected={@selected}
         />
+        <.selection_bar :if={@checklist} count={MapSet.size(@selected)} can_search={@can_search} />
       </div>
 
       <div id="artist-related" class={[@tab != :related && "hidden"]}>
