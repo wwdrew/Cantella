@@ -19,72 +19,88 @@ defmodule Cantella.Acquisition.AddArtist do
 
   @doc """
   Artists named like `name` on each source that's connected: `%{discogs:
-  [entry], musicbrainz: [entry]}`, an entry being `%{source, id, name,
-  detail, image, artist_id}`, `artist_id` the Artist it already is.
+  [entry], musicbrainz: [entry], problems: %{source => why}}`, an entry
+  being `%{source, id, name, detail, image, artist_id}`, `artist_id` the
+  Artist it already is. A source that couldn't answer has no entries and a
+  problem: `:not_connected`, or `:unavailable` when asking it failed.
   """
   def search(%Scope{} = scope, name) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       name = String.trim(name || "")
 
       if name == "" do
-        {:ok, %{discogs: [], musicbrainz: []}}
+        {:ok, %{discogs: [], musicbrainz: [], problems: %{}}}
       else
         found = %{discogs: discogs(name), musicbrainz: musicbrainz(name)}
-        {:ok, Map.new(found, fn {source, entries} -> {source, mark_known(entries)} end)}
+
+        problems =
+          for {source, {:error, why}} <- found, into: %{}, do: {source, why}
+
+        entries =
+          Map.new(found, fn
+            {source, {:ok, entries}} -> {source, mark_known(entries)}
+            {source, {:error, _why}} -> {source, []}
+          end)
+
+        {:ok, Map.put(entries, :problems, problems)}
       end
     end
   end
 
   defp discogs(name) do
-    with true <- Discogs.configured?(),
+    with {:configured, true} <- {:configured, Discogs.configured?()},
          {:ok, %{"results" => results}} <-
            Discogs.get("/database/search", q: name, type: "artist", per_page: 10) do
-      for result <- results do
-        %{
-          source: "discogs",
-          id: to_string(result["id"]),
-          name: result["title"],
-          detail: nil,
-          image: Discogs.image(result["cover_image"]) || Discogs.image(result["thumb"]),
-          artist_id: nil
-        }
-      end
+      {:ok,
+       for result <- results do
+         %{
+           source: "discogs",
+           id: to_string(result["id"]),
+           name: result["title"],
+           detail: nil,
+           image: Discogs.image(result["cover_image"]) || Discogs.image(result["thumb"]),
+           artist_id: nil
+         }
+       end}
     else
-      _ -> []
+      {:configured, false} -> {:error, :not_connected}
+      _ -> {:error, :unavailable}
     end
   end
 
   defp musicbrainz(name) do
-    with true <- MusicBrainz.configured?(),
+    with {:configured, true} <- {:configured, MusicBrainz.configured?()},
          {:ok, %{"artists" => artists}} <- MusicBrainz.get("/artist", query: name, limit: 10) do
-      for artist <- artists do
-        span = artist["life-span"] || %{}
+      {:ok,
+       for artist <- artists do
+         span = artist["life-span"] || %{}
 
-        detail =
-          [
-            artist["disambiguation"],
-            artist["type"],
-            artist["country"],
-            case {span["begin"], span["end"]} do
-              {nil, _} -> nil
-              {from, nil} -> "from #{String.slice(from, 0, 4)}"
-              {from, to} -> "#{String.slice(from, 0, 4)}–#{String.slice(to, 0, 4)}"
-            end
-          ]
-          |> Enum.reject(&(&1 in [nil, ""]))
-          |> Enum.join(" · ")
+         detail =
+           [
+             artist["disambiguation"],
+             artist["type"],
+             artist["country"],
+             case {span["begin"], span["end"]} do
+               {nil, _} -> nil
+               {from, nil} -> "from #{String.slice(from, 0, 4)}"
+               {from, to} -> "#{String.slice(from, 0, 4)}–#{String.slice(to, 0, 4)}"
+             end
+           ]
+           |> Enum.reject(&(&1 in [nil, ""]))
+           |> Enum.join(" · ")
 
-        %{
-          source: "musicbrainz",
-          id: artist["id"],
-          name: artist["name"],
-          detail: detail,
-          image: nil,
-          artist_id: nil
-        }
-      end
+         %{
+           source: "musicbrainz",
+           id: artist["id"],
+           name: artist["name"],
+           detail: detail,
+           image: nil,
+           artist_id: nil
+         }
+       end}
     else
-      _ -> []
+      {:configured, false} -> {:error, :not_connected}
+      _ -> {:error, :unavailable}
     end
   end
 
