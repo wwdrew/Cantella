@@ -136,7 +136,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
       </p>
 
       <.empty :if={@queue == [] and @tab == :queue} id="queue-empty">
-        Nothing in the queue. Search for an album from its artist's Discography.
+        Nothing in the queue.
       </.empty>
       <.empty :if={@queue == [] and @tab == :history} id="history-empty">
         Nothing finished with yet.
@@ -144,8 +144,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
 
       <div :if={@tab == :blocklist}>
         <.empty :if={@blocklist == []} id="blocklist-empty">
-          Nothing's on the Blocklist. A download that fails, or an import you ignore, goes here
-          so it's never grabbed again.
+          Nothing's on the Blocklist.
         </.empty>
         <ul
           :if={@blocklist != []}

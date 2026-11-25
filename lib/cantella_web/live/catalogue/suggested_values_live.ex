@@ -47,12 +47,12 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         Suggested values
-        <:subtitle>
+        <:hint>
           What Discogs and MusicBrainz know that your files don't, or say differently. Nothing is written until
           you've checked a preview, and your values stand until then.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <.empty :if={@waiting == [] and @grouping == []} id="suggested-values-empty">

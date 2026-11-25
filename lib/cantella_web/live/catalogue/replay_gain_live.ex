@@ -45,13 +45,13 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         ReplayGain
-        <:subtitle>
+        <:hint>
           Releases whose files have no ReplayGain, only some of it, or ReplayGain that's out of date
           (ReplayGain 1, or more than 1 dB from what Cantella measured). Writing is a Tag Change you
           can undo.
-        </:subtitle>
+        </:hint>
         <:actions :if={@can_edit and @rows != []}>
           <button id="replaygain-write-all" phx-click="write" class="btn btn-sm btn-primary">
             Write all

@@ -32,12 +32,12 @@ defmodule CantellaWeb.Catalogue.RipsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         Rip problems
-        <:subtitle>
+        <:hint>
           What these Releases' rip logs say went wrong when they were ripped, or that a log was
           changed since. Nothing's changed in the files.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <p

@@ -69,10 +69,10 @@ defmodule CantellaWeb.Settings.RipsLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         Rip verification
-        <:subtitle>
+        <:hint>
           Files with a rip log are checked against it when the log is found, and again on a
           schedule: bit rot doesn't change a file's size or date, so a Scan can't see it.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <p id="rips-status" class="text-sm">
@@ -118,8 +118,10 @@ defmodule CantellaWeb.Settings.RipsLive do
       <section id="rips-databases" class="mt-8 space-y-2">
         <h2 class="text-lg font-semibold">Other people's rips</h2>
         <p class="text-sm text-muted">
-          Each disc is looked up by its table of contents, never its audio or file names, so a
-          rip can be checked against other people's rips of the same pressing.
+          Check against other people's rips of the same pressing.
+          <.info>
+            Each disc is looked up by its table of contents, never its audio or file names.
+          </.info>
         </p>
         <label
           :for={

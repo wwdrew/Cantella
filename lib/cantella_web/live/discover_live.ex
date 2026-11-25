@@ -180,8 +180,7 @@ defmodule CantellaWeb.DiscoverLive do
       <.related :if={@tab == :related} related={@related} show={@show} can_edit={@can_edit} />
 
       <.empty :if={@tab == :new and @new == []} id="new-empty">
-        Nothing new. When a refresh finds an album your artists' Discogs or MusicBrainz lists
-        didn't have before, it's listed here.
+        Nothing new.
       </.empty>
 
       <div :if={@tab == :new and @new != []} id="new" class="space-y-4">
@@ -222,8 +221,7 @@ defmodule CantellaWeb.DiscoverLive do
       Working through every artist's Discography…
     </p>
     <.empty :if={@gaps == []} id="gaps-empty">
-      No gaps: you hold everything your artists' Discographies list, or have marked it
-      Not interested.
+      No gaps.
     </.empty>
     <div :if={@gaps not in [nil, []]} id="gaps" class="space-y-4">
       <section
@@ -276,9 +274,7 @@ defmodule CantellaWeb.DiscoverLive do
       </.link>
     </div>
     <.empty :if={@related == []} id="related-empty">
-      No related artists yet. They're found as each artist's Discography is refreshed: band
-      members, the groups they're in, aliases and collaborators from Discogs and MusicBrainz,
-      and similar artists from ListenBrainz, Last.fm, Deezer, TIDAL and Apple Music.
+      No related artists yet.
     </.empty>
     <ul
       :if={@related not in [nil, []]}

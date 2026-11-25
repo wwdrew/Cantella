@@ -69,13 +69,13 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header>
+      <.header eyebrow="Metadata">
         Identify recordings
-        <:subtitle>
+        <:hint>
           AcoustID names the recording by sound. When it isn't sure, choose one.
           Files with no album yet need a release chosen before Cantella can
           catalogue them.
-        </:subtitle>
+        </:hint>
       </.header>
 
       <.empty :if={@waiting == [] and @unplaced == []} id="acoustid-doubtful-empty">

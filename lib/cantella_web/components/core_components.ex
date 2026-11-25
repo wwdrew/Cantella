@@ -306,6 +306,33 @@ defmodule CantellaWeb.CoreComponents do
   end
 
   @doc """
+  An info icon that shows its explanation on hover or focus, so a page can
+  stay quiet and still say what a thing does.
+  """
+  attr :class, :any, default: nil
+  slot :inner_block, required: true
+
+  def info(assigns) do
+    ~H"""
+    <span class={["group relative inline-flex", @class]}>
+      <button
+        type="button"
+        class="text-faint hover:text-base-content focus:text-base-content"
+        aria-label="More information"
+      >
+        <.icon name="hero-information-circle" class="size-5" />
+      </button>
+      <span
+        role="tooltip"
+        class="invisible absolute left-0 top-full z-30 mt-1 w-80 max-w-[80vw] rounded-box border border-base-300 bg-base-100 p-3 text-left text-sm font-normal normal-case leading-snug tracking-normal text-subtle shadow-lg group-hover:visible group-focus-within:visible"
+      >
+        {render_slot(@inner_block)}
+      </span>
+    </span>
+    """
+  end
+
+  @doc """
   A page's header: an optional small label above (its section, such as
   "Browse"), the title, with any totals beside it, and actions at the end.
   """
@@ -314,6 +341,7 @@ defmodule CantellaWeb.CoreComponents do
   slot :inner_block, required: true
   slot :meta, doc: "totals beside the title, such as \"1,412 albums · 410 GB\""
   slot :subtitle
+  slot :hint, doc: "an explanation, kept out of sight behind an info icon beside the title"
   slot :actions
 
   def header(assigns) do
@@ -335,6 +363,7 @@ defmodule CantellaWeb.CoreComponents do
               {render_slot(@inner_block)}
             </h1>
             <span :if={@meta != []} class="text-sm text-muted">{render_slot(@meta)}</span>
+            <.info :if={@hint != []} class="self-center">{render_slot(@hint)}</.info>
           </div>
           <p :if={@subtitle != []} class="mt-0.5 text-sm text-subtle">
             {render_slot(@subtitle)}

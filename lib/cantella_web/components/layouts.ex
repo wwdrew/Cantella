@@ -270,7 +270,20 @@ defmodule CantellaWeb.Layouts do
             id="nav-metadata"
             icon="hero-tag"
             navigate={~p"/metadata"}
-            active={@view in [CantellaWeb.MetadataLive, CantellaWeb.MetadataFillLive]}
+            active={
+              @view in [
+                CantellaWeb.MetadataLive,
+                CantellaWeb.MetadataFillLive,
+                CantellaWeb.Catalogue.RipsLive,
+                CantellaWeb.Catalogue.ReplayGainLive,
+                CantellaWeb.Catalogue.ArtworkLive,
+                CantellaWeb.Catalogue.ArtworkFixLive,
+                CantellaWeb.Catalogue.SuggestedValuesLive,
+                CantellaWeb.Catalogue.EditionsLive,
+                CantellaWeb.Catalogue.AcoustIDDoubtfulLive,
+                CantellaWeb.Catalogue.DiscogsCandidatesLive
+              ]
+            }
           >
             Metadata
           </.nav_item>
@@ -285,7 +298,8 @@ defmodule CantellaWeb.Layouts do
                 CantellaWeb.Library.AudioFileLive,
                 CantellaWeb.RecycleBinLive,
                 CantellaWeb.Renaming.RenamesLive,
-                CantellaWeb.Renaming.RenameLive
+                CantellaWeb.Renaming.RenameLive,
+                CantellaWeb.Catalogue.CopiesLive
               ]
             }
           >

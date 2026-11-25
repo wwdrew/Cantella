@@ -249,8 +249,8 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
 
       <.panel id="catalogue-country" title="Catalogue country">
         <p class="text-sm text-subtle">
-          Streaming services hold a different catalogue in each country. TIDAL and Apple Music are
-          asked about yours.
+          The country TIDAL and Apple Music are asked about.
+          <.info>Streaming services hold a different catalogue in each country.</.info>
         </p>
         <form id="country-form" phx-submit="country" class="flex items-center gap-2">
           <input
@@ -343,7 +343,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
 
     ~H"""
     <.panel id={@id} title={@name}>
-      <p :for={about <- @about} class="text-sm text-subtle">{render_slot(about)}</p>
+      <.info :for={about <- @about}>{render_slot(about)}</.info>
 
       <p
         :if={@status == :not_configured}
