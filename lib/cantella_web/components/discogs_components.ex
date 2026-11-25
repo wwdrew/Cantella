@@ -418,57 +418,23 @@ defmodule CantellaWeb.DiscogsComponents do
     """
   end
 
-  attr :id, :string, required: true
-  attr :level, :string, required: true
-  attr :subject, :string, required: true
-  attr :value, :atom, required: true
-  attr :label, :string, required: true
-
-  # On, Off or Inherit for this User, at an Artist.
-  defp completionist_select(assigns) do
-    ~H"""
-    <form id={@id} phx-change="discogs-completionist" class="flex items-center gap-1 text-xs">
-      <input type="hidden" name="level" value={@level} />
-      <input type="hidden" name="subject" value={@subject} />
-      <label for={"#{@id}-value"} class="text-muted">{@label}</label>
-      <select id={"#{@id}-value"} name="value" class="select select-xs">
-        <option value="inherit" selected={@value == :inherit}>Inherit</option>
-        <option value="on" selected={@value == :on}>On</option>
-        <option value="off" selected={@value == :off}>Off</option>
-      </select>
-    </form>
-    """
-  end
-
-  attr :entry, :map, required: true
-
-  @doc "An album's own Completionist setting, for its page."
-  def album_completionist(assigns) do
-    ~H"""
-    <.completionist_select
-      id={"completionist-master-#{@entry.item.discogs_id}"}
-      level="master"
-      subject={@entry.item.discogs_id}
-      value={@entry.completionist}
-      label="Completionist"
-    />
-    """
-  end
-
-  attr :artist, :any, required: true
+  attr :level, :string, required: true, doc: "\"artist\" or \"master\""
+  attr :subject, :string, required: true, doc: "the artist's id, or the album's Discogs id"
   attr :value, :atom, required: true, doc: ":inherit, :on or :off"
 
   @doc """
-  The artist's Completionist setting, as a pill that opens its three
-  choices: track every edition of each of their albums, or not.
+  A Completionist setting, as a pill that opens its three choices: track
+  every edition of an artist's albums, or of one album, or not.
   """
   def completionist_pill(assigns) do
+    assigns = assign(assigns, :of, if(assigns.level == "artist", do: "artist", else: "album"))
+
     ~H"""
     <div class="dropdown">
       <button
         type="button"
         tabindex="0"
-        id="completionist-artist"
+        id={"completionist-#{@level}"}
         class={[
           "badge cursor-pointer gap-1.5",
           if(@value == :on,
@@ -491,23 +457,17 @@ defmodule CantellaWeb.DiscogsComponents do
         class="dropdown-content z-30 mt-2 w-72 rounded-box border border-base-300 bg-base-200 p-3 text-left shadow-lg"
       >
         <p class="mb-2 text-sm text-subtle">
-          Track every edition of each album, not just the album. An edition counts as owned when
-          one of your Releases is linked to exactly it.
+          Track every edition, not just the album. An edition counts as owned when one of your
+          Releases is linked to exactly it.
         </p>
         <ul class="menu menu-sm p-0">
-          <li :for={
-            {value, label} <- [
-              inherit: "Your default (Your settings)",
-              on: "On for this artist",
-              off: "Off for this artist"
-            ]
-          }>
+          <li :for={{value, label} <- choices(@level)}>
             <button
               type="button"
-              id={"completionist-artist-#{value}"}
+              id={"completionist-#{@level}-#{value}"}
               phx-click="discogs-completionist"
-              phx-value-level="artist"
-              phx-value-subject={@artist.id}
+              phx-value-level={@level}
+              phx-value-subject={@subject}
               phx-value-value={value}
               class={@value == value && "menu-active"}
             >
@@ -520,6 +480,16 @@ defmodule CantellaWeb.DiscogsComponents do
     </div>
     """
   end
+
+  defp choices("artist"),
+    do: [
+      inherit: "Your default (Your settings)",
+      on: "On for this artist",
+      off: "Off for this artist"
+    ]
+
+  defp choices("master"),
+    do: [inherit: "The artist's setting", on: "On for this album", off: "Off for this album"]
 
   @doc "The key an entry is selected by."
   def entry_key(entry), do: "#{entry.item.item_type}:#{entry.item.discogs_id}"

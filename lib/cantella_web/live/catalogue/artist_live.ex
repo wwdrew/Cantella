@@ -428,7 +428,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
               </span>
               <.completionist_pill
                 :if={@checklist}
-                artist={@artist}
+                level="artist"
+                subject={@artist.id}
                 value={@checklist.completionist}
               />
               <a

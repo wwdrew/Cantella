@@ -21,6 +21,7 @@ defmodule CantellaWeb.ReleaseComponents do
   attr :can_edit, :boolean, required: true
   attr :edition_count, :integer, default: 1, doc: "held editions in this Release Group"
   attr :group_path, :string, default: nil, doc: "overview path when edition_count > 1"
+  slot :badges, doc: "more badges beside the editions count"
 
   @doc "Calm hero: cover, title, Edit tags."
   def release_header(assigns) do
@@ -75,16 +76,18 @@ defmodule CantellaWeb.ReleaseComponents do
             </span>
           </p>
           <div
-            :if={@edition_count > 1 and @group_path}
+            :if={(@edition_count > 1 and !!@group_path) or @badges != []}
             class="flex flex-wrap items-center gap-1.5 pt-0.5"
           >
             <.link
+              :if={@edition_count > 1 and @group_path}
               id="badge-editions"
               navigate={@group_path}
               class="badge badge-sm badge-ghost gap-1 border-base-300 hover:border-base-content/40"
             >
               {@edition_count} editions
             </.link>
+            {render_slot(@badges)}
           </div>
           <p :if={@upgrade} id="release-upgrade" class="text-sm text-subtle">
             Held as {Cantella.Acquisition.Rules.quality_name(@upgrade.held)}, below the cutoff ({Cantella.Acquisition.Rules.quality_name(
