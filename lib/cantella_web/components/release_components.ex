@@ -21,6 +21,7 @@ defmodule CantellaWeb.ReleaseComponents do
   attr :can_edit, :boolean, required: true
   attr :edition_count, :integer, default: 1, doc: "held editions in this Release Group"
   attr :group_path, :string, default: nil, doc: "overview path when edition_count > 1"
+  attr :title_path, :string, default: nil, doc: "where the title leads: the album's editions"
   slot :badges, doc: "more badges beside the editions count"
 
   @doc "Calm hero: cover, title, Edit tags."
@@ -53,7 +54,16 @@ defmodule CantellaWeb.ReleaseComponents do
             {if @release.compilation, do: "Compilation", else: "Release"}
           </p>
           <h1 class="text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">
-            {@release.title}
+            <.link
+              :if={@title_path}
+              id="release-title"
+              navigate={@title_path}
+              title="See every edition of this album"
+              class="hover:underline"
+            >
+              {@release.title}
+            </.link>
+            <span :if={!@title_path}>{@release.title}</span>
           </h1>
           <p class="text-base-content/80">
             <.link
