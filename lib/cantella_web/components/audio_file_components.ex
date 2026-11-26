@@ -24,6 +24,16 @@ defmodule CantellaWeb.AudioFileComponents do
   def file_detail(assigns) do
     assigns =
       assign(assigns,
+        rip_summary: rip_summary(assigns.facts.rip, assigns.file),
+        copies_summary: copies_summary(assigns.facts, assigns.facts.copy_of),
+        elsewhere_summary: elsewhere_summary(assigns.facts),
+        technical_summary: technical_summary(assigns.file),
+        snapshot_summary:
+          if(assigns.baseline,
+            do: "Baseline " <> Format.datetime(assigns.baseline.inserted_at),
+            else: "None"
+          ),
+        history_summary: ngettext("1 event", "%{count} events", length(assigns.versions)),
         track: assigns.facts.track,
         rip: assigns.facts.rip,
         rip_accuracy: assigns.facts.rip_accuracy,
@@ -97,8 +107,15 @@ defmodule CantellaWeb.AudioFileComponents do
         </.link>
       </nav>
 
-      <section id={"#{@id_prefix}identity"} class={@section_class}>
-        <h2 class={@heading_class}>Identity</h2>
+      <.block
+        id={"#{@id_prefix}identity"}
+        title="Identity"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={acoustid_text(@facts.fingerprint)}
+        open
+      >
         <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <.fact :if={!@embedded?} label="Track">
             <span :if={@track} id={"#{@id_prefix}identity-track"}>
@@ -156,12 +173,54 @@ defmodule CantellaWeb.AudioFileComponents do
             <span id={"#{@id_prefix}identity-isrc"}>{@facts.isrc}</span>
           </.fact>
         </dl>
-      </section>
+      </.block>
 
-      <section id={"#{@id_prefix}rip-section"} class={@section_class}>
-        <h2 class={@heading_class}>Rip</h2>
+      <.block
+        id={"#{@id_prefix}rip-section"}
+        title="Rip"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={@rip_summary}
+        open
+      >
+        <div
+          :if={@rip && @embedded?}
+          id={"#{@id_prefix}file-rip"}
+          data-verdict={@rip.verdict}
+          class="space-y-1 text-sm"
+        >
+          <p class={[
+            "flex items-center gap-1.5 font-medium",
+            @rip.verdict == :mismatch && "text-error",
+            @rip.verdict != :mismatch && "text-success"
+          ]}>
+            <.icon
+              name={if @rip.verdict == :mismatch, do: "hero-x-circle", else: "hero-check-badge"}
+              class="size-4"
+            />
+            {CantellaWeb.RipComponents.verdict_label(@rip)}
+          </p>
+          <p class="text-xs text-muted">
+            <span :if={@rip.rip_log}>
+              {@rip.rip_log.ripper} · {Path.basename(@rip.rip_log.path)} ·
+            </span>
+            checked {Format.datetime(@rip.checked_at)}
+          </p>
+          <p :if={@rip.verdict == :mismatch} class="text-xs text-error">
+            Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
+          </p>
+          <p
+            :if={@rip_accuracy}
+            id={"#{@id_prefix}file-rip-accuracy"}
+            data-accuracy={@rip_accuracy.verdict}
+            class="text-xs text-muted"
+          >
+            Other rips: {CantellaWeb.RipComponents.accuracy_label(@rip_accuracy)}
+          </p>
+        </div>
         <p
-          :if={@rip}
+          :if={@rip && !@embedded?}
           id={"#{@id_prefix}file-rip"}
           data-verdict={@rip.verdict}
           class={["text-sm", @rip.verdict == :mismatch && "text-error"]}
@@ -208,14 +267,17 @@ defmodule CantellaWeb.AudioFileComponents do
             </tr>
           </tbody>
         </table>
-      </section>
+      </.block>
 
-      <section
+      <.block
         :if={@copy_of || @facts.copies != []}
         id={"#{@id_prefix}copies-section"}
-        class={@section_class}
+        title="Copies"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={@copies_summary}
       >
-        <h2 class={@heading_class}>Copies</h2>
         <div :if={@copy_of} id={"#{@id_prefix}file-copy-of"} class="text-sm">
           <.icon name="hero-arrow-path-rounded-square" class="size-4 align-text-bottom" />
           A Copy Cantella {if @copy_of.record.action == :copy,
@@ -246,10 +308,17 @@ defmodule CantellaWeb.AudioFileComponents do
             <span class="text-muted">· {copy_state(copy.state)}</span>
           </li>
         </ul>
-      </section>
+      </.block>
 
-      <section :if={@track} id={"#{@id_prefix}web-databases"} class={@section_class}>
-        <h2 class={@heading_class}>Its Release elsewhere</h2>
+      <.block
+        :if={@track}
+        id={"#{@id_prefix}web-databases"}
+        title="Its Release elsewhere"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={@elsewhere_summary}
+      >
         <ul class="flex flex-col gap-1 text-sm sm:flex-row sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
           <li id={"#{@id_prefix}web-musicbrainz"}>
             <span class="text-muted">MusicBrainz</span>
@@ -304,10 +373,16 @@ defmodule CantellaWeb.AudioFileComponents do
             </ul>
           </div>
         </div>
-      </section>
+      </.block>
 
-      <section id={"#{@id_prefix}technical"} class={@section_class}>
-        <h2 class={@heading_class}>Technical</h2>
+      <.block
+        id={"#{@id_prefix}technical"}
+        title="Technical"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={@technical_summary}
+      >
         <dl class={[
           "grid gap-x-4 gap-y-2 text-sm",
           @embedded? && "grid-cols-2 sm:grid-cols-4",
@@ -322,10 +397,16 @@ defmodule CantellaWeb.AudioFileComponents do
           <.fact label="Size">{Format.size(@file.size)}</.fact>
           <.fact label="Modified">{Format.datetime(@file.mtime)}</.fact>
         </dl>
-      </section>
+      </.block>
 
-      <section id={"#{@id_prefix}snapshots"} class={@section_class}>
-        <h2 class={@heading_class}>Tag Snapshots</h2>
+      <.block
+        id={"#{@id_prefix}snapshots"}
+        title="Tag Snapshots"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={@snapshot_summary}
+      >
         <div :if={@baseline} id={"#{@id_prefix}baseline"} class="text-sm">
           <p class={[@embedded? && "text-subtle"]}>
             <.icon name="hero-shield-check" class="size-4 text-success" />
@@ -369,10 +450,17 @@ defmodule CantellaWeb.AudioFileComponents do
         >
           Not taken yet. It's taken when the file's details are read.
         </p>
-      </section>
+      </.block>
 
-      <section :if={@value_rows != []} id={"#{@id_prefix}values"} class={@section_class}>
-        <h2 class={@heading_class}>Track values</h2>
+      <.block
+        :if={@value_rows != []}
+        id={"#{@id_prefix}values"}
+        title="Track values"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={"#{length(@value_rows)}"}
+      >
         <.values_table
           id={"#{@id_prefix}file-value"}
           rows={@value_rows}
@@ -380,15 +468,17 @@ defmodule CantellaWeb.AudioFileComponents do
           track_id={@file.track_id}
           can_edit={@can_edit}
         />
-      </section>
+      </.block>
 
-      <section id={"#{@id_prefix}tags"} class={@section_class}>
-        <h2 class={@heading_class}>
-          Tags
-          <span :if={@file.tag_format} class="ml-1 font-normal normal-case tracking-normal text-muted">
-            {@file.tag_format}
-          </span>
-        </h2>
+      <.block
+        id={"#{@id_prefix}tags"}
+        title="Tags"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={tags_summary(@file)}
+      >
+        <:extra>{@file.tag_format}</:extra>
         <p :if={@file.tags == %{}} class="text-sm text-subtle">No tags.</p>
         <div
           :if={@file.tags != %{}}
@@ -407,10 +497,16 @@ defmodule CantellaWeb.AudioFileComponents do
             </tbody>
           </table>
         </div>
-      </section>
+      </.block>
 
-      <section id={"#{@id_prefix}history"} class={@section_class}>
-        <h2 class={@heading_class}>History</h2>
+      <.block
+        id={"#{@id_prefix}history"}
+        title="History"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={@history_summary}
+      >
         <p :if={@versions == []} class="text-sm text-subtle">
           Nothing recorded yet. History starts when the file's details are first read.
         </p>
@@ -441,10 +537,17 @@ defmodule CantellaWeb.AudioFileComponents do
             </div>
           </li>
         </ol>
-      </section>
+      </.block>
 
-      <section :if={@file.pictures != []} id={"#{@id_prefix}pictures"} class={@section_class}>
-        <h2 class={@heading_class}>Embedded pictures</h2>
+      <.block
+        :if={@file.pictures != []}
+        id={"#{@id_prefix}pictures"}
+        title="Embedded pictures"
+        embedded?={@embedded?}
+        section_class={@section_class}
+        heading_class={@heading_class}
+        summary={"#{length(@file.pictures)}"}
+      >
         <ul class="space-y-1 text-sm">
           <li :for={picture <- @file.pictures}>
             {picture["type"]} · {picture["mime"]} · {Format.size(picture["size"])}
@@ -454,10 +557,65 @@ defmodule CantellaWeb.AudioFileComponents do
             </span>
           </li>
         </ul>
-      </section>
+      </.block>
     </div>
     """
   end
+
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :summary, :string, default: nil, doc: "what it says, one line, when folded"
+  attr :open, :boolean, default: false
+  attr :embedded?, :boolean, default: false
+  attr :section_class, :string, default: nil
+  attr :heading_class, :string, default: nil
+  slot :extra, doc: "beside the title"
+  slot :inner_block, required: true
+
+  # A section of the detail: a heading on the file page; inside a tracklist
+  # row, a fold that says what's in it, so the row reads as a short list.
+  defp block(%{embedded?: true} = assigns) do
+    ~H"""
+    <details id={@id} open={@open} class="group py-0.5">
+      <summary class="flex cursor-pointer list-none items-center gap-2 py-2 [&::-webkit-details-marker]:hidden">
+        <.icon
+          name="hero-chevron-right-mini"
+          class="size-4 shrink-0 text-faint transition-transform group-open:rotate-90"
+        />
+        <h2 class="shrink-0 text-xs font-semibold uppercase tracking-wider text-subtle">
+          {@title}
+          <span :for={extra <- @extra} class="ml-1 font-normal normal-case tracking-normal text-muted">
+            {render_slot(extra)}
+          </span>
+        </h2>
+        <span
+          :if={@summary}
+          class="ml-auto min-w-0 truncate text-xs text-muted group-open:hidden"
+        >
+          {@summary}
+        </span>
+      </summary>
+      <div class="pb-2 pl-6">{render_slot(@inner_block)}</div>
+    </details>
+    """
+  end
+
+  defp block(assigns) do
+    ~H"""
+    <section id={@id} class={@section_class}>
+      <h2 class={@heading_class}>
+        {@title}
+        <span :for={extra <- @extra} class="ml-1 font-normal normal-case tracking-normal text-muted">
+          {render_slot(extra)}
+        </span>
+      </h2>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  defp tags_summary(%{tags: tags}) when map_size(tags) == 0, do: "None"
+  defp tags_summary(%{tags: tags}), do: ngettext("1 tag", "%{count} tags", map_size(tags))
 
   attr :label, :string, required: true
   slot :inner_block, required: true
@@ -469,6 +627,44 @@ defmodule CantellaWeb.AudioFileComponents do
       <dd class="truncate tabular-nums">{render_slot(@inner_block) || "—"}</dd>
     </div>
     """
+  end
+
+  defp rip_summary(nil, file),
+    do:
+      if(FileType.lossless?(file.format, file.codec),
+        do: "No rip log",
+        else: "Lossy, not checked"
+      )
+
+  defp rip_summary(rip, _file), do: CantellaWeb.RipComponents.verdict_label(rip)
+
+  defp copies_summary(%{copies: copies}, copy_of) do
+    cond do
+      copy_of && copies == [] -> "A Copy"
+      copies == [] -> "None"
+      true -> ngettext("1 Copy", "%{count} Copies", length(copies))
+    end
+  end
+
+  defp elsewhere_summary(facts) do
+    case Enum.reject(
+           [facts.musicbrainz && "MusicBrainz", facts.discogs && "Discogs"],
+           &(&1 in [nil, false])
+         ) do
+      [] -> "Not linked"
+      names -> Enum.join(names, " · ")
+    end
+  end
+
+  defp technical_summary(file) do
+    [
+      format(file),
+      file.sample_rate && "#{file.sample_rate / 1000} kHz",
+      file.bit_depth && "#{file.bit_depth}-bit",
+      file.size && Format.size(file.size)
+    ]
+    |> Enum.filter(& &1)
+    |> Enum.join(" · ")
   end
 
   defp acoustid_text(nil), do: "Not fingerprinted yet"
