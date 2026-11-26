@@ -468,7 +468,7 @@ defmodule CantellaWeb.DiscogsComponents do
               phx-click="discogs-completionist"
               phx-value-level={@level}
               phx-value-subject={@subject}
-              phx-value-value={value}
+              phx-value-choice={value}
               class={@value == value && "menu-active"}
             >
               {label}
@@ -596,7 +596,7 @@ defmodule CantellaWeb.DiscogsComponents do
             phx-click="discogs-completionist"
             phx-value-level="master"
             phx-value-subject={@item.discogs_id}
-            phx-value-value={value}
+            phx-value-choice={value}
             class={@entry.completionist == value && "menu-active"}
           >
             {label}
@@ -982,7 +982,7 @@ defmodule CantellaWeb.DiscogsComponents do
 
   def handle_discogs_event(
         "discogs-completionist",
-        %{"level" => level, "subject" => subject, "value" => value},
+        %{"level" => level, "subject" => subject, "choice" => value},
         scope
       )
       when level in ["artist", "master"] and value in ["on", "off", "inherit"] do
