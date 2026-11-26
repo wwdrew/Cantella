@@ -736,103 +736,155 @@ defmodule CantellaWeb.DiscogsComponents do
       <p :if={@entry.tracked and is_nil(@entry.versions)} class="text-muted">
         <span class="loading loading-spinner loading-xs" /> Fetching its editions…
       </p>
-      <details :if={@entry.versions} open class="rounded-box border border-base-300 px-3 py-2">
-        <summary class="cursor-pointer">
+      <div :if={@entry.versions} class="space-y-2">
+        <p class="text-sm">
           <span id={"edition-score-#{@entry.item.discogs_id}"} class="font-semibold">
             {@entry.edition_score.owned} of {@entry.edition_score.total} editions
           </span>
           of {@entry.item.title}
-        </summary>
+        </p>
         <p
           :for={release <- Map.get(@entry, :uncatalogued, [])}
           id={"uncatalogued-#{release.id}"}
-          class="mt-1 text-subtle"
+          class="text-subtle"
         >
           <.link navigate={~p"/releases/#{release.id}"} class="link">{release.title}</.link>
           is yours too: {Cantella.Catalogue.Uncatalogued.label(release.uncatalogued_kind)
           |> String.downcase()}, not counted as an edition.
         </p>
-        <p
-          :for={release <- @entry.unsure}
-          id={"unsure-#{release.id}"}
-          class="mt-1 text-warning"
-        >
+        <p :for={release <- @entry.unsure} id={"unsure-#{release.id}"} class="text-warning">
           <.link navigate={~p"/releases/#{release.id}"} class="link">{release.title}</.link>
           is yours, but which version? Find your edition on its page.
         </p>
-        <ul class="mt-1 divide-y divide-base-300">
+        <ul class="space-y-2">
           <li
             :for={row <- @entry.versions}
             id={"version-#{row.dom}"}
             data-owned={row.owned != []}
             class={[
-              "flex flex-wrap items-center gap-2 py-1",
+              "rounded-box border border-base-300/70 bg-base-200/30",
               row.owned == [] && "text-muted",
-              row.not_interested && row.owned == [] && "opacity-40"
+              row.not_interested && row.owned == [] && "opacity-50"
             ]}
           >
-            <.icon
-              name={if row.owned != [], do: "hero-check-circle", else: "hero-minus-circle"}
-              class={["size-4", row.owned != [] && "text-success"]}
-            />
-            <.link
-              navigate={version_page(@artist, @entry, row)}
-              id={"version-#{row.dom}-page"}
-              class="hover:underline"
-            >
-              {version_line(row.version)}
-            </.link>
-            <a
-              href={row.url}
-              target="_blank"
-              rel="noopener"
-              class="text-faint hover:text-base-content"
-              title="Open on its source's site"
-              aria-label="Open on its source's site"
-            >
-              <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
-            </a>
-            <span :if={row.only} id={"version-#{row.dom}-only"} class="badge badge-ghost badge-xs">
-              {Cantella.Editions.source_name(row.only)} only
-            </span>
-            <.link
-              :for={release <- row.owned}
-              navigate={~p"/releases/#{release.id}"}
-              class="link"
-            >
-              yours
-            </.link>
-            <span :if={row.not_interested and row.owned == []}>· Not interested</span>
-            <.want_button
-              :if={@can_search and row.owned == []}
-              id={"want-version-#{row.dom}"}
-              item={@entry.item}
-              edition={row.skip}
-              edition_title={version_line(row.version)}
-              wanted={Cantella.Acquisition.Wanting.entry_wanted(@wanted, @entry, elem(row.skip, 1))}
-              class="ml-auto"
-            />
-            <.link
-              :if={@can_search and row.owned == []}
-              id={"search-version-#{row.dom}"}
-              navigate={search_path(@artist, @entry.item, row.skip, version_line(row.version))}
-              class="link"
-            >
-              Manual search
-            </.link>
-            <button
-              :if={row.owned == []}
-              phx-click="discogs-not-interested"
-              phx-value-type={elem(row.skip, 0)}
-              phx-value-id={elem(row.skip, 1)}
-              phx-value-skip={to_string(!row.not_interested)}
-              class={["link", !@can_search && "ml-auto"]}
-            >
-              {if row.not_interested, do: "Undo", else: "Not interested"}
-            </button>
+            <details class="group">
+              <summary class="flex cursor-pointer list-none items-center gap-3 p-2.5 [&::-webkit-details-marker]:hidden">
+                <.cover
+                  hash={row.owned |> List.first() |> then(&(&1 && &1.artwork_hash))}
+                  src={Map.get(row.version, :thumb)}
+                  alt={version_line(row.version)}
+                  dimmed={row.owned == []}
+                  class="size-14 shrink-0"
+                />
+                <div class="min-w-0 flex-1">
+                  <p class="truncate text-sm font-medium text-base-content">
+                    {version_formats(row.version)}
+                    <span :if={row.version.year} class="font-normal text-muted">
+                      · {row.version.year}
+                    </span>
+                  </p>
+                  <p class="truncate text-xs text-muted">
+                    {version_label(row.version)}
+                    <span :if={row.version.country}>· {row.version.country}</span>
+                  </p>
+                </div>
+                <span :if={row.owned != []} class="badge badge-success badge-soft badge-sm">
+                  <.icon name="hero-check-mini" class="size-3" /> Yours
+                </span>
+                <span :if={row.owned == [] and row.not_interested} class="badge badge-ghost badge-sm">
+                  Not interested
+                </span>
+                <span
+                  :if={row.owned == [] and !row.not_interested}
+                  class="badge badge-ghost badge-sm"
+                >
+                  Missing
+                </span>
+                <.icon
+                  name="hero-chevron-down-mini"
+                  class="size-4 shrink-0 text-faint transition-transform group-open:rotate-180"
+                />
+              </summary>
+
+              <div class="space-y-3 border-t border-base-300/70 p-3 text-sm">
+                <.facts>
+                  <:fact :if={row.version.formats != []} label="Format">
+                    {row.version.formats |> Enum.uniq() |> Enum.join(" + ")}
+                  </:fact>
+                  <:fact :if={version_label(row.version) != ""} label="Label">
+                    {version_label(row.version)}
+                  </:fact>
+                  <:fact :if={row.version.country} label="Country">{row.version.country}</:fact>
+                  <:fact :if={row.version.year} label="Year">{row.version.year}</:fact>
+                  <:fact label="Listed on">
+                    {Enum.map_join(row.sources, " and ", &Cantella.Editions.source_name/1)}
+                    <span :if={row.only} id={"version-#{row.dom}-only"} class="text-faint">
+                      ({Cantella.Editions.source_name(row.only)} only)
+                    </span>
+                  </:fact>
+                  <:fact :if={row.owned != []} label="In your library">
+                    <.link
+                      :for={release <- row.owned}
+                      navigate={~p"/releases/#{release.id}"}
+                      class="link mr-2"
+                    >
+                      {release.title}
+                    </.link>
+                  </:fact>
+                </.facts>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <.link
+                    navigate={version_page(@artist, @entry, row)}
+                    id={"version-#{row.dom}-page"}
+                    class="btn btn-sm btn-soft"
+                  >
+                    Full details <.icon name="hero-arrow-right-mini" class="size-4" />
+                  </.link>
+                  <.want_button
+                    :if={@can_search and row.owned == []}
+                    id={"want-version-#{row.dom}"}
+                    item={@entry.item}
+                    edition={row.skip}
+                    edition_title={version_line(row.version)}
+                    wanted={
+                      Cantella.Acquisition.Wanting.entry_wanted(@wanted, @entry, elem(row.skip, 1))
+                    }
+                    class="btn-sm"
+                  />
+                  <.link
+                    :if={@can_search and row.owned == []}
+                    id={"search-version-#{row.dom}"}
+                    navigate={search_path(@artist, @entry.item, row.skip, version_line(row.version))}
+                    class="btn btn-sm btn-ghost"
+                  >
+                    Manual search
+                  </.link>
+                  <button
+                    :if={row.owned == []}
+                    phx-click="discogs-not-interested"
+                    phx-value-type={elem(row.skip, 0)}
+                    phx-value-id={elem(row.skip, 1)}
+                    phx-value-skip={to_string(!row.not_interested)}
+                    class="btn btn-sm btn-ghost"
+                  >
+                    {if row.not_interested, do: "Undo", else: "Not interested"}
+                  </button>
+                  <a
+                    href={row.url}
+                    target="_blank"
+                    rel="noopener"
+                    class="btn btn-sm btn-ghost ml-auto"
+                  >
+                    Open on {row.sources |> List.first() |> Cantella.Editions.source_name()}
+                    <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
+                  </a>
+                </div>
+              </div>
+            </details>
           </li>
         </ul>
-      </details>
+      </div>
     </div>
     """
   end
@@ -900,6 +952,16 @@ defmodule CantellaWeb.DiscogsComponents do
 
     ~p"/downloads/search?#{params}"
   end
+
+  defp version_formats(version) do
+    case version.formats |> Enum.uniq() |> Enum.take(3) |> Enum.join(", ") do
+      "" -> "Edition"
+      formats -> formats
+    end
+  end
+
+  defp version_label(version),
+    do: [version.label, version.catno] |> Enum.reject(&(&1 in [nil, ""])) |> Enum.join(" ")
 
   defp version_line(version) do
     [
