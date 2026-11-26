@@ -622,7 +622,13 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
              entry.item.item_type in ["master", "release-group"] and
                Enum.any?(entry.owned, &(&1.id == id))
            end) do
-      %{subject: item.discogs_id, value: entry.completionist}
+      %{
+        subject: item.discogs_id,
+        value: entry.completionist,
+        tracked: entry.tracked,
+        score: entry.versions && entry.edition_score,
+        path: ~p"/artists/#{artist_id}/albums/#{item.item_type}/#{item.discogs_id}"
+      }
     else
       _ -> nil
     end
@@ -694,6 +700,18 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
             subject={@completionist.subject}
             value={@completionist.value}
           />
+          <.link
+            :if={@completionist.tracked}
+            id="badge-completionist-editions"
+            navigate={@completionist.path}
+            class="badge badge-sm badge-ghost gap-1 border-base-300 hover:border-base-content/40"
+          >
+            <span :if={!@completionist.score} class="loading loading-spinner loading-xs" />
+            <span :if={!@completionist.score}>Fetching editions…</span>
+            <span :if={@completionist.score}>
+              {@completionist.score.owned} of {@completionist.score.total} editions owned
+            </span>
+          </.link>
         </:badges>
       </.release_header>
 

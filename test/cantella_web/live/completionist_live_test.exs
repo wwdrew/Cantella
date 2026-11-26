@@ -85,6 +85,11 @@ defmodule CantellaWeb.CompletionistLiveTest do
       assert has_element?(release_page, "#release-hero #completionist-master", "default")
       release_page |> element("#completionist-master-off") |> render_click()
       assert has_element?(release_page, "#release-hero #completionist-master", "off")
+      refute has_element?(release_page, "#badge-completionist-editions")
+
+      release_page |> element("#completionist-master-on") |> render_click()
+      Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
+      assert has_element?(release_page, "#badge-completionist-editions", "1 of 3 editions owned")
     end
 
     test "turns it on for one album only", %{conn: conn, shining: shining} do
