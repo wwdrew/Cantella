@@ -75,12 +75,20 @@ defmodule CantellaWeb.CompletionistLiveTest do
       conn: conn,
       shining: shining
     } do
+      release = Repo.one!(Cantella.Catalogue.Release)
+      {:ok, plain, _html} = live(conn, ~p"/releases/#{release.id}")
+
+      # Not tracking its editions, the title leads to the album in the Discography.
+      assert has_element?(
+               plain,
+               ~s|#release-title[href^="/artists/#{shining.id}?tab=discography#item-master-"]|
+             )
+
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
       assert has_element?(page, "#completionist-artist", "Completionist default")
       page |> element("#completionist-artist-on") |> render_click()
       assert has_element?(page, "#completionist-artist", "Completionist on")
 
-      release = Repo.one!(Cantella.Catalogue.Release)
       {:ok, release_page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(release_page, "#release-hero #completionist-master", "default")
       release_page |> element("#completionist-master-off") |> render_click()
@@ -90,6 +98,7 @@ defmodule CantellaWeb.CompletionistLiveTest do
       release_page |> element("#completionist-master-on") |> render_click()
       Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
       assert has_element?(release_page, "#badge-completionist-editions", "1 of 3 editions owned")
+      assert has_element?(release_page, ~s|#release-title[href$="?tab=editions"]|)
 
       # The editions, with the ones that are missing, are on the Release page itself.
       release_page |> element("#badge-completionist-editions") |> render_click()

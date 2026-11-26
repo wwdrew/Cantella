@@ -683,6 +683,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           )
       )
 
+    assigns = assign(assigns, :title_path, title_path(assigns))
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.release_header
@@ -694,6 +696,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         can_edit={@can_edit}
         edition_count={@edition_count}
         group_path={@group_path}
+        title_path={@title_path}
       >
         <:badges :if={@completionist}>
           <.completionist_pill
@@ -1163,6 +1166,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   defp outdated_gains?(_tags, _measured, _set), do: false
+
+  # Where the title leads: the album's editions, wherever they're listed.
+  defp title_path(%{group_path: group_path}) when is_binary(group_path), do: group_path
+
+  defp title_path(%{completionist: %{tracked: true}, release: release}),
+    do: ~p"/releases/#{release.id}?tab=editions"
+
+  defp title_path(%{completionist: %{entry: %{item: item}}, release: %{artist: %{id: id}}}),
+    do:
+      ~p"/artists/#{id}?tab=discography" <>
+        "#item-#{item.item_type}-#{item.discogs_id}"
+
+  defp title_path(_assigns), do: nil
 
   # Editions is there only when the album's editions are being tracked.
   defp visible_tabs(tabs, %{tracked: true}), do: tabs
