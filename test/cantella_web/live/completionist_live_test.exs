@@ -92,6 +92,21 @@ defmodule CantellaWeb.CompletionistLiveTest do
       assert has_element?(release_page, "#badge-completionist-editions", "1 of 3 editions owned")
     end
 
+    test "a browser's click also sends the button's own empty value", %{conn: conn} do
+      release = Repo.one!(Cantella.Catalogue.Release)
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release.id}")
+
+      # A button's own `value` overrides a phx-value-value, so the choice has its own name.
+      render_hook(page, "discogs-completionist", %{
+        "level" => "master",
+        "subject" => "227594",
+        "value" => "",
+        "choice" => "on"
+      })
+
+      assert has_element?(page, "#release-hero #completionist-master", "on")
+    end
+
     test "turns it on for one album only", %{conn: conn, shining: shining} do
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
       refute has_element?(page, "#editions-227594")

@@ -315,7 +315,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       {:info, _},
       handle_discogs_event(
         "discogs-completionist",
-        %{"level" => "master", "subject" => entry.item.discogs_id, "value" => value},
+        %{"level" => "master", "subject" => entry.item.discogs_id, "choice" => value},
         scope
       )
     )
