@@ -65,6 +65,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   @tabs [
     tracks: "Tracks",
+    editions: "Editions",
     issues: "Issues",
     metadata: "Metadata",
     sources: "Sources",
@@ -627,7 +628,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         value: entry.completionist,
         tracked: entry.tracked,
         score: entry.versions && entry.edition_score,
-        path: ~p"/artists/#{artist_id}/albums/#{item.item_type}/#{item.discogs_id}"
+        entry: entry
       }
     else
       _ -> nil
@@ -703,7 +704,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           <.link
             :if={@completionist.tracked}
             id="badge-completionist-editions"
-            navigate={@completionist.path}
+            patch={~p"/releases/#{@release.id}?tab=editions"}
             class="badge badge-sm badge-ghost gap-1 border-base-300 hover:border-base-content/40"
           >
             <span :if={!@completionist.score} class="loading loading-spinner loading-xs" />
@@ -771,7 +772,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
       <.tabs>
         <:tab
-          :for={{tab, label} <- @tabs}
+          :for={{tab, label} <- visible_tabs(@tabs, @completionist)}
           id={"release-tab-#{tab}"}
           patch={
             if tab == :tracks,
@@ -795,6 +796,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           expanded_track_id={@expanded_track_id}
           expanded_detail={@expanded_detail}
         />
+      </div>
+
+      <div
+        :if={@completionist && @completionist.tracked && @release.artist}
+        id="release-panel-editions"
+        class={[@tab != :editions && "hidden"]}
+      >
+        <.editions entry={@completionist.entry} artist={@release.artist} />
       </div>
 
       <div id="release-panel-issues" class={[@tab != :issues && "hidden"]}>
@@ -1155,9 +1164,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp outdated_gains?(_tags, _measured, _set), do: false
 
+  # Editions is there only when the album's editions are being tracked.
+  defp visible_tabs(tabs, %{tracked: true}), do: tabs
+  defp visible_tabs(tabs, _completionist), do: Keyword.delete(tabs, :editions)
+
   defp tab_counts(assigns, can_edit) do
     %{
       tracks: nil,
+      editions: nil,
       issues: if(is_list(assigns.issues), do: Cantella.Issues.total(assigns.issues)),
       metadata:
         count_if(
