@@ -107,6 +107,16 @@ defmodule CantellaWeb.CompletionistLiveTest do
       assert has_element?(album, "#version-2131338[data-owned]")
       assert has_element?(album, "#version-3308196")
 
+      # Each edition folds open on its own, and has a page of full details.
+      assert has_element?(album, "#version-3308196 details summary", "Missing")
+      assert has_element?(album, "#version-2131338 details summary", "Yours")
+
+      assert has_element?(
+               album,
+               "#version-3308196 details a#version-3308196-page",
+               "Full details"
+             )
+
       # The Release's title leads there, and its Editions tab stays.
       {:ok, release_page, _html} = live(conn, ~p"/releases/#{release.id}")
       assert has_element?(release_page, ~s|#release-title[href="#{path}"]|)
