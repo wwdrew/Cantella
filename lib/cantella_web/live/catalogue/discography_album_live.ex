@@ -25,10 +25,11 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
     with {:ok, %{artist: artist, releases: releases}} <- Catalogue.get_artist(scope, id),
          %{} = entry <- find(scope, artist.id, releases, {type, item}) do
       case entry.owned do
-        [release | _] ->
+        # Tracking its editions keeps you here, where they're listed.
+        [release | _] when not entry.tracked ->
           {:ok, push_navigate(socket, to: ~p"/releases/#{release.id}")}
 
-        [] ->
+        _ ->
           if connected?(socket) do
             Discogs.subscribe()
             Cantella.Acquisition.subscribe()
@@ -121,7 +122,16 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
 
   def handle_event("discogs-" <> _ = event, params, socket) do
     {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
-    {:noreply, socket |> put_flash(kind, message) |> load()}
+    socket = socket |> put_flash(kind, message) |> load()
+
+    # Stopped tracking an album you own: its Release is the page for it now.
+    case socket.assigns.entry do
+      %{owned: [release | _], tracked: false} ->
+        {:noreply, push_navigate(socket, to: ~p"/releases/#{release.id}")}
+
+      _ ->
+        {:noreply, socket}
+    end
   end
 
   defp year(nil), do: nil
