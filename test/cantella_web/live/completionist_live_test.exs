@@ -95,21 +95,35 @@ defmodule CantellaWeb.CompletionistLiveTest do
       assert has_element?(release_page, "#release-hero #completionist-master", "off")
       refute has_element?(release_page, "#badge-completionist-editions")
 
+      # Turning it on goes to the album itself: its tracks, then every edition.
       release_page |> element("#completionist-master-on") |> render_click()
+      {path, _flash} = assert_redirect(release_page)
+      assert path == ~p"/artists/#{shining.id}/albums/master/227594"
       Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
-      assert has_element?(release_page, "#badge-completionist-editions", "1 of 3 editions owned")
-      assert has_element?(release_page, ~s|#release-title[href$="?tab=editions"]|)
 
-      # The editions, with the ones that are missing, are on the Release page itself.
+      {:ok, album, _html} = live(conn, path)
+      assert has_element?(album, "#album-tracks")
+      assert has_element?(album, "#edition-score-227594", "1 of 3 editions")
+      assert has_element?(album, "#version-2131338[data-owned]")
+      assert has_element?(album, "#version-3308196")
+
+      # The Release's title leads there, and its Editions tab stays.
+      {:ok, release_page, _html} = live(conn, ~p"/releases/#{release.id}")
+      assert has_element?(release_page, ~s|#release-title[href="#{path}"]|)
       release_page |> element("#badge-completionist-editions") |> render_click()
-      assert has_element?(release_page, "#release-tab-editions")
-      assert has_element?(release_page, "#release-panel-editions #version-2131338[data-owned]")
       assert has_element?(release_page, "#release-panel-editions #version-3308196")
 
-      # Turning it off again leaves the Editions tab, which is gone, for the Release itself.
+      # Turning it off leaves the Editions tab, which is gone, for the Release itself.
       release_page |> element("#completionist-master-off") |> render_click()
       assert_patch(release_page, ~p"/releases/#{release.id}")
       refute has_element?(release_page, "#release-tab-editions")
+
+      # And turning it off on the album's own page returns to the Release.
+      {:ok, release_page, _html} = live(conn, ~p"/releases/#{release.id}")
+      release_page |> element("#completionist-master-on") |> render_click()
+      {:ok, album, _html} = live(conn, path)
+      album |> element("#completionist-master-off") |> render_click()
+      assert_redirect(album, ~p"/releases/#{release.id}")
     end
 
     test "a browser's click also sends the button's own empty value", %{conn: conn} do
@@ -124,7 +138,8 @@ defmodule CantellaWeb.CompletionistLiveTest do
         "choice" => "on"
       })
 
-      assert has_element?(page, "#release-hero #completionist-master", "on")
+      # It took, and went to the album.
+      assert_redirect(page)
     end
 
     test "turns it on for one album only", %{conn: conn, shining: shining} do

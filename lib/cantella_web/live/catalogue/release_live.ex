@@ -215,7 +215,16 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   def handle_event("discogs-" <> _ = event, params, socket) do
     {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
-    {:noreply, socket |> put_flash(kind, message) |> load_discogs() |> leave_editions()}
+    socket = socket |> put_flash(kind, message) |> load_discogs()
+
+    case {event, socket.assigns.completionist} do
+      # Tracking an album's editions takes you to the album itself.
+      {"discogs-completionist", %{tracked: true} = completionist} ->
+        {:noreply, push_navigate(socket, to: group_page(socket, completionist))}
+
+      _ ->
+        {:noreply, leave_editions(socket)}
+    end
   end
 
   def handle_event("musicbrainz-" <> _ = event, params, socket) do
@@ -1178,8 +1187,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   # Where the title leads: the album's editions, wherever they're listed.
   defp title_path(%{group_path: group_path}) when is_binary(group_path), do: group_path
 
-  defp title_path(%{completionist: %{tracked: true}, release: release}),
-    do: ~p"/releases/#{release.id}?tab=editions"
+  defp title_path(
+         %{completionist: %{tracked: true} = completionist, release: %{artist: %{}}} = assigns
+       ),
+       do: group_page(assigns, completionist)
 
   defp title_path(%{completionist: %{entry: %{item: item}}, release: %{artist: %{id: id}}}),
     do:
@@ -1187,6 +1198,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         "#item-#{item.item_type}-#{item.discogs_id}"
 
   defp title_path(_assigns), do: nil
+
+  # The album's own page: its tracks, then every edition.
+  defp group_page(%{release: %{artist: %{id: id}}}, %{entry: %{item: item}}),
+    do: ~p"/artists/#{id}/albums/#{item.item_type}/#{item.discogs_id}"
+
+  defp group_page(%{assigns: assigns}, completionist), do: group_page(assigns, completionist)
 
   # Editions is there only when the album's editions are being tracked.
   defp visible_tabs(tabs, %{tracked: true}), do: tabs
