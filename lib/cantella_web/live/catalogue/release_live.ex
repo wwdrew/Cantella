@@ -215,7 +215,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   def handle_event("discogs-" <> _ = event, params, socket) do
     {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
-    {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+    {:noreply, socket |> put_flash(kind, message) |> load_discogs() |> leave_editions()}
   end
 
   def handle_event("musicbrainz-" <> _ = event, params, socket) do
@@ -1166,6 +1166,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   defp outdated_gains?(_tags, _measured, _set), do: false
+
+  # Turning Completionist off takes the Editions tab away, so leave it for the
+  # Release's own page.
+  defp leave_editions(%{assigns: %{tab: :editions, completionist: completionist}} = socket)
+       when completionist == nil or not completionist.tracked,
+       do: push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")
+
+  defp leave_editions(socket), do: socket
 
   # Where the title leads: the album's editions, wherever they're listed.
   defp title_path(%{group_path: group_path}) when is_binary(group_path), do: group_path

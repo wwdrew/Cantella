@@ -105,6 +105,11 @@ defmodule CantellaWeb.CompletionistLiveTest do
       assert has_element?(release_page, "#release-tab-editions")
       assert has_element?(release_page, "#release-panel-editions #version-2131338[data-owned]")
       assert has_element?(release_page, "#release-panel-editions #version-3308196")
+
+      # Turning it off again leaves the Editions tab, which is gone, for the Release itself.
+      release_page |> element("#completionist-master-off") |> render_click()
+      assert_patch(release_page, ~p"/releases/#{release.id}")
+      refute has_element?(release_page, "#release-tab-editions")
     end
 
     test "a browser's click also sends the button's own empty value", %{conn: conn} do
