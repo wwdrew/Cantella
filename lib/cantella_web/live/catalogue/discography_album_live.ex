@@ -291,7 +291,7 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
         </div>
       </section>
 
-      <.panel :if={@collected} id="album-shelf" title="On your shelf">
+      <.panel :if={@collected and !@entry.tracked} id="album-shelf" title="On your shelf">
         <ul class="space-y-1 text-sm">
           <li :for={item <- @entry.discogs_lists.collection}>
             <.link
