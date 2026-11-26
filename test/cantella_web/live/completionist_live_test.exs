@@ -90,6 +90,12 @@ defmodule CantellaWeb.CompletionistLiveTest do
       release_page |> element("#completionist-master-on") |> render_click()
       Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
       assert has_element?(release_page, "#badge-completionist-editions", "1 of 3 editions owned")
+
+      # The editions, with the ones that are missing, are on the Release page itself.
+      release_page |> element("#badge-completionist-editions") |> render_click()
+      assert has_element?(release_page, "#release-tab-editions")
+      assert has_element?(release_page, "#release-panel-editions #version-2131338[data-owned]")
+      assert has_element?(release_page, "#release-panel-editions #version-3308196")
     end
 
     test "a browser's click also sends the button's own empty value", %{conn: conn} do
