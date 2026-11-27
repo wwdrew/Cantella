@@ -53,7 +53,7 @@ defmodule CantellaWeb.AudioFileComponents do
     ~H"""
     <div class={[
       @embedded? &&
-        "divide-y divide-base-300/60 rounded-xl bg-base-100/70 px-3 py-1 ring-1 ring-base-300/70 sm:px-4",
+        "divide-y divide-base-300/50",
       !@embedded? && "contents"
     ]}>
       <div
