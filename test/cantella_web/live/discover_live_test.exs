@@ -163,7 +163,7 @@ defmodule CantellaWeb.DiscoverLiveTest do
 
       assert has_element?(
                view,
-               ~s|#related a[href="/wanted/add?name=J%C3%B8rgen+Munkeby"]|,
+               ~s|#related a[href="/artists/add?name=J%C3%B8rgen+Munkeby"]|,
                "Want"
              )
 

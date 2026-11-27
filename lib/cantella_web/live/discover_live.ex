@@ -294,7 +294,7 @@ defmodule CantellaWeb.DiscoverLive do
         </div>
         <div :if={@can_edit} class="flex gap-1">
           <.link
-            navigate={~p"/wanted/add?#{[name: artist.name]}"}
+            navigate={~p"/artists/add?#{[name: artist.name]}"}
             class="btn btn-xs btn-primary"
           >
             Want

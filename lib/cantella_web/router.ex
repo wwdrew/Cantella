@@ -52,7 +52,6 @@ defmodule CantellaWeb.Router do
       live "/settings/acquisition", Settings.AcquisitionLive
       live "/settings/download-rules", Settings.DownloadRulesLive
       live "/wanted", WantedLive
-      live "/wanted/add", AddArtistLive
       live "/recycle-bin", RecycleBinLive
       live "/downloads", Downloads.DownloadsLive
       live "/downloads/search", Downloads.SearchLive
@@ -63,6 +62,7 @@ defmodule CantellaWeb.Router do
       live "/library/acoustid", Catalogue.AcoustIDDoubtfulLive
       live "/artists", Catalogue.ArtistsLive
       live "/artists/discogs", Catalogue.DiscogsCandidatesLive
+      live "/artists/add", AddArtistLive
       live "/artists/:id", Catalogue.ArtistLive
       live "/releases", Catalogue.ReleasesLive
       live "/your-discogs", Catalogue.YourDiscogsLive

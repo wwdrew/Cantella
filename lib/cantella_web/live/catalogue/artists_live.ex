@@ -187,7 +187,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
           </.link>
           <.link
             :if={@can_edit}
-            navigate={~p"/wanted/add"}
+            navigate={~p"/artists/add"}
             id="artists-add-artist"
             class="btn btn-sm btn-primary"
           >
@@ -285,7 +285,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
       <.empty :if={@total == 0 and !filtering?(@opts)} id="artists-empty">
         No Artists yet. They're built from your files' tags after each Scan. <.link
           :if={@can_edit}
-          navigate={~p"/wanted/add"}
+          navigate={~p"/artists/add"}
           class="link"
         >Or add one by name</.link>.
       </.empty>

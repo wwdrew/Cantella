@@ -654,7 +654,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           <.link
             :for={related <- @related}
             id={"artist-related-#{Base.url_encode64(related.key, padding: false)}"}
-            navigate={~p"/wanted/add?#{[name: related.name]}"}
+            navigate={~p"/artists/add?#{[name: related.name]}"}
             class="group flex flex-col items-center text-center"
             title={"Add #{related.name}"}
           >

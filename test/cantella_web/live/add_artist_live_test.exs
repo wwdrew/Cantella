@@ -25,10 +25,12 @@ defmodule CantellaWeb.AddArtistLiveTest do
       })
     end)
 
+    {:ok, artists, _html} = live(conn, ~p"/artists")
+    assert has_element?(artists, "#artists-add-artist", "Add Artist")
     {:ok, wanted, _html} = live(conn, ~p"/wanted")
-    assert has_element?(wanted, "#add-artist", "Add Artist")
+    refute has_element?(wanted, "#add-artist")
 
-    {:ok, view, _html} = live(conn, ~p"/wanted/add")
+    {:ok, view, _html} = live(conn, ~p"/artists/add")
     view |> form("#add-artist-search", %{name: "Leprous"}) |> render_submit()
     render_async(view)
 
