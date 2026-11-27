@@ -135,7 +135,7 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
       <.header>
         Metadata rules
         <:subtitle>
-          How titles and file names are decided across the library. Nothing is written until you accept it.
+          How titles and file names are decided across the library.
         </:subtitle>
       </.header>
 

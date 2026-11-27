@@ -431,6 +431,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
                 level="artist"
                 subject={@artist.id}
                 value={@checklist.completionist}
+                effective={@checklist.completionist_default}
               />
               <a
                 :if={@discogs_link}
