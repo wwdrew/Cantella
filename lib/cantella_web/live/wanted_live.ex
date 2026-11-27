@@ -103,16 +103,20 @@ defmodule CantellaWeb.WantedLive do
           indexers' feeds every 15 minutes for it.
         </:hint>
         <:actions>
-          <button
+          <span
             :if={@can_edit and @wanted != []}
-            id="search-all"
-            phx-click="search-all"
-            disabled={!@configured}
-            title={!@configured && "Connect Prowlarr or an indexer, and a Download Client, first"}
-            class="btn btn-sm btn-primary"
+            class={[!@configured && "tooltip tooltip-bottom"]}
+            data-tip={!@configured && "Disabled until a downloader is configured"}
           >
-            <.icon name="hero-magnifying-glass" class="size-4" /> Find all
-          </button>
+            <button
+              id="search-all"
+              phx-click="search-all"
+              disabled={!@configured}
+              class={["btn btn-sm btn-primary", !@configured && "btn-disabled"]}
+            >
+              <.icon name="hero-magnifying-glass" class="size-4" /> Find all
+            </button>
+          </span>
         </:actions>
       </.header>
 
@@ -170,18 +174,22 @@ defmodule CantellaWeb.WantedLive do
             <span class="badge badge-ghost badge-sm">
               {ngettext("1 album", "%{count} albums", length(items))}
             </span>
-            <button
+            <span
               :if={@can_edit}
-              type="button"
-              id={"search-artist-#{artist.id}"}
-              phx-click="search-artist"
-              phx-value-id={artist.id}
-              disabled={!@configured}
-              title={!@configured && "Connect Prowlarr or an indexer, and a Download Client, first"}
-              class="btn btn-xs btn-primary btn-soft"
+              class={[!@configured && "tooltip tooltip-left"]}
+              data-tip={!@configured && "Disabled until a downloader is configured"}
             >
-              <.icon name="hero-magnifying-glass" class="size-3.5" /> Find
-            </button>
+              <button
+                type="button"
+                id={"search-artist-#{artist.id}"}
+                phx-click="search-artist"
+                phx-value-id={artist.id}
+                disabled={!@configured}
+                class={["btn btn-xs btn-primary btn-soft", !@configured && "btn-disabled"]}
+              >
+                <.icon name="hero-magnifying-glass" class="size-3.5" /> Find
+              </button>
+            </span>
           </summary>
           <ul class="divide-y divide-base-300 border-t border-base-300">
             <li
