@@ -1,6 +1,6 @@
 defmodule CantellaWeb.AddArtistLive do
   @moduledoc """
-  Wanted → Add Artist (#122), as Lidarr's: find an artist on Discogs and
+  Artists → Add Artist (#122), as Lidarr's: find an artist on Discogs and
   MusicBrainz by name, choose what of theirs is Wanted, and add them.
   Their Discography is fetched, and what's chosen is searched for as
   it arrives.
@@ -76,7 +76,7 @@ defmodule CantellaWeb.AddArtistLive do
           Find an artist you have nothing by yet, and choose what of theirs is Wanted.
         </:hint>
         <:actions>
-          <.link navigate={~p"/wanted"} class="btn btn-sm btn-ghost">Wanted</.link>
+          <.link navigate={~p"/artists"} class="btn btn-sm btn-ghost">Artists</.link>
         </:actions>
       </.header>
 

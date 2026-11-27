@@ -178,7 +178,13 @@ defmodule CantellaWeb.Layouts do
             id="nav-artists"
             icon="hero-user-group"
             navigate={~p"/artists"}
-            active={@view in [CantellaWeb.Catalogue.ArtistsLive, CantellaWeb.Catalogue.ArtistLive]}
+            active={
+              @view in [
+                CantellaWeb.Catalogue.ArtistsLive,
+                CantellaWeb.Catalogue.ArtistLive,
+                CantellaWeb.AddArtistLive
+              ]
+            }
           >
             Artists
             <:badge :if={@socket}>
@@ -241,7 +247,7 @@ defmodule CantellaWeb.Layouts do
             id="nav-wanted"
             icon="hero-star"
             navigate={~p"/wanted"}
-            active={@view in [CantellaWeb.WantedLive, CantellaWeb.AddArtistLive]}
+            active={@view == CantellaWeb.WantedLive}
             count={@nav[:wanted]}
           >
             Wanted
