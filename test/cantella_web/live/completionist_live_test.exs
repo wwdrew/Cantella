@@ -90,7 +90,7 @@ defmodule CantellaWeb.CompletionistLiveTest do
       assert has_element?(page, "#completionist-artist", "Completionist on")
 
       {:ok, release_page, _html} = live(conn, ~p"/releases/#{release.id}")
-      assert has_element?(release_page, "#release-hero #completionist-master", "default (off)")
+      assert has_element?(release_page, "#release-hero #completionist-master", "default (on)")
       release_page |> element("#completionist-master-off") |> render_click()
       assert has_element?(release_page, "#release-hero #completionist-master", "off")
       refute has_element?(release_page, "#badge-completionist-editions")
