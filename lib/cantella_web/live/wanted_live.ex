@@ -106,10 +106,10 @@ defmodule CantellaWeb.WantedLive do
           <button
             :if={@can_edit and @wanted != []}
             id="search-all"
-            phx-click="search-all"
-            disabled={!@configured}
+            phx-click={@configured && "search-all"}
+            aria-disabled={to_string(!@configured)}
             title={!@configured && "Disabled until a downloader is configured"}
-            class="btn btn-sm btn-primary"
+            class={["btn btn-sm btn-primary", !@configured && "cursor-not-allowed opacity-50"]}
           >
             <.icon name="hero-magnifying-glass" class="size-4" /> Find all
           </button>
@@ -174,11 +174,14 @@ defmodule CantellaWeb.WantedLive do
               :if={@can_edit}
               type="button"
               id={"search-artist-#{artist.id}"}
-              phx-click="search-artist"
+              phx-click={@configured && "search-artist"}
               phx-value-id={artist.id}
-              disabled={!@configured}
+              aria-disabled={to_string(!@configured)}
               title={!@configured && "Disabled until a downloader is configured"}
-              class="btn btn-xs btn-primary btn-soft"
+              class={[
+                "btn btn-xs btn-primary btn-soft",
+                !@configured && "cursor-not-allowed opacity-50"
+              ]}
             >
               <.icon name="hero-magnifying-glass" class="size-3.5" /> Find
             </button>
@@ -216,10 +219,10 @@ defmodule CantellaWeb.WantedLive do
               </div>
               <div :if={@can_edit} class="flex gap-1">
                 <button
-                  phx-click="search"
+                  phx-click={@configured && "search"}
                   phx-value-id={wanted.id}
-                  class="btn btn-xs"
-                  disabled={!@configured}
+                  class={["btn btn-xs", !@configured && "cursor-not-allowed opacity-50"]}
+                  aria-disabled={to_string(!@configured)}
                   title={!@configured && "Disabled until a downloader is configured"}
                 >
                   Search
