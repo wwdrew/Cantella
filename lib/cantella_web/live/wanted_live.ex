@@ -103,20 +103,16 @@ defmodule CantellaWeb.WantedLive do
           indexers' feeds every 15 minutes for it.
         </:hint>
         <:actions>
-          <span
+          <button
             :if={@can_edit and @wanted != []}
-            class={[!@configured && "tooltip tooltip-bottom"]}
-            data-tip={!@configured && "Disabled until a downloader is configured"}
+            id="search-all"
+            phx-click="search-all"
+            disabled={!@configured}
+            title={!@configured && "Disabled until a downloader is configured"}
+            class="btn btn-sm btn-primary"
           >
-            <button
-              id="search-all"
-              phx-click="search-all"
-              disabled={!@configured}
-              class={["btn btn-sm btn-primary", !@configured && "btn-disabled"]}
-            >
-              <.icon name="hero-magnifying-glass" class="size-4" /> Find all
-            </button>
-          </span>
+            <.icon name="hero-magnifying-glass" class="size-4" /> Find all
+          </button>
         </:actions>
       </.header>
 
@@ -174,22 +170,18 @@ defmodule CantellaWeb.WantedLive do
             <span class="badge badge-ghost badge-sm">
               {ngettext("1 album", "%{count} albums", length(items))}
             </span>
-            <span
+            <button
               :if={@can_edit}
-              class={[!@configured && "tooltip tooltip-left"]}
-              data-tip={!@configured && "Disabled until a downloader is configured"}
+              type="button"
+              id={"search-artist-#{artist.id}"}
+              phx-click="search-artist"
+              phx-value-id={artist.id}
+              disabled={!@configured}
+              title={!@configured && "Disabled until a downloader is configured"}
+              class="btn btn-xs btn-primary btn-soft"
             >
-              <button
-                type="button"
-                id={"search-artist-#{artist.id}"}
-                phx-click="search-artist"
-                phx-value-id={artist.id}
-                disabled={!@configured}
-                class={["btn btn-xs btn-primary btn-soft", !@configured && "btn-disabled"]}
-              >
-                <.icon name="hero-magnifying-glass" class="size-3.5" /> Find
-              </button>
-            </span>
+              <.icon name="hero-magnifying-glass" class="size-3.5" /> Find
+            </button>
           </summary>
           <ul class="divide-y divide-base-300 border-t border-base-300">
             <li
@@ -228,6 +220,7 @@ defmodule CantellaWeb.WantedLive do
                   phx-value-id={wanted.id}
                   class="btn btn-xs"
                   disabled={!@configured}
+                  title={!@configured && "Disabled until a downloader is configured"}
                 >
                   Search
                 </button>
