@@ -89,10 +89,24 @@ if config_env() == :prod do
 
   host = System.get_env("PHX_HOST") || "example.com"
 
+  # https is forced by default. FORCE_SSL=false is for plain http, such as
+  # behind a reverse proxy on a home network that doesn't do TLS.
+  force_ssl = System.get_env("FORCE_SSL") not in ~w(false 0 no)
+  config :cantella, :force_ssl, force_ssl
+
+  public_url =
+    if force_ssl,
+      do: [host: host, port: 443, scheme: "https"],
+      else: [
+        host: host,
+        port: String.to_integer(System.get_env("PUBLIC_PORT", "80")),
+        scheme: "http"
+      ]
+
   config :cantella, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
   config :cantella, CantellaWeb.Endpoint,
-    url: [host: host, port: 443, scheme: "https"],
+    url: public_url,
     http: [
       # Enable IPv6 and bind on all interfaces.
       # Set it to  {0, 0, 0, 0, 0, 0, 0, 1} for local network only access.

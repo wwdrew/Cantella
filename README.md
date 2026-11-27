@@ -44,6 +44,7 @@ Open `http://<PHX_HOST>:4000` and create the first Admin, then go to Settings â†
 
 - `PUID`, `PGID`: the user and group the app runs as. Use the ids of your music files' owner (`id <user>`), so Cantella can write tags and new files belong to you. On a network share with `root_squash`, root can't write either, so don't run as 0.
 - `PHX_HOST`: the hostname you browse to. Live pages only connect from this host.
+- `FORCE_SSL`: `false` by default in `compose.yml`, so Cantella is served over plain http, directly or behind a reverse proxy that doesn't do TLS. Set it to `true` when something in front terminates https and sends `X-Forwarded-Proto`; Cantella then redirects http to https. If a proxy serves it on a port other than 80 (or 443), set `PUBLIC_PORT`.
 - `SECRET_KEY_BASE`: `openssl rand -base64 48`.
 - Database: `COMPOSE_PROFILES=db` starts the bundled Postgres with `POSTGRES_PASSWORD`. To use your own instead, remove `COMPOSE_PROFILES` and set `DATABASE_URL`.
 
@@ -60,3 +61,29 @@ Open `http://<PHX_HOST>:4000` and create the first Admin, then go to Settings â†
 Fix it by matching `PUID`/`PGID` to the files' owner, or, on a network share, by allowing that user on the share. The Storage Roots page shows the same status.
 
 **Downloads.** If you use Acquisition, also bind-mount the Download Client's finished-downloads folder (see the commented line in `compose.yml`). If the client reports paths that differ from where they appear in Cantella, add a Remote Path Mapping in Settings â†’ Acquisition.
+
+**Health.** `GET /health` answers `ok` when the app is up and can reach its database (503 when it can't). The container's healthcheck uses it, and a reverse proxy can too.
+
+## Alpha
+
+Cantella is alpha: it works, but expect rough edges, and take backups.
+
+**Updating.** The image is built on the server; nothing is published yet.
+
+```sh
+git pull
+docker compose up -d --build   # migrations run on start
+docker compose logs -f app     # watch it come up; Ctrl-C leaves it running
+```
+
+**Backing up.** Two things hold your state, and both are needed to restore tags: the database and the `data` volume.
+
+```sh
+docker compose exec db pg_dump -U cantella cantella > cantella-$(date +%F).sql
+docker run --rm -v cantella_data:/data -v "$PWD":/backup debian:trixie-slim \
+  tar czf /backup/cantella-data-$(date +%F).tgz -C /data .
+```
+
+The volume is named `<project>_data` (the folder name by default); `docker volume ls` shows it. Your music files are never in either; Cantella only changes them when you approve a change.
+
+**Rolling back.** `git checkout <earlier commit>`, then `docker compose up -d --build`. A migration that has already run isn't undone, so restore the database dump too if you go back past one.

@@ -12,12 +12,25 @@ services:
       DATABASE_URL: ${DATABASE_URL:-ecto://cantella:${POSTGRES_PASSWORD:-}@db/cantella}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}
       PHX_HOST: ${PHX_HOST:-localhost}
+      # Cantella redirects to https unless told otherwise. Leave this false to
+      # open it over plain http, or behind a reverse proxy that doesn't do TLS.
+      FORCE_SSL: ${FORCE_SSL:-false}
+      PUBLIC_PORT: ${PUBLIC_PORT:-80}
       # The app runs as this user and group: match the owner of your music files.
       PUID: ${PUID:-1000}
       PGID: ${PGID:-1000}
       TZ: ${TZ:-UTC}
       # A Discogs personal access token; Discogs stays off without one.
       DISCOGS_TOKEN: ${DISCOGS_TOKEN:-}
+      # Each source stays off without its key; see .env.example.
+      MUSICBRAINZ_CONTACT: ${MUSICBRAINZ_CONTACT:-}
+      ACOUSTID_KEY: ${ACOUSTID_KEY:-}
+      LASTFM_KEY: ${LASTFM_KEY:-}
+      TIDAL_CLIENT_ID: ${TIDAL_CLIENT_ID:-}
+      TIDAL_CLIENT_SECRET: ${TIDAL_CLIENT_SECRET:-}
+      APPLE_MUSIC_TEAM_ID: ${APPLE_MUSIC_TEAM_ID:-}
+      APPLE_MUSIC_KEY_ID: ${APPLE_MUSIC_KEY_ID:-}
+      APPLE_MUSIC_PRIVATE_KEY: ${APPLE_MUSIC_PRIVATE_KEY:-}
     volumes:
       # Tag Snapshots and artwork. Back this up; it's how files are restored.
       - data:/data
@@ -31,6 +44,13 @@ services:
       # Where your Download Client puts finished downloads, if you use one.
       # Map its paths to this in Settings → Acquisition if they differ.
       # - /srv/downloads:/downloads
+    healthcheck:
+      # python3 is in the image; there's no curl.
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4000/health', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
     depends_on:
       db:
         condition: service_healthy

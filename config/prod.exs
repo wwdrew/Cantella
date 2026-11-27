@@ -14,8 +14,10 @@ config :cantella, CantellaWeb.Endpoint,
   force_ssl: [
     rewrite_on: [:x_forwarded_proto],
     exclude: [
-      # paths: ["/health"],
-      hosts: ["localhost", "127.0.0.1"]
+      paths: ["/health"],
+      hosts: ["localhost", "127.0.0.1"],
+      # FORCE_SSL=false, for a reverse proxy that doesn't do TLS.
+      conn: {CantellaWeb.SSL, :plain_http?, []}
     ]
   ]
 
