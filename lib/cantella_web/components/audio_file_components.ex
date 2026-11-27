@@ -107,460 +107,508 @@ defmodule CantellaWeb.AudioFileComponents do
         </.link>
       </nav>
 
-      <.block
-        id={"#{@id_prefix}identity"}
-        title="Identity"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={acoustid_text(@facts.fingerprint)}
-        open
+      <dl
+        :if={@embedded?}
+        id={"#{@id_prefix}track-summary"}
+        class="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-x-4 gap-y-2 py-3 text-sm"
       >
-        <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
-          <.fact :if={!@embedded?} label="Track">
-            <span :if={@track} id={"#{@id_prefix}identity-track"}>
-              {track_position(@track)}, {@track.title}, on
-              <.link navigate={~p"/releases/#{@track.release.id}"} class="link">
-                {@track.release.title}
-              </.link>
-              <span :if={@track.release.artist}>
-                by
-                <.link navigate={~p"/artists/#{@track.release.artist.id}"} class="link">
-                  {@track.release.artist.name}
-                </.link>
-              </span>
-            </span>
-            <span :if={!@track} class="text-muted">Not catalogued yet</span>
-          </.fact>
-          <.fact label="Recording">
-            <span :if={@facts.recording} id={"#{@id_prefix}identity-recording"}>
-              {@facts.recording.title}
-              <a
-                :if={@facts.recording.musicbrainz_id}
-                href={"https://musicbrainz.org/recording/#{@facts.recording.musicbrainz_id}"}
-                target="_blank"
-                rel="noopener"
-                class="link"
-              >
-                on MusicBrainz
-              </a>
-            </span>
-          </.fact>
-          <.fact label="AcoustID">
-            <span
-              id={"#{@id_prefix}identity-acoustid"}
-              data-outcome={@facts.fingerprint && @facts.fingerprint.outcome}
-            >
-              {acoustid_text(@facts.fingerprint)}
-              <a
-                :if={@facts.fingerprint && @facts.fingerprint.acoustid_id}
-                href={"https://acoustid.org/track/#{@facts.fingerprint.acoustid_id}"}
-                target="_blank"
-                rel="noopener"
-                class="link"
-              >
-                on AcoustID
-              </a>
-              <span :if={@facts.acoustid == :agrees} class="text-success">
-                · the catalogue's Recording
-              </span>
-              <span :if={@facts.acoustid == :disagrees} class="font-medium text-error">
-                · not the catalogue's Recording
-              </span>
-            </span>
-          </.fact>
-          <.fact label="ISRC">
-            <span id={"#{@id_prefix}identity-isrc"}>{@facts.isrc}</span>
-          </.fact>
-        </dl>
-      </.block>
-
-      <.block
-        id={"#{@id_prefix}rip-section"}
-        title="Rip"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={@rip_summary}
-        open
-      >
-        <div
-          :if={@rip && @embedded?}
-          id={"#{@id_prefix}file-rip"}
-          data-verdict={@rip.verdict}
-          class="space-y-1 text-sm"
-        >
-          <p class={[
-            "flex items-center gap-1.5 font-medium",
-            @rip.verdict == :mismatch && "text-error",
-            @rip.verdict != :mismatch && "text-success"
-          ]}>
-            <.icon
-              name={if @rip.verdict == :mismatch, do: "hero-x-circle", else: "hero-check-badge"}
-              class="size-4"
-            />
-            {CantellaWeb.RipComponents.verdict_label(@rip)}
-          </p>
-          <p class="text-xs text-muted">
-            <span :if={@rip.rip_log}>
-              {@rip.rip_log.ripper} · {Path.basename(@rip.rip_log.path)} ·
-            </span>
-            checked {Format.datetime(@rip.checked_at)}
-          </p>
-          <p :if={@rip.verdict == :mismatch} class="text-xs text-error">
-            Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
-          </p>
-          <p
-            :if={@rip_accuracy}
-            id={"#{@id_prefix}file-rip-accuracy"}
-            data-accuracy={@rip_accuracy.verdict}
-            class="text-xs text-muted"
+        <dt :if={@facts.recording} class="text-muted">Recording</dt>
+        <dd :if={@facts.recording} id={"#{@id_prefix}identity-recording"} class="min-w-0 truncate">
+          {@facts.recording.title}
+          <a
+            :if={@facts.recording.musicbrainz_id}
+            href={"https://musicbrainz.org/recording/#{@facts.recording.musicbrainz_id}"}
+            target="_blank"
+            rel="noopener"
+            class="link text-muted"
           >
-            Other rips: {CantellaWeb.RipComponents.accuracy_label(@rip_accuracy)}
-          </p>
-        </div>
-        <p
-          :if={@rip && !@embedded?}
-          id={"#{@id_prefix}file-rip"}
-          data-verdict={@rip.verdict}
-          class={["text-sm", @rip.verdict == :mismatch && "text-error"]}
+            MusicBrainz
+          </a>
+        </dd>
+        <dt class="text-muted">AcoustID</dt>
+        <dd
+          id={"#{@id_prefix}identity-acoustid"}
+          data-outcome={@facts.fingerprint && @facts.fingerprint.outcome}
         >
-          <.icon name="hero-check-badge" class="size-4 align-text-bottom" />
-          {CantellaWeb.RipComponents.verdict_label(@rip)}<span :if={@rip.rip_log}>
-              ({@rip.rip_log.ripper}, {Path.basename(@rip.rip_log.path)})</span>.
-          Checked {Format.datetime(@rip.checked_at)}.
-          <span :if={@rip.verdict == :mismatch}>
-            Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
+          {acoustid_text(@facts.fingerprint)}
+          <span :if={@facts.acoustid == :agrees} class="text-success">· matches the catalogue</span>
+          <span :if={@facts.acoustid == :disagrees} class="font-medium text-error">
+            · not the catalogue's Recording
+          </span>
+        </dd>
+        <dt :if={@facts.isrc} class="text-muted">ISRC</dt>
+        <dd :if={@facts.isrc} id={"#{@id_prefix}identity-isrc"} class="font-mono text-xs">
+          {@facts.isrc}
+        </dd>
+        <dt class="text-muted">Rip</dt>
+        <dd :if={@rip} id={"#{@id_prefix}file-rip"} data-verdict={@rip.verdict}>
+          <span class={[@rip.verdict == :mismatch && "font-medium text-error"]}>
+            {CantellaWeb.RipComponents.verdict_label(@rip)}
+          </span>
+          <span :if={@rip.verdict == :mismatch} class="text-error">
+            · its audio has changed since it was ripped
           </span>
           <span
             :if={@rip_accuracy}
             id={"#{@id_prefix}file-rip-accuracy"}
             data-accuracy={@rip_accuracy.verdict}
+            class="text-muted"
           >
-            Other rips: {CantellaWeb.RipComponents.accuracy_label(@rip_accuracy)}.
+            · {CantellaWeb.RipComponents.accuracy_label(@rip_accuracy)}
           </span>
-        </p>
-        <p :if={!@rip} id={"#{@id_prefix}file-no-rip"} class="text-sm text-muted">
-          {if FileType.lossless?(@file.format, @file.codec),
-            do: "No rip log describes this file.",
-            else: "A lossy file can't be checked against a rip log."}
-        </p>
-        <table :if={@rip && @rip.comparisons != []} class="table table-xs mt-2">
-          <thead>
-            <tr>
-              <th>Log</th>
-              <th>CRC32</th>
-              <th>AccurateRip v1</th>
-              <th>AccurateRip v2</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              :for={c <- @rip.comparisons}
-              class="rip-comparison"
-              data-matches={to_string(c["matches"])}
-            >
-              <td class="font-mono">{Path.basename(c["path"])}</td>
-              <td :for={key <- ~w(crc ar_v1 ar_v2)} class="font-mono">
-                {comparison(c["expected"][key], @rip.computed[key])}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </.block>
+        </dd>
+        <dd :if={!@rip} id={"#{@id_prefix}file-no-rip"} class="text-muted">{@rip_summary}</dd>
+        <dt class="text-muted">Quality</dt>
+        <dd>{@technical_summary}</dd>
+      </dl>
 
-      <.block
-        :if={@copy_of || @facts.copies != []}
-        id={"#{@id_prefix}copies-section"}
-        title="Copies"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={@copies_summary}
-      >
-        <div :if={@copy_of} id={"#{@id_prefix}file-copy-of"} class="text-sm">
-          <.icon name="hero-arrow-path-rounded-square" class="size-4 align-text-bottom" />
-          A Copy Cantella {if @copy_of.record.action == :copy,
-            do: "copied",
-            else: "converted to #{Cantella.Conversion.format_name(@copy_of.record.conversion.format)}"}
-          <span :if={@copy_of.record.done_at}>on {Format.datetime(@copy_of.record.done_at)}</span>
-          <span :if={@copy_of.original && is_nil(@copy_of.original.missing_since)}>
-            from <.link navigate={~p"/library/files/#{@copy_of.original.id}"} class="link">
-                {@copy_of.original.relative_path}
-              </.link>.
-          </span>
-          <span id={"#{@id_prefix}file-copy-state"} data-state={@copy_of.state}>
-            {copy_state(@copy_of.state)}
-          </span>
-          <.link
-            :if={@copy_of.state in [:tags, :audio, :settings]}
-            navigate={~p"/conversions/copies"}
-            class="link"
-          >
-            See Copies
-          </.link>
-        </div>
-        <ul :if={@facts.copies != []} id={"#{@id_prefix}file-copies"} class="space-y-1 text-sm">
-          <li :for={copy <- @facts.copies} data-state={copy.state}>
-            <.link navigate={~p"/library/files/#{copy.copy.id}"} class="link font-mono text-xs">
-              {copy.copy.storage_root.name}: {copy.copy.relative_path}
-            </.link>
-            <span class="text-muted">· {copy_state(copy.state)}</span>
-          </li>
-        </ul>
-      </.block>
-
-      <.block
-        :if={@track}
-        id={"#{@id_prefix}web-databases"}
-        title="Its Release elsewhere"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={@elsewhere_summary}
-      >
-        <ul class="flex flex-col gap-1 text-sm sm:flex-row sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
-          <li id={"#{@id_prefix}web-musicbrainz"}>
-            <span class="text-muted">MusicBrainz</span>
-            <a
-              :if={@facts.musicbrainz}
-              href={Cantella.MusicBrainz.url(@facts.musicbrainz)}
-              target="_blank"
-              rel="noopener"
-              class="link"
-            >
-              {@facts.musicbrainz.name || "linked"}
-            </a>
-            <span :if={!@facts.musicbrainz} class="text-faint">not linked</span>
-          </li>
-          <li id={"#{@id_prefix}web-discogs"}>
-            <span class="text-muted">Discogs</span>
-            <a
-              :if={@facts.discogs}
-              href={Cantella.Discogs.url(@facts.discogs)}
-              target="_blank"
-              rel="noopener"
-              class="link"
-            >
-              {@facts.discogs.name || "linked"}
-            </a>
-            <span :if={!@facts.discogs} class="text-faint">not linked</span>
-          </li>
-          <li :if={@facts.collection == []} id={"#{@id_prefix}web-your-discogs"}>
-            <span class="text-muted">Your collection</span>
-            <span class="text-faint">not in it</span>
-          </li>
-        </ul>
-
-        <div
-          :if={@facts.collection != []}
-          id={"#{@id_prefix}web-your-discogs"}
-          class="mt-2 space-y-2 text-sm"
+      <.more embedded?={@embedded?} id={"#{@id_prefix}more"}>
+        <.block
+          :if={!@embedded?}
+          id={"#{@id_prefix}identity"}
+          title="Identity"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={acoustid_text(@facts.fingerprint)}
+          open
         >
-          <div :for={{label, rows} <- collection_groups(@facts.collection)} class="space-y-1">
-            <p class="text-muted">Your collection: {label}</p>
-            <ul class="list-disc space-y-0.5 pl-5">
-              <li :for={row <- rows} data-discogs={row.item.discogs_release_id}>
+          <dl class="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+            <.fact :if={!@embedded?} label="Track">
+              <span :if={@track} id={"#{@id_prefix}identity-track"}>
+                {track_position(@track)}, {@track.title}, on
+                <.link navigate={~p"/releases/#{@track.release.id}"} class="link">
+                  {@track.release.title}
+                </.link>
+                <span :if={@track.release.artist}>
+                  by
+                  <.link navigate={~p"/artists/#{@track.release.artist.id}"} class="link">
+                    {@track.release.artist.name}
+                  </.link>
+                </span>
+              </span>
+              <span :if={!@track} class="text-muted">Not catalogued yet</span>
+            </.fact>
+            <.fact label="Recording">
+              <span :if={@facts.recording} id={"#{@id_prefix}identity-recording"}>
+                {@facts.recording.title}
                 <a
-                  href={"https://www.discogs.com/release/#{row.item.discogs_release_id}"}
+                  :if={@facts.recording.musicbrainz_id}
+                  href={"https://musicbrainz.org/recording/#{@facts.recording.musicbrainz_id}"}
                   target="_blank"
                   rel="noopener"
                   class="link"
                 >
-                  {collection_edition(row.item)}
+                  on MusicBrainz
                 </a>
-              </li>
-            </ul>
-          </div>
-        </div>
-      </.block>
-
-      <.block
-        id={"#{@id_prefix}technical"}
-        title="Technical"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={@technical_summary}
-      >
-        <dl class={[
-          "grid gap-x-4 gap-y-2 text-sm",
-          @embedded? && "grid-cols-2 sm:grid-cols-4",
-          !@embedded? && "grid-cols-2 sm:grid-cols-4 gap-x-6"
-        ]}>
-          <.fact label="Format">{format(@file)}</.fact>
-          <.fact label="Duration">{Format.duration(@file.duration_ms)}</.fact>
-          <.fact label="Bitrate">{@file.bitrate && "#{round(@file.bitrate / 1000)} kbps"}</.fact>
-          <.fact label="Sample rate">{@file.sample_rate && "#{@file.sample_rate / 1000} kHz"}</.fact>
-          <.fact label="Bit depth">{@file.bit_depth && "#{@file.bit_depth}-bit"}</.fact>
-          <.fact label="Channels">{channels(@file.channels)}</.fact>
-          <.fact label="Size">{Format.size(@file.size)}</.fact>
-          <.fact label="Modified">{Format.datetime(@file.mtime)}</.fact>
-        </dl>
-      </.block>
-
-      <.block
-        id={"#{@id_prefix}snapshots"}
-        title="Tag Snapshots"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={@snapshot_summary}
-      >
-        <div :if={@baseline} id={"#{@id_prefix}baseline"} class="text-sm">
-          <p class={[@embedded? && "text-subtle"]}>
-            <.icon name="hero-shield-check" class="size-4 text-success" />
-            <%= if @embedded? do %>
-              Baseline {Format.datetime(@baseline.inserted_at)}
-              <span class="text-faint">
-                · {if @file.audio_hash == @baseline.audio_hash,
-                  do: "audio unchanged",
-                  else: "audio changed"}
               </span>
-            <% else %>
-              Baseline taken {Format.datetime(@baseline.inserted_at)}. The file as Cantella first found
-              it can be restored byte for byte.
-            <% end %>
-          </p>
-          <dl class={[
-            "mt-2 grid gap-x-6 gap-y-2",
-            @embedded? && "grid-cols-1 sm:grid-cols-2",
-            !@embedded? && "mt-3 grid-cols-1 sm:grid-cols-3"
-          ]}>
-            <.fact label="Snapshot size">{Format.size(@baseline.skeleton_size)}</.fact>
-            <.fact label="Audio Payload hash">
-              <span class="font-mono text-xs">{short_hash(@baseline.audio_hash)}</span>
             </.fact>
-            <.fact :if={!@embedded?} label="Audio since then">
-              {if @file.audio_hash == @baseline.audio_hash, do: "Unchanged", else: "Changed"}
+            <.fact label="AcoustID">
+              <span
+                id={"#{@id_prefix}identity-acoustid"}
+                data-outcome={@facts.fingerprint && @facts.fingerprint.outcome}
+              >
+                {acoustid_text(@facts.fingerprint)}
+                <a
+                  :if={@facts.fingerprint && @facts.fingerprint.acoustid_id}
+                  href={"https://acoustid.org/track/#{@facts.fingerprint.acoustid_id}"}
+                  target="_blank"
+                  rel="noopener"
+                  class="link"
+                >
+                  on AcoustID
+                </a>
+                <span :if={@facts.acoustid == :agrees} class="text-success">
+                  · the catalogue's Recording
+                </span>
+                <span :if={@facts.acoustid == :disagrees} class="font-medium text-error">
+                  · not the catalogue's Recording
+                </span>
+              </span>
+            </.fact>
+            <.fact label="ISRC">
+              <span id={"#{@id_prefix}identity-isrc"}>{@facts.isrc}</span>
             </.fact>
           </dl>
-        </div>
-        <p
-          :if={!@baseline && @file.snapshot_error}
-          id={"#{@id_prefix}no-snapshot"}
-          class="text-sm text-warning"
-        >
-          No Tag Snapshot: {@file.snapshot_error}. Cantella won't change this file's tags.
-        </p>
-        <p
-          :if={!@baseline && !@file.snapshot_error}
-          id={"#{@id_prefix}snapshot-pending"}
-          class="text-sm text-subtle"
-        >
-          Not taken yet. It's taken when the file's details are read.
-        </p>
-      </.block>
+        </.block>
 
-      <.block
-        :if={@value_rows != []}
-        id={"#{@id_prefix}values"}
-        title="Track values"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={"#{length(@value_rows)}"}
-      >
-        <.values_table
-          id={"#{@id_prefix}file-value"}
-          rows={@value_rows}
-          release_id={@track && @track.release_id}
-          track_id={@file.track_id}
-          can_edit={@can_edit}
-        />
-      </.block>
-
-      <.block
-        id={"#{@id_prefix}tags"}
-        title="Tags"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={tags_summary(@file)}
-      >
-        <:extra>{@file.tag_format}</:extra>
-        <p :if={@file.tags == %{}} class="text-sm text-subtle">No tags.</p>
-        <div
-          :if={@file.tags != %{}}
-          class={[@embedded? && "max-h-56 overflow-y-auto rounded-lg bg-base-200/40 px-2"]}
+        <.block
+          :if={!@embedded?}
+          id={"#{@id_prefix}rip-section"}
+          title="Rip"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={@rip_summary}
+          open
         >
-          <table class="w-full text-sm">
-            <tbody class="divide-y divide-base-200">
-              <tr :for={{key, values} <- Enum.sort_by(@file.tags, &String.downcase(elem(&1, 0)))}>
-                <th class="w-1/3 py-1 pr-3 text-left align-top font-mono text-xs font-normal text-subtle">
-                  {key}
-                </th>
-                <td class="py-1 break-words">
-                  <div :for={value <- values}>{value}</div>
+          <p
+            :if={@rip}
+            id={"#{@id_prefix}file-rip"}
+            data-verdict={@rip.verdict}
+            class={["text-sm", @rip.verdict == :mismatch && "text-error"]}
+          >
+            <.icon name="hero-check-badge" class="size-4 align-text-bottom" />
+            {CantellaWeb.RipComponents.verdict_label(@rip)}<span :if={@rip.rip_log}>
+              ({@rip.rip_log.ripper}, {Path.basename(@rip.rip_log.path)})</span>.
+            Checked {Format.datetime(@rip.checked_at)}.
+            <span :if={@rip.verdict == :mismatch}>
+              Its audio has changed since it was ripped: bit rot, a bad copy, or an edit.
+            </span>
+            <span
+              :if={@rip_accuracy}
+              id={"#{@id_prefix}file-rip-accuracy"}
+              data-accuracy={@rip_accuracy.verdict}
+            >
+              Other rips: {CantellaWeb.RipComponents.accuracy_label(@rip_accuracy)}.
+            </span>
+          </p>
+          <p :if={!@rip} id={"#{@id_prefix}file-no-rip"} class="text-sm text-muted">
+            {if FileType.lossless?(@file.format, @file.codec),
+              do: "No rip log describes this file.",
+              else: "A lossy file can't be checked against a rip log."}
+          </p>
+          <table :if={@rip && @rip.comparisons != []} class="table table-xs mt-2">
+            <thead>
+              <tr>
+                <th>Log</th>
+                <th>CRC32</th>
+                <th>AccurateRip v1</th>
+                <th>AccurateRip v2</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                :for={c <- @rip.comparisons}
+                class="rip-comparison"
+                data-matches={to_string(c["matches"])}
+              >
+                <td class="font-mono">{Path.basename(c["path"])}</td>
+                <td :for={key <- ~w(crc ar_v1 ar_v2)} class="font-mono">
+                  {comparison(c["expected"][key], @rip.computed[key])}
                 </td>
               </tr>
             </tbody>
           </table>
-        </div>
-      </.block>
+        </.block>
 
-      <.block
-        id={"#{@id_prefix}history"}
-        title="History"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={@history_summary}
-      >
-        <p :if={@versions == []} class="text-sm text-subtle">
-          Nothing recorded yet. History starts when the file's details are first read.
-        </p>
-        <ol class={[
-          "space-y-2 text-sm",
-          @embedded? && "max-h-48 overflow-y-auto"
-        ]}>
-          <li
-            :for={version <- @versions}
-            id={"#{@id_prefix}version-#{version.id}"}
-            data-kind={version.kind}
-            class="flex gap-2.5"
-          >
-            <.icon name={version_icon(version.kind)} class="mt-0.5 size-4 shrink-0 text-muted" />
-            <div class="min-w-0">
-              <p>{version_text(version)}</p>
-              <p class="text-xs text-muted">
-                {Format.datetime(version.inserted_at)}
-                <span :if={version.tag_snapshot_id}>· Tag Snapshot kept</span>
-                <.link
-                  :if={version.details["tag_change_id"]}
-                  navigate={~p"/tags/changes/#{version.details["tag_change_id"]}"}
-                  class="link"
-                >
-                  · See the change
-                </.link>
-              </p>
-            </div>
-          </li>
-        </ol>
-      </.block>
-
-      <.block
-        :if={@file.pictures != []}
-        id={"#{@id_prefix}pictures"}
-        title="Embedded pictures"
-        embedded?={@embedded?}
-        section_class={@section_class}
-        heading_class={@heading_class}
-        summary={"#{length(@file.pictures)}"}
-      >
-        <ul class="space-y-1 text-sm">
-          <li :for={picture <- @file.pictures}>
-            {picture["type"]} · {picture["mime"]} · {Format.size(picture["size"])}
-            <span :if={picture["width"]}>· {picture["width"]}×{picture["height"]}</span>
-            <span :if={picture["description"] not in [nil, ""]} class="text-muted">
-              · {picture["description"]}
+        <.block
+          :if={@copy_of || @facts.copies != []}
+          id={"#{@id_prefix}copies-section"}
+          title="Copies"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={@copies_summary}
+        >
+          <div :if={@copy_of} id={"#{@id_prefix}file-copy-of"} class="text-sm">
+            <.icon name="hero-arrow-path-rounded-square" class="size-4 align-text-bottom" />
+            A Copy Cantella {if @copy_of.record.action == :copy,
+              do: "copied",
+              else:
+                "converted to #{Cantella.Conversion.format_name(@copy_of.record.conversion.format)}"}
+            <span :if={@copy_of.record.done_at}>on {Format.datetime(@copy_of.record.done_at)}</span>
+            <span :if={@copy_of.original && is_nil(@copy_of.original.missing_since)}>
+              from <.link navigate={~p"/library/files/#{@copy_of.original.id}"} class="link">
+                {@copy_of.original.relative_path}
+              </.link>.
             </span>
-          </li>
-        </ul>
-      </.block>
+            <span id={"#{@id_prefix}file-copy-state"} data-state={@copy_of.state}>
+              {copy_state(@copy_of.state)}
+            </span>
+            <.link
+              :if={@copy_of.state in [:tags, :audio, :settings]}
+              navigate={~p"/conversions/copies"}
+              class="link"
+            >
+              See Copies
+            </.link>
+          </div>
+          <ul :if={@facts.copies != []} id={"#{@id_prefix}file-copies"} class="space-y-1 text-sm">
+            <li :for={copy <- @facts.copies} data-state={copy.state}>
+              <.link navigate={~p"/library/files/#{copy.copy.id}"} class="link font-mono text-xs">
+                {copy.copy.storage_root.name}: {copy.copy.relative_path}
+              </.link>
+              <span class="text-muted">· {copy_state(copy.state)}</span>
+            </li>
+          </ul>
+        </.block>
+
+        <.block
+          :if={@track}
+          id={"#{@id_prefix}web-databases"}
+          title="Its Release elsewhere"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={@elsewhere_summary}
+        >
+          <ul class="flex flex-col gap-1 text-sm sm:flex-row sm:flex-wrap sm:gap-x-4 sm:gap-y-1">
+            <li id={"#{@id_prefix}web-musicbrainz"}>
+              <span class="text-muted">MusicBrainz</span>
+              <a
+                :if={@facts.musicbrainz}
+                href={Cantella.MusicBrainz.url(@facts.musicbrainz)}
+                target="_blank"
+                rel="noopener"
+                class="link"
+              >
+                {@facts.musicbrainz.name || "linked"}
+              </a>
+              <span :if={!@facts.musicbrainz} class="text-faint">not linked</span>
+            </li>
+            <li id={"#{@id_prefix}web-discogs"}>
+              <span class="text-muted">Discogs</span>
+              <a
+                :if={@facts.discogs}
+                href={Cantella.Discogs.url(@facts.discogs)}
+                target="_blank"
+                rel="noopener"
+                class="link"
+              >
+                {@facts.discogs.name || "linked"}
+              </a>
+              <span :if={!@facts.discogs} class="text-faint">not linked</span>
+            </li>
+            <li :if={@facts.collection == []} id={"#{@id_prefix}web-your-discogs"}>
+              <span class="text-muted">Your collection</span>
+              <span class="text-faint">not in it</span>
+            </li>
+          </ul>
+
+          <div
+            :if={@facts.collection != []}
+            id={"#{@id_prefix}web-your-discogs"}
+            class="mt-2 space-y-2 text-sm"
+          >
+            <div :for={{label, rows} <- collection_groups(@facts.collection)} class="space-y-1">
+              <p class="text-muted">Your collection: {label}</p>
+              <ul class="list-disc space-y-0.5 pl-5">
+                <li :for={row <- rows} data-discogs={row.item.discogs_release_id}>
+                  <a
+                    href={"https://www.discogs.com/release/#{row.item.discogs_release_id}"}
+                    target="_blank"
+                    rel="noopener"
+                    class="link"
+                  >
+                    {collection_edition(row.item)}
+                  </a>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </.block>
+
+        <.block
+          id={"#{@id_prefix}technical"}
+          title="Technical"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={@technical_summary}
+        >
+          <dl class={[
+            "grid gap-x-4 gap-y-2 text-sm",
+            @embedded? && "grid-cols-2 sm:grid-cols-4",
+            !@embedded? && "grid-cols-2 sm:grid-cols-4 gap-x-6"
+          ]}>
+            <.fact label="Format">{format(@file)}</.fact>
+            <.fact label="Duration">{Format.duration(@file.duration_ms)}</.fact>
+            <.fact label="Bitrate">{@file.bitrate && "#{round(@file.bitrate / 1000)} kbps"}</.fact>
+            <.fact label="Sample rate">
+              {@file.sample_rate && "#{@file.sample_rate / 1000} kHz"}
+            </.fact>
+            <.fact label="Bit depth">{@file.bit_depth && "#{@file.bit_depth}-bit"}</.fact>
+            <.fact label="Channels">{channels(@file.channels)}</.fact>
+            <.fact label="Size">{Format.size(@file.size)}</.fact>
+            <.fact label="Modified">{Format.datetime(@file.mtime)}</.fact>
+          </dl>
+        </.block>
+
+        <.block
+          id={"#{@id_prefix}snapshots"}
+          title="Tag Snapshots"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={@snapshot_summary}
+        >
+          <div :if={@baseline} id={"#{@id_prefix}baseline"} class="text-sm">
+            <p class={[@embedded? && "text-subtle"]}>
+              <.icon name="hero-shield-check" class="size-4 text-success" />
+              <%= if @embedded? do %>
+                Baseline {Format.datetime(@baseline.inserted_at)}
+                <span class="text-faint">
+                  · {if @file.audio_hash == @baseline.audio_hash,
+                    do: "audio unchanged",
+                    else: "audio changed"}
+                </span>
+              <% else %>
+                Baseline taken {Format.datetime(@baseline.inserted_at)}. The file as Cantella first found
+                it can be restored byte for byte.
+              <% end %>
+            </p>
+            <dl class={[
+              "mt-2 grid gap-x-6 gap-y-2",
+              @embedded? && "grid-cols-1 sm:grid-cols-2",
+              !@embedded? && "mt-3 grid-cols-1 sm:grid-cols-3"
+            ]}>
+              <.fact label="Snapshot size">{Format.size(@baseline.skeleton_size)}</.fact>
+              <.fact label="Audio Payload hash">
+                <span class="font-mono text-xs">{short_hash(@baseline.audio_hash)}</span>
+              </.fact>
+              <.fact :if={!@embedded?} label="Audio since then">
+                {if @file.audio_hash == @baseline.audio_hash, do: "Unchanged", else: "Changed"}
+              </.fact>
+            </dl>
+          </div>
+          <p
+            :if={!@baseline && @file.snapshot_error}
+            id={"#{@id_prefix}no-snapshot"}
+            class="text-sm text-warning"
+          >
+            No Tag Snapshot: {@file.snapshot_error}. Cantella won't change this file's tags.
+          </p>
+          <p
+            :if={!@baseline && !@file.snapshot_error}
+            id={"#{@id_prefix}snapshot-pending"}
+            class="text-sm text-subtle"
+          >
+            Not taken yet. It's taken when the file's details are read.
+          </p>
+        </.block>
+
+        <.block
+          :if={@value_rows != []}
+          id={"#{@id_prefix}values"}
+          title="Track values"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={"#{length(@value_rows)}"}
+        >
+          <.values_table
+            id={"#{@id_prefix}file-value"}
+            rows={@value_rows}
+            release_id={@track && @track.release_id}
+            track_id={@file.track_id}
+            can_edit={@can_edit}
+          />
+        </.block>
+
+        <.block
+          id={"#{@id_prefix}tags"}
+          title="Tags"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={tags_summary(@file)}
+        >
+          <:extra>{@file.tag_format}</:extra>
+          <p :if={@file.tags == %{}} class="text-sm text-subtle">No tags.</p>
+          <div
+            :if={@file.tags != %{}}
+            class={[@embedded? && "max-h-56 overflow-y-auto rounded-lg bg-base-200/40 px-2"]}
+          >
+            <table class="w-full text-sm">
+              <tbody class="divide-y divide-base-200">
+                <tr :for={{key, values} <- Enum.sort_by(@file.tags, &String.downcase(elem(&1, 0)))}>
+                  <th class="w-1/3 py-1 pr-3 text-left align-top font-mono text-xs font-normal text-subtle">
+                    {key}
+                  </th>
+                  <td class="py-1 break-words">
+                    <div :for={value <- values}>{value}</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </.block>
+
+        <.block
+          id={"#{@id_prefix}history"}
+          title="History"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={@history_summary}
+        >
+          <p :if={@versions == []} class="text-sm text-subtle">
+            Nothing recorded yet. History starts when the file's details are first read.
+          </p>
+          <ol class={[
+            "space-y-2 text-sm",
+            @embedded? && "max-h-48 overflow-y-auto"
+          ]}>
+            <li
+              :for={version <- @versions}
+              id={"#{@id_prefix}version-#{version.id}"}
+              data-kind={version.kind}
+              class="flex gap-2.5"
+            >
+              <.icon name={version_icon(version.kind)} class="mt-0.5 size-4 shrink-0 text-muted" />
+              <div class="min-w-0">
+                <p>{version_text(version)}</p>
+                <p class="text-xs text-muted">
+                  {Format.datetime(version.inserted_at)}
+                  <span :if={version.tag_snapshot_id}>· Tag Snapshot kept</span>
+                  <.link
+                    :if={version.details["tag_change_id"]}
+                    navigate={~p"/tags/changes/#{version.details["tag_change_id"]}"}
+                    class="link"
+                  >
+                    · See the change
+                  </.link>
+                </p>
+              </div>
+            </li>
+          </ol>
+        </.block>
+
+        <.block
+          :if={@file.pictures != []}
+          id={"#{@id_prefix}pictures"}
+          title="Embedded pictures"
+          embedded?={@embedded?}
+          section_class={@section_class}
+          heading_class={@heading_class}
+          summary={"#{length(@file.pictures)}"}
+        >
+          <ul class="space-y-1 text-sm">
+            <li :for={picture <- @file.pictures}>
+              {picture["type"]} · {picture["mime"]} · {Format.size(picture["size"])}
+              <span :if={picture["width"]}>· {picture["width"]}×{picture["height"]}</span>
+              <span :if={picture["description"] not in [nil, ""]} class="text-muted">
+                · {picture["description"]}
+              </span>
+            </li>
+          </ul>
+        </.block>
+      </.more>
     </div>
     """
   end
+
+  attr :id, :string, required: true
+  attr :embedded?, :boolean, default: false
+  slot :inner_block, required: true
+
+  # Inside a tracklist row everything past the key facts is one fold.
+  defp more(%{embedded?: true} = assigns) do
+    ~H"""
+    <details id={@id} class="group">
+      <summary class="flex cursor-pointer list-none items-center gap-1.5 py-2 text-xs text-muted hover:text-base-content [&::-webkit-details-marker]:hidden">
+        <.icon
+          name="hero-chevron-right-mini"
+          class="size-4 transition-transform group-open:rotate-90"
+        /> More details
+      </summary>
+      <div class="divide-y divide-base-300/50">{render_slot(@inner_block)}</div>
+    </details>
+    """
+  end
+
+  defp more(assigns), do: ~H"{render_slot(@inner_block)}"
 
   attr :id, :string, required: true
   attr :title, :string, required: true
