@@ -50,6 +50,27 @@ defmodule CantellaWeb.WantedLiveTest do
       )
     end
 
+    test "groups the albums under each artist, with a count", %{conn: conn, wanted: wanted} do
+      other = Repo.insert!(%Artist{name: "Anthrax", name_key: "anthrax"})
+
+      for {id, title} <- [{"1", "Spreading the Disease"}, {"2", "Among the Living"}] do
+        Repo.insert!(%Wanted{
+          artist_id: other.id,
+          source: "discogs",
+          item_type: "master",
+          item_id: id,
+          title: title
+        })
+      end
+
+      {:ok, view, _html} = live(conn, ~p"/wanted")
+      assert has_element?(view, "#wanted-artist-#{other.id} summary", "Anthrax")
+      assert has_element?(view, "#wanted-artist-#{other.id} summary", "2 albums")
+      assert has_element?(view, "#wanted-artist-#{wanted.artist_id} summary", "1 album")
+      assert has_element?(view, "#wanted-artist-#{other.id} li", "Among the Living")
+      assert has_element?(view, "#wanted-expand")
+    end
+
     test "an entry that's gone is told, not a crash", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/wanted")
       assert render_hook(view, "search", %{"id" => Ecto.UUID.generate()}) =~ "no longer Wanted"
