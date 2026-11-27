@@ -6,6 +6,8 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   import CantellaWeb.AcoustIDComponents
 
   alias Cantella.{AcoustID, MusicBrainz}
@@ -69,7 +71,8 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={:recordings} />
+      <.header>
         Identify recordings
         <:hint>
           AcoustID names the recording by sound. When it isn't sure, choose one.
@@ -80,7 +83,6 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
 
       <.empty :if={@waiting == [] and @unplaced == []} id="acoustid-doubtful-empty">
         No recordings are waiting to be identified.
-        <.link navigate={~p"/metadata"} class="link">Back to Metadata</.link>
       </.empty>
 
       <section :if={@waiting != []} id="acoustid-doubtful" class="space-y-4">

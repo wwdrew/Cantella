@@ -6,6 +6,8 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   import CantellaWeb.EditionComponents
 
   alias Cantella.{Discogs, Editions, MusicBrainz}
@@ -47,7 +49,8 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={String.to_existing_atom(@source)} />
+      <.header>
         {@page_title}
         <:hint>
           Doubtful matches and editions {Editions.source_name(@source)} couldn't find. Each shows

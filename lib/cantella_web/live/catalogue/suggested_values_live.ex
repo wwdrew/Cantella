@@ -5,6 +5,8 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   import CantellaWeb.SuggestionComponents
 
   alias Cantella.{Discogs, MusicBrainz, Suggestions}
@@ -47,7 +49,8 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={:suggestions} />
+      <.header>
         Suggested values
         <:hint>
           What Discogs and MusicBrainz know that your files don't, or say differently. Nothing is written until

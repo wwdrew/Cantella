@@ -7,6 +7,8 @@ defmodule CantellaWeb.Catalogue.RipsLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   alias Cantella.RipLogs
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
@@ -32,7 +34,8 @@ defmodule CantellaWeb.Catalogue.RipsLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={:rips} />
+      <.header>
         Rip problems
         <:hint>
           What these Releases' rip logs say went wrong when they were ripped, or that a log was

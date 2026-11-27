@@ -6,6 +6,8 @@ defmodule CantellaWeb.MetadataLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   import CantellaWeb.AttentionComponents
 
   alias Cantella.{Activity, Authorization}
@@ -69,6 +71,7 @@ defmodule CantellaWeb.MetadataLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.metadata_tabs current={:overview} />
       <.header eyebrow="Manage" icon="hero-tag">Metadata</.header>
 
       <div class="space-y-4">

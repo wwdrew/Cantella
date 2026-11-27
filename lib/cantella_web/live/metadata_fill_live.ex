@@ -6,6 +6,8 @@ defmodule CantellaWeb.MetadataFillLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   alias Cantella.{Suggestions, Tagging}
 
   on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
@@ -29,15 +31,13 @@ defmodule CantellaWeb.MetadataFillLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={:fill} />
+      <.header>
         Fill where sources agree
         <:hint>
           Empty fields and values that differ from every linked source's agreed answer.
           Untick any you don't want; nothing is written until you confirm.
         </:hint>
-        <:actions>
-          <.link navigate={~p"/metadata"} class="btn btn-ghost btn-sm">Back to Metadata</.link>
-        </:actions>
       </.header>
 
       <.empty :if={@fillable == []} id="fill-empty">
