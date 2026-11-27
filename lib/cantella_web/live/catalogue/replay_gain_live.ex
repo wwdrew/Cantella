@@ -6,6 +6,8 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   alias Cantella.{Authorization, ReplayGain}
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
@@ -45,7 +47,8 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={:replaygain} />
+      <.header>
         ReplayGain
         <:hint>
           Releases whose files have no ReplayGain, only some of it, or ReplayGain that's out of date

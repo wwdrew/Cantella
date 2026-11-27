@@ -5,6 +5,8 @@ defmodule CantellaWeb.Catalogue.DiscogsCandidatesLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   import CantellaWeb.DiscogsComponents
 
   alias Cantella.Discogs
@@ -35,7 +37,8 @@ defmodule CantellaWeb.Catalogue.DiscogsCandidatesLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={:artists} />
+      <.header>
         Link to Discogs
         <:hint>
           Choose which Discogs artist each of these is. Nothing is linked until you choose.

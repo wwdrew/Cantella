@@ -6,6 +6,8 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   import CantellaWeb.TaggingComponents
 
   alias Cantella.Artwork.Fix
@@ -83,12 +85,13 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+      <.metadata_tabs current={:artwork} />
       <.link navigate={~p"/releases/artwork"} class="text-sm text-subtle hover:underline">
         ← Artwork
       </.link>
 
       <%= if @plan && Map.has_key?(@plan, :extras) do %>
-        <.header eyebrow="Metadata">
+        <.header>
           Add images · {@plan.release.title}
           <:hint>
             Your edition's other images from the Cover Art Archive, written to its folder and never embedded.
@@ -99,7 +102,7 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
       <% end %>
 
       <%= if @plan && !Map.has_key?(@plan, :extras) do %>
-        <.header eyebrow="Metadata">
+        <.header>
           Fix the cover · {@plan.release.title}
           <:hint>
             Nothing is written until you approve it, and an Artwork Change can be undone.
@@ -137,7 +140,7 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
       <% end %>
 
       <%= if !@plan do %>
-        <.header eyebrow="Metadata">
+        <.header>
           Fix covers
           <:hint>
             Each Release gets its own Artwork Change, which can be undone. Nothing is written until you approve.

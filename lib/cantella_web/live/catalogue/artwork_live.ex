@@ -5,6 +5,8 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.MetadataComponents
+
   import CantellaWeb.ArtworkComponents
 
   alias Cantella.{Artwork, Authorization}
@@ -87,7 +89,8 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Metadata">
+      <.metadata_tabs current={:artwork} />
+      <.header>
         Artwork
         <:hint>
           Releases whose front cover is missing, in only one place, or disagrees with itself.
