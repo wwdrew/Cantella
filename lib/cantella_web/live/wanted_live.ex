@@ -70,6 +70,14 @@ defmodule CantellaWeb.WantedLive do
      put_flash(socket, :info, "Searching for #{ngettext("1 album", "%{count} albums", n)}.")}
   end
 
+  def handle_event("search-artist", %{"id" => artist_id}, socket) do
+    entries = Enum.filter(socket.assigns.wanted, &(&1.artist_id == artist_id))
+    {:ok, n} = Wanting.search_entries(socket.assigns.current_scope, entries)
+
+    {:noreply,
+     put_flash(socket, :info, "Searching for #{ngettext("1 album", "%{count} albums", n)}.")}
+  end
+
   def handle_event("unwant", %{"id" => id}, socket) do
     :ok = Wanting.unwant(socket.assigns.current_scope, id)
     {:noreply, socket |> put_flash(:info, "No longer Wanted.") |> load()}
@@ -96,9 +104,11 @@ defmodule CantellaWeb.WantedLive do
         </:hint>
         <:actions>
           <button
-            :if={@can_edit and @wanted != [] and @configured}
+            :if={@can_edit and @wanted != []}
             id="search-all"
             phx-click="search-all"
+            disabled={!@configured}
+            title={!@configured && "Connect Prowlarr or an indexer, and a Download Client, first"}
             class="btn btn-sm btn-primary"
           >
             <.icon name="hero-magnifying-glass" class="size-4" /> Find all
@@ -160,6 +170,18 @@ defmodule CantellaWeb.WantedLive do
             <span class="badge badge-ghost badge-sm">
               {ngettext("1 album", "%{count} albums", length(items))}
             </span>
+            <button
+              :if={@can_edit}
+              type="button"
+              id={"search-artist-#{artist.id}"}
+              phx-click="search-artist"
+              phx-value-id={artist.id}
+              disabled={!@configured}
+              title={!@configured && "Connect Prowlarr or an indexer, and a Download Client, first"}
+              class="btn btn-xs btn-primary btn-soft"
+            >
+              <.icon name="hero-magnifying-glass" class="size-3.5" /> Find
+            </button>
           </summary>
           <ul class="divide-y divide-base-300 border-t border-base-300">
             <li
