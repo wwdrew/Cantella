@@ -54,7 +54,7 @@ defmodule CantellaWeb.TaggingComponents do
         </div>
       </div>
       <p class="mb-2 text-subtle">
-        The catalogue already shows these edits. Nothing is written until you choose to.
+        The catalogue already shows these edits.
       </p>
       <ul class="divide-y divide-base-300">
         <li

@@ -85,12 +85,12 @@ defmodule CantellaWeb.CompletionistLiveTest do
              )
 
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
-      assert has_element?(page, "#completionist-artist", "Completionist default")
+      assert has_element?(page, "#completionist-artist", "Completionist default (off)")
       page |> element("#completionist-artist-on") |> render_click()
       assert has_element?(page, "#completionist-artist", "Completionist on")
 
       {:ok, release_page, _html} = live(conn, ~p"/releases/#{release.id}")
-      assert has_element?(release_page, "#release-hero #completionist-master", "default")
+      assert has_element?(release_page, "#release-hero #completionist-master", "default (off)")
       release_page |> element("#completionist-master-off") |> render_click()
       assert has_element?(release_page, "#release-hero #completionist-master", "off")
       refute has_element?(release_page, "#badge-completionist-editions")

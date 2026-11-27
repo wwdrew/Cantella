@@ -220,6 +220,7 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
                 level="master"
                 subject={@entry.item.discogs_id}
                 value={@entry.completionist}
+                effective={@entry.tracked}
               />
             </div>
           </div>

@@ -283,7 +283,11 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
       </div>
 
       <.empty :if={@total == 0 and !filtering?(@opts)} id="artists-empty">
-        No Artists yet. They're built from your files' tags after each Scan.
+        No Artists yet. They're built from your files' tags after each Scan. <.link
+          :if={@can_edit}
+          navigate={~p"/wanted/add"}
+          class="link"
+        >Or add one by name</.link>.
       </.empty>
       <.empty :if={@total == 0 and filtering?(@opts)} id="artists-none">
         No artists match. <.link patch={~p"/artists"} class="link">Show them all</.link>

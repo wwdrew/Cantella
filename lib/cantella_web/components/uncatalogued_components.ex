@@ -97,7 +97,7 @@ defmodule CantellaWeb.UncataloguedComponents do
           Cancel
         </button>
         <p class="w-full text-xs text-muted">
-          Kept in Cantella only; nothing is written to your files. Its edition links and searches go.
+          Kept in Cantella only. Its edition links and searches go.
         </p>
       </form>
     </div>

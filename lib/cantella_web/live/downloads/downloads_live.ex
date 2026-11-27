@@ -122,7 +122,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
       </.tabs>
 
       <p :if={!@configured} id="downloads-not-configured" class="mb-4 text-sm text-subtle">
-        Nothing is set up to download with yet:
+        Downloads aren't set up:
         <.link
           :if={Cantella.Authorization.can?(@current_scope, :manage_settings)}
           navigate={~p"/settings/acquisition"}

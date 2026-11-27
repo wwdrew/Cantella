@@ -422,6 +422,10 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :subject, :string, required: true, doc: "the artist's id, or the album's Discogs id"
   attr :value, :atom, required: true, doc: ":inherit, :on or :off"
 
+  attr :effective, :boolean,
+    default: false,
+    doc: "whether it's on in effect, shown beside default"
+
   @doc """
   A Completionist setting, as a pill that opens its three choices: track
   every edition of an artist's albums, or of one album, or not.
@@ -448,7 +452,7 @@ defmodule CantellaWeb.DiscogsComponents do
           {case @value do
             :on -> "on"
             :off -> "off"
-            :inherit -> "default"
+            :inherit -> if(@effective, do: "default (on)", else: "default (off)")
           end}
         </span>
       </button>

@@ -408,6 +408,7 @@ defmodule Cantella.Discogs.Checklist do
       sections: sections,
       unmatched: unmatched(releases, owners),
       completionist: Completionist.setting(settings, :artist, artist_id),
+      completionist_default: settings.library,
       score: %{
         owned: Enum.count(counted, &(&1.owned != [])),
         # Not in the library, but on your shelf: in your Discogs collection.

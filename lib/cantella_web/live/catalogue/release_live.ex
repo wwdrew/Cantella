@@ -712,6 +712,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
             level="master"
             subject={@completionist.subject}
             value={@completionist.value}
+            effective={@completionist.tracked}
           />
           <.link
             :if={@completionist.tracked}
