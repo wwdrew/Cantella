@@ -39,6 +39,30 @@ defmodule CantellaWeb.WantedLiveTest do
   describe "as an Editor" do
     setup :log_in_editor
 
+    test "Find on an artist searches for just their albums", %{conn: conn, wanted: wanted} do
+      other = Repo.insert!(%Artist{name: "Anthrax", name_key: "anthrax"})
+
+      mine =
+        Repo.insert!(%Wanted{
+          artist_id: other.id,
+          source: "discogs",
+          item_type: "master",
+          item_id: "1",
+          title: "Among the Living"
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/wanted")
+      assert has_element?(view, "#search-artist-#{other.id}", "Find")
+      render_hook(view, "search-artist", %{"id" => other.id})
+
+      assert_enqueued(worker: Worker, args: %{"task" => "search_wanted", "wanted_id" => mine.id})
+
+      refute_enqueued(
+        worker: Worker,
+        args: %{"task" => "search_wanted", "wanted_id" => wanted.id}
+      )
+    end
+
     test "searches for one Wanted entry", %{conn: conn, wanted: wanted} do
       {:ok, view, _html} = live(conn, ~p"/wanted")
 

@@ -185,6 +185,14 @@ defmodule Cantella.Acquisition.Wanting do
     end
   end
 
+  @doc "Searches for just these Wanted entries, such as one artist's."
+  def search_entries(%Scope{} = scope, entries) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Enum.each(entries, &queue_search/1)
+      {:ok, length(entries)}
+    end
+  end
+
   @doc """
   Searches every indexer for one Wanted entry and grabs the best result
   its Download Rules allow, unless it's already being downloaded.
