@@ -4,7 +4,11 @@ defmodule Cantella.RipLogs.VerifyWorker do
   use Oban.Worker,
     queue: :rip_verify,
     max_attempts: 3,
-    unique: [keys: [:release_id, :force], states: [:available, :scheduled, :retryable]]
+    unique: [
+      period: :infinity,
+      keys: [:release_id, :force],
+      states: [:available, :scheduled, :retryable]
+    ]
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"release_id" => release_id} = args}),

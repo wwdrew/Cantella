@@ -7,7 +7,11 @@ defmodule Cantella.Catalogue.CatalogueWorker do
   use Oban.Worker,
     queue: :catalogue,
     max_attempts: 3,
-    unique: [keys: [:storage_root_id], states: [:available, :scheduled, :retryable]]
+    unique: [
+      period: :infinity,
+      keys: [:storage_root_id],
+      states: [:available, :scheduled, :retryable]
+    ]
 
   alias Cantella.{Activity, Catalogue}
 

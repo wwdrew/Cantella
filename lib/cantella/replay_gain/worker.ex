@@ -4,7 +4,7 @@ defmodule Cantella.ReplayGain.Worker do
   use Oban.Worker,
     queue: :replaygain,
     max_attempts: 3,
-    unique: [states: [:available, :scheduled, :retryable]]
+    unique: [period: :infinity, states: [:available, :scheduled, :retryable]]
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: args}), do: Cantella.ReplayGain.perform(args)
