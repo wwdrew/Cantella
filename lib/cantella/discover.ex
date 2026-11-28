@@ -229,6 +229,26 @@ defmodule Cantella.Discover do
     end
   end
 
+  @doc """
+  Related, grouped by why: `%{shared: [artist], groups: [%{artist, suggestions}]}`.
+  `shared` is artists two or more of yours point to, most first; each
+  other artist is under the one artist of yours it comes from, the
+  artist with the most suggestions first.
+  """
+  def related_groups(%Scope{} = scope, show \\ :all) do
+    with {:ok, found} <- related(scope, show) do
+      {shared, single} = Enum.split_with(found, &(&1.count >= 2))
+
+      groups =
+        single
+        |> Enum.group_by(&hd(&1.reasons).artist, & &1)
+        |> Enum.map(fn {artist, suggestions} -> %{artist: artist, suggestions: suggestions} end)
+        |> Enum.sort_by(&{-length(&1.suggestions), &1.artist.name})
+
+      {:ok, %{shared: shared, groups: groups}}
+    end
+  end
+
   # A source turned off is left out, as if it had never answered.
   defp sources, do: ["discogs", "musicbrainz"] ++ Cantella.Discover.Similar.on()
 

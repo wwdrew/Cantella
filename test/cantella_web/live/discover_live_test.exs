@@ -85,6 +85,8 @@ defmodule CantellaWeb.DiscoverLiveTest do
     }
   end
 
+  defp shining_id, do: Repo.get_by!(Cantella.Catalogue.Artist, name: "Shining").id
+
   defp count(view) do
     view |> find_live_child("discover-count-live") |> render()
   end
@@ -93,7 +95,7 @@ defmodule CantellaWeb.DiscoverLiveTest do
     setup :log_in_editor
 
     test "lists what newly appeared, with the count on the menu", %{conn: conn, one: one} do
-      {:ok, view, _html} = live(conn, ~p"/discover")
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=new")
 
       assert has_element?(view, "#nav-discover[aria-current=page]")
       assert has_element?(view, "#tab-new", "2")
@@ -107,7 +109,7 @@ defmodule CantellaWeb.DiscoverLiveTest do
       one: one,
       live: live
     } do
-      {:ok, view, _html} = live(conn, ~p"/discover")
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=new")
 
       view |> element("#{one} button", "Want") |> render_click()
       assert render(view) =~ "Wanted: searching for One One One."
@@ -121,13 +123,13 @@ defmodule CantellaWeb.DiscoverLiveTest do
     end
 
     test "Mark all seen clears New", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/discover")
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=new")
       view |> element("#see-all") |> render_click()
       assert has_element?(view, "#new-empty")
     end
 
     test "Not interested hides it", %{conn: conn, live: live} do
-      {:ok, view, _html} = live(conn, ~p"/discover")
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=new")
       view |> element("#{live} button", "Not interested") |> render_click()
       refute has_element?(view, live)
     end
@@ -157,9 +159,10 @@ defmodule CantellaWeb.DiscoverLiveTest do
     setup :log_in_editor
 
     test "lists related artists with why, to Want or dismiss", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/discover?tab=related")
+      {:ok, view, _html} = live(conn, ~p"/discover")
       assert has_element?(view, "#related li", "Jørgen Munkeby")
-      assert has_element?(view, "#related .related-reasons", "Member of Shining (Discogs)")
+      assert has_element?(view, "#related-group-#{shining_id()} h2", "Shining")
+      assert has_element?(view, "#related .related-reasons", "Member of them (Discogs)")
 
       assert has_element?(
                view,
@@ -177,7 +180,7 @@ defmodule CantellaWeb.DiscoverLiveTest do
     end
 
     test "narrows to relationships or similar artists", %{conn: conn} do
-      {:ok, view, _html} = live(conn, ~p"/discover?tab=related")
+      {:ok, view, _html} = live(conn, ~p"/discover")
       view |> element("#related-show-similar") |> render_click()
       assert has_element?(view, "#related-show-similar.btn-active")
       assert has_element?(view, "#related-empty")
@@ -191,7 +194,7 @@ defmodule CantellaWeb.DiscoverLiveTest do
     setup :log_in_viewer
 
     test "sees New without the buttons", %{conn: conn, one: one} do
-      {:ok, view, _html} = live(conn, ~p"/discover")
+      {:ok, view, _html} = live(conn, ~p"/discover?tab=new")
       assert has_element?(view, one)
       refute has_element?(view, "#{one} button")
       refute has_element?(view, "#see-all")

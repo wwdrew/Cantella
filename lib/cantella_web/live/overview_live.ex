@@ -540,12 +540,12 @@ defmodule CantellaWeb.OverviewLive do
             icon="hero-gift"
             title="New for you"
             count={Enum.sum_by(new, &length(&1.entries))}
-            navigate={~p"/discover"}
+            navigate={~p"/discover?tab=new"}
             i={6}
           >
             <.link
               :for={{artist, entry} <- for(%{artist: a, entries: es} <- new, e <- es, do: {a, e})}
-              navigate={~p"/discover"}
+              navigate={~p"/discover?tab=new"}
               class="group w-40 shrink-0 snap-start"
             >
               <.discography_cover thumb={entry.item.thumb} title={entry.item.title} />
