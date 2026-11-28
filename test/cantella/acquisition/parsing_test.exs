@@ -79,6 +79,9 @@ defmodule Cantella.Acquisition.ParsingTest do
     assert label.("Shining - Blackjazz [MP3 320]") == "MP3 320"
     assert label.("Shining - Blackjazz (V0)") == "MP3 V0"
     assert label.("Shining - Blackjazz") == nil
+    # Naming both, it doesn't say which it is.
+    assert label.("REQ: Metal Church FLAC/320 Flood. Here's OverKill - Coverkill") == nil
+    assert label.("Shining - Blackjazz FLAC + MP3 V0") == nil
 
     assert %{log: true, cue: true} = Quality.parse("Blackjazz [FLAC] log cue")
     assert %{log: false} = Quality.parse("Blackjazz catalogue")
