@@ -574,7 +574,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     end
   end
 
-  defp filtering?(opts), do: opts[:q] not in [nil, ""] or opts[:family] or opts[:root]
+  defp filtering?(opts),
+    do: opts[:q] not in [nil, ""] or not is_nil(opts[:family]) or not is_nil(opts[:root])
 
   defp flip(:asc), do: :desc
   defp flip(:desc), do: :asc
