@@ -55,8 +55,9 @@ defmodule Cantella.Acquisition.Soulseek do
              json: %{
                id: id,
                searchText: text,
-               # Seconds from the last answer; Cantella also stops it itself.
-               searchTimeout: 15,
+               # Milliseconds from the last answer (15 would end it at once, with
+               # nothing); Cantella also stops it itself.
+               searchTimeout: 15_000,
                responseLimit: 100,
                fileLimit: 10_000,
                filterResponses: true

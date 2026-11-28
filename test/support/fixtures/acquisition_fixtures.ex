@@ -525,8 +525,18 @@ defmodule Cantella.AcquisitionFixtures do
         "directories" => %{"downloads" => "/slskd/downloads", "incomplete" => "/slskd/incomplete"}
       })
 
-  defp slskd("POST", "/api/v0/searches", conn),
-    do: Req.Test.json(conn, %{"id" => "s", "state" => "InProgress"})
+  defp slskd("POST", "/api/v0/searches", conn) do
+    {:ok, body, conn} = Plug.Conn.read_body(conn)
+
+    # slskd counts it in milliseconds: a few would end the search at once.
+    case Jason.decode!(body) do
+      %{"searchTimeout" => ms} when ms >= 1_000 ->
+        Req.Test.json(conn, %{"id" => "s", "state" => "InProgress"})
+
+      _ ->
+        send_resp(conn, 400, "searchTimeout is in milliseconds")
+    end
+  end
 
   defp slskd("GET", "/api/v0/searches/" <> rest, conn) do
     if String.ends_with?(rest, "/responses"),

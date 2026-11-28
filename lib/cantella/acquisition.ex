@@ -55,6 +55,8 @@ defmodule Cantella.Acquisition do
   ## Searching
 
   defdelegate search(scope, terms), to: Searching
+  defdelegate search(scope, terms, opts), to: Searching
+  defdelegate arrange(results), to: Searching
   defdelegate search_indexers(terms), to: Searching
   defdelegate search_indexers(terms, opts), to: Searching
   defdelegate soulseek_automatic?(), to: Searching
