@@ -13,7 +13,10 @@ defmodule Cantella.Splitting do
   data tracks, non-CD audio) are refused with why, never guessed at.
   """
 
-  alias Cantella.Conversion
+  alias Cantella.{Authorization, Conversion, Repo}
+  alias Cantella.Accounts.Scope
+  alias Cantella.Catalogue.Release
+  alias Cantella.Library.RecycleBin
   alias Cantella.Media.FFprobe
   alias Cantella.RipLogs.{Checksums, Verifier}
 
@@ -294,5 +297,187 @@ defmodule Cantella.Splitting do
   defp ffmpeg do
     path = Conversion.ffmpeg_path()
     System.find_executable(path) || path
+  end
+
+  ## A Release that's one disc in one file
+
+  @doc """
+  Whether a Release is a disc ripped as one FLAC with a cue sheet beside
+  it that splits it into two or more tracks: `{:ok, %{file, path, cue_path,
+  cue}}` or `:none`. Cheap: it reads the folder and the cue sheet, not the
+  audio.
+  """
+  def for_release(%Release{} = release) do
+    files =
+      for track <- release.tracks,
+          file <- track.audio_files,
+          is_nil(file.recycled_at) and is_nil(file.missing_since),
+          do: file
+
+    with [%{format: :flac} = file] <- files,
+         file = Repo.preload(file, :storage_root),
+         path = Path.join(file.storage_root.path, file.relative_path),
+         {:ok, cue_path, cue} <- find_cue(path) do
+      {:ok, %{file: file, path: path, cue_path: cue_path, cue: cue}}
+    else
+      _ -> :none
+    end
+  end
+
+  # The cue sheet beside the image that names it (or the only one there),
+  # with two or more tracks.
+  defp find_cue(image) do
+    dir = Path.dirname(image)
+    name = image |> Path.basename() |> String.downcase()
+
+    cues =
+      with {:ok, names} <- File.ls(dir) do
+        for entry <- Enum.sort(names),
+            String.downcase(Path.extname(entry)) == ".cue",
+            {:ok, text} <- [read_text(Path.join(dir, entry))],
+            {:ok, cue} <- [parse_cue(text)],
+            length(cue.tracks) >= 2,
+            do: {Path.join(dir, entry), cue}
+      else
+        _ -> []
+      end
+
+    named =
+      Enum.find(cues, fn {_path, cue} -> String.downcase(Path.basename(cue.file)) == name end)
+
+    case named || (match?([_], cues) && hd(cues)) do
+      {path, cue} -> {:ok, path, cue}
+      _ -> :none
+    end
+  end
+
+  # Cue sheets are UTF-8 or, from older rippers, Latin-1.
+  defp read_text(path) do
+    with {:ok, %File.Stat{size: size}} when size < 1_000_000 <- File.stat(path),
+         {:ok, bytes} <- File.read(path) do
+      if String.valid?(bytes),
+        do: {:ok, bytes},
+        else: {:ok, :unicode.characters_to_binary(bytes, :latin1)}
+    else
+      _ -> :error
+    end
+  end
+
+  @doc """
+  What splitting would do, read from the audio: `{:ok, %{plan, total, dir,
+  tags, bin?}}` or `{:error, why}`. Nothing is written.
+  """
+  def preview(%{file: file, path: path, cue: cue}) do
+    with total when is_integer(total) <-
+           FFprobe.samples(path) || {:error, "its length couldn't be read"},
+         :ok <- cd_audio(path),
+         {:ok, plan} <- plan(cue, total) do
+      {:ok,
+       %{
+         plan: plan,
+         total: total,
+         dir: Path.dirname(path),
+         image: file.relative_path,
+         tags: cue.tags,
+         bin?: RecycleBin.path() != nil
+       }}
+    end
+  end
+
+  @doc """
+  Queues splitting a Release's disc image, as an Editor approved: its
+  tracks are written beside it, proved to join back into exactly the
+  image, and only then is the image moved to the Recycle Bin (which must
+  be set). Returns `:ok`, or `{:error, why}`.
+  """
+  def start(%Scope{} = scope, %Release{} = release) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, found} <- detected(release),
+         {:ok, _preview} <- preview(found),
+         {:bin, bin} when is_binary(bin) <- {:bin, RecycleBin.path()} do
+      case Oban.insert(
+             Cantella.Splitting.Worker.new(
+               %{release_id: release.id, user_id: scope.user.id},
+               meta: %{label: "Splitting #{release.title} into tracks"}
+             )
+           ) do
+        {:ok, _job} -> :ok
+        {:error, _} -> {:error, "It couldn't be queued."}
+      end
+    else
+      {:bin, nil} ->
+        {:error, "Set a Recycle Bin in Settings → Storage Roots first: the image goes there."}
+
+      {:error, _} = error ->
+        error
+
+      other ->
+        other
+    end
+  end
+
+  defp detected(release) do
+    case for_release(release) do
+      {:ok, found} -> {:ok, found}
+      :none -> {:error, "It isn't a disc in one file with a cue sheet any more."}
+    end
+  end
+
+  @doc false
+  # The job: split, prove, then move the image away and scan.
+  def perform(%Scope{} = scope, %Release{} = release) do
+    with {:ok, found} <- detected(release),
+         {:ok, preview} <- preview(found),
+         {:ok, tracks} <- split(found.path, preview.plan, preview.dir, found.cue.tags),
+         :ok <- prove(found.path, tracks) do
+      {:ok, _batch} =
+        RecycleBin.recycle(scope, [found.file],
+          title: "#{release.title} (disc image, split)",
+          release_id: release.id
+        )
+
+      Cantella.Library.queue_scan(found.file.storage_root)
+      {:ok, length(tracks)}
+    else
+      {:error, why} when is_binary(why) -> {:error, why}
+      other -> other
+    end
+  end
+
+  @doc """
+  Proves the tracks are the image: their audio, joined in order, hashes
+  the same as the image's. Removes them and says why if not.
+  """
+  def prove(image, tracks) do
+    with {:ok, whole} <- hash(image),
+         {:ok, joined} <- hash_all(Enum.map(tracks, & &1.path)) do
+      if whole == joined do
+        :ok
+      else
+        Enum.each(tracks, &File.rm(&1.path))
+        {:error, "the tracks didn't join back into exactly the image, so they were removed"}
+      end
+    end
+  end
+
+  defp hash(path), do: hash_all([path])
+
+  defp hash_all(paths) do
+    update = fn state, bytes -> :crypto.hash_update(state, bytes) end
+
+    Enum.reduce_while(paths, {:ok, :crypto.hash_init(:sha256)}, fn path, {:ok, state} ->
+      case Verifier.decode(path, state, update) do
+        {:ok, state} -> {:cont, {:ok, state}}
+        {:error, why} -> {:halt, {:error, why}}
+      end
+    end)
+    |> case do
+      {:ok, state} -> :crypto.hash_final(state)
+      error -> error
+    end
+    |> then(fn
+      {:error, _} = error -> error
+      digest -> {:ok, digest}
+    end)
   end
 end

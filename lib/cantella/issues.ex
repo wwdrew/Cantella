@@ -20,6 +20,7 @@ defmodule Cantella.Issues do
 
   # Order shown, and how each is put.
   @kinds [
+    disc_image: "disc ripped as one file, which its cue sheet can split into tracks",
     waiting_tags: "tag changes waiting to be written",
     locked_changed: "locked values the files no longer match",
     track_tags: "track tags MusicBrainz or Discogs would fill or change",
@@ -32,7 +33,7 @@ defmodule Cantella.Issues do
     grouping: "other Releases that may be the same album"
   ]
 
-  @editor_only [:track_tags, :unlinked, :grouping]
+  @editor_only [:disc_image, :track_tags, :unlinked, :grouping]
 
   @doc "The kinds, in the order shown, with how each is put."
   def kinds, do: @kinds
@@ -92,6 +93,7 @@ defmodule Cantella.Issues do
       |> Enum.count(&(&1.kind in [:gap, :differs]))
 
     [
+      disc_image: if(match?({:ok, _}, Cantella.Splitting.for_release(release)), do: 1, else: 0),
       waiting_tags: length(Cantella.Tagging.unwritten(release_id: id)),
       locked_changed:
         release |> Cantella.Tagging.release_value_rows() |> Enum.count(&(&1.changed != nil)),

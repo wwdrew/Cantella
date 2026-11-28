@@ -208,3 +208,7 @@ _Avoid_: Curator
 
 **Viewer**:
 A User who may browse and search but change nothing.
+
+## Disc Image
+
+A disc ripped as one audio file with a cue sheet beside it, such as Overkill's Horrorscope as one FLAC with its cue. Flagged in a Release's Issues as a disc in one file. An Editor can split it into one FLAC per track: the cue sheet gives where each starts, every cut is exact, Cantella proves the tracks join back into precisely the image, and only then moves the image to the Recycle Bin. The cue sheet and any log stay in the folder. Cue sheets Cantella can't split yet (a hidden track before track 1, several files, data tracks) are explained, not guessed at.

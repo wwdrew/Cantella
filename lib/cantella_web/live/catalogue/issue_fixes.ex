@@ -13,12 +13,21 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   alias Cantella.{Discogs, Editions, MusicBrainz, RipLogs, Suggestions, Tagging}
   alias Cantella.Tagging.Locks
 
-  @kinds [:rips, :link_conflicts, :unlinked, :grouping, :locked_changed, :track_tags]
+  @kinds [
+    :disc_image,
+    :rips,
+    :link_conflicts,
+    :unlinked,
+    :grouping,
+    :locked_changed,
+    :track_tags
+  ]
 
   @doc "The kinds fixed here."
   def kinds, do: @kinds
 
   @doc "Which kind's line an action belongs to."
+  def kind_of("split-" <> _), do: :disc_image
   def kind_of("rips-" <> _), do: :rips
   def kind_of("link-" <> _), do: :link_conflicts
   def kind_of("edition-" <> _), do: :unlinked
@@ -30,6 +39,19 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   ## What an open line shows
 
   @doc "What `kind`'s open line shows for the Release."
+  def load(:disc_image, _scope, release) do
+    with {:ok, found} <- Cantella.Splitting.for_release(release),
+         {:ok, preview} <- Cantella.Splitting.preview(found) do
+      %{preview: preview, error: nil, cue: Path.basename(found.cue_path)}
+    else
+      {:error, why} ->
+        %{preview: nil, error: "Cantella can't split it: #{why}.", cue: nil}
+
+      :none ->
+        %{preview: nil, error: "It isn't a disc in one file with a cue sheet any more.", cue: nil}
+    end
+  end
+
   def load(:rips, _scope, release) do
     files = Map.new(for t <- release.tracks, f <- t.audio_files, do: {f.id, f.relative_path})
 
@@ -115,6 +137,9 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   now go (shown as running until it does), `{:detail, kind, detail}` with
   the line's new detail (a preview), or `{:error, kind, text}`.
   """
+  def act("split-go", _params, scope, release, _detail),
+    do: started(:disc_image, Cantella.Splitting.start(scope, release), "It couldn't be started.")
+
   def act("rips-verify", _params, scope, release, _detail),
     do: started(:rips, RipLogs.verify_now(scope, release.id), "Couldn't check them.")
 
@@ -246,6 +271,12 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
 
   defp put_back_value(_field, shown), do: shown
 
+  # A track's samples at 44.1 kHz, as 5:22.
+  defp track_length(samples) do
+    seconds = div(samples, 44_100)
+    "#{div(seconds, 60)}:#{seconds |> rem(60) |> to_string() |> String.pad_leading(2, "0")}"
+  end
+
   defp started(kind, :ok, _text), do: {:started, kind}
   defp started(kind, {:ok, _}, _text), do: {:started, kind}
 
@@ -262,6 +293,40 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   attr :id, :string, required: true
   attr :release, :map, required: true
   attr :myself, :any, required: true
+
+  def body(%{kind: :disc_image} = assigns) do
+    ~H"""
+    <p :if={@detail.error} class="text-warning">{@detail.error}</p>
+    <div :if={@detail.preview} class="space-y-2">
+      <p class="text-subtle">
+        One FLAC for the whole disc, with <span class="font-mono">{@detail.cue}</span>
+        giving where each of its {length(@detail.preview.plan)} tracks starts. Splitting
+        writes {length(@detail.preview.plan)} FLAC files beside it without changing a sample,
+        proves they join back into exactly the image, and only then moves the image to the
+        Recycle Bin. Its cue sheet and log stay where they are.
+      </p>
+      <ol class="max-h-56 space-y-0.5 overflow-y-auto font-mono">
+        <li :for={track <- @detail.preview.plan}>
+          {track.number |> to_string() |> String.pad_leading(2, "0")} · {track.title ||
+            "Track #{track.number}"}
+          <span class="text-muted">{track_length(track.samples)}</span>
+        </li>
+      </ol>
+      <p :if={!@detail.preview.bin?} id={"#{@id}-split-bin"} class="text-warning">
+        Set a Recycle Bin in Settings → Storage Roots first: the image goes there.
+      </p>
+      <.act_button
+        :if={@detail.preview.bin?}
+        id={"#{@id}-split-go"}
+        act="split-go"
+        myself={@myself}
+        primary
+      >
+        Split into {length(@detail.preview.plan)} tracks
+      </.act_button>
+    </div>
+    """
+  end
 
   def body(%{kind: :rips} = assigns) do
     ~H"""

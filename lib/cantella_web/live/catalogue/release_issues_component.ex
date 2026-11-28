@@ -651,6 +651,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   defp problem_body(%{kind: kind, can_edit: false} = assigns)
        when kind in [
+              :disc_image,
               :file_names,
               :replaygain,
               :waiting_tags,
@@ -667,6 +668,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     """
   end
 
+  defp busy_text(:disc_image), do: "Splitting into tracks…"
   defp busy_text(:artwork), do: "Writing the cover…"
   defp busy_text(:file_names), do: "Renaming…"
   defp busy_text(:replaygain), do: "Writing ReplayGain…"
