@@ -59,6 +59,9 @@ defmodule Cantella.Library do
 
   ## Reading file details
 
+  # Files read between catalogue updates while a long inspection runs.
+  @catalogue_every 500
+
   @doc "Queues reading technical info and tags for files in the root that need it."
   def start_inspection(%StorageRoot{} = root) do
     {:ok, _job} =
@@ -114,6 +117,11 @@ defmodule Cantella.Library do
 
           done = done + length(chunk)
           on_progress.(done, total)
+
+          # Artists and albums show up as files are read, not only at the end.
+          if rem(done, @catalogue_every) < length(chunk) and done < total,
+            do: Cantella.Catalogue.start_cataloguing(root)
+
           done
         end)
 
