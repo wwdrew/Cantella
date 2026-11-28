@@ -18,6 +18,7 @@ defmodule Cantella.MusicBrainz do
 
   alias Cantella.{ExternalLink, Repo, Settings}
   alias Cantella.Catalogue.{Artist, Release}
+  alias Cantella.RateLimit.Lanes
 
   alias Cantella.MusicBrainz.{
     Client,
@@ -91,7 +92,15 @@ defmodule Cantella.MusicBrainz do
 
   @doc false
   def queue(args, label, priority \\ 0) do
-    {:ok, _} = args |> Worker.new(meta: %{label: label}, priority: priority) |> Oban.insert()
+    {:ok, _} =
+      args
+      |> Worker.new(
+        meta: %{label: label},
+        priority: priority,
+        queue: Lanes.queue(:musicbrainz, args)
+      )
+      |> Oban.insert()
+
     :ok
   end
 

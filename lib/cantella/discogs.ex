@@ -32,6 +32,7 @@ defmodule Cantella.Discogs do
   }
 
   alias Cantella.Library.AudioFile
+  alias Cantella.RateLimit.Lanes
 
   @source "discogs"
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
@@ -99,7 +100,12 @@ defmodule Cantella.Discogs do
         else: []
 
     {:ok, _} =
-      args |> Worker.new([meta: %{label: label}, priority: priority] ++ unique) |> Oban.insert()
+      args
+      |> Worker.new(
+        [meta: %{label: label}, priority: priority, queue: Lanes.queue(:discogs, args)] ++
+          unique
+      )
+      |> Oban.insert()
 
     :ok
   end

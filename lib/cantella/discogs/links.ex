@@ -8,6 +8,7 @@ defmodule Cantella.Discogs.Links do
   alias Cantella.Catalogue.{Artist, Release, TagFields, Track}
   alias Cantella.Discogs.{API, Checklist, Facts, Queries, Worker}
   alias Cantella.Library.AudioFile
+  alias Cantella.RateLimit.Lanes
 
   @source "discogs"
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
@@ -149,7 +150,10 @@ defmodule Cantella.Discogs.Links do
   defp queue_name(link_id) do
     {:ok, _} =
       %{"task" => "name", "link_id" => link_id}
-      |> Worker.new(meta: %{label: "Discogs · name a link"})
+      |> Worker.new(
+        meta: %{label: "Discogs · name a link"},
+        queue: Lanes.queue(:discogs, %{"task" => "name"})
+      )
       |> Oban.insert()
 
     :ok

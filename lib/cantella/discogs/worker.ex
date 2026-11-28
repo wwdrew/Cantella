@@ -1,11 +1,12 @@
 defmodule Cantella.Discogs.Worker do
   @moduledoc """
-  Discogs work, one job at a time. When Discogs refuses the token or isn't
+  Discogs work, a few jobs at a time, in a queue for each lane
+  (`Cantella.RateLimit.Lanes`). When Discogs refuses the token or isn't
   answering, jobs wait and try again rather than fail.
   """
 
   use Oban.Worker,
-    queue: :discogs,
+    queue: :discogs_identity,
     max_attempts: 5,
     unique: [period: :infinity, states: [:available, :scheduled, :retryable]]
 
