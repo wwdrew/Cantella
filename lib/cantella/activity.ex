@@ -134,12 +134,42 @@ defmodule Cantella.Activity do
   @spec in_progress(Scope.t()) :: {:ok, [line()]} | {:error, :unauthorized}
   def in_progress(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
-      lines =
-        from(j in Oban.Job, where: j.state in @active, order_by: j.id)
-        |> without_timers()
+      base = from(j in Oban.Job, where: j.state in @active) |> without_timers()
+
+      # Counted by the database: a queue can hold many thousands of jobs, and
+      # this runs for every page and every change.
+      own =
+        base
+        |> where([j], j.worker in @own_line)
+        |> order_by([j], j.id)
         |> Repo.all()
-        |> Enum.group_by(&kind/1)
-        |> Enum.map(fn {kind, jobs} -> line(kind, jobs) end)
+        |> Enum.map(&line({:job, &1.id}, [&1]))
+
+      groups =
+        base
+        |> where([j], j.worker not in @own_line)
+        |> group_by([j], [j.worker, fragment("?->>'task'", j.args)])
+        |> select([j], %{
+          worker: j.worker,
+          task: fragment("?->>'task'", j.args),
+          count: count(j.id),
+          since: min(j.inserted_at),
+          first_id: min(j.id),
+          running: fragment("bool_or(? = 'executing')", j.state)
+        })
+        |> Repo.all()
+
+      firsts =
+        Repo.all(from j in Oban.Job, where: j.id in ^Enum.map(groups, & &1.first_id))
+        |> Map.new(&{&1.id, &1})
+
+      shared =
+        Enum.map(groups, fn group ->
+          line({:work, group.worker, group.task}, %{group | first_id: firsts[group.first_id]})
+        end)
+
+      lines =
+        (own ++ shared)
         |> Enum.sort_by(& &1.first)
         |> Enum.map(&Map.delete(&1, :first))
 
@@ -167,9 +197,14 @@ defmodule Cantella.Activity do
 
       count =
         query
+        |> group_by([j], [j.worker, fragment("?->>'task'", j.args)])
+        |> select([j], {j.worker, fragment("?->>'task'", j.args), count(j.id)})
         |> Repo.all()
-        |> Enum.reject(&(line_id(kind(&1)) in on_lines))
-        |> length()
+        |> Enum.reject(fn {worker, task, _} ->
+          worker not in @own_line and line_id({:work, worker, task}) in on_lines
+        end)
+        |> Enum.map(&elem(&1, 2))
+        |> Enum.sum()
 
       {:ok, count}
     end
@@ -186,9 +221,6 @@ defmodule Cantella.Activity do
 
   defp without_timers(query),
     do: where(query, [j], not fragment("coalesce((?->>'cron')::boolean, false)", j.meta))
-
-  defp kind(%Oban.Job{worker: worker} = job) when worker in @own_line, do: {:job, job.id}
-  defp kind(job), do: work(job)
 
   defp work(%Oban.Job{worker: worker, args: args}), do: {:work, worker, args["task"]}
 
@@ -231,15 +263,13 @@ defmodule Cantella.Activity do
     }
   end
 
-  defp line({:work, worker, task} = kind, jobs) do
-    since = jobs |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime)
-
+  defp line({:work, worker, task} = kind, %{first_id: first} = group) do
     %{done: done, failed: failed} =
       from(j in Oban.Job,
         where:
           j.worker == ^worker and j.state in @finished and
             fragment("coalesce(?, ?, ?)", j.completed_at, j.discarded_at, j.cancelled_at) >=
-              ^since,
+              ^group.since,
         select: %{done: count(j.id), failed: filter(count(j.id), j.state == "discarded")}
       )
       |> where_task(task)
@@ -247,28 +277,28 @@ defmodule Cantella.Activity do
       |> Repo.one()
 
     {done, total} =
-      case {done, jobs} do
+      case {done, group.count} do
         # A lone job counts its own items, or has nothing to count.
-        {0, [job]} ->
-          case to_progress(job.meta["progress"]) do
+        {0, 1} ->
+          case to_progress(first.meta["progress"]) do
             %{done: done, total: total} -> {done, total}
             nil -> {nil, nil}
           end
 
         _ ->
-          {done, done + length(jobs)}
+          {done, done + group.count}
       end
 
     %{
       id: line_id(kind),
       kind: line_id(kind),
-      title: title(worker, task, hd(jobs)),
+      title: title(worker, task, first),
       done: done,
       total: total,
       failed: failed,
-      running: Enum.any?(jobs, &(&1.state == "executing")),
-      unfinished: length(jobs),
-      first: hd(jobs).id
+      running: group.running,
+      unfinished: group.count,
+      first: first.id
     }
   end
 
