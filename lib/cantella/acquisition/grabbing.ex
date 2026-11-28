@@ -14,8 +14,47 @@ defmodule Cantella.Acquisition.Grabbing do
   was grabbed for (see `Download`), or `%{}`.
   """
   def grab(%Scope{} = scope, %Cantella.Acquisition.Result{} = result, target \\ %{}) do
-    with :ok <- Authorization.authorize(scope, :edit_library),
-         {:ok, client} <- client_for(result.protocol),
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      # One at a time per result, so two grabs of it (a double click, or a
+      # wanted search racing a manual one) can't both pass the check below.
+      Repo.transact(fn ->
+        Repo.query!("select pg_advisory_xact_lock(hashtext($1))", [lock_key(result)])
+
+        case in_flight(result) do
+          %Download{} = existing -> {:ok, existing}
+          nil -> send_to_client(scope, result, target)
+        end
+      end)
+      |> tap(fn
+        {:ok, _} ->
+          Cantella.Acquisition.broadcast()
+          Cantella.Acquisition.queue_refresh()
+
+        _ ->
+          :ok
+      end)
+    end
+  end
+
+  # What a Download is still doing, so grabbing the same result again would
+  # only fetch it twice. A finished, failed or removed one can be grabbed again.
+  @in_flight [:queued, :downloading, :paused, :completed, :checking, :waiting, :importing]
+
+  defp in_flight(result) do
+    query = from d in Download, where: d.status in ^@in_flight, limit: 1, order_by: d.inserted_at
+
+    query =
+      if result.guid,
+        do: where(query, [d], d.guid == ^result.guid),
+        else: where(query, [d], d.title == ^result.title and d.protocol == ^result.protocol)
+
+    Repo.one(query)
+  end
+
+  defp lock_key(result), do: "grab:" <> (result.guid || "#{result.protocol}:#{result.title}")
+
+  defp send_to_client(scope, result, target) do
+    with {:ok, client} <- client_for(result.protocol),
          {:ok, payload} <- payload(result),
          {:ok, ref} <- Client.module(client.kind).add(client, payload, result.title) do
       download =
@@ -39,8 +78,6 @@ defmodule Cantella.Acquisition.Grabbing do
           conflict_target: [:download_client_id, :client_ref]
         )
 
-      Cantella.Acquisition.broadcast()
-      Cantella.Acquisition.queue_refresh()
       {:ok, download}
     end
   end

@@ -228,6 +228,40 @@ defmodule Cantella.AcquisitionTest do
       assert {download.client_ref, download.protocol} == {"SABnzbd_nzo_abc123", "usenet"}
     end
 
+    test "grabbing a result that's already on its way doesn't send it again",
+         %{scope: scope, results: results} do
+      sabnzbd_fixture()
+      result = results["Shining-Blackjazz-FLAC-2010"]
+      test = self()
+
+      stub_acquisition(fn
+        %{host: "sab", query_params: %{"mode" => "addfile"}} ->
+          send(test, :nzb_sent)
+          nil
+
+        _ ->
+          nil
+      end)
+
+      {:ok, first} = Acquisition.grab(scope, result)
+      {:ok, second} = Acquisition.grab(scope, result)
+
+      assert second.id == first.id
+      assert_received :nzb_sent
+      refute_received :nzb_sent
+    end
+
+    test "a result that failed can be grabbed again", %{scope: scope, results: results} do
+      sabnzbd_fixture()
+      result = results["Shining-Blackjazz-FLAC-2010"]
+
+      {:ok, first} = Acquisition.grab(scope, result)
+      first |> Ecto.Changeset.change(status: :failed) |> Repo.update!()
+
+      assert {:ok, again} = Acquisition.grab(scope, result)
+      assert again.status == :queued
+    end
+
     test "without a client for its protocol, nothing is sent", %{scope: scope, results: results} do
       sabnzbd_fixture()
 
