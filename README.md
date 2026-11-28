@@ -28,6 +28,8 @@ docker run -p 4000:4000 \
   cantella
 ```
 
+Before shipping an image, run `scripts/check-image.sh`. It builds the image and checks that the files, ffprobe and mutagen the app reads at run time are really in it. Tests run from source and can't see that kind of problem.
+
 ## Homelab deployment
 
 `compose.yml` runs Cantella with your music folders bind-mounted into the container, plus a bundled Postgres (optional).
