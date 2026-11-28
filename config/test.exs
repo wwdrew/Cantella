@@ -74,6 +74,9 @@ config :bcrypt_elixir, :log_rounds, 1
 # routing has its own test.
 config :cantella, :queue_split, false
 
+# Tests that want the default Recycle Bin say so.
+config :cantella, :recycle_bin_default, false
+
 # Every question is asked afresh, so tests see each request; the cache has
 # its own tests.
 config :cantella, :request_cache, ttl_ms: 0

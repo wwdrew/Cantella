@@ -97,6 +97,25 @@ defmodule Cantella.SplittingFlowTest do
     refute preview.bin?
   end
 
+  test "with none set, the Recycle Bin is one inside Cantella's data folder", %{
+    admin: admin,
+    bin: bin
+  } do
+    Application.put_env(:cantella, :recycle_bin_default, true)
+    on_exit(fn -> Application.put_env(:cantella, :recycle_bin_default, false) end)
+
+    assert RecycleBin.path() ==
+             Path.join(Application.fetch_env!(:cantella, :data_dir), "recycle-bin")
+
+    assert RecycleBin.default?()
+    {:ok, found} = Splitting.for_release(release(admin))
+    assert {:ok, %{bin?: true}} = Splitting.preview(found)
+
+    :ok = RecycleBin.set_path(admin, bin)
+
+    refute RecycleBin.default?()
+  end
+
   test "it won't start without a Recycle Bin, and writes nothing", %{
     admin: admin,
     folder: folder
