@@ -438,58 +438,67 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
             :for={client <- @clients}
             id={"client-#{client.id}"}
             data-healthy={client.checked_at && client.problems == []}
-            class="space-y-1 py-3"
+            class="py-3"
           >
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-medium">{client.name}</span>
-              <span class="badge badge-ghost badge-sm">{DownloadClient.kind_name(client.kind)}</span>
-              <span :if={!client.enabled} class="badge badge-sm">Off</span>
-              <span class="font-mono text-xs text-muted">{client.url}</span>
-              <span class="text-xs text-muted">category “{client.category}”</span>
-              <div class="ml-auto flex gap-1">
-                <button
-                  id={"client-check-#{client.id}"}
-                  phx-click="client-check"
-                  phx-value-id={client.id}
-                  disabled={MapSet.member?(@checking, client.id)}
-                  class="btn btn-xs btn-ghost"
-                >
-                  Check
-                </button>
-                <button
-                  id={"client-edit-#{client.id}"}
-                  phx-click="client-edit"
-                  phx-value-id={client.id}
-                  class="btn btn-xs btn-ghost"
-                >
-                  Edit
-                </button>
-                <button
-                  id={"client-delete-#{client.id}"}
-                  phx-click="client-delete"
-                  phx-value-id={client.id}
-                  data-confirm={"Remove #{client.name}? Its downloads stay in it, but Cantella stops watching them."}
-                  class="btn btn-xs btn-ghost text-error"
-                >
-                  Remove
-                </button>
+            <.client_form
+              :if={@editing && @editing.id == client.id}
+              form={@form}
+              client={@editing}
+            />
+            <div :if={!(@editing && @editing.id == client.id)} class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-medium">{client.name}</span>
+                <span class="badge badge-ghost badge-sm">
+                  {DownloadClient.kind_name(client.kind)}
+                </span>
+                <span :if={!client.enabled} class="badge badge-sm">Off</span>
+                <span class="font-mono text-xs text-muted">{client.url}</span>
+                <span class="text-xs text-muted">category “{client.category}”</span>
+                <div class="ml-auto flex gap-1">
+                  <button
+                    id={"client-check-#{client.id}"}
+                    phx-click="client-check"
+                    phx-value-id={client.id}
+                    disabled={MapSet.member?(@checking, client.id)}
+                    class="btn btn-xs btn-ghost"
+                  >
+                    Check
+                  </button>
+                  <button
+                    id={"client-edit-#{client.id}"}
+                    phx-click="client-edit"
+                    phx-value-id={client.id}
+                    class="btn btn-xs btn-ghost"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    id={"client-delete-#{client.id}"}
+                    phx-click="client-delete"
+                    phx-value-id={client.id}
+                    data-confirm={"Remove #{client.name}? Its downloads stay in it, but Cantella stops watching them."}
+                    class="btn btn-xs btn-ghost text-error"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
+              <p :if={client.checked_at && client.problems == []} class="text-sm">
+                <.icon name="hero-check-circle" class="size-4 text-success" />
+                Connected{if client.version, do: ", version #{client.version}"} · checked {Format.datetime(
+                  client.checked_at
+                )}
+              </p>
+              <p
+                :for={problem <- client.problems}
+                class="client-problem flex items-start gap-1 text-sm text-warning"
+              >
+                <.icon name="hero-exclamation-triangle" class="mt-0.5 size-4 shrink-0" /> {problem}
+              </p>
+              <p :for={mapping <- client.path_mappings} class="font-mono text-xs text-muted">
+                {mapping.remote} → {mapping.local}
+              </p>
             </div>
-            <p :if={client.checked_at && client.problems == []} class="text-sm">
-              <.icon name="hero-check-circle" class="size-4 text-success" />
-              Connected{if client.version, do: ", version #{client.version}"} · checked {Format.datetime(
-                client.checked_at
-              )}
-            </p>
-            <p
-              :for={problem <- client.problems}
-              class="client-problem flex items-start gap-1 text-sm text-warning"
-            >
-              <.icon name="hero-exclamation-triangle" class="mt-0.5 size-4 shrink-0" /> {problem}
-            </p>
-            <p :for={mapping <- client.path_mappings} class="font-mono text-xs text-muted">
-              {mapping.remote} → {mapping.local}
-            </p>
           </li>
         </ul>
 
@@ -507,7 +516,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
           /> Search Soulseek for Wanted albums too, not only in Manual search
         </label>
 
-        <.client_form :if={@editing} form={@form} client={@editing} />
+        <.client_form :if={@editing && !@editing.id} form={@form} client={@editing} />
       </section>
 
       <.panel id="failures" title="When downloads fail" class="mt-6 space-y-3">

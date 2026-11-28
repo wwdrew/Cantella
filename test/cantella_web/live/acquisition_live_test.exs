@@ -105,6 +105,18 @@ defmodule CantellaWeb.AcquisitionLiveTest do
              )
     end
 
+    test "Edit opens in the row of the client it's on", %{conn: conn} do
+      sab = sabnzbd_fixture()
+      qbit = qbittorrent_fixture()
+      {:ok, view, _html} = live(conn, ~p"/settings/acquisition")
+
+      view |> element("#client-edit-#{qbit.id}") |> render_click()
+      assert has_element?(view, "#client-#{qbit.id} #client-form h3", "Edit qBittorrent")
+      refute has_element?(view, "#client-#{sab.id} #client-form")
+      assert has_element?(view, "#client-form input[name='download_client[username]']")
+      refute has_element?(view, "#client-form input[name='download_client[api_key]']")
+    end
+
     test "Editors can't open it", %{conn: conn} do
       editor = Cantella.AccountsFixtures.user_fixture(:editor)
       conn = log_in_user(conn, editor)
