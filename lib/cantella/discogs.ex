@@ -9,7 +9,7 @@ defmodule Cantella.Discogs do
   itself.
 
   All requests go through the one `:discogs` queue (`Worker`), paced by
-  `Pacer`. Changes are broadcast on the `"discogs"` topic.
+  `Cantella.RateLimit`. Changes are broadcast on the `"discogs"` topic.
   """
 
   import Ecto.Query

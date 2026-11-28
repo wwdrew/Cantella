@@ -62,6 +62,11 @@ config :cantella, Oban,
   ]
 
 # Discogs requests go one at a time, spaced to stay under its 60 a minute.
+# The lanes (ADR-0014) share a service's requests by these weights; the
+# request cache keeps good answers for ten minutes.
+config :cantella, :rate_limit, weights: %{identity: 6, detail: 3, refresh: 1}
+config :cantella, :request_cache, ttl_ms: 10 * 60_000, max_entries: 500
+
 config :cantella, :discogs, interval_ms: 1_100, req_options: []
 
 # MusicBrainz requests go one at a time, spaced to stay under its one a second.

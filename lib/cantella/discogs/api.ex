@@ -27,9 +27,15 @@ defmodule Cantella.Discogs.API do
          DateTime.diff(DateTime.utc_now(), checked) < 300 do
       {:error, :refused}
     else
-      result = Client.get(token(), path, params, opts)
-      record(result)
-      result
+      # Many releases share an artist: one request answers them all.
+      Cantella.RequestCache.fetch(
+        {:discogs, path, Enum.sort(params), opts[:private] == true},
+        fn ->
+          result = Client.get(token(), path, params, opts)
+          record(result)
+          result
+        end
+      )
     end
   end
 

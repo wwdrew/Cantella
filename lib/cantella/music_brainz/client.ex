@@ -1,13 +1,13 @@
 defmodule Cantella.MusicBrainz.Client do
   @moduledoc """
-  MusicBrainz API requests, one at a time through `Pacer`. MusicBrainz
+  MusicBrainz API requests, paced by `Cantella.RateLimit`. MusicBrainz
   asks every app to name itself and a contact in its User-Agent. Answers
   are the decoded JSON, or why there isn't one: MusicBrainz doesn't have
   it (`:not_found`), or it's `:unavailable` for now (rate limited, down,
   or unreachable).
   """
 
-  alias Cantella.MusicBrainz.Pacer
+  alias Cantella.RateLimit
 
   @version Mix.Project.config()[:version]
 
@@ -15,7 +15,7 @@ defmodule Cantella.MusicBrainz.Client do
 
   @spec get(String.t(), String.t(), keyword) :: {:ok, map} | {:error, error}
   def get(contact, path, params \\ []) do
-    Pacer.wait()
+    RateLimit.wait(:musicbrainz)
 
     [
       base_url: "https://musicbrainz.org/ws/2",
