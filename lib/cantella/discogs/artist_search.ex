@@ -19,11 +19,8 @@ defmodule Cantella.Discogs.ArtistSearch do
       rejected = rejected_ids(search.artist_id)
 
       with {:ok, %{"results" => results}} <-
-             API.get("/database/search", q: search.query, type: "artist", per_page: 10),
-           results =
-             results
-             |> Enum.reject(&(not asked and "#{&1["id"]}" in rejected))
-             |> Enum.take(5),
+             API.get("/database/search", q: search.query, type: "artist", per_page: 50),
+           results = Enum.reject(results, &(not asked and "#{&1["id"]}" in rejected)),
            {:ok, candidates} <- describe(results, search) do
         Repo.transaction(fn ->
           Repo.delete_all(from c in Candidate, where: c.search_id == ^search.id)
@@ -54,17 +51,29 @@ defmodule Cantella.Discogs.ArtistSearch do
     end
   end
 
-  # Each result's profile, and how many of the Artist's Release titles it
-  # has. Titles are looked up once each, covering every result: Discogs
-  # names a release "Shining (2) - Blackjazz", so the credited name says
-  # which Shining it's by.
+  # The five results to offer, each with its profile and how many of the
+  # Artist's Release titles it has. Every result is ranked before any is
+  # looked at closely, since the right artist can be far down a common
+  # name's results (Discogs lists "FOE (8)" ninth for "Foe"). Titles are
+  # looked up once each, covering every result: Discogs names a release
+  # "Shining (2) - Blackjazz", so the credited name says which Shining it's
+  # by.
   defp describe(results, search) do
     titles =
       Repo.all(from r in Release, where: r.artist_id == ^search.artist_id, select: r.title)
       |> Enum.uniq_by(&Links.name_key/1)
 
     with {:ok, credited} <- credited_titles(titles, search.query) do
-      Enum.reduce_while(results, {:ok, []}, fn result, {:ok, acc} ->
+      overlap = fn name ->
+        Enum.count(titles, &MapSet.member?(credited, {key(name), Links.name_key(&1)}))
+      end
+
+      results
+      |> Enum.with_index()
+      |> Enum.sort_by(fn {result, index} -> {-overlap.(result["title"] || ""), index} end)
+      |> Enum.take(5)
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.reduce_while({:ok, []}, fn result, {:ok, acc} ->
         case API.get("/artists/#{result["id"]}") do
           {:ok, details} ->
             name = details["name"] || result["title"]
@@ -74,8 +83,7 @@ defmodule Cantella.Discogs.ArtistSearch do
               name: name,
               profile: profile(details["profile"]),
               image_url: image(result["thumb"]) || image(result["cover_image"]),
-              overlap:
-                Enum.count(titles, &MapSet.member?(credited, {key(name), Links.name_key(&1)}))
+              overlap: overlap.(name)
             }
 
             {:cont, {:ok, acc ++ [candidate]}}

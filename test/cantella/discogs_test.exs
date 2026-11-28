@@ -129,6 +129,42 @@ defmodule Cantella.DiscogsTest do
                Discogs.search_for(artist("Shining").id).candidates
     end
 
+    test "offers the artist whose credits match, however far down Discogs lists it", %{
+      admin: admin,
+      root: root
+    } do
+      album!(root, "blackjazz", %{
+        :all => %{artist: "Shining", album_artist: "Shining", album: "Blackjazz"},
+        1 => %{artist: "Shining", album_artist: "Shining", album: "Blackjazz", discogs: "2131338"},
+        2 => %{artist: "Shining", album_artist: "Shining", album: "Blackjazz", discogs: "999"}
+      })
+
+      # Eight other artists called something like Shining come first.
+      others = for n <- 1..8, do: %{"id" => 900 + n, "title" => "Shining #{n}", "thumb" => ""}
+
+      stub_discogs(fn
+        %{request_path: "/database/search", query_params: %{"type" => "artist"}} = conn ->
+          Req.Test.json(conn, %{
+            "results" => others ++ [%{"id" => 272_635, "title" => "Shining (2)", "thumb" => ""}]
+          })
+
+        %{request_path: "/artists/" <> id} = conn when id in ~w(272635) ->
+          Req.Test.json(conn, %{"name" => "Shining (2)", "profile" => "Norwegian jazz/metal."})
+
+        %{request_path: "/artists/" <> _} = conn ->
+          Plug.Conn.send_resp(conn, 404, "")
+
+        conn ->
+          answer(conn)
+      end)
+
+      catalogue!(admin, root)
+      drain()
+
+      assert [%{name: "Shining (2)", overlap: 1} | _] =
+               Discogs.search_for(artist("Shining").id).candidates
+    end
+
     test "a different link already in place is kept, and the clash needs attention", %{
       admin: admin,
       editor: editor,
