@@ -7,7 +7,7 @@ defmodule Cantella.Library.ScanWorker do
   use Oban.Worker,
     queue: :scans,
     max_attempts: 1,
-    unique: [keys: [:storage_root_id], states: :incomplete]
+    unique: [period: :infinity, keys: [:storage_root_id], states: :incomplete]
 
   alias Cantella.{Activity, Library}
 

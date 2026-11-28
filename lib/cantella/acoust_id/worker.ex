@@ -7,7 +7,7 @@ defmodule Cantella.AcoustID.Worker do
   use Oban.Worker,
     queue: :acoustid,
     max_attempts: 5,
-    unique: [states: [:available, :scheduled, :retryable]]
+    unique: [period: :infinity, states: [:available, :scheduled, :retryable]]
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: args}) do
