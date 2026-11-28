@@ -7,7 +7,10 @@ defmodule Cantella.Discogs.Editions do
   give one, then title and Artist.
   """
 
+  import Ecto.Query
+
   alias Cantella.{Discogs, Editions, ExternalLink, Repo}
+  alias Cantella.Catalogue.Release
 
   @source "discogs"
 
@@ -22,8 +25,52 @@ defmodule Cantella.Discogs.Editions do
     Discogs.queue(
       %{"task" => "match_edition", "release_id" => release_id, "asked" => asked},
       "Discogs · find the edition of #{title}",
-      3
+      priority(release_id)
     )
+  end
+
+  # An album's credit is the surest way to its Artist, so while the Artist
+  # has no Discogs link its albums go before the rest, ahead of the slow
+  # discography fetches that would otherwise keep them waiting for hours.
+  defp priority(release_id) do
+    unlinked? =
+      Repo.exists?(
+        from r in Release,
+          as: :r,
+          where: r.id == ^release_id,
+          where:
+            not exists(
+              from l in ExternalLink,
+                where:
+                  l.subject_type == "artist" and l.subject_id == parent_as(:r).artist_id and
+                    l.source == ^@source and l.status == :linked
+            )
+      )
+
+    if unlinked?, do: 1, else: 3
+  end
+
+  @doc false
+  # When no edition is a sure match but every one that could be it credits
+  # the same artist, by the name Discogs gives (numbered, so it names one
+  # artist), and that's the Release's Artist, that's the Artist: one look at
+  # a release says which Discogs ID.
+  def link_agreed_artist(%{artist: nil}, _candidates), do: :ok
+
+  def link_agreed_artist(%{artist: artist}, candidates) do
+    viable = Enum.filter(candidates, &Editions.clear?/1)
+
+    with nil <- Discogs.linked("artist", artist.id),
+         [first | _] <- viable,
+         [credited] when is_binary(credited) <- viable |> Enum.map(& &1[:credited]) |> Enum.uniq(),
+         true <- Discogs.name_key(credited) == Discogs.name_key(artist.name),
+         {:ok, %{"artists" => credits}} <- Discogs.get("/releases/#{first.external_id}"),
+         credit when is_map(credit) <- Enum.find(credits, &(&1["name"] == credited)) do
+      Discogs.link_credited_artist(artist, [credit])
+      Discogs.broadcast()
+    end
+
+    :ok
   end
 
   @doc false
@@ -134,6 +181,7 @@ defmodule Cantella.Discogs.Editions do
   defp from_search(id, result) do
     %{
       external_id: "#{id}",
+      credited: credited(result["title"]),
       title: result["title"] |> String.split(" - ", parts: 2) |> List.last(),
       year: year(result["year"]),
       country: result["country"],
@@ -145,6 +193,14 @@ defmodule Cantella.Discogs.Editions do
       tracklist: [],
       thumb: Discogs.image(result["thumb"])
     }
+  end
+
+  # Discogs titles a search result "Artist - Title".
+  defp credited(title) do
+    case String.split(title || "", " - ", parts: 2) do
+      [artist, _title] -> artist
+      _ -> nil
+    end
   end
 
   defp from_version(id, version) do

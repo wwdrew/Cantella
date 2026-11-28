@@ -95,6 +95,10 @@ defmodule Cantella.MusicBrainz do
   @doc false
   def queue_edition(release_id, title, asked), do: Editions.queue(release_id, title, asked)
 
+  # Its artists come from the tags and the Discogs links; nothing to add here.
+  @doc false
+  def link_agreed_artist(_release, _candidates), do: :ok
+
   @doc false
   def perform(%{"task" => "sweep"}), do: sweep()
   def perform(%{"task" => "link_release", "release_id" => id}), do: Links.link_release(id)
