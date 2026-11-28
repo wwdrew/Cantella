@@ -7,8 +7,11 @@ defmodule Cantella.RipLogs.EAC do
 
   alias Cantella.RipLogs.Parser
 
-  @dir Path.join(:code.priv_dir(:cantella), "rip_logs/eac_languages")
-  @external_resource Path.join(@dir, "master.json")
+  # Found when used, not when compiled: a release is built in one place and
+  # run from another.
+  @external_resource Path.join(__DIR__, "../../../priv/rip_logs/eac_languages/master.json")
+
+  defp dir, do: Path.join(:code.priv_dir(:cantella), "rip_logs/eac_languages")
 
   @doc "The language code of an EAC log, or nil when the text isn't one."
   def language(text) do
@@ -20,7 +23,7 @@ defmodule Cantella.RipLogs.EAC do
 
   defp languages do
     cached(:languages, fn ->
-      @dir
+      dir()
       |> Path.join("master.json")
       |> File.read!()
       |> Jason.decode!()
@@ -30,7 +33,7 @@ defmodule Cantella.RipLogs.EAC do
 
   defp table(code) do
     cached({:table, code}, fn ->
-      case File.read(Path.join(@dir, "#{code}.json")) do
+      case File.read(Path.join(dir(), "#{code}.json")) do
         {:ok, json} -> json |> Jason.decode!(objects: :ordered_objects) |> Enum.to_list()
         _ -> []
       end
