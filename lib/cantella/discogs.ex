@@ -82,6 +82,9 @@ defmodule Cantella.Discogs do
   @doc false
   def queue_edition(release_id, title, asked), do: Editions.queue(release_id, title, asked)
 
+  @doc false
+  defdelegate link_agreed_artist(release, candidates), to: Editions
+
   defp queue_sweep, do: queue(%{"task" => "sweep"}, "Discogs · look for new links")
 
   # Linking from tags goes before searches, so an Artist the tags link is

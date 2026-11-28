@@ -131,11 +131,20 @@ defmodule Cantella.Editions do
             end
 
           nil ->
+            # No edition is sure, but they may all name the same artist.
+            module(search.source).link_agreed_artist(
+              release,
+              Enum.reject(ranked, &(&1.external_id in rejected))
+            )
+
             wait(search, ranked)
         end
       end
     end
   end
+
+  @doc "Whether nothing about the found release rules it out, track lengths aside."
+  def clear?(candidate), do: blocking_disagrees(candidate) == []
 
   # The one release to link by itself, if there is one: the only hard
   # match, with nothing disagreeing; or, among releases holding all the
