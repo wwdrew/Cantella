@@ -61,6 +61,10 @@ defmodule Cantella.Library do
 
   # Files read between catalogue updates while a long inspection runs.
   @catalogue_every 500
+  # Tag reads are small and wait on the network, so many run at once. Hashing
+  # reads whole files, so the NAS link is the limit and more wouldn't help.
+  @tag_readers 16
+  @hash_readers 4
 
   @doc "Queues reading technical info and tags for files in the root that need it."
   def start_inspection(%StorageRoot{} = root) do
@@ -88,44 +92,120 @@ defmodule Cantella.Library do
         :ok
 
       root ->
-        ids =
+        # A new file is read in two passes so the catalogue doesn't wait on
+        # the slow one: tags and technical info first (a few KB each, so many
+        # at once), then the whole-file hashes and Tag Snapshot (bandwidth
+        # bound, so fewer). Files already hashed are re-read in one go, since
+        # comparing their hashes is how a change is noticed.
+        base =
+          from f in AudioFile,
+            where: f.storage_root_id == ^root_id and is_nil(f.missing_since),
+            order_by: f.relative_path,
+            select: f.id
+
+        unhashed = from f in base, where: is_nil(f.audio_hash) and is_nil(f.snapshot_error)
+
+        quick = Repo.all(from f in unhashed, where: is_nil(f.inspected_at))
+
+        full =
           Repo.all(
-            from f in AudioFile,
+            from f in base,
               where:
-                f.storage_root_id == ^root_id and is_nil(f.missing_since) and
-                  (is_nil(f.inspected_at) or
-                     (is_nil(f.audio_hash) and is_nil(f.snapshot_error))),
-              order_by: f.relative_path,
-              select: f.id
+                is_nil(f.inspected_at) and
+                  (not is_nil(f.audio_hash) or not is_nil(f.snapshot_error))
           )
 
-        total = length(ids)
+        hashing = Repo.all(unhashed)
+
+        total = length(quick) + length(full) + length(hashing)
         on_progress.(0, total)
 
-        ids
-        |> Enum.chunk_every(50)
-        |> Enum.reduce(0, fn chunk, done ->
-          Repo.all(from f in AudioFile, where: f.id in ^chunk)
-          |> Task.async_stream(&{&1, read_details(root, &1)},
-            max_concurrency: 4,
-            ordered: false,
-            timeout: :infinity
+        done =
+          read_in_chunks(quick, 0, total, on_progress, root,
+            concurrency: @tag_readers,
+            read: &read_tags/2,
+            catalogue?: true
           )
-          |> Enum.each(fn {:ok, {file, {changes, capture}}} ->
-            {:ok, _file} = FileHistory.record_read(file, changes, capture)
-          end)
 
-          done = done + length(chunk)
-          on_progress.(done, total)
+        done =
+          read_in_chunks(full, done, total, on_progress, root,
+            concurrency: @hash_readers,
+            read: &read_details/2,
+            catalogue?: true
+          )
 
-          # Artists and albums show up as files are read, not only at the end.
-          if rem(done, @catalogue_every) < length(chunk) and done < total,
-            do: Cantella.Catalogue.start_cataloguing(root)
-
-          done
-        end)
+        read_in_chunks(hashing, done, total, on_progress, root,
+          concurrency: @hash_readers,
+          read: &read_hashes/2,
+          catalogue?: false
+        )
 
         Cantella.Catalogue.start_cataloguing(root)
+    end
+  end
+
+  defp read_in_chunks(ids, done, total, on_progress, root, opts) do
+    ids
+    |> Enum.chunk_every(100)
+    |> Enum.reduce(done, fn chunk, done ->
+      Repo.all(from f in AudioFile, where: f.id in ^chunk)
+      |> Task.async_stream(&{&1, opts[:read].(root, &1)},
+        max_concurrency: opts[:concurrency],
+        ordered: false,
+        timeout: :infinity
+      )
+      |> Enum.each(fn {:ok, {file, {changes, capture}}} ->
+        {:ok, _file} = FileHistory.record_read(file, changes, capture)
+      end)
+
+      before = done
+      done = done + length(chunk)
+      on_progress.(done, total)
+
+      # Artists and albums show up as files are read, not only at the end.
+      if opts[:catalogue?] and div(done, @catalogue_every) > div(before, @catalogue_every),
+        do: Cantella.Catalogue.start_cataloguing(root)
+
+      done
+    end)
+  end
+
+  # Pass one: no file contents beyond the tags, so nothing is hashed yet.
+  defp read_tags(root, file) do
+    path = Path.join(root.path, file.relative_path)
+    probe = FFprobe.probe(path)
+    tags = Mutagen.read(path)
+
+    errors = for {:error, message} <- [probe, tags], do: message
+    technical = with {:ok, info} <- probe, do: info, else: (_ -> %{})
+
+    tag_values =
+      case tags do
+        {:ok, result} -> result
+        {:error, _} -> %{tag_format: nil, tags: %{}, pictures: []}
+      end
+
+    changes =
+      technical
+      |> Map.merge(tag_values)
+      |> Map.merge(%{
+        catalogued_at: nil,
+        inspected_at: DateTime.utc_now(:second),
+        inspection_error: if(errors == [], do: nil, else: Enum.join(errors, "; "))
+      })
+
+    {changes, nil}
+  end
+
+  # Pass two: hashes and the baseline Tag Snapshot, leaving the tags alone.
+  defp read_hashes(root, file) do
+    case TagSnapshots.capture(Path.join(root.path, file.relative_path), file.format) do
+      {:ok, capture} ->
+        {%{file_hash: capture.file_hash, audio_hash: capture.audio_hash, snapshot_error: nil},
+         capture}
+
+      {:error, message} ->
+        {%{snapshot_error: message}, nil}
     end
   end
 
