@@ -38,9 +38,11 @@ defmodule Cantella.Acquisition.Clients.QBittorrent do
              url: "/api/v2/torrents/add",
              form_multipart: fields ++ [category: client.category]
            ) do
-      case String.trim(to_string(body)) do
-        "Fails." -> {:error, "refused the torrent (it may be there already)"}
-        _ -> {:ok, hash}
+      cond do
+        added?(body) -> {:ok, hash}
+        # Already there, from an earlier try: it's the one to watch.
+        present?(client, cookie, hash) -> {:ok, hash}
+        true -> {:error, "refused the torrent (it may be there already)"}
       end
     else
       {:ok, response} -> {:error, "qBittorrent #{HTTP.reason(response)}"}
@@ -48,6 +50,24 @@ defmodule Cantella.Acquisition.Clients.QBittorrent do
       error -> error
     end
   end
+
+  defp present?(client, cookie, hash) do
+    match?(
+      {:ok, [_ | _]},
+      get(client, cookie, "/api/v2/torrents/info", hashes: hash)
+    )
+  end
+
+  @doc false
+  # Older qBittorrent answers "Ok." or "Fails."; v5 answers with counts,
+  # such as `%{"success_count" => 1, "pending_count" => 0, "failure_count" => 0}`
+  # (a magnet link still fetching its metadata is pending).
+  def added?(%{"success_count" => success, "pending_count" => pending}),
+    do: success + pending > 0
+
+  def added?(%{"success_count" => success}), do: success > 0
+  def added?(body) when is_binary(body), do: String.trim(body) != "Fails."
+  def added?(_body), do: true
 
   defp payload({:file, bytes}) do
     case Torrent.info_hash(bytes) do
