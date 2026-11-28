@@ -10,7 +10,7 @@ defmodule Cantella.MusicBrainz do
   no file changes until an Editor accepts.
 
   All requests go through the one `:musicbrainz` queue (`Worker`), paced
-  by `Pacer` at one a second. Changes are broadcast on the
+  by `Cantella.RateLimit` at one a second. Changes are broadcast on the
   `"musicbrainz"` topic.
   """
 
@@ -57,9 +57,12 @@ defmodule Cantella.MusicBrainz do
 
   @doc false
   def get(path, params \\ []) do
-    result = Client.get(contact(), path, params)
-    record(result)
-    result
+    # Many releases share an artist: one request answers them all.
+    Cantella.RequestCache.fetch({:musicbrainz, path, Enum.sort(params)}, fn ->
+      result = Client.get(contact(), path, params)
+      record(result)
+      result
+    end)
   end
 
   defp record(result) do

@@ -13,7 +13,7 @@ defmodule Cantella.Artwork.Client do
   release group (`:release_group`: those of the release it shows for the album).
   """
   def cover_art(mbid, kind \\ :release) do
-    Cantella.MusicBrainz.Pacer.wait()
+    Cantella.RateLimit.wait(:musicbrainz)
     path = if kind == :release_group, do: "release-group", else: "release"
 
     case request("https://coverartarchive.org/#{path}/#{mbid}") do

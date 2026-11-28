@@ -6,7 +6,7 @@ defmodule Cantella.ListenBrainz.Client do
   decoded JSON, or `:unavailable` for now.
   """
 
-  alias Cantella.MusicBrainz.Pacer
+  alias Cantella.RateLimit
 
   @version Mix.Project.config()[:version]
 
@@ -15,7 +15,7 @@ defmodule Cantella.ListenBrainz.Client do
 
   @spec similar(String.t()) :: {:ok, list} | {:error, :unavailable}
   def similar(mbid) do
-    Pacer.wait()
+    RateLimit.wait(:musicbrainz)
 
     [
       base_url: "https://labs.api.listenbrainz.org",

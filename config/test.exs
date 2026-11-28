@@ -70,6 +70,10 @@ config :cantella, :storage_check, Cantella.GatedStorageCheck
 # Cheap password hashing keeps the suite fast.
 config :bcrypt_elixir, :log_rounds, 1
 
+# Every question is asked afresh, so tests see each request; the cache has
+# its own tests.
+config :cantella, :request_cache, ttl_ms: 0
+
 # Discogs answers come from Req.Test stubs, without pacing.
 config :cantella, :discogs,
   interval_ms: 0,

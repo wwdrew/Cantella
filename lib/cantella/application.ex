@@ -9,6 +9,7 @@ defmodule Cantella.Application do
   def start(_type, _args) do
     started_at = DateTime.utc_now()
     Cantella.Activity.Telemetry.attach()
+    Cantella.RateLimit.Lanes.attach()
 
     children =
       [
@@ -17,8 +18,9 @@ defmodule Cantella.Application do
         {DNSCluster, query: Application.get_env(:cantella, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Cantella.PubSub},
         Cantella.Media.Mutagen,
-        Cantella.Discogs.Pacer,
-        Cantella.MusicBrainz.Pacer,
+        {Cantella.RateLimit, service: :discogs},
+        {Cantella.RateLimit, service: :musicbrainz},
+        Cantella.RequestCache,
         Cantella.AcoustID.Pacer,
         Cantella.Acquisition.Soulseek.Lock,
         {Oban, Application.fetch_env!(:cantella, Oban)}
