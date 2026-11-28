@@ -211,7 +211,7 @@ defmodule Cantella.Acquisition.Soulseek do
     lossless = format in [:flac, :alac]
     bits = audio |> Enum.map(& &1.bit_depth) |> Enum.filter(& &1) |> Enum.max(fn -> nil end)
     rate = audio |> Enum.map(& &1.bit_rate) |> Enum.filter(& &1) |> Enum.min(fn -> nil end)
-    vbr = rate && Enum.any?(audio, &(&1.bit_rate && &1.bit_rate != rate))
+    vbr = rate != nil and Enum.any?(audio, &(&1.bit_rate && &1.bit_rate != rate))
 
     %{
       format: format,

@@ -63,6 +63,18 @@ defmodule Cantella.Acquisition.SoulseekTest do
     end
   end
 
+  test "a folder whose files don't say their bit rate still gets a quality" do
+    file = fn name ->
+      %{"filename" => "A\\Album\\#{name}.mp3", "size" => 1, "extension" => "mp3"}
+    end
+
+    assert [result] =
+             Soulseek.results(%{"username" => "u", "files" => [file.("01"), file.("02")]})
+
+    assert result.quality.format == :mp3
+    assert result.quality.bitrate == nil
+  end
+
   test "the tracklist check" do
     [good, slow, partial] = Enum.flat_map(soulseek_responses(), &Soulseek.results/1)
     tracklists = [["Fisheye", "The Madness and the Damage Done"]]
