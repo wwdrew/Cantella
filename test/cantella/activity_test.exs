@@ -264,4 +264,34 @@ defmodule Cantella.ActivityTest do
       assert %{state: "completed"} = Repo.reload!(done)
     end
   end
+
+  describe "a very long queue" do
+    # The drawer is built for every page and every change, so it can't grow
+    # with the queue: a first scan once queued ~100,000 jobs and froze it.
+    test "is one line, counted without loading the jobs", %{admin: admin} do
+      now = DateTime.utc_now()
+
+      rows =
+        for n <- 1..20_000 do
+          %{
+            worker: "Cantella.Discogs.Worker",
+            queue: "discogs",
+            state: "available",
+            args: %{"task" => "match_edition", "release_id" => "r-#{n}"},
+            meta: %{"label" => "Discogs · find the edition"},
+            max_attempts: 5,
+            inserted_at: now,
+            scheduled_at: now
+          }
+        end
+
+      rows |> Enum.chunk_every(5000) |> Enum.each(&Repo.insert_all(Oban.Job, &1))
+
+      {micros, {:ok, lines}} = :timer.tc(fn -> Activity.in_progress(admin) end)
+
+      assert [%{unfinished: 20_000, title: "Matching editions on Discogs"}] = lines
+      assert micros < 1_000_000
+      assert {:ok, 0} = Activity.unseen_failures(admin, lines)
+    end
+  end
 end
