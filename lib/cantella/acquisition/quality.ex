@@ -13,12 +13,16 @@ defmodule Cantella.Acquisition.Quality do
   def parse(title) do
     t = String.downcase(title)
 
+    lossy? = t =~ ~r/\b(mp3|lame)\b|\bv0\b|\bv2\b|\b320\s*(kbps|k)?\b/
+
     format =
       cond do
+        # "FLAC/320", "FLAC + MP3": it names both, so which it is isn't said.
+        lossy? and t =~ ~r/\b(flac|alac|wav|aiff)\b/ -> nil
         t =~ ~r/\bflac\b/ -> :flac
         t =~ ~r/\balac\b/ -> :alac
         t =~ ~r/\b(wav|aiff)\b/ -> :wav
-        t =~ ~r/\b(mp3|lame)\b|\bv0\b|\bv2\b|\b320\s*(kbps|k)?\b/ -> :mp3
+        lossy? -> :mp3
         t =~ ~r/\b(aac|m4a)\b/ -> :aac
         t =~ ~r/\bopus\b/ -> :opus
         t =~ ~r/\b(ogg|vorbis)\b/ -> :ogg

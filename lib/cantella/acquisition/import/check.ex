@@ -30,7 +30,7 @@ defmodule Cantella.Acquisition.Import.Check do
 
         {:ok, files} ->
           {match, problems} = match(download, files, opts[:release])
-          problems = problems ++ fake_lossless(files)
+          problems = problems ++ off_profile(download, files) ++ fake_lossless(files)
 
           if problems == [] and match do
             download |> State.set(files: stored(files), match: match) |> Place.place(:match)
@@ -56,6 +56,49 @@ defmodule Cantella.Acquisition.Import.Check do
   end
 
   defp local_path(download), do: download.local_path
+
+  # Files whose real format the artist's Quality Profile doesn't accept,
+  # whatever the title said: held for an Editor, never imported unasked.
+  defp off_profile(download, files) do
+    case Cantella.Acquisition.Rules.profiles(download.artist_id).quality do
+      nil ->
+        []
+
+      profile ->
+        accepted = profile.qualities |> Enum.map(&quality_format/1) |> MapSet.new()
+        known = ~w(flac alac wav mp3 aac opus ogg)
+
+        off =
+          Enum.filter(files, &(file_format(&1) in known and file_format(&1) not in accepted))
+
+        if off == [] do
+          []
+        else
+          names = off |> Enum.map(&format_name(file_format(&1))) |> Enum.uniq() |> Enum.join(", ")
+
+          [
+            "#{length(off)} of #{length(files)} files are #{names}, which the #{profile.name} Quality Profile doesn't accept."
+          ]
+        end
+    end
+  end
+
+  defp quality_format(key) do
+    case key do
+      "flac_24" -> "flac"
+      "mp3" <> _ -> "mp3"
+      other -> other
+    end
+  end
+
+  defp file_format(%{"format" => "m4a", "bit_depth" => depth}) when not is_nil(depth), do: "alac"
+  defp file_format(%{"format" => "m4a"}), do: "aac"
+  defp file_format(%{"format" => "aiff"}), do: "wav"
+  defp file_format(%{"format" => format}), do: format
+
+  defp format_name("mp3"), do: "MP3"
+  defp format_name("aac"), do: "AAC"
+  defp format_name(other), do: String.upcase(other)
 
   # Lossless files that look made from lossy audio (#123): never imported
   # without an Editor saying so.

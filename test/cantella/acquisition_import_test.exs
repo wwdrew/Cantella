@@ -543,6 +543,34 @@ defmodule Cantella.AcquisitionImportTest do
     assert "1 of 2 files look like they were made from lossy audio: their sound stops below 20 kHz, as MP3s at 128 kbps or so do." in download.problems
   end
 
+  test "files of a format the Quality Profile doesn't accept wait, whatever the title said", %{
+    download: download,
+    folder: folder
+  } do
+    Repo.insert!(%Cantella.Acquisition.QualityProfile{
+      name: "Lossless",
+      qualities: ["flac_24", "flac"],
+      cutoff: "flac"
+    })
+
+    for name <- File.ls!(folder),
+        String.ends_with?(name, ".flac"),
+        do: File.rm!(Path.join(folder, name))
+
+    audio_file!(Path.join(folder, "01 Fisheye.mp3"),
+      tags: %{artist: "Shining", album: "Blackjazz", title: "Fisheye"},
+      seconds: 1
+    )
+
+    finish_downloading()
+    run_import()
+
+    download = Repo.reload!(download)
+    assert download.status == :waiting
+
+    assert "1 of 1 files are MP3, which the Lossless Quality Profile doesn't accept." in download.problems
+  end
+
   describe "lossless and lossy libraries (#132)" do
     setup %{root: root, admin: admin, tmp_dir: tmp_dir} do
       {:ok, lossless} = Library.change_holds(admin, root, %{"holds" => "lossless"})
