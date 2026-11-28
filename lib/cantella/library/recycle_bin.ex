@@ -33,8 +33,20 @@ defmodule Cantella.Library.RecycleBin do
 
   ## Settings
 
-  @doc "The Recycle Bin's folder, or nil while none is set."
-  def path, do: Settings.get("recycle_bin_path")
+  @doc """
+  The Recycle Bin's folder: the one set, else `recycle-bin` inside
+  Cantella's own data folder, which is never inside a Storage Root. Made
+  when something is first put in it.
+  """
+  def path, do: Settings.get("recycle_bin_path") || default_path()
+
+  @doc "Whether the Recycle Bin is the default one, because none was set."
+  def default?, do: Settings.get("recycle_bin_path") == nil and default_path() != nil
+
+  defp default_path do
+    if Application.get_env(:cantella, :recycle_bin_default, true),
+      do: Path.join(Application.fetch_env!(:cantella, :data_dir), "recycle-bin")
+  end
 
   @doc "Days before what's in it is listed in Needs attention."
   def days, do: Settings.get("recycle_bin_days", 30)

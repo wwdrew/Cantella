@@ -31,6 +31,7 @@ defmodule CantellaWeb.RecycleBinLive do
 
     assign(socket,
       path: RecycleBin.path(),
+      default_path?: RecycleBin.default?(),
       days: RecycleBin.days(),
       stats: RecycleBin.stats(),
       batches: batches,
@@ -98,6 +99,9 @@ defmodule CantellaWeb.RecycleBinLive do
             @stats.count
           )}
           <span :if={@stats.oldest}>· the oldest went in {Format.datetime(@stats.oldest)}</span>
+          <span :if={@default_path?} id="recycle-bin-default" class="text-muted">
+            · in Cantella's own data folder; put it somewhere else below if you'd rather
+          </span>
         <% else %>
           No Recycle Bin is set, so nothing can be removed.
         <% end %>
