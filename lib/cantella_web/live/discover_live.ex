@@ -1,10 +1,12 @@
 defmodule CantellaWeb.DiscoverLive do
   @moduledoc """
-  Discover (#156): music you don't have, from your own library. New lists
-  albums that newly appeared in your artists' Discographies, each to Want,
-  mark Not interested, or mark Seen. Gaps lists every artist you're
-  missing something by, closest to complete first. Related lists artists
-  not in the library that the sources relate to yours.
+  Discover (#156): music you don't have, from your own library. Artists
+  (the first tab) suggests artists you might like, grouped by the artist
+  of yours they come from, with those several of yours point to on top.
+  New albums lists albums that newly appeared in your artists'
+  Discographies, each to Want, mark Not interested, or mark Seen. Gaps
+  lists every artist you're missing something by, closest to complete
+  first.
   """
   use CantellaWeb, :live_view
 
@@ -33,7 +35,8 @@ defmodule CantellaWeb.DiscoverLive do
      assign(socket,
        page_title: "Discover",
        can_edit: Authorization.can?(socket.assigns.current_scope, :edit_library),
-       tab: :new,
+       tab: :artists,
+       expanded: MapSet.new(),
        reload?: false
      )}
   end
@@ -43,8 +46,8 @@ defmodule CantellaWeb.DiscoverLive do
     tab =
       case params["tab"] do
         "gaps" -> :gaps
-        "related" -> :related
-        _ -> :new
+        "new" -> :new
+        _ -> :artists
       end
 
     show =
@@ -67,8 +70,8 @@ defmodule CantellaWeb.DiscoverLive do
       :gaps ->
         start_async(socket, :gaps, fn -> Discover.gaps(scope) end)
 
-      :related ->
-        {:ok, related} = Discover.related(scope, socket.assigns.show)
+      :artists ->
+        {:ok, related} = Discover.related_groups(scope, socket.assigns.show)
         assign(socket, :related, related)
 
       :new ->
@@ -134,6 +137,17 @@ defmodule CantellaWeb.DiscoverLive do
     {:noreply, socket |> put_flash(:info, "#{name} won't be suggested again.") |> load()}
   end
 
+  def handle_event("toggle-group", %{"id" => id}, socket) do
+    expanded = socket.assigns.expanded
+
+    expanded =
+      if MapSet.member?(expanded, id),
+        do: MapSet.delete(expanded, id),
+        else: MapSet.put(expanded, id)
+
+    {:noreply, assign(socket, :expanded, expanded)}
+  end
+
   def handle_event("see-all", _params, socket) do
     :ok = Discover.see_all(socket.assigns.current_scope)
     {:noreply, socket |> put_flash(:info, "Marked everything in New as seen.") |> load()}
@@ -169,15 +183,21 @@ defmodule CantellaWeb.DiscoverLive do
       </.header>
 
       <.tabs>
-        <:tab id="tab-new" patch={~p"/discover"} active={@tab == :new} count={@new_count}>New</:tab>
-        <:tab id="tab-gaps" patch={~p"/discover?tab=gaps"} active={@tab == :gaps}>Gaps</:tab>
-        <:tab id="tab-related" patch={~p"/discover?tab=related"} active={@tab == :related}>
-          Related
+        <:tab id="tab-artists" patch={~p"/discover"} active={@tab == :artists}>Artists</:tab>
+        <:tab id="tab-new" patch={~p"/discover?tab=new"} active={@tab == :new} count={@new_count}>
+          New albums
         </:tab>
+        <:tab id="tab-gaps" patch={~p"/discover?tab=gaps"} active={@tab == :gaps}>Gaps</:tab>
       </.tabs>
 
       <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
-      <.related :if={@tab == :related} related={@related} show={@show} can_edit={@can_edit} />
+      <.related
+        :if={@tab == :artists}
+        related={@related}
+        show={@show}
+        expanded={@expanded}
+        can_edit={@can_edit}
+      />
 
       <.empty :if={@tab == :new and @new == []} id="new-empty">
         Nothing new.
@@ -251,11 +271,16 @@ defmodule CantellaWeb.DiscoverLive do
     """
   end
 
-  attr :related, :list, required: true
+  @shown 6
+
+  attr :related, :map, required: true
   attr :show, :atom, required: true
+  attr :expanded, :any, required: true
   attr :can_edit, :boolean, required: true
 
   defp related(assigns) do
+    assigns = assign(assigns, :shown, @shown)
+
     ~H"""
     <div id="related-show" class="join mb-3">
       <.link
@@ -265,31 +290,97 @@ defmodule CantellaWeb.DiscoverLive do
         id={"related-show-#{show}"}
         patch={
           if show == :all,
-            do: ~p"/discover?tab=related",
-            else: ~p"/discover?#{[tab: "related", show: show]}"
+            do: ~p"/discover",
+            else: ~p"/discover?#{[show: show]}"
         }
         class={["btn btn-sm join-item", @show == show && "btn-active"]}
       >
         {label}
       </.link>
     </div>
-    <.empty :if={@related == []} id="related-empty">
+    <.empty :if={@related.shared == [] and @related.groups == []} id="related-empty">
       No related artists yet.
     </.empty>
-    <ul
-      :if={@related not in [nil, []]}
+    <div
+      :if={@related.shared != [] or @related.groups != []}
       id="related"
-      class="row-list"
+      class="space-y-4"
     >
+      <section
+        :if={@related.shared != []}
+        id="related-shared"
+        class="rounded-box border border-primary/40"
+      >
+        <h2 class="border-b border-base-300 px-4 py-2 font-medium">
+          Several of your artists point to these
+        </h2>
+        <.suggestions
+          group="shared"
+          suggestions={@related.shared}
+          expanded={@expanded}
+          shown={@shown}
+          can_edit={@can_edit}
+          because
+        />
+      </section>
+
+      <section
+        :for={%{artist: artist, suggestions: suggestions} <- @related.groups}
+        id={"related-group-#{artist.id}"}
+        class="rounded-box border border-base-300"
+      >
+        <h2 class="border-b border-base-300 px-4 py-2">
+          <span class="text-sm text-muted">Because you have</span>
+          <.link navigate={~p"/artists/#{artist.id}"} class="font-medium hover:underline">
+            {artist.name}
+          </.link>
+        </h2>
+        <.suggestions
+          group={artist.id}
+          suggestions={suggestions}
+          expanded={@expanded}
+          shown={@shown}
+          can_edit={@can_edit}
+        />
+      </section>
+    </div>
+    """
+  end
+
+  attr :group, :string, required: true
+  attr :suggestions, :list, required: true
+  attr :expanded, :any, required: true
+  attr :shown, :integer, required: true
+  attr :can_edit, :boolean, required: true
+  attr :because, :boolean, default: false, doc: "name the artists it comes from"
+
+  defp suggestions(assigns) do
+    open? = MapSet.member?(assigns.expanded, assigns.group)
+    hidden = max(length(assigns.suggestions) - assigns.shown, 0)
+
+    assigns =
+      assign(assigns,
+        visible:
+          if(open?, do: assigns.suggestions, else: Enum.take(assigns.suggestions, assigns.shown)),
+        hidden: hidden,
+        open?: open?
+      )
+
+    ~H"""
+    <ul class="row-list">
       <li
-        :for={artist <- @related}
-        id={"related-#{Base.url_encode64(artist.key, padding: false)}"}
+        :for={artist <- @visible}
+        id={"related-#{Base.url_encode64(artist.key, padding: false)}-#{@group}"}
         class="flex flex-wrap items-center gap-3 px-4 py-2"
       >
         <div class="min-w-0 flex-1">
           <p class="font-medium">{artist.name}</p>
           <p class="related-reasons text-xs text-muted">
-            {Enum.map_join(artist.reasons, " · ", &reason/1)}
+            <%= if @because do %>
+              {because(artist.reasons)}
+            <% else %>
+              {Enum.map_join(artist.reasons, " · ", &how/1)}
+            <% end %>
           </p>
         </div>
         <div :if={@can_edit} class="flex gap-1">
@@ -309,20 +400,32 @@ defmodule CantellaWeb.DiscoverLive do
         </div>
       </li>
     </ul>
+    <button
+      :if={@hidden > 0}
+      phx-click="toggle-group"
+      phx-value-id={@group}
+      class="btn btn-ghost btn-sm w-full rounded-t-none"
+    >
+      {if @open?, do: "Show fewer", else: "Show #{@hidden} more"}
+    </button>
     """
   end
 
-  defp reason(%{relation: relation, artist: artist, sources: sources}) do
-    name = artist.name
+  defp because(reasons) do
+    names = reasons |> Enum.map(& &1.artist.name) |> Enum.uniq()
+    "Because you have #{Enum.join(names, ", ")}"
+  end
 
+  # What it is to the artist whose section it's in.
+  defp how(%{relation: relation, sources: sources}) do
     text =
       case relation do
-        "member" -> "Member of #{name}"
-        "member_of" -> "Has #{name} as a member"
-        "alias" -> "Another name of #{name}"
-        "subgroup" -> "Group related to #{name}"
-        "collaborator" -> "Collaborated with #{name}"
-        "similar" -> "Similar to #{name}"
+        "member" -> "Member of them"
+        "member_of" -> "Has them as a member"
+        "alias" -> "Another name of theirs"
+        "subgroup" -> "Group related to them"
+        "collaborator" -> "Collaborated with them"
+        "similar" -> "Similar"
       end
 
     "#{text} (#{Enum.map_join(sources, ", ", &Editions.source_name/1)})"

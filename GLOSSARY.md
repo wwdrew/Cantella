@@ -30,7 +30,7 @@ An album that newly appeared in an artist's Discography: one a refresh found tha
 _Avoid_: Recent release, latest
 
 **Related artist**:
-An artist not in the library that a source relates to one that is: a band member, a group they're in, an alias, a subgroup or a collaborator, such as Jørgen Munkeby, a member of Shining, or an artist a source finds similar. Shown in Discover once, with every reason and source, until a User wants them or marks them Not interested.
+An artist not in the library that a source relates to one that is: a band member, a group they're in, an alias, a subgroup or a collaborator, such as Jørgen Munkeby, a member of Shining, or an artist a source finds similar. Shown in Discover's Artists tab, grouped under the artist of yours they come from (those several of yours point to go on top), until a User wants them or marks them Not interested.
 _Avoid_: Recommendation, similar artist (that's one kind)
 
 **External Link**:
