@@ -790,7 +790,8 @@ defmodule Cantella.Discogs.Checklist do
     Repo.exists?(
       from j in Oban.Job,
         where:
-          j.queue in ["discogs", "musicbrainz"] and
+          j.queue in ^(Cantella.RateLimit.Lanes.queue_names(:discogs) ++
+                         Cantella.RateLimit.Lanes.queue_names(:musicbrainz)) and
             j.state in ["available", "scheduled", "executing", "retryable"],
         where:
           fragment(

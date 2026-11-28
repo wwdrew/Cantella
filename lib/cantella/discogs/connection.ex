@@ -39,7 +39,9 @@ defmodule Cantella.Discogs.Connection do
   def queued do
     Repo.aggregate(
       from(j in Oban.Job,
-        where: j.queue == "discogs" and j.state in ["available", "scheduled", "retryable"]
+        where:
+          j.queue in ^Cantella.RateLimit.Lanes.queue_names(:discogs) and
+            j.state in ["available", "scheduled", "retryable"]
       ),
       :count
     )

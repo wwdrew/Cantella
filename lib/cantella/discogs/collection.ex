@@ -66,7 +66,8 @@ defmodule Cantella.Discogs.Collection do
     Repo.exists?(
       from j in Oban.Job,
         where:
-          j.queue == "discogs" and j.state in ["available", "scheduled", "executing", "retryable"],
+          j.queue in ^Cantella.RateLimit.Lanes.queue_names(:discogs) and
+            j.state in ["available", "scheduled", "executing", "retryable"],
         where:
           fragment("?->>'task' = 'collection' AND ?->>'user_id' = ?", j.args, j.args, ^user_id)
     )
