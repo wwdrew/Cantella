@@ -87,6 +87,18 @@ defmodule Cantella.Acquisition.ParsingTest do
     assert %{log: false} = Quality.parse("Blackjazz catalogue")
   end
 
+  test "what qBittorrent says about a torrent it was asked to add" do
+    added? = &Cantella.Acquisition.Clients.QBittorrent.added?/1
+
+    assert added?.("Ok.")
+    refute added?.("Fails.")
+
+    # v5 answers with counts.
+    assert added?.(%{"success_count" => 1, "pending_count" => 0, "failure_count" => 0})
+    assert added?.(%{"success_count" => 0, "pending_count" => 1, "failure_count" => 0})
+    refute added?.(%{"success_count" => 0, "pending_count" => 0, "failure_count" => 1})
+  end
+
   test "Remote Path Mappings: the longest that covers a path" do
     client = %DownloadClient{
       path_mappings: [
