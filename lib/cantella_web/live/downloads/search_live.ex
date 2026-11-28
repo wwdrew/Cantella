@@ -27,7 +27,11 @@ defmodule CantellaWeb.Downloads.SearchLive do
         query: String.trim(query),
         target: %{artist_id: nil, target_title: nil, edition_title: nil},
         params: %{},
-        results: nil,
+        results: [],
+        partial: [],
+        sources: [],
+        searching: false,
+        ref: nil,
         failed: [],
         error: nil,
         grabbed: %{},
@@ -72,7 +76,11 @@ defmodule CantellaWeb.Downloads.SearchLive do
         query: nil,
         target: target,
         params: Map.take(params, @target_params),
-        results: nil,
+        results: [],
+        partial: [],
+        sources: [],
+        searching: false,
+        ref: nil,
         failed: [],
         error: nil,
         grabbed: %{},
@@ -94,10 +102,21 @@ defmodule CantellaWeb.Downloads.SearchLive do
 
     target = socket.assigns.target
 
+    ref = make_ref()
+    pid = self()
+
     socket
-    |> assign(results: nil, failed: [], error: nil)
+    |> assign(
+      results: [],
+      partial: [],
+      sources: [],
+      searching: true,
+      ref: ref,
+      failed: [],
+      error: nil
+    )
     |> start_async(:search, fn ->
-      case Acquisition.search(scope, terms) do
+      case Acquisition.search(scope, terms, progress: &send(pid, {:search, ref, &1})) do
         {:ok, %{results: results} = found} ->
           # Soulseek folders are checked against the tracklist (#131).
           tracklists =
@@ -110,6 +129,39 @@ defmodule CantellaWeb.Downloads.SearchLive do
           error
       end
     end)
+  end
+
+  # What each source has said so far, with what it found already ranked,
+  # so there's something to read while the slow ones are still asking.
+  @impl true
+  def handle_info({:search, ref, message}, %{assigns: %{ref: ref}} = socket) do
+    {:noreply, progress(socket, message)}
+  end
+
+  def handle_info(_stale, socket), do: {:noreply, socket}
+
+  defp progress(socket, {:sources, names}),
+    do: assign(socket, :sources, Enum.map(names, &%{name: &1, status: :searching}))
+
+  defp progress(socket, {:source, name, summary, took, found}) do
+    sources =
+      Enum.map(socket.assigns.sources, fn
+        %{name: ^name, status: :searching} = source -> %{source | status: {summary, took}}
+        source -> source
+      end)
+
+    partial = socket.assigns.partial ++ found
+    target = socket.assigns.target
+
+    judged =
+      Rules.judge(
+        Acquisition.arrange(partial),
+        Rules.profiles(target.artist_id),
+        target.edition_title,
+        nil
+      )
+
+    assign(socket, sources: sources, partial: partial, results: judged)
   end
 
   @impl true
@@ -138,14 +190,26 @@ defmodule CantellaWeb.Downloads.SearchLive do
         found.tracklists
       )
 
-    {:noreply, assign(socket, results: judged, failed: failed, now: DateTime.utc_now())}
+    {:noreply,
+     assign(socket,
+       results: judged,
+       failed: failed,
+       searching: false,
+       now: DateTime.utc_now()
+     )}
   end
 
   def handle_async(:search, {:ok, {:error, message}}, socket),
-    do: {:noreply, assign(socket, results: [], error: message)}
+    do: {:noreply, assign(socket, results: [], error: message, searching: false)}
 
   def handle_async(:search, {:exit, _}, socket),
-    do: {:noreply, assign(socket, results: [], error: "The search stopped before it finished.")}
+    do:
+      {:noreply,
+       assign(socket,
+         results: [],
+         error: "The search stopped before it finished.",
+         searching: false
+       )}
 
   def handle_async({:grab, index}, {:ok, {:ok, download}}, socket) do
     {:noreply,
@@ -184,7 +248,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
           <button
             id="search-again"
             phx-click="search-again"
-            disabled={is_nil(@results)}
+            disabled={@searching}
             class="btn btn-sm"
           >
             Search again
@@ -199,9 +263,31 @@ defmodule CantellaWeb.Downloads.SearchLive do
         to search and download.
       </p>
 
-      <p :if={is_nil(@results)} id="searching" class="text-sm text-subtle">
+      <p :if={@searching and @sources == []} id="searching" class="text-sm text-subtle">
         <span class="loading loading-spinner loading-xs" /> Searching…
       </p>
+      <ul :if={@sources != []} id="search-sources" class="mb-4 space-y-1 text-sm">
+        <li
+          :for={{source, i} <- Enum.with_index(@sources)}
+          id={"source-#{i}"}
+          data-status={source_state(source.status)}
+          class="flex items-center gap-2"
+        >
+          <span :if={source.status == :searching} class="loading loading-spinner loading-xs" />
+          <.icon
+            :if={match?({{:ok, _}, _}, source.status)}
+            name="hero-check-circle"
+            class="size-4 text-success"
+          />
+          <.icon
+            :if={match?({{:error, _}, _}, source.status)}
+            name="hero-exclamation-triangle"
+            class="size-4 text-warning"
+          />
+          <span class="font-medium">{source.name}</span>
+          <span class="text-muted">{source_text(source.status)}</span>
+        </li>
+      </ul>
       <p :if={@error} id="search-error" class="text-sm text-error">{@error}</p>
 
       <p
@@ -214,11 +300,11 @@ defmodule CantellaWeb.Downloads.SearchLive do
                                                                                                 ", so it's resting for a while"}.
       </p>
 
-      <p :if={@results == [] and !@error} id="no-results" class="text-sm text-subtle">
+      <p :if={@results == [] and !@error and !@searching} id="no-results" class="text-sm text-subtle">
         No indexer has anything for it.
       </p>
 
-      <div :if={@results not in [nil, []]} class="overflow-x-auto">
+      <div :if={@results != []} class="overflow-x-auto">
         <table id="results" class="table table-sm">
           <thead>
             <tr>
@@ -307,7 +393,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
                   id={"grab-#{i}"}
                   phx-click="grab"
                   phx-value-index={i}
-                  disabled={!is_nil(@grabbing)}
+                  disabled={!is_nil(@grabbing) or @searching}
                   class="btn btn-xs btn-primary"
                   title="Send it to be downloaded"
                 >
@@ -323,6 +409,20 @@ defmodule CantellaWeb.Downloads.SearchLive do
     </Layouts.app>
     """
   end
+
+  defp source_state(:searching), do: "searching"
+  defp source_state({{:ok, _}, _}), do: "done"
+  defp source_state({{:error, _}, _}), do: "failed"
+
+  defp source_text(:searching), do: "searching…"
+  defp source_text({{:ok, 0}, took}), do: "nothing found · #{seconds(took)}"
+
+  defp source_text({{:ok, count}, took}),
+    do: "#{ngettext("1 result", "%{count} results", count)} · #{seconds(took)}"
+
+  defp source_text({{:error, message}, _took}), do: message
+
+  defp seconds(ms), do: "#{Float.round(ms / 1000, 1)}s"
 
   defp speed(bytes) when is_integer(bytes) and bytes > 0, do: "#{Format.size(bytes)}/s"
   defp speed(_), do: "speed unknown"

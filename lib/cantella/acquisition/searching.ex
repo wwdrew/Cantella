@@ -17,13 +17,13 @@ defmodule Cantella.Acquisition.Searching do
   each indexer (or Soulseek) that failed. Download Rules rank them for
   grabbing (`Rules.judge/4`).
   """
-  def search(%Scope{} = scope, terms) do
+  def search(%Scope{} = scope, terms, opts \\ []) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       if not Cantella.Acquisition.indexers?() and Soulseek.client() == nil,
         do:
           {:error,
            "Connect Prowlarr or slskd, or add an indexer, in Settings → Acquisition first."},
-        else: {:ok, search_indexers(terms)}
+        else: {:ok, search_indexers(terms, opts)}
     end
   end
 
@@ -31,7 +31,11 @@ defmodule Cantella.Acquisition.Searching do
   `search/2` without a User, for Wanted's automatic searches. `:feed`
   reads each indexer's feed of new uploads instead (Soulseek has none).
   Options: `automatic: true` asks Soulseek only when it's switched on for
-  automatic searches; `only: :soulseek` asks nothing else.
+  automatic searches; `only: :soulseek` asks nothing else. `progress` is
+  a function told as it goes: `{:sources, [name]}` first, then for each
+  source as it answers `{:source, name, answer, milliseconds, results}`,
+  where `answer` is `{:ok, count}` or `{:error, message}` and `results`
+  are ready to rank.
   """
   def search_indexers(terms, opts \\ []) do
     config = Cantella.Acquisition.prowlarr()
@@ -58,9 +62,12 @@ defmodule Cantella.Acquisition.Searching do
 
     sources = indexers ++ soulseek
 
+    progress = opts[:progress] || fn _ -> :ok end
+    progress.({:sources, Enum.map(sources, &source_name(&1).name)})
+
     answers =
       sources
-      |> Task.async_stream(&{&1, ask(&1, config, terms)},
+      |> Task.async_stream(&ask_and_tell(&1, config, terms, progress),
         max_concurrency: 9,
         timeout: :timer.minutes(10),
         on_timeout: :kill_task,
@@ -76,28 +83,47 @@ defmodule Cantella.Acquisition.Searching do
     Cantella.Acquisition.broadcast()
 
     results =
-      for {source, {:ok, results}} <- answers, result <- results do
-        case source do
-          %Indexer{} = indexer ->
-            %{
-              result
-              | indexer: indexer.name,
-                indexer_id: indexer.id,
-                indexer_priority: indexer.priority,
-                quality: Quality.parse(result.title)
-            }
-
-          {:soulseek, _client} ->
-            result
-        end
-      end
-      |> Enum.uniq_by(&{&1.protocol, &1.info_hash || &1.guid})
-      |> Enum.sort_by(&{-Quality.rank(&1.quality), -(&1.seeders || 0), &1.indexer_priority || 25})
+      for({source, {:ok, results}} <- answers, result <- results, do: prepare(source, result))
+      |> arrange()
 
     %{
       results: results,
       failed: for({source, {:error, message}} <- answers, do: {source_name(source), message})
     }
+  end
+
+  defp ask_and_tell(source, config, terms, progress) do
+    started = System.monotonic_time(:millisecond)
+    answer = ask(source, config, terms)
+    took = System.monotonic_time(:millisecond) - started
+
+    {summary, results} =
+      case answer do
+        {:ok, results} -> {{:ok, length(results)}, Enum.map(results, &prepare(source, &1))}
+        {:error, _} = error -> {error, []}
+      end
+
+    progress.({:source, source_name(source).name, summary, took, results})
+    {source, answer}
+  end
+
+  defp prepare(%Indexer{} = indexer, result) do
+    %{
+      result
+      | indexer: indexer.name,
+        indexer_id: indexer.id,
+        indexer_priority: indexer.priority,
+        quality: Quality.parse(result.title)
+    }
+  end
+
+  defp prepare({:soulseek, _client}, result), do: result
+
+  @doc "Results with duplicates left out, best quality first."
+  def arrange(results) do
+    results
+    |> Enum.uniq_by(&{&1.protocol, &1.info_hash || &1.guid})
+    |> Enum.sort_by(&{-Quality.rank(&1.quality), -(&1.seeders || 0), &1.indexer_priority || 25})
   end
 
   defp ask(%Indexer{kind: "prowlarr"} = indexer, config, terms),

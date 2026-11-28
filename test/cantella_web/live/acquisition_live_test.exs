@@ -156,6 +156,9 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       {:ok, view, _html} = live(conn, ~p"/downloads/search?#{params}")
       render_async(view)
 
+      # Each source says what it found, once it has.
+      assert has_element?(view, "#search-sources li[data-status=done]", "results")
+
       assert has_element?(view, "#result-0", "Shining - Blackjazz 24bit FLAC")
       assert has_element?(view, "#result-0", "FLAC 24-bit")
       assert has_element?(view, "#result-1", "Log")
