@@ -10,7 +10,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   import CantellaWeb.CatalogueComponents
 
-  alias Cantella.{Catalogue, Library}
+  alias Cantella.{Catalogue, Library, SmartViews}
   alias Cantella.Catalogue.Completeness
   alias CantellaWeb.Format
 
@@ -34,10 +34,13 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     {:ok, roots} = Library.list_storage_roots(scope)
     {:ok, families} = Catalogue.album_families(scope)
     {:ok, totals} = Catalogue.album_totals(scope)
+    {:ok, views} = SmartViews.list_smart_views(scope)
 
     {:ok,
      assign(socket,
        page_title: "Albums",
+       views: views,
+       view_error: nil,
        selecting: false,
        selected: MapSet.new(),
        roots: roots,
@@ -132,6 +135,26 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       {:noreply,
        push_patch(socket, to: albums_path(socket.assigns.opts, socket.assigns.view, q: q))}
 
+  def handle_event("save-view", %{"name" => name}, socket) do
+    scope = socket.assigns.current_scope
+
+    case SmartViews.create_smart_view(scope, %{name: name, params: current_params(socket.assigns)}) do
+      {:ok, _view} ->
+        {:ok, views} = SmartViews.list_smart_views(scope)
+        {:noreply, assign(socket, views: views, view_error: nil)}
+
+      {:error, changeset} ->
+        {:noreply, assign(socket, :view_error, first_error(changeset))}
+    end
+  end
+
+  def handle_event("delete-view", %{"id" => id}, socket) do
+    scope = socket.assigns.current_scope
+    :ok = SmartViews.delete_smart_view(scope, id)
+    {:ok, views} = SmartViews.list_smart_views(scope)
+    {:noreply, assign(socket, views: views)}
+  end
+
   def handle_event("more", _params, %{assigns: %{total: total, limit: limit}} = socket)
       when limit < total,
       do: {:noreply, socket |> assign(:limit, limit + @step) |> load()}
@@ -186,6 +209,91 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     ~p"/releases?#{params}"
   end
 
+  # What this page is showing, as the query parameters that reopen it.
+  defp current_params(%{filter: {which, field}}), do: %{Atom.to_string(which) => field}
+
+  defp current_params(%{opts: opts}) do
+    defaults = [sort: :artist, dir: :asc]
+
+    for {key, value} <- Keyword.take(opts, [:q, :sort, :dir, :family, :root]),
+        value not in [nil, ""],
+        defaults[key] != value,
+        into: %{},
+        do: {Atom.to_string(key), to_string(value)}
+  end
+
+  defp first_error(changeset) do
+    {field, {message, _opts}} = hd(changeset.errors)
+
+    if field == :params,
+      do: "Nothing to save: pick a search or filter first.",
+      else: "Name #{message}"
+  end
+
+  defp view_path(view), do: ~p"/releases?#{view.params}"
+
+  defp saved?(views, params), do: Enum.any?(views, &(&1.params == params))
+
+  attr :views, :list, required: true
+  attr :params, :map, required: true
+  attr :error, :string, default: nil
+
+  defp smart_views(assigns) do
+    ~H"""
+    <div :if={@views != []} class="dropdown dropdown-end">
+      <div tabindex="0" role="button" id="smart-views" class="btn btn-sm btn-ghost gap-1">
+        <.icon name="hero-bookmark" class="size-4" /> Views
+        <span class="tabular-nums text-muted">{length(@views)}</span>
+        <.icon name="hero-chevron-down-mini" class="size-4" />
+      </div>
+      <ul
+        tabindex="0"
+        class="dropdown-content menu z-30 mt-2 w-64 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+      >
+        <li :for={view <- @views} id={"smart-view-#{view.id}"} class="flex flex-row items-center">
+          <.link patch={view_path(view)} class={["flex-1", view.params == @params && "menu-active"]}>
+            {view.name}
+          </.link>
+          <button
+            type="button"
+            phx-click="delete-view"
+            phx-value-id={view.id}
+            data-confirm={"Delete the view “#{view.name}”?"}
+            class="btn btn-ghost btn-xs btn-square"
+            title="Delete this view"
+          >
+            <.icon name="hero-x-mark-mini" class="size-4" />
+          </button>
+        </li>
+      </ul>
+    </div>
+
+    <div :if={@params != %{} and !saved?(@views, @params)} class="dropdown dropdown-end">
+      <div tabindex="0" role="button" id="save-view" class="btn btn-sm btn-ghost gap-1">
+        <.icon name="hero-bookmark-square" class="size-4" /> Save view
+      </div>
+      <form
+        id="save-view-form"
+        phx-submit="save-view"
+        tabindex="0"
+        class="dropdown-content z-30 mt-2 w-64 space-y-2 rounded-box border border-base-300 bg-base-200 p-3 shadow-lg"
+      >
+        <input
+          type="text"
+          name="name"
+          maxlength="60"
+          required
+          placeholder="Name this view"
+          class="input input-sm w-full"
+          autocomplete="off"
+        />
+        <p :if={@error} id="save-view-error" class="text-xs text-error">{@error}</p>
+        <button type="submit" class="btn btn-sm btn-primary w-full">Save</button>
+      </form>
+    </div>
+    """
+  end
+
   defp filter_title({:missing, "musicbrainz"}), do: "Releases with no MusicBrainz release"
   defp filter_title({:missing, "discogs"}), do: "Releases with no Discogs release"
 
@@ -206,6 +314,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         {filter_title(@filter)}
         <:meta>{ngettext("1 Release", "%{count} Releases", @total)}</:meta>
         <:actions>
+          <.smart_views views={@views} params={current_params(assigns)} error={@view_error} />
           <.link navigate={~p"/metadata"} class="btn btn-ghost btn-sm">Back to Metadata</.link>
           <.link id="releases-clear-filter" patch={~p"/releases"} class="btn btn-ghost btn-sm">
             All albums
@@ -358,6 +467,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         </div>
 
         <div class="ml-auto flex items-center gap-1">
+          <.smart_views views={@views} params={current_params(assigns)} error={@view_error} />
           <button
             :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}
             id="releases-select"
