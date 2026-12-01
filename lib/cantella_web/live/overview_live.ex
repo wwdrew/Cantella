@@ -165,192 +165,220 @@ defmodule CantellaWeb.OverviewLive do
 
       <div :if={@overview} class="space-y-6">
         <%!-- One row that scrolls sideways, however many widgets there are. --%>
-        <div
-          id="widgets"
-          class="-mx-4 flex snap-x snap-proximity gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
-        >
-          <.widget id="widget-library" icon="hero-musical-note" title="Library" i={0}>
-            <p class="text-4xl font-semibold tabular-nums">
-              <.count_up id="count-albums" value={@catalogue.releases} />
-            </p>
-            <p class="text-sm text-muted">
-              {ngettext("album", "albums", @catalogue.releases)} by
-              <span id="stat-artists">{Format.count(@catalogue.artists)}</span>
-              {ngettext("artist", "artists", @catalogue.artists)}
-            </p>
-            <p class="mt-3 text-xs text-muted">
-              <span id="stat-tracks">{Format.count(@catalogue.tracks)}</span>
-              tracks ·
-              <span id="health-playing-time">{Format.playing_time(@overview.duration_ms)}</span>
-              · <span id="stat-storage">{Format.size(@overview.size)}</span>
-            </p>
-            <ul id="library-activity" class="mt-3 space-y-1 text-xs">
-              <li :if={@latest_scans == []} class="text-muted">
-                No Storage Roots yet.
-                <.link
-                  :if={Authorization.can?(@current_scope, :manage_storage_roots)}
-                  navigate={~p"/settings/storage-roots"}
-                  class="link"
-                >
-                  Add one
-                </.link>
-                to start.
-              </li>
-              <li
-                :for={{root, scan} <- @latest_scans}
-                id={"latest-scan-#{root.id}"}
-                data-status={scan && scan.status}
-                class="flex items-center gap-1.5 text-muted"
-                title={scan_summary(scan)}
-              >
-                <.scan_icon scan={scan} />
-                <span class="truncate">{root.name} · {scan_brief(scan)}</span>
-              </li>
-            </ul>
-          </.widget>
-
-          <.widget id="widget-formats" icon="hero-swatch" title="Formats" i={1}>
-            <% families = family_rows(@overview.families) %>
-            <p class="text-4xl font-semibold tabular-nums">
-              <.count_up id="count-files" value={@overview.audio_files} />
-            </p>
-            <p id="health-audio-files" class="text-sm text-muted">
-              files in {ngettext("1 Storage Root", "%{count} Storage Roots", @overview.storage_roots)}
-            </p>
-            <div class="mt-4 flex h-2.5 overflow-hidden rounded-full bg-base-300">
-              <span
-                :for={{{key, _label, n}, i} <- Enum.with_index(families)}
-                :if={n > 0}
-                class={["animate-grow-x h-full", family_bg(key)]}
-                style={"width: #{n / max(@overview.audio_files, 1) * 100}%; --i: #{i}"}
-              />
-            </div>
-            <ul class="mt-3 space-y-1 text-xs">
-              <li
-                :for={{key, label, n} <- families}
-                :if={n > 0}
-                id={"family-#{key}"}
-                class="flex items-center gap-2"
-              >
-                <span class={["size-2 rounded-full", family_bg(key)]} />
-                <span class="flex-1 text-subtle">{label}</span>
-                <span class="tabular-nums text-muted">{Format.count(n)}</span>
-              </li>
-            </ul>
-            <p id="stat-artwork" class="mt-2 text-xs text-faint">
-              Artwork in {@overview.with_artwork} of {Format.count(@overview.audio_files)} files
-            </p>
-          </.widget>
-
-          <.widget id="widget-completeness" icon="hero-chart-pie" title="Completeness" i={2}>
-            <div :if={!@completeness} class="skeleton mx-auto size-28 rounded-full" />
-            <div :if={score = @completeness}>
-              <.ring percent={percent_of(score.owned, score.total)}>
-                <span class="text-2xl font-semibold tabular-nums">
-                  {percent_of(score.owned, score.total)}%
-                </span>
-              </.ring>
-              <p class="mt-3 text-center text-xs text-muted">
-                {Format.count(score.owned)} of {Format.count(score.total)} studio albums by your artists
-              </p>
-              <.link
-                navigate={~p"/discover?tab=gaps"}
-                class="mt-1 block text-center text-xs text-primary hover:underline"
-              >
-                See the gaps →
-              </.link>
-            </div>
-          </.widget>
-
-          <.widget id="widget-health" icon="hero-heart" title="Library health" i={3}>
-            <div :if={!@health} class="skeleton mx-auto size-28 rounded-full" />
-            <div :if={health = @health}>
-              <p :if={is_nil(health.score)} id="health-none" class="text-sm text-muted">
-                No Releases yet.
-              </p>
-              <div :if={health.score}>
-                <.ring percent={health.score}>
-                  <span id="health-score" class="text-2xl font-semibold tabular-nums">
-                    {health.score}
-                  </span>
-                </.ring>
-                <ul class="mt-3 space-y-1 text-xs">
-                  <li
-                    :for={row <- health.checks}
-                    :if={MapSet.size(row.failing) > 0}
-                    id={"health-#{row.check}"}
-                    class="flex items-center gap-2"
-                  >
-                    <span class="flex-1 text-subtle">{health_check(row.check)}</span>
-                    <.link
-                      navigate={~p"/releases?#{[check: row.check]}"}
-                      class="tabular-nums text-primary hover:underline"
-                    >
-                      {MapSet.size(row.failing)}
-                    </.link>
-                  </li>
-                </ul>
-                <p
-                  :if={Enum.all?(health.checks, &(MapSet.size(&1.failing) == 0))}
-                  id="health-all-good"
-                  class="mt-3 text-center text-xs text-muted"
-                >
-                  Nothing to fix.
-                </p>
-                <.link
-                  navigate={~p"/metadata"}
-                  class="mt-2 block text-center text-xs text-primary hover:underline"
-                >
-                  See the details →
-                </.link>
-              </div>
-            </div>
-          </.widget>
-
-          <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={4}>
-            <div class="flex h-28 items-end gap-1">
-              <span
-                :for={{{week, n}, i} <- Enum.with_index(@added)}
-                class="animate-grow-y flex-1 rounded-t bg-primary/80 hover:bg-primary"
-                style={"height: #{bar_height(n, @added)}%; --i: #{i}"}
-                title={"Week of #{Calendar.strftime(week, "%-d %b")}: #{ngettext("1 album", "%{count} albums", n)}"}
-              />
-            </div>
-            <p class="mt-3 text-xs text-muted">
-              {ngettext(
-                "1 album in 12 weeks",
-                "%{count} albums in 12 weeks",
-                Enum.sum_by(@added, &elem(&1, 1))
-              )}
-            </p>
-          </.widget>
-
-          <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={5}>
+        <div id="widgets-row" phx-hook=".WidgetRow" class="group/row relative">
+          <div
+            data-nav
+            class="absolute right-2 top-2 z-10 flex gap-0.5 rounded-full border border-base-300 bg-base-200/90 p-0.5 opacity-0 backdrop-blur transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+          >
             <button
               type="button"
-              id="needs-you"
-              phx-click={JS.toggle(to: "#needs-attention", in: "animate-rise", out: "opacity-0")}
-              class="group block w-full text-left"
+              data-step="-1"
+              class="btn btn-ghost btn-xs btn-circle disabled:bg-transparent disabled:opacity-30"
+              aria-label="Back"
             >
-              <p class={[
-                "text-4xl font-semibold tabular-nums",
-                attention_total(assigns) > 0 && "text-warning"
-              ]}>
-                <.count_up id="count-attention" value={attention_total(assigns)} />
+              <.icon name="hero-chevron-left" class="size-4" />
+            </button>
+            <button
+              type="button"
+              data-step="1"
+              class="btn btn-ghost btn-xs btn-circle disabled:bg-transparent disabled:opacity-30"
+              aria-label="On"
+            >
+              <.icon name="hero-chevron-right" class="size-4" />
+            </button>
+          </div>
+          <div
+            id="widgets"
+            data-track
+            class="flex snap-x snap-proximity gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            <.widget id="widget-library" icon="hero-musical-note" title="Library" i={0}>
+              <p class="text-4xl font-semibold tabular-nums">
+                <.count_up id="count-albums" value={@catalogue.releases} />
               </p>
               <p class="text-sm text-muted">
-                {if attention_total(assigns) == 0,
-                  do: "All clear",
-                  else: ngettext("thing to look at", "things to look at", attention_total(assigns))}
+                {ngettext("album", "albums", @catalogue.releases)} by
+                <span id="stat-artists">{Format.count(@catalogue.artists)}</span>
+                {ngettext("artist", "artists", @catalogue.artists)}
               </p>
-              <p
-                :if={attention_total(assigns) > 0}
-                class="mt-3 text-xs text-primary group-hover:underline"
+              <p class="mt-3 text-xs text-muted">
+                <span id="stat-tracks">{Format.count(@catalogue.tracks)}</span>
+                tracks ·
+                <span id="health-playing-time">{Format.playing_time(@overview.duration_ms)}</span>
+                · <span id="stat-storage">{Format.size(@overview.size)}</span>
+              </p>
+              <ul id="library-activity" class="mt-3 space-y-1 text-xs">
+                <li :if={@latest_scans == []} class="text-muted">
+                  No Storage Roots yet.
+                  <.link
+                    :if={Authorization.can?(@current_scope, :manage_storage_roots)}
+                    navigate={~p"/settings/storage-roots"}
+                    class="link"
+                  >
+                    Add one
+                  </.link>
+                  to start.
+                </li>
+                <li
+                  :for={{root, scan} <- @latest_scans}
+                  id={"latest-scan-#{root.id}"}
+                  data-status={scan && scan.status}
+                  class="flex items-center gap-1.5 text-muted"
+                  title={scan_summary(scan)}
+                >
+                  <.scan_icon scan={scan} />
+                  <span class="truncate">{root.name} · {scan_brief(scan)}</span>
+                </li>
+              </ul>
+            </.widget>
+
+            <.widget id="widget-formats" icon="hero-swatch" title="Formats" i={1}>
+              <% families = family_rows(@overview.families) %>
+              <p class="text-4xl font-semibold tabular-nums">
+                <.count_up id="count-files" value={@overview.audio_files} />
+              </p>
+              <p id="health-audio-files" class="text-sm text-muted">
+                files in {ngettext(
+                  "1 Storage Root",
+                  "%{count} Storage Roots",
+                  @overview.storage_roots
+                )}
+              </p>
+              <div class="mt-4 flex h-2.5 overflow-hidden rounded-full bg-base-300">
+                <span
+                  :for={{{key, _label, n}, i} <- Enum.with_index(families)}
+                  :if={n > 0}
+                  class={["animate-grow-x h-full", family_bg(key)]}
+                  style={"width: #{n / max(@overview.audio_files, 1) * 100}%; --i: #{i}"}
+                />
+              </div>
+              <ul class="mt-3 space-y-1 text-xs">
+                <li
+                  :for={{key, label, n} <- families}
+                  :if={n > 0}
+                  id={"family-#{key}"}
+                  class="flex items-center gap-2"
+                >
+                  <span class={["size-2 rounded-full", family_bg(key)]} />
+                  <span class="flex-1 text-subtle">{label}</span>
+                  <span class="tabular-nums text-muted">{Format.count(n)}</span>
+                </li>
+              </ul>
+              <p id="stat-artwork" class="mt-2 text-xs text-faint">
+                Artwork in {@overview.with_artwork} of {Format.count(@overview.audio_files)} files
+              </p>
+            </.widget>
+
+            <.widget id="widget-completeness" icon="hero-chart-pie" title="Completeness" i={2}>
+              <div :if={!@completeness} class="skeleton mx-auto size-28 rounded-full" />
+              <div :if={score = @completeness}>
+                <.ring percent={percent_of(score.owned, score.total)}>
+                  <span class="text-2xl font-semibold tabular-nums">
+                    {percent_of(score.owned, score.total)}%
+                  </span>
+                </.ring>
+                <p class="mt-3 text-center text-xs text-muted">
+                  {Format.count(score.owned)} of {Format.count(score.total)} studio albums by your artists
+                </p>
+                <.link
+                  navigate={~p"/discover?tab=gaps"}
+                  class="mt-1 block text-center text-xs text-primary hover:underline"
+                >
+                  See the gaps →
+                </.link>
+              </div>
+            </.widget>
+
+            <.widget id="widget-health" icon="hero-heart" title="Library health" i={3}>
+              <div :if={!@health} class="skeleton mx-auto size-28 rounded-full" />
+              <div :if={health = @health}>
+                <p :if={is_nil(health.score)} id="health-none" class="text-sm text-muted">
+                  No Releases yet.
+                </p>
+                <div :if={health.score}>
+                  <.ring percent={health.score}>
+                    <span id="health-score" class="text-2xl font-semibold tabular-nums">
+                      {health.score}
+                    </span>
+                  </.ring>
+                  <ul class="mt-3 space-y-1 text-xs">
+                    <li
+                      :for={row <- health.checks}
+                      :if={MapSet.size(row.failing) > 0}
+                      id={"health-#{row.check}"}
+                      class="flex items-center gap-2"
+                    >
+                      <span class="flex-1 text-subtle">{health_check(row.check)}</span>
+                      <.link
+                        navigate={~p"/releases?#{[check: row.check]}"}
+                        class="tabular-nums text-primary hover:underline"
+                      >
+                        {MapSet.size(row.failing)}
+                      </.link>
+                    </li>
+                  </ul>
+                  <p
+                    :if={Enum.all?(health.checks, &(MapSet.size(&1.failing) == 0))}
+                    id="health-all-good"
+                    class="mt-3 text-center text-xs text-muted"
+                  >
+                    Nothing to fix.
+                  </p>
+                  <.link
+                    navigate={~p"/metadata"}
+                    class="mt-2 block text-center text-xs text-primary hover:underline"
+                  >
+                    See the details →
+                  </.link>
+                </div>
+              </div>
+            </.widget>
+
+            <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={4}>
+              <div class="flex h-28 items-end gap-1">
+                <span
+                  :for={{{week, n}, i} <- Enum.with_index(@added)}
+                  class="animate-grow-y flex-1 rounded-t bg-primary/80 hover:bg-primary"
+                  style={"height: #{bar_height(n, @added)}%; --i: #{i}"}
+                  title={"Week of #{Calendar.strftime(week, "%-d %b")}: #{ngettext("1 album", "%{count} albums", n)}"}
+                />
+              </div>
+              <p class="mt-3 text-xs text-muted">
+                {ngettext(
+                  "1 album in 12 weeks",
+                  "%{count} albums in 12 weeks",
+                  Enum.sum_by(@added, &elem(&1, 1))
+                )}
+              </p>
+            </.widget>
+
+            <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={5}>
+              <button
+                type="button"
+                id="needs-you"
+                phx-click={JS.toggle(to: "#needs-attention", in: "animate-rise", out: "opacity-0")}
+                class="group block w-full text-left"
               >
-                Show them →
-              </p>
-            </button>
-          </.widget>
+                <p class={[
+                  "text-4xl font-semibold tabular-nums",
+                  attention_total(assigns) > 0 && "text-warning"
+                ]}>
+                  <.count_up id="count-attention" value={attention_total(assigns)} />
+                </p>
+                <p class="text-sm text-muted">
+                  {if attention_total(assigns) == 0,
+                    do: "All clear",
+                    else: ngettext("thing to look at", "things to look at", attention_total(assigns))}
+                </p>
+                <p
+                  :if={attention_total(assigns) > 0}
+                  class="mt-3 text-xs text-primary group-hover:underline"
+                >
+                  Show them →
+                </p>
+              </button>
+            </.widget>
+          </div>
         </div>
 
         <section id="needs-attention" class="panel hidden bg-base-200/60">
@@ -705,6 +733,41 @@ defmodule CantellaWeb.OverviewLive do
             if (t < 1) requestAnimationFrame(step)
           }
           requestAnimationFrame(step)
+        }
+      }
+    </script>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".WidgetRow">
+      export default {
+        mounted() {
+          this.track = this.el.querySelector("[data-track]")
+          this.buttons = this.el.querySelectorAll("[data-step]")
+          this.nav = this.el.querySelector("[data-nav]")
+          this.buttons.forEach((button) =>
+            button.addEventListener("click", () => this.step(Number(button.dataset.step))))
+          this.sync = () => this.update()
+          this.track.addEventListener("scroll", this.sync, {passive: true})
+          window.addEventListener("resize", this.sync)
+          this.update()
+        },
+        updated() { this.update() },
+        destroyed() { window.removeEventListener("resize", this.sync) },
+        // By one widget: its width and the gap after it.
+        step(direction) {
+          const first = this.track.firstElementChild
+          if (!first) return
+          const gap = parseFloat(getComputedStyle(this.track).columnGap) || 0
+          this.track.scrollBy({
+            left: direction * (first.getBoundingClientRect().width + gap),
+            behavior: window.cantellaReduceMotion?.() ? "auto" : "smooth"
+          })
+        },
+        // Each button stops when there is nothing further that way.
+        update() {
+          const {scrollLeft, scrollWidth, clientWidth} = this.track
+          const overflowing = scrollWidth - clientWidth > 1
+          this.nav.classList.toggle("hidden", !overflowing)
+          this.buttons[0].disabled = scrollLeft <= 1
+          this.buttons[1].disabled = scrollLeft + clientWidth >= scrollWidth - 1
         }
       }
     </script>
