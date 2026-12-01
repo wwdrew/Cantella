@@ -35,6 +35,30 @@ defmodule CantellaWeb.OverviewLiveTest do
       refute has_element?(view, "#library-activity a", "Add one")
     end
 
+    test "has no health score before there are Releases", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#widget-health #health-none")
+    end
+
+    test "scores the library's health and links to what to fix", %{conn: conn} do
+      Repo.insert!(%Cantella.Catalogue.Release{title: "Spawn", grouping_key: "spawn"})
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#health-score")
+      assert has_element?(view, "#widget-health #health-tags a", "1")
+      refute has_element?(view, "#health-all-good")
+
+      {:ok, _list, html} =
+        view
+        |> element("#widget-health #health-tags a")
+        |> render_click()
+        |> follow_redirect(conn)
+
+      assert html =~ "Releases with incomplete tags"
+    end
+
     test "shows what's in the library and what needs attention", %{conn: conn} do
       root =
         Repo.insert!(%StorageRoot{
