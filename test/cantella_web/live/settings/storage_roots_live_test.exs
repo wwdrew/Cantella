@@ -273,4 +273,90 @@ defmodule CantellaWeb.Settings.StorageRootsLiveTest do
       assert {:error, {:redirect, %{to: "/"}}} = live(conn, ~p"/settings/storage-roots")
     end
   end
+
+  describe "files in the wrong root" do
+    setup :log_in_admin
+
+    setup %{tmp_dir: dir, scope: admin} do
+      masters = Path.join(dir, "masters")
+      lossy = Path.join(dir, "lossy")
+      Enum.each([masters, lossy], &File.mkdir_p!/1)
+      :ok = Cantella.Settings.put("recycle_bin_path", Path.join(dir, "bin"))
+
+      {:ok, masters_root} = Library.create_storage_root(admin, %{name: "Masters", path: masters})
+      {:ok, lossy_root} = Library.create_storage_root(admin, %{name: "Lossy", path: lossy})
+      {:ok, masters_root} = Library.change_holds(admin, masters_root, %{holds: "lossless"})
+
+      audio_file!(Path.join(masters, "Vulgar/1.mp3"),
+        tags: %{"album" => "Vulgar", "album_artist" => "Pantera", "title" => "A New Level"},
+        seconds: 0.1
+      )
+
+      {:ok, _} = Library.start_scan(admin, masters_root)
+      Oban.drain_queue(queue: :scans)
+      Oban.drain_queue(queue: :inspect)
+      Oban.drain_queue(queue: :catalogue)
+
+      %{masters: masters_root, lossy: lossy_root}
+    end
+
+    test "warns when no other root holds that kind", %{conn: conn, masters: masters, lossy: lossy} do
+      {:ok, _} =
+        Library.change_holds(Cantella.AccountsFixtures.scope_fixture(), lossy, %{
+          holds: "lossless"
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      assert has_element?(view, "#misplaced-#{masters.id}", "1 lossy file")
+
+      assert has_element?(
+               view,
+               "#no-destination-#{masters.id}",
+               "No other Storage Root holds lossy"
+             )
+
+      refute has_element?(view, "#misplaced select")
+    end
+
+    test "previews a move, then queues it", %{conn: conn, masters: masters, lossy: lossy} do
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      release = Repo.get_by!(Cantella.Catalogue.Release, title: "Vulgar")
+
+      refute has_element?(view, "#no-destination-#{masters.id}")
+
+      view
+      |> form("#plan-move-#{masters.id}-#{release.id}", %{to: lossy.id})
+      |> render_submit()
+
+      assert has_element?(view, "#move-preview", "Vulgar/1.mp3")
+
+      view |> form("#confirm-move") |> render_submit()
+
+      assert_enqueued(
+        worker: Cantella.Library.RootMoveWorker,
+        args: %{"release_id" => release.id}
+      )
+
+      refute has_element?(view, "#move-preview")
+    end
+
+    test "can cancel a preview", %{conn: conn, masters: masters, lossy: lossy} do
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      release = Repo.get_by!(Cantella.Catalogue.Release, title: "Vulgar")
+
+      view |> form("#plan-move-#{masters.id}-#{release.id}", %{to: lossy.id}) |> render_submit()
+      view |> element("#cancel-move") |> render_click()
+
+      refute has_element?(view, "#move-preview")
+    end
+
+    test "says nothing when a root holds any audio", %{conn: conn, masters: masters, scope: admin} do
+      {:ok, _} = Library.change_holds(admin, masters, %{holds: "any"})
+
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      refute has_element?(view, "#misplaced")
+    end
+  end
 end

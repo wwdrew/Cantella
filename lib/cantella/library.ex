@@ -13,6 +13,7 @@ defmodule Cantella.Library do
     AudioFile,
     FileHistory,
     InspectWorker,
+    RootMoves,
     Roots,
     Scans,
     StorageRoot
@@ -56,6 +57,12 @@ defmodule Cantella.Library do
   defdelegate perform_scan(scan_id, on_progress), to: Scans
   defdelegate moved_from_candidates(file), to: Scans
   defdelegate join_move(scope, file, old), to: Scans
+
+  ## Keeping roots to what they hold
+
+  defdelegate misplaced_files(scope), to: RootMoves, as: :misplaced
+  defdelegate plan_root_move(scope, release_id, from, to), to: RootMoves, as: :plan
+  defdelegate queue_root_move(scope, release_id, from, to), to: RootMoves, as: :queue
 
   ## Reading file details
 

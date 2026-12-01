@@ -70,6 +70,7 @@ defmodule CantellaWeb.OverviewLive do
       {:ok, added} = Catalogue.added_per_week(scope, 12)
       {:ok, coming} = Cantella.Acquisition.Wanting.coming(scope, 20)
       {:ok, roots} = Library.list_storage_roots(scope)
+      {:ok, wrong_roots} = Library.misplaced_files(scope)
       {:ok, scans} = Library.latest_scans(scope)
       latest = Enum.map(roots, &{&1, scans[&1.id]})
       problems = latest |> Enum.map(fn {_root, scan} -> (scan && scan.problems_found) || 0 end)
@@ -98,6 +99,7 @@ defmodule CantellaWeb.OverviewLive do
         waiting_downloads: Cantella.Acquisition.waiting(),
         upgrades: Cantella.Acquisition.Upgrades.notices(),
         recycle_waiting: Cantella.Library.RecycleBin.waiting(),
+        wrong_roots: wrong_roots,
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -116,6 +118,7 @@ defmodule CantellaWeb.OverviewLive do
         waiting_downloads: [],
         upgrades: [],
         recycle_waiting: [],
+        wrong_roots: [],
         latest_scans: [],
         scan_problems: 0,
         grouping: [],
@@ -451,7 +454,7 @@ defmodule CantellaWeb.OverviewLive do
               icon="hero-arrows-right-left"
               count={@overview.misplaced}
               title="Files in the wrong library"
-              detail="Lossy files in a Lossless library, or lossless ones in a Lossy one. Nothing is moved."
+              detail={wrong_library_detail(@wrong_roots)}
               navigate={~p"/library/files?filter=misplaced"}
               files={@overview.examples.misplaced}
             />
@@ -788,6 +791,25 @@ defmodule CantellaWeb.OverviewLive do
   end
 
   defp count(counts, statuses), do: statuses |> Enum.map(&Map.get(counts, &1, 0)) |> Enum.sum()
+
+  # Nothing moves by itself: an Admin moves a Release's files from Storage
+  # Roots, and it needs a root that holds their kind.
+  defp wrong_library_detail(wrong_roots) do
+    stuck =
+      for %{wanted: wanted, destinations: []} <- wrong_roots,
+          do: if(wanted == "lossless", do: "lossy", else: "lossless")
+
+    moving =
+      "Lossy files in a Lossless library, or lossless ones in a Lossy one. Nothing moves by itself: an Admin can move them in Settings → Storage Roots."
+
+    case Enum.uniq(stuck) do
+      [] ->
+        moving
+
+      kinds ->
+        "#{moving} No Storage Root holds #{Enum.join(kinds, " or ")} audio, so add one first."
+    end
+  end
 
   defp health_check("tags"), do: "Tags incomplete"
   defp health_check("links"), do: "Not linked"
