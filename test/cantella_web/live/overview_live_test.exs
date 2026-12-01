@@ -59,6 +59,35 @@ defmodule CantellaWeb.OverviewLiveTest do
       assert html =~ "Releases with incomplete tags"
     end
 
+    test "says what to do about files in the wrong library", %{conn: conn} do
+      root =
+        Repo.insert!(%StorageRoot{
+          name: "Masters #{System.unique_integer([:positive])}",
+          path: "/music/#{System.unique_integer([:positive])}",
+          holds: "lossless"
+        })
+
+      insert_file!(root, "Low/02 Breaking Glass.mp3", %{format: :mp3, codec: "mp3"})
+
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#attention-misplaced", "Settings → Storage Roots")
+      assert has_element?(view, "#attention-misplaced", "No Storage Root holds lossy")
+
+      lossy =
+        Repo.insert!(%StorageRoot{
+          name: "Lossy #{System.unique_integer([:positive])}",
+          path: "/music/#{System.unique_integer([:positive])}",
+          holds: "lossy"
+        })
+
+      assert lossy.holds == "lossy"
+      {:ok, view, _html} = live(conn, ~p"/")
+
+      assert has_element?(view, "#attention-misplaced", "Settings → Storage Roots")
+      refute has_element?(view, "#attention-misplaced", "No Storage Root holds")
+    end
+
     test "shows what's in the library and what needs attention", %{conn: conn} do
       root =
         Repo.insert!(%StorageRoot{

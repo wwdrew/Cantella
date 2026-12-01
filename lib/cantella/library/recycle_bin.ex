@@ -157,15 +157,8 @@ defmodule Cantella.Library.RecycleBin do
   end
 
   defp move(from, to) do
-    File.mkdir_p!(Path.dirname(to))
-
-    case File.rename(from, to) do
+    case try_move(from, to) do
       :ok ->
-        :ok
-
-      {:error, :exdev} ->
-        File.cp!(from, to)
-        File.rm!(from)
         :ok
 
       {:error, reason} ->
@@ -174,6 +167,53 @@ defmodule Cantella.Library.RecycleBin do
           action: "move to the Recycle Bin",
           source: from,
           destination: to
+    end
+  end
+
+  defp try_move(from, to) do
+    with :ok <- File.mkdir_p(Path.dirname(to)) do
+      case File.rename(from, to) do
+        {:error, :exdev} ->
+          with :ok <- File.cp(from, to), do: File.rm(from)
+
+        result ->
+          result
+      end
+    end
+  end
+
+  @doc """
+  Moves files whose Audio Files live on elsewhere (a Release moved to
+  another Storage Root, #132) to the Recycle Bin as one batch. Each of
+  `files` is `%{root_name, relative_path, path, size}`: where it is now,
+  and where it was in its Storage Root. Returns the files that couldn't be
+  moved, with why; they stay where they were.
+  """
+  def set_aside(%Scope{} = scope, files, opts) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         bin when is_binary(bin) <-
+           path() || {:error, "Set a Recycle Bin in Settings → Storage Roots first."} do
+      {moved, failed} =
+        Enum.reduce(files, {[], []}, fn file, {moved, failed} ->
+          to = free(Path.join([bin, file.root_name, file.relative_path]))
+
+          case try_move(file.path, to) do
+            :ok -> {[%{"from" => file.path, "to" => to, "size" => file.size} | moved], failed}
+            {:error, reason} -> {moved, [{file, reason} | failed]}
+          end
+        end)
+
+      if moved != [] do
+        Repo.insert!(%__MODULE__{
+          title: Keyword.fetch!(opts, :title),
+          release_id: opts[:release_id],
+          entries: moved,
+          size: moved |> Enum.map(&(&1["size"] || 0)) |> Enum.sum(),
+          recycled_by_id: scope.user.id
+        })
+      end
+
+      {:ok, Enum.reverse(failed)}
     end
   end
 

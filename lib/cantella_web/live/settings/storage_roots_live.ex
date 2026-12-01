@@ -29,6 +29,8 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
      |> assign(:scans, scans)
      |> assign(:problems, %{})
      |> assign(:removed, removed)
+     |> assign(:move_plan, nil)
+     |> load_misplaced()
      |> stream(:roots, roots)
      |> check_roots(roots)}
   end
@@ -166,6 +168,122 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
           </div>
         </div>
       </div>
+
+      <section
+        :if={@misplaced != []}
+        id="misplaced"
+        class="space-y-4 rounded-lg border border-warning/50 p-4"
+      >
+        <div>
+          <h2 class="flex items-center gap-2 font-semibold">
+            <.icon name="hero-exclamation-triangle" class="size-5 text-warning" />
+            Files in the wrong Storage Root
+          </h2>
+          <p class="text-sm text-subtle">
+            These roots are set to hold one kind of audio, but have the other in them. Moving a
+            Release copies its files to a root that holds their kind, checks each copy is identical,
+            then puts the originals in the Recycle Bin. Their history is kept. Only audio files
+            move: artwork and logs stay.
+          </p>
+        </div>
+
+        <div :for={found <- @misplaced} id={"misplaced-#{found.root.id}"} class="space-y-2">
+          <p class="text-sm font-medium">
+            {found.root.name} holds {found.wanted} only, but has {ngettext(
+              "1 %{kind} file",
+              "%{count} %{kind} files",
+              found.files, kind: other_kind(found.wanted))}
+            <span class="text-subtle">({CantellaWeb.Format.size(found.size)})</span>
+          </p>
+
+          <p
+            :if={found.destinations == []}
+            id={"no-destination-#{found.root.id}"}
+            class="text-sm text-warning"
+          >
+            No other Storage Root holds {other_kind(found.wanted)} audio, so these can't be moved.
+            Add one, or set an existing root to hold {other_kind(found.wanted)} (or any).
+          </p>
+
+          <p :if={found.not_in_a_release > 0} class="text-xs text-subtle">
+            {ngettext("1 file isn't", "%{count} files aren't", found.not_in_a_release)} in a Release yet, so can't be moved here.
+          </p>
+
+          <ul class="divide-y divide-base-300 rounded-lg border border-base-300">
+            <li
+              :for={release <- found.releases}
+              id={"misplaced-release-#{release.id}"}
+              class="space-y-2 px-3 py-2"
+            >
+              <form
+                id={"plan-move-#{found.root.id}-#{release.id}"}
+                phx-submit="plan_move"
+                class="flex flex-wrap items-center gap-2"
+              >
+                <input type="hidden" name="release_id" value={release.id} />
+                <input type="hidden" name="from" value={found.root.id} />
+                <div class="min-w-0 flex-1 text-sm">
+                  <span class="font-medium">{release.title}</span>
+                  <span :if={release.artist} class="text-subtle">· {release.artist}</span>
+                  <span class="text-subtle">
+                    · {ngettext("1 file", "%{count} files", release.files)} · {CantellaWeb.Format.size(
+                      release.size
+                    )}
+                  </span>
+                </div>
+                <%= if found.destinations != [] do %>
+                  <select name="to" aria-label="Move to" class="select select-xs w-auto">
+                    {Phoenix.HTML.Form.options_for_select(
+                      Enum.map(found.destinations, &{&1.name, &1.id}),
+                      nil
+                    )}
+                  </select>
+                  <button class="btn btn-xs">Preview move</button>
+                <% end %>
+              </form>
+
+              <div
+                :if={
+                  @move_plan && @move_plan.release.id == release.id &&
+                    @move_plan.from.id == found.root.id
+                }
+                id="move-preview"
+                class="space-y-2 rounded-lg bg-base-200 p-3 text-xs"
+              >
+                <p class="font-medium">
+                  {ngettext("1 file", "%{count} files", length(@move_plan.files))} to {@move_plan.to.name}:
+                </p>
+                <ul class="space-y-0.5 font-mono">
+                  <li :for={entry <- @move_plan.files}>{entry.file.relative_path}</li>
+                </ul>
+                <ul :if={@move_plan.skipped != []} id="move-skipped" class="space-y-0.5 text-warning">
+                  <li :for={entry <- @move_plan.skipped}>
+                    <span class="font-mono">{entry.file.relative_path}</span> stays: {entry.reason}
+                  </li>
+                </ul>
+                <div class="flex gap-2">
+                  <form id="confirm-move" phx-submit="confirm_move">
+                    <input type="hidden" name="release_id" value={release.id} />
+                    <input type="hidden" name="from" value={found.root.id} />
+                    <input type="hidden" name="to" value={@move_plan.to.id} />
+                    <button class="btn btn-xs btn-primary" disabled={@move_plan.files == []}>
+                      Move {ngettext("1 file", "%{count} files", length(@move_plan.files))}
+                    </button>
+                  </form>
+                  <button
+                    id="cancel-move"
+                    type="button"
+                    phx-click="cancel_move"
+                    class="btn btn-xs btn-ghost"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
 
       <section class="rounded-lg border border-base-300 p-4">
         <h2 class="mb-3 font-semibold">Add a Storage Root</h2>
@@ -487,10 +605,44 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
   def handle_event("set_holds", %{"root_id" => id, "root" => params}, socket) do
     with_root(socket, id, fn root ->
       case Library.change_holds(socket.assigns.current_scope, root, params) do
-        {:ok, root} -> {:noreply, stream_insert(socket, :roots, root)}
+        {:ok, root} -> {:noreply, socket |> load_misplaced() |> stream_insert(:roots, root)}
         {:error, _} -> {:noreply, put_flash(socket, :error, "Couldn't change what it holds.")}
       end
     end)
+  end
+
+  def handle_event("plan_move", %{"release_id" => release_id, "from" => from, "to" => to}, socket) do
+    scope = socket.assigns.current_scope
+
+    with %StorageRoot{} = from <- Library.get_storage_root(from),
+         %StorageRoot{} = to <- Library.get_storage_root(to),
+         {:ok, plan} <- Library.plan_root_move(scope, release_id, from, to) do
+      {:noreply, assign(socket, :move_plan, plan)}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't plan that move.")}
+    end
+  end
+
+  def handle_event("cancel_move", _params, socket),
+    do: {:noreply, assign(socket, :move_plan, nil)}
+
+  def handle_event(
+        "confirm_move",
+        %{"release_id" => release_id, "from" => from, "to" => to},
+        socket
+      ) do
+    scope = socket.assigns.current_scope
+
+    with %StorageRoot{} = from <- Library.get_storage_root(from),
+         %StorageRoot{} = to <- Library.get_storage_root(to),
+         {:ok, _job} <- Library.queue_root_move(scope, release_id, from, to) do
+      {:noreply,
+       socket
+       |> assign(:move_plan, nil)
+       |> put_flash(:info, "Moving to #{to.name}. Progress is in Activity.")}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't start that move.")}
+    end
   end
 
   def handle_event("toggle_problems", %{"id" => id}, socket) do
@@ -622,6 +774,9 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
         {:noreply, socket}
 
       root ->
+        socket =
+          if scan.status in [:completed, :failed], do: load_misplaced(socket), else: socket
+
         {:noreply,
          socket
          |> update(:scans, &Map.put(&1, root.id, scan))
@@ -654,9 +809,18 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
     socket
     |> update(:checks, &Map.filter(&1, fn {id, _} -> MapSet.member?(ids, id) end))
     |> assign(:removed, removed)
+    |> load_misplaced()
     |> stream(:roots, roots, reset: true)
     |> check_roots(unchecked)
   end
+
+  defp load_misplaced(socket) do
+    {:ok, misplaced} = Library.misplaced_files(socket.assigns.current_scope)
+    assign(socket, :misplaced, misplaced)
+  end
+
+  defp other_kind("lossless"), do: "lossy"
+  defp other_kind("lossy"), do: "lossless"
 
   # Filesystem checks can be slow on network mounts, so run them off the LiveView process.
   defp check_roots(socket, roots) do
