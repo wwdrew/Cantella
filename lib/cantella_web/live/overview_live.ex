@@ -167,7 +167,7 @@ defmodule CantellaWeb.OverviewLive do
         <%!-- One row that scrolls sideways, however many widgets there are. --%>
         <div
           id="widgets"
-          class="-mx-4 flex snap-x snap-proximity gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] hover:[scrollbar-width:thin] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+          class="-mx-4 flex snap-x snap-proximity gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
         >
           <.widget id="widget-library" icon="hero-musical-note" title="Library" i={0}>
             <p class="text-4xl font-semibold tabular-nums">
