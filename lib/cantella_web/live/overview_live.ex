@@ -54,7 +54,8 @@ defmodule CantellaWeb.OverviewLive do
     scope = socket.assigns.current_scope
     {:ok, completeness} = Cantella.Discover.completeness(scope)
     {:ok, new} = Cantella.Discover.new(scope)
-    {:noreply, assign(socket, completeness: completeness, new: new)}
+    {:ok, health} = Cantella.Catalogue.Health.report(scope)
+    {:noreply, assign(socket, completeness: completeness, new: new, health: health)}
   end
 
   def handle_info(_progress, socket), do: {:noreply, socket}
@@ -138,13 +139,19 @@ defmodule CantellaWeb.OverviewLive do
   # click never lands mid-query.
   defp load_async(socket) do
     if connected?(socket) and socket.assigns.overview, do: send(self(), :load_slow)
-    assign(socket, completeness: nil, new: nil)
+    assign(socket, completeness: nil, new: nil, health: nil)
   end
 
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
+    <Layouts.app
+      flash={@flash}
+      current_scope={@current_scope}
+      socket={@socket}
+      nav={assigns[:nav]}
+      wide
+    >
       <.header eyebrow="Dashboard" icon="hero-sparkles">
         <span
           id="greeting"
@@ -157,7 +164,11 @@ defmodule CantellaWeb.OverviewLive do
       </.header>
 
       <div :if={@overview} class="space-y-6">
-        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <%!-- One row that scrolls sideways, however many widgets there are. --%>
+        <div
+          id="widgets"
+          class="-mx-4 flex snap-x snap-proximity gap-4 overflow-x-auto px-4 pb-2 [scrollbar-width:none] hover:[scrollbar-width:thin] sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+        >
           <.widget id="widget-library" icon="hero-musical-note" title="Library" i={0}>
             <p class="text-4xl font-semibold tabular-nums">
               <.count_up id="count-albums" value={@catalogue.releases} />
@@ -251,7 +262,52 @@ defmodule CantellaWeb.OverviewLive do
             </div>
           </.widget>
 
-          <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={3}>
+          <.widget id="widget-health" icon="hero-heart" title="Library health" i={3}>
+            <div :if={!@health} class="skeleton mx-auto size-28 rounded-full" />
+            <div :if={health = @health}>
+              <p :if={is_nil(health.score)} id="health-none" class="text-sm text-muted">
+                No Releases yet.
+              </p>
+              <div :if={health.score}>
+                <.ring percent={health.score}>
+                  <span id="health-score" class="text-2xl font-semibold tabular-nums">
+                    {health.score}
+                  </span>
+                </.ring>
+                <ul class="mt-3 space-y-1 text-xs">
+                  <li
+                    :for={row <- health.checks}
+                    :if={MapSet.size(row.failing) > 0}
+                    id={"health-#{row.check}"}
+                    class="flex items-center gap-2"
+                  >
+                    <span class="flex-1 text-subtle">{health_check(row.check)}</span>
+                    <.link
+                      navigate={~p"/releases?#{[check: row.check]}"}
+                      class="tabular-nums text-primary hover:underline"
+                    >
+                      {MapSet.size(row.failing)}
+                    </.link>
+                  </li>
+                </ul>
+                <p
+                  :if={Enum.all?(health.checks, &(MapSet.size(&1.failing) == 0))}
+                  id="health-all-good"
+                  class="mt-3 text-center text-xs text-muted"
+                >
+                  Nothing to fix.
+                </p>
+                <.link
+                  navigate={~p"/metadata"}
+                  class="mt-2 block text-center text-xs text-primary hover:underline"
+                >
+                  See the details →
+                </.link>
+              </div>
+            </div>
+          </.widget>
+
+          <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={4}>
             <div class="flex h-28 items-end gap-1">
               <span
                 :for={{{week, n}, i} <- Enum.with_index(@added)}
@@ -269,7 +325,7 @@ defmodule CantellaWeb.OverviewLive do
             </p>
           </.widget>
 
-          <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={4}>
+          <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={5}>
             <button
               type="button"
               id="needs-you"
@@ -670,6 +726,12 @@ defmodule CantellaWeb.OverviewLive do
 
   defp count(counts, statuses), do: statuses |> Enum.map(&Map.get(counts, &1, 0)) |> Enum.sum()
 
+  defp health_check("tags"), do: "Tags incomplete"
+  defp health_check("links"), do: "Not linked"
+  defp health_check("artwork"), do: "Art problems"
+  defp health_check("replaygain"), do: "ReplayGain out of date"
+  defp health_check("rips"), do: "Differ from rip log"
+
   attr :id, :string, required: true
   attr :icon, :string, required: true
   attr :title, :string, required: true
@@ -681,7 +743,7 @@ defmodule CantellaWeb.OverviewLive do
     ~H"""
     <section
       id={@id}
-      class="animate-rise relative overflow-hidden rounded-2xl border border-base-300 bg-base-200/70 p-5 backdrop-blur"
+      class="animate-rise relative w-64 shrink-0 snap-start overflow-hidden rounded-2xl border border-base-300 bg-base-200/70 p-5 backdrop-blur"
       style={"--i: #{@i}"}
     >
       <h2 class="mb-3 flex items-center gap-2 text-sm font-semibold">

@@ -37,6 +37,10 @@ defmodule CantellaWeb.Layouts do
 
   attr :nav, :map, default: %{}, doc: "the sidebar's counts, from `CantellaWeb.NavCounts`"
 
+  attr :wide, :boolean,
+    default: false,
+    doc: "use the whole width, not a centred column with space at the sides"
+
   slot :inner_block, required: true
 
   def app(assigns) do
@@ -62,7 +66,7 @@ defmodule CantellaWeb.Layouts do
           </header>
 
           <main class={["flex-1 px-4 py-6 sm:px-6 lg:px-8", @socket && "pb-24"]}>
-            <div class="mx-auto max-w-7xl space-y-4">
+            <div class={["space-y-4", !@wide && "mx-auto max-w-7xl"]}>
               <%= if settings?(@view) do %>
                 <div class="grid gap-6 lg:grid-cols-[13rem_1fr]">
                   <.settings_nav current_scope={@current_scope} view={@view} />
