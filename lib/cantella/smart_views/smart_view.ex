@@ -9,7 +9,7 @@ defmodule Cantella.SmartViews.SmartView do
   @foreign_key_type :binary_id
 
   # The Albums page's own query parameters; anything else is dropped.
-  @param_keys ~w(q sort dir family root missing mixed)
+  @param_keys ~w(q sort dir family root missing mixed check)
 
   @type t :: %__MODULE__{}
 
