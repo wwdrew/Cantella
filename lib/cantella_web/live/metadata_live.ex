@@ -11,7 +11,7 @@ defmodule CantellaWeb.MetadataLive do
   import CantellaWeb.AttentionComponents
 
   alias Cantella.{Activity, Authorization}
-  alias Cantella.Catalogue.{Completeness, Grouping, Uncatalogued}
+  alias Cantella.Catalogue.{Completeness, Grouping, Health, Uncatalogued}
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
@@ -37,6 +37,10 @@ defmodule CantellaWeb.MetadataLive do
      |> assign_async(:hinted, fn ->
        {:ok, hinted} = Uncatalogued.hinted(scope)
        {:ok, %{hinted: hinted}}
+     end)
+     |> assign_async(:health, fn ->
+       {:ok, health} = Health.report(scope)
+       {:ok, %{health: health}}
      end)
      |> assign_async(:completeness, fn ->
        {:ok, report} = Completeness.report(scope)
@@ -124,6 +128,27 @@ defmodule CantellaWeb.MetadataLive do
           </ul>
         </.panel>
 
+        <.panel id="metadata-health" title="Library health" class="space-y-3">
+          <:actions>
+            <span
+              class="text-faint"
+              title="Each Release passes or fails the checks that apply to it; its score is the share it passes, and the library's is the average. Nothing here is written to your files."
+            >
+              <.icon name="hero-information-circle" class="size-4" />
+            </span>
+          </:actions>
+          <.async_result :let={health} assign={@health}>
+            <:loading>
+              <.empty id="health-loading">Checking…</.empty>
+            </:loading>
+            <:failed>
+              <p class="text-sm text-error">Couldn't check them.</p>
+            </:failed>
+            <.empty :if={health.releases == 0} id="health-none">No Releases yet.</.empty>
+            <.health :if={health.releases > 0} health={health} />
+          </.async_result>
+        </.panel>
+
         <.panel id="metadata-completeness" title="Completeness" class="space-y-3">
           <:actions>
             <span
@@ -148,6 +173,56 @@ defmodule CantellaWeb.MetadataLive do
     </Layouts.app>
     """
   end
+
+  attr :health, :map, required: true
+
+  defp health(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center gap-x-8 gap-y-3">
+      <div id="health-score" class="text-center">
+        <div class="text-4xl font-semibold tabular-nums">{@health.score}</div>
+        <div class="text-xs uppercase tracking-wider text-muted">out of 100</div>
+      </div>
+      <div class="min-w-64 flex-1">
+        <div
+          :for={row <- @health.checks}
+          id={"health-#{row.check}"}
+          class="flex items-center gap-3 py-1 text-sm"
+        >
+          <span class="w-48 shrink-0 truncate">{check_name(row.check)}</span>
+          <span class="w-24 shrink-0 text-right text-xs tabular-nums text-muted">
+            {share(MapSet.size(row.applies) - MapSet.size(row.failing), MapSet.size(row.applies))}%
+          </span>
+          <.link
+            :if={MapSet.size(row.failing) > 0}
+            id={"health-#{row.check}-failing"}
+            navigate={~p"/releases?#{[check: row.check]}"}
+            class="link tabular-nums"
+          >
+            {MapSet.size(row.failing)} to fix
+          </.link>
+          <span :if={MapSet.size(row.failing) == 0} class="text-xs text-success">
+            <.icon name="hero-check" class="size-4" /> All good
+          </span>
+        </div>
+      </div>
+    </div>
+    <.link
+      :if={Enum.any?(@health.checks, &(MapSet.size(&1.failing) > 0))}
+      id="health-any"
+      navigate={~p"/releases?#{[check: "any"]}"}
+      class="link text-sm"
+    >
+      Show every Release with something to fix
+    </.link>
+    """
+  end
+
+  defp check_name("tags"), do: "Tags complete"
+  defp check_name("links"), do: "Linked to MusicBrainz and Discogs"
+  defp check_name("artwork"), do: "Artwork without problems"
+  defp check_name("replaygain"), do: "ReplayGain current"
+  defp check_name("rips"), do: "Files match their rip log"
 
   attr :report, :map, required: true
 

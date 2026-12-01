@@ -41,6 +41,14 @@ defmodule CantellaWeb.SmartViewsLiveTest do
     assert {:ok, [%{params: %{"missing" => "musicbrainz"}}]} = SmartViews.list_smart_views(scope)
   end
 
+  test "saves a Library health filter too", %{conn: conn, scope: scope} do
+    {:ok, page, _html} = live(conn, ~p"/releases?check=artwork")
+
+    page |> form("#save-view-form", %{name: "Art to fix"}) |> render_submit()
+
+    assert {:ok, [%{params: %{"check" => "artwork"}}]} = SmartViews.list_smart_views(scope)
+  end
+
   test "says why a name can't be used", %{conn: conn, scope: scope} do
     {:ok, _} =
       SmartViews.create_smart_view(scope, %{name: "Lossy", params: %{"family" => "lossy"}})

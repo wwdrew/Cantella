@@ -11,7 +11,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   import CantellaWeb.CatalogueComponents
 
   alias Cantella.{Catalogue, Library, SmartViews}
-  alias Cantella.Catalogue.Completeness
+  alias Cantella.Catalogue.{Completeness, Health}
   alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
@@ -56,13 +56,19 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     # From Metadata → Completeness: the Releases missing a field, or
     # whose files hold it differently.
     filter =
-      Enum.find_value([missing: params["missing"], mixed: params["mixed"]], fn
-        {which, field} when is_binary(field) ->
-          if field in Completeness.field_names(), do: {which, field}
+      Enum.find_value(
+        [missing: params["missing"], mixed: params["mixed"], check: params["check"]],
+        fn
+          {:check, check} when is_binary(check) ->
+            if check in ["any" | Health.checks()], do: {:check, check}
 
-        _ ->
-          nil
-      end)
+          {which, field} when is_binary(field) and which in [:missing, :mixed] ->
+            if field in Completeness.field_names(), do: {which, field}
+
+          _ ->
+            nil
+        end
+      )
 
     opts = [
       q: params["q"],
@@ -176,7 +182,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   defp load(%{assigns: %{filter: {which, field}}} = socket) do
     scope = socket.assigns.current_scope
-    {:ok, ids} = Completeness.release_ids(scope, which, field)
+    {:ok, ids} = filtered_ids(scope, which, field)
     {:ok, result} = Catalogue.list_releases(scope, page: 1, per_page: 500, ids: ids)
     assign(socket, entries: result.entries, total: result.total, letters: [])
   end
@@ -208,6 +214,9 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
     ~p"/releases?#{params}"
   end
+
+  defp filtered_ids(scope, :check, check), do: Health.release_ids(scope, check)
+  defp filtered_ids(scope, which, field), do: Completeness.release_ids(scope, which, field)
 
   # What this page is showing, as the query parameters that reopen it.
   defp current_params(%{filter: {which, field}}), do: %{Atom.to_string(which) => field}
@@ -293,6 +302,13 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     </div>
     """
   end
+
+  defp filter_title({:check, "any"}), do: "Releases with something to fix"
+  defp filter_title({:check, "tags"}), do: "Releases with incomplete tags"
+  defp filter_title({:check, "links"}), do: "Releases not linked to MusicBrainz or Discogs"
+  defp filter_title({:check, "artwork"}), do: "Releases with art problems"
+  defp filter_title({:check, "replaygain"}), do: "Releases with ReplayGain missing or out of date"
+  defp filter_title({:check, "rips"}), do: "Releases with files that differ from their rip log"
 
   defp filter_title({:missing, "musicbrainz"}), do: "Releases with no MusicBrainz release"
   defp filter_title({:missing, "discogs"}), do: "Releases with no Discogs release"
