@@ -9,7 +9,7 @@ difference is a Suggested value or a Tag Change you approve.
 ## Capitalisation
 
 How titles are written when sources suggest them: **as the source has them**, or
-in **Title Case**. A live sample shows the effect. **Exceptions** are spellings
+in **Title Case** (*Cowboys from Hell*: small words such as *from*, *of* and *the* stay lower case unless they start or end the title). A live sample shows the effect. **Exceptions** are spellings
 kept as written, one per line (`deadmau5`, `k.d. lang`). The style applies to
 suggested album titles, track titles and disc subtitles.
 
