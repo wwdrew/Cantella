@@ -456,7 +456,9 @@ defmodule Cantella.AcoustID do
           where:
             p.outcome == :doubtful and is_nil(p.dismissed_at) and
               fragment("cardinality(?) > 0", p.alternatives),
-          order_by: [desc: p.score, asc: p.looked_up_at]
+          order_by: [desc: p.score, asc: p.looked_up_at],
+          # The raw fingerprint is big and nothing here reads it.
+          select: %{p | fingerprint: nil}
       )
 
     rows_for(prints)
@@ -467,7 +469,8 @@ defmodule Cantella.AcoustID do
       Repo.all(
         from p in Fingerprint,
           where: p.outcome == :identified and fragment("cardinality(?) > 0", p.releases),
-          order_by: [desc: p.looked_up_at]
+          order_by: [desc: p.looked_up_at],
+          select: %{p | fingerprint: nil}
       )
 
     for %{file: %{track_id: nil}} = row <- rows_for(prints), do: row

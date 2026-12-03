@@ -31,24 +31,34 @@ defmodule CantellaWeb.OverviewLive do
       Cantella.AppleMusic.subscribe()
     end
 
-    {:ok, socket |> assign(:page_title, "Overview") |> load() |> load_async()}
+    {:ok,
+     socket
+     |> assign(page_title: "Overview", cooling?: false, dirty?: false)
+     |> load()
+     |> load_async()}
   end
 
   # Scans finishing and inspection jobs ending are what change the numbers.
   @impl true
-  def handle_info({:scan, _scan}, socket), do: {:noreply, load(socket)}
-  def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
-  def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:tidal, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:apple_music, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:artwork, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:replaygain, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
-  def handle_info({:acquisition, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:scan, _scan}, socket), do: {:noreply, refresh(socket)}
+  def handle_info(:activity_changed, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:discogs, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:acoustid, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:lastfm, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:tidal, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:apple_music, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:artwork, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:rip_logs, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:replaygain, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:release_groups, :changed}, socket), do: {:noreply, refresh(socket)}
+  def handle_info({:acquisition, :changed}, socket), do: {:noreply, refresh(socket)}
+
+  # Ends a cool-down: reloads if something changed during it.
+  def handle_info(:cooled, %{assigns: %{dirty?: true}} = socket),
+    do: {:noreply, socket |> assign(:dirty?, false) |> load() |> cool()}
+
+  def handle_info(:cooled, socket), do: {:noreply, assign(socket, :cooling?, false)}
 
   def handle_info(:load_slow, socket) do
     scope = socket.assigns.current_scope
@@ -59,6 +69,18 @@ defmodule CantellaWeb.OverviewLive do
   end
 
   def handle_info(_progress, socket), do: {:noreply, socket}
+
+  # Jobs finish many times a second and a reload is not cheap, so the
+  # first change reloads at once and the rest wait for the cool-down to end.
+  @cooldown_ms 2_000
+
+  defp refresh(%{assigns: %{cooling?: true}} = socket), do: assign(socket, :dirty?, true)
+  defp refresh(socket), do: socket |> load() |> cool()
+
+  defp cool(socket) do
+    Process.send_after(self(), :cooled, @cooldown_ms)
+    assign(socket, cooling?: true, dirty?: false)
+  end
 
   defp load(socket) do
     scope = socket.assigns.current_scope

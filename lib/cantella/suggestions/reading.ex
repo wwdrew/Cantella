@@ -126,9 +126,11 @@ defmodule Cantella.Suggestions.Reading do
 
   defp suggest(release, links, kept) do
     said = Enum.map(links, &{&1.source, theirs(&1)})
+    # Read the files' tags once, not once per field.
+    file_tags = file_tags(release.id)
 
     Enum.flat_map(@fields, fn field ->
-      ours = ours(release, field)
+      ours = ours(release, field, file_tags)
 
       # What each source says, less what the files already agree with.
       differing =
@@ -484,18 +486,19 @@ defmodule Cantella.Suggestions.Reading do
     :script
   ]
 
-  defp ours(release, :album), do: release.title
-  defp ours(%{artist: %{name: name}}, :album_artist), do: name
-  defp ours(_release, :album_artist), do: nil
-  defp ours(%{artist: %{sort_name: sort}}, :album_artist_sort), do: sort
-  defp ours(_release, :album_artist_sort), do: nil
-  defp ours(release, :release_mbid), do: release.musicbrainz_id
-  defp ours(%{artist: %{musicbrainz_id: mbid}}, :album_artist_mbid), do: mbid
-  defp ours(_release, :album_artist_mbid), do: nil
-  defp ours(release, field) when field in @file_fields, do: file_field(release.id, field)
-  defp ours(release, field), do: Map.get(release, field)
+  defp ours(release, :album, _tags), do: release.title
+  defp ours(%{artist: %{name: name}}, :album_artist, _tags), do: name
+  defp ours(_release, :album_artist, _tags), do: nil
+  defp ours(%{artist: %{sort_name: sort}}, :album_artist_sort, _tags), do: sort
+  defp ours(_release, :album_artist_sort, _tags), do: nil
+  defp ours(release, :release_mbid, _tags), do: release.musicbrainz_id
+  defp ours(%{artist: %{musicbrainz_id: mbid}}, :album_artist_mbid, _tags), do: mbid
+  defp ours(_release, :album_artist_mbid, _tags), do: nil
+  defp ours(_release, field, tags) when field in @file_fields, do: file_field(tags, field)
+  defp ours(release, field, _tags), do: Map.get(release, field)
 
-  defp file_field(release_id, field) do
+  # The tags of a Release's present files, each read into its fields once.
+  defp file_tags(release_id) do
     Repo.all(
       from f in AudioFile,
         join: t in Track,
@@ -504,7 +507,12 @@ defmodule Cantella.Suggestions.Reading do
         select: f.tags,
         limit: 40
     )
-    |> Enum.map(&(TagFields.extract(&1 || %{}) |> Map.get(field)))
+    |> Enum.map(&TagFields.extract(&1 || %{}))
+  end
+
+  defp file_field(tags, field) do
+    tags
+    |> Enum.map(&Map.get(&1, field))
     |> Enum.uniq()
     |> case do
       [value] -> blank_file_value(field, value)
