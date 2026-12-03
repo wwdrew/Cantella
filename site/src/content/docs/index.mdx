@@ -1,0 +1,42 @@
+---
+title: Cantella
+description: Self-hosted music library management. Identify, tag, organise and keep the history of your audio files.
+template: splash
+hero:
+  tagline: Manage your music once, play it anywhere. Self-hosted, with no subscription.
+  actions:
+    - text: What is Cantella?
+      link: /Cantella/guides/what-is-cantella/
+      icon: right-arrow
+    - text: Glossary
+      link: /Cantella/concepts/glossary/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+<CardGrid>
+  <Card title="Tags you can always get back" icon="approve-check">
+    Every tag change is recorded and can be reverted. Cantella never writes to
+    your files without you approving it.
+  </Card>
+  <Card title="Works beside your player" icon="open-book">
+    Plex, Jellyfin, Navidrome and the rest keep playing. Cantella only manages
+    the library underneath them.
+  </Card>
+  <Card title="Identify and organise" icon="magnifier">
+    Match releases against MusicBrainz and Discogs, fingerprint with AcoustID,
+    and rename and move files by a Picard-style pattern.
+  </Card>
+  <Card title="Built for the homelab" icon="rocket">
+    One Docker Compose file, one Postgres database, your own music folders.
+  </Card>
+</CardGrid>
+
+:::caution[Alpha]
+Cantella works, but expect rough edges, and take backups.
+:::
+
+:::note[Written with AI]
+Cantella was written using AI, unapologetically. If you have a problem with that, don't use it. [More](/Cantella/guides/ai-disclosure/)
+:::
