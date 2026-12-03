@@ -403,21 +403,8 @@ defmodule Cantella.AcoustID do
   def attention(scope) do
     editor? = Authorization.can?(scope, :edit_library)
 
-    doubtful =
-      if editor? do
-        rows = waiting_rows()
-        %{count: length(rows), examples: Enum.take(rows, 3)}
-      else
-        %{count: 0, examples: []}
-      end
-
-    unplaced =
-      if editor? do
-        rows = unplaced_rows()
-        %{count: length(rows), examples: Enum.take(rows, 3)}
-      else
-        %{count: 0, examples: []}
-      end
+    doubtful = if editor?, do: doubtful_summary(), else: %{count: 0, examples: []}
+    unplaced = if editor?, do: unplaced_summary(), else: %{count: 0, examples: []}
 
     %{
       doubtful: doubtful,
@@ -453,30 +440,75 @@ defmodule Cantella.AcoustID do
   # that lists doubtful or unplaced matches reads.
   @light_fields Fingerprint.__schema__(:fields) -- [:fingerprint]
 
-  defp waiting_rows do
-    prints =
-      Repo.all(
-        from p in Fingerprint,
-          where:
-            p.outcome == :doubtful and is_nil(p.dismissed_at) and
-              fragment("cardinality(?) > 0", p.alternatives),
-          order_by: [desc: p.score, asc: p.looked_up_at],
-          select: struct(p, ^@light_fields)
-      )
-
-    rows_for(prints)
+  defp waiting_query do
+    from p in Fingerprint,
+      where:
+        p.outcome == :doubtful and is_nil(p.dismissed_at) and
+          fragment("cardinality(?) > 0", p.alternatives),
+      order_by: [desc: p.score, asc: p.looked_up_at]
   end
 
+  defp unplaced_query do
+    from p in Fingerprint,
+      where: p.outcome == :identified and fragment("cardinality(?) > 0", p.releases),
+      order_by: [desc: p.looked_up_at]
+  end
+
+  defp waiting_rows,
+    do: waiting_query() |> select([p], struct(p, ^@light_fields)) |> Repo.all() |> rows_for()
+
   defp unplaced_rows do
-    prints =
+    prints = unplaced_query() |> select([p], struct(p, ^@light_fields)) |> Repo.all()
+    for %{file: %{track_id: nil}} = row <- rows_for(prints), do: row
+  end
+
+  # What Needs attention shows: how many, and the first few in full. The
+  # count doesn't need every row built.
+  defp doubtful_summary do
+    count = Repo.aggregate(waiting_query() |> exclude(:order_by), :count)
+
+    examples =
+      waiting_query() |> limit(3) |> select([p], struct(p, ^@light_fields)) |> Repo.all()
+
+    %{count: count, examples: rows_for(examples)}
+  end
+
+  defp unplaced_summary do
+    prints = unplaced_query() |> select([p], struct(p, [:id, :audio_hash])) |> Repo.all()
+
+    # Each print is judged by its first present file.
+    firsts =
       Repo.all(
-        from p in Fingerprint,
-          where: p.outcome == :identified and fragment("cardinality(?) > 0", p.releases),
-          order_by: [desc: p.looked_up_at],
-          select: struct(p, ^@light_fields)
+        from f in AudioFile,
+          where: f.audio_hash in ^Enum.map(prints, & &1.audio_hash) and is_nil(f.missing_since),
+          order_by: [asc: f.first_seen_at],
+          select: {f.audio_hash, f.track_id}
+      )
+      |> Enum.uniq_by(&elem(&1, 0))
+      |> Map.new()
+
+    unplaced =
+      Enum.filter(
+        prints,
+        &(Map.has_key?(firsts, &1.audio_hash) and is_nil(firsts[&1.audio_hash]))
       )
 
-    for %{file: %{track_id: nil}} = row <- rows_for(prints), do: row
+    examples =
+      case Enum.take(unplaced, 3) do
+        [] ->
+          []
+
+        first ->
+          ids = Enum.map(first, & &1.id)
+
+          unplaced_query()
+          |> where([p], p.id in ^ids)
+          |> select([p], struct(p, ^@light_fields))
+          |> Repo.all()
+          |> rows_for()
+      end
+
+    %{count: length(unplaced), examples: examples}
   end
 
   defp rows_for(prints) do
