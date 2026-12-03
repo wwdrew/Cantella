@@ -449,6 +449,10 @@ defmodule Cantella.AcoustID do
 
   defdelegate place(scope, fingerprint_id, release_mbid), to: Cantella.AcoustID.Place
 
+  # Every field but the raw fingerprint, which is big and which nothing
+  # that lists doubtful or unplaced matches reads.
+  @light_fields Fingerprint.__schema__(:fields) -- [:fingerprint]
+
   defp waiting_rows do
     prints =
       Repo.all(
@@ -457,8 +461,7 @@ defmodule Cantella.AcoustID do
             p.outcome == :doubtful and is_nil(p.dismissed_at) and
               fragment("cardinality(?) > 0", p.alternatives),
           order_by: [desc: p.score, asc: p.looked_up_at],
-          # The raw fingerprint is big and nothing here reads it.
-          select: %{p | fingerprint: nil}
+          select: struct(p, ^@light_fields)
       )
 
     rows_for(prints)
@@ -470,7 +473,7 @@ defmodule Cantella.AcoustID do
         from p in Fingerprint,
           where: p.outcome == :identified and fragment("cardinality(?) > 0", p.releases),
           order_by: [desc: p.looked_up_at],
-          select: %{p | fingerprint: nil}
+          select: struct(p, ^@light_fields)
       )
 
     for %{file: %{track_id: nil}} = row <- rows_for(prints), do: row
