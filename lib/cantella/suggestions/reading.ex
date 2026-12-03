@@ -189,7 +189,9 @@ defmodule Cantella.Suggestions.Reading do
         from f in Cantella.Library.AudioFile,
           join: t in Cantella.Catalogue.Track,
           on: f.track_id == t.id,
-          where: t.release_id == ^release.id and is_nil(f.missing_since)
+          where: t.release_id == ^release.id and is_nil(f.missing_since),
+          # Only what's read below; a whole row carries the artwork list too.
+          select: struct(f, [:id, :track_id, :audio_hash, :tags])
       )
 
     identified =
