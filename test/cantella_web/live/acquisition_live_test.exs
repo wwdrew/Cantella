@@ -176,6 +176,7 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       assert has_element?(queue, "#download-#{download.id}", "for")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#downloads-downloading", "1")
     end
 
@@ -260,6 +261,7 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       download: download
     } do
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-downloads", "Downloads waiting for you")
 
       {:ok, queue, _html} = live(conn, ~p"/downloads")

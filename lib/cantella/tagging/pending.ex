@@ -29,7 +29,12 @@ defmodule Cantella.Tagging.Pending do
         order_by: f.inserted_at,
         select: {f.audio_file_id, f.changes}
 
-    query = if file_ids == :all, do: query, else: where(query, [f], f.audio_file_id in ^file_ids)
+    query =
+      case file_ids do
+        :all -> query
+        %Ecto.Query{} = ids -> where(query, [f], f.audio_file_id in subquery(ids))
+        ids -> where(query, [f], f.audio_file_id in ^ids)
+      end
 
     query
     |> Repo.all()
@@ -38,14 +43,21 @@ defmodule Cantella.Tagging.Pending do
     end)
   end
 
-  @doc "Runs `fun` with every file's waiting edits loaded once, for a cataloguing run."
-  def preloaded(fun) do
-    Process.put(:pending_edits, edits_by_file())
+  @doc """
+  Runs `fun` with the waiting edits of every file (or those `file_ids`
+  names, as a list or a query) loaded once, before anything `fun` reads.
+  So a file written meanwhile never looks as it did before the edit: it
+  either still has the edit waiting here, or its new tags are read.
+  """
+  def preloaded(file_ids \\ :all, fun) do
+    outer = Process.put(:pending_edits, edits_by_file(file_ids))
 
     try do
       fun.()
     after
-      Process.delete(:pending_edits)
+      if outer,
+        do: Process.put(:pending_edits, outer),
+        else: Process.delete(:pending_edits)
     end
   end
 

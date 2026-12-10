@@ -60,9 +60,15 @@ defmodule Cantella.Acquisition.Wanting do
       )
 
   @doc "An Artist's Wanted entries not yet fulfilled, by `{item_type, item_id, edition_id}`."
-  def for_artist(artist_id) do
-    Repo.all(from w in Wanted, where: w.artist_id == ^artist_id and is_nil(w.fulfilled_at))
-    |> Map.new(&{{&1.item_type, &1.item_id, &1.edition_id}, &1})
+  def for_artist(artist_id), do: Map.get(for_artists([artist_id]), artist_id, %{})
+
+  @doc "`for_artist/1` for many Artists at once: `%{artist_id => entries}`."
+  def for_artists(artist_ids) do
+    Repo.all(from w in Wanted, where: w.artist_id in ^artist_ids and is_nil(w.fulfilled_at))
+    |> Enum.group_by(& &1.artist_id)
+    |> Map.new(fn {artist_id, rows} ->
+      {artist_id, Map.new(rows, &{{&1.item_type, &1.item_id, &1.edition_id}, &1})}
+    end)
   end
 
   @doc """

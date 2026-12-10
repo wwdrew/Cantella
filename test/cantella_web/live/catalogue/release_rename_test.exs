@@ -125,6 +125,7 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
       Renaming.recover_interrupted(DateTime.add(DateTime.utc_now(), 60))
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-interrupted-renames", "Interrupted renames")
 
       {:ok, page, _html} = live(conn, ~p"/renames/#{rename.id}")
@@ -134,6 +135,7 @@ defmodule CantellaWeb.Catalogue.ReleaseRenameTest do
 
       assert has_element?(page, "#rename-status[data-status=completed]")
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       refute has_element?(overview, "#attention-interrupted-renames")
     end
   end

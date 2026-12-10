@@ -10,6 +10,7 @@ defmodule CantellaWeb.SuggestionComponents do
   attr :release, :any, required: true
   attr :suggestions, :list, required: true
   attr :title, :boolean, default: true, doc: "name the Release as a heading"
+  attr :heading, :boolean, default: true, doc: "false when the page gives the Release its own"
   attr :tracks, :list, default: [], doc: "what sources say of each Track"
 
   @doc """
@@ -19,8 +20,8 @@ defmodule CantellaWeb.SuggestionComponents do
   def suggested_values(assigns) do
     ~H"""
     <section id={@id} class="space-y-2 panel">
-      <h2 :if={@title} class="text-sm font-semibold">Suggested values</h2>
-      <h2 :if={!@title} class="font-semibold">
+      <h2 :if={@heading and @title} class="text-sm font-semibold">Suggested values</h2>
+      <h2 :if={@heading and !@title} class="font-semibold">
         <.link navigate={~p"/releases/#{@release.id}"} class="hover:underline">
           {@release.title}
         </.link>
@@ -115,7 +116,9 @@ defmodule CantellaWeb.SuggestionComponents do
             name={s.key}
           />
         </div>
-        <button id={"#{@id}-preview"} class="btn btn-sm mt-2">Preview writing these</button>
+        <button id={"#{@id}-preview"} class="btn btn-sm btn-primary mt-2">
+          Preview writing the ticked ones
+        </button>
       </.form>
     </section>
     """

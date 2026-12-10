@@ -46,6 +46,27 @@ defmodule Cantella.RipLogs.PlacementTest do
   defp drop_ripped(session, n),
     do: Map.update!(session, "tracks", &Enum.reject(&1, fn t -> t["number"] == n end))
 
+  # Animals: the log's first track starts at sector 33, but its file begins at
+  # sector 0, so it holds that short gap too.
+  test "a first track whose file includes the gap before it still places" do
+    session = session([5, 7])
+
+    session =
+      update_in(session, ["toc"], fn [a, b] -> [%{a | "start" => 33, "end" => 37 + 33}, b] end)
+
+    session = update_in(session, ["toc"], fn [a, b] -> [a, %{b | "start" => 71, "end" => 77}] end)
+
+    # Track 1: sectors 0-70 (71 long), track 2: 71-77 (7 long).
+    assert %{disc: 1, unplaced: nil, session: %{"tracks" => [a, b]}} =
+             Placement.place(session, [disc(1, [71, 7])])
+
+    assert a["audio_file_ids"] == ["1-1"]
+    assert b["audio_file_ids"] == ["1-2"]
+
+    # Still nothing for a disc that doesn't fit either way.
+    assert %{disc: nil} = Placement.place(session, [disc(1, [72, 7])])
+  end
+
   test "gaps handled differently: only the whole length matches, and that still places it" do
     assert %{disc: 1} = Placement.place(session([5, 7]), [disc(1, [6, 6])])
   end

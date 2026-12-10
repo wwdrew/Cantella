@@ -67,6 +67,7 @@ defmodule CantellaWeb.CopiesLiveTest do
 
     test "Needs attention leads to the Copies, which are updated", %{conn: conn, copy: copy} do
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-copies", "Copies out of date")
 
       {:ok, file, _html} = live(conn, ~p"/library/files/#{copy.id}")

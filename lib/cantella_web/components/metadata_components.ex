@@ -12,6 +12,7 @@ defmodule CantellaWeb.MetadataComponents do
     discogs: {"Discogs", "/releases/discogs"},
     musicbrainz: {"MusicBrainz", "/releases/musicbrainz"},
     artists: {"Artists", "/artists/discogs"},
+    duplicates: {"Duplicates", "/artists/duplicates"},
     recordings: {"Recordings", "/library/acoustid"},
     artwork: {"Artwork", "/releases/artwork"},
     replaygain: {"ReplayGain", "/releases/replaygain"},

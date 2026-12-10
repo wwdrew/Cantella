@@ -75,7 +75,9 @@ defmodule Cantella.Activity do
     {"Catalogue.Catalogue", nil} => "Updating the catalogue",
     {"RipLogs.Verify", nil} => "Verifying rips",
     {"Renaming.Rename", nil} => "Renaming files",
-    {"Tagging.TagWrite", nil} => "Writing tags"
+    {"Tagging.TagWrite", nil} => "Writing tags",
+    {"Library.RescanScheduler", nil} => "Checking Storage Roots for changes",
+    {"Policies", nil} => "Applying your policies"
   }
 
   @type entry :: %{
@@ -305,7 +307,11 @@ defmodule Cantella.Activity do
   defp where_task(query, nil), do: where(query, [j], is_nil(fragment("?->>'task'", j.args)))
   defp where_task(query, task), do: where(query, [j], fragment("?->>'task'", j.args) == ^task)
 
-  defp label(job), do: job.meta["label"] || job.worker |> String.split(".") |> List.last()
+  # Its own label, else what the kind of work is called, else the module name.
+  defp label(job),
+    do:
+      job.meta["label"] || Map.get(@titles, {short(job.worker), job.args["task"]}) ||
+        job.worker |> String.split(".") |> List.last()
 
   @doc """
   Records a running job's progress. `total` may be nil while it's unknown.

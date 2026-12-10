@@ -1,9 +1,10 @@
 defmodule Cantella.NamingTest do
   use Cantella.DataCase, async: true
 
-  alias Cantella.Naming
+  alias Cantella.{ExternalLink, Naming, Repo}
   alias Cantella.Catalogue.{Artist, Release, Track}
   alias Cantella.Library.{AudioFile, StorageRoot}
+  alias Cantella.RipLogs.Log
 
   defp vars(release, track, file \\ nil) do
     file =
@@ -149,6 +150,73 @@ defmodule Cantella.NamingTest do
 
     assert {:ok, "album; live/official/Exit Sun.flac"} =
              Naming.path("%releasetype%/%releasestatus%/%title%", vars(r, t, file), ".flac")
+  end
+
+  # The library's pattern with a Verified folder for Releases with rip
+  # logs, and a folder for each kind of release.
+  @sectioned """
+  %albumartist%/
+  $if(%_verified%,Verified/,)
+  $if($ne($replace($lower(%releasetype%),compilation,),$lower(%releasetype%)),Compilations/,
+  $if($ne($replace($lower(%releasetype%),live,),$lower(%releasetype%)),Live/,
+  $if($ne($replace($lower(%releasetype%),single,),$lower(%releasetype%)),Singles/,
+  $if($ne($replace($lower(%releasetype%),ep,),$lower(%releasetype%)),EPs/,
+  $if($ne($replace($lower(%releasetype%),album,),$lower(%releasetype%)),Albums/,)))))
+  %album%$if(%catalognumber%, \\(%catalognumber%\\))/%title%
+  """
+
+  defp saved(release) do
+    artist = Repo.insert!(%Artist{name: "Shining", name_key: "shining"})
+
+    saved =
+      Repo.insert!(%Release{title: "Blackjazz", grouping_key: "blackjazz", artist_id: artist.id})
+
+    %{release | id: saved.id}
+  end
+
+  defp musicbrainz_type!(release, type) do
+    Repo.insert!(%ExternalLink{
+      subject_type: "release",
+      subject_id: release.id,
+      source: "musicbrainz",
+      external_id: Ecto.UUID.generate(),
+      status: :linked,
+      origin: :tags,
+      details: %{"facts" => %{"release_type" => type}}
+    })
+  end
+
+  test "a Release with a rip log is %_verified%", %{blackjazz: r, exit_sun: t} do
+    r = saved(r)
+
+    assert Naming.path(@sectioned, vars(r, t), ".flac") ==
+             {:ok, "Shining/Blackjazz/Exit Sun.flac"}
+
+    Repo.insert!(%Log{release_id: r.id, path: "/music/x.log", ripper: "XLD", signature: :signed})
+
+    assert Naming.path(@sectioned, vars(r, t), ".flac") ==
+             {:ok, "Shining/Verified/Blackjazz/Exit Sun.flac"}
+  end
+
+  test "without a release type tag, the linked MusicBrainz release's", %{
+    blackjazz: r,
+    exit_sun: t
+  } do
+    r = saved(r)
+    musicbrainz_type!(r, "ep")
+
+    assert Naming.path(@sectioned, vars(r, t), ".flac") ==
+             {:ok, "Shining/EPs/Blackjazz/Exit Sun.flac"}
+
+    # The file's own tag stands.
+    file = %AudioFile{
+      id: Ecto.UUID.generate(),
+      relative_path: "typed.flac",
+      tags: %{"RELEASETYPE" => ["album", "live"]}
+    }
+
+    assert Naming.path(@sectioned, vars(r, t, file), ".flac") ==
+             {:ok, "Shining/Live/Blackjazz/Exit Sun.flac"}
   end
 
   test "a Storage Root's own pattern, else the library's" do

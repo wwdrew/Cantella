@@ -3,6 +3,7 @@ defmodule CantellaWeb.RipsLiveTest do
   use Oban.Testing, repo: Cantella.Repo
 
   import Phoenix.LiveViewTest
+  import CantellaWeb.WorklistHelpers
 
   alias Cantella.Repo
   alias Cantella.Catalogue.Release
@@ -220,6 +221,7 @@ defmodule CantellaWeb.RipsLiveTest do
     assert has_element?(view, "#file-rip-accuracy[data-accuracy=accurate]", "AccurateRip 87")
 
     {:ok, view, _html} = live(conn, ~p"/releases/rips")
+    open_artists(view)
     assert has_element?(view, "#disagreement-#{release.id}", "02.flac")
   end
 
@@ -233,6 +235,7 @@ defmodule CantellaWeb.RipsLiveTest do
 
   test "Rip problems lists only the logs with problems", %{conn: conn, release: release, bad: bad} do
     {:ok, view, _html} = live(conn, ~p"/releases/rips")
+    open_artists(view)
 
     assert has_element?(view, "#rips-#{release.id}", "Blackjazz")
     assert has_element?(view, "#rips-#{release.id}", "Disc 2")
@@ -246,7 +249,25 @@ defmodule CantellaWeb.RipsLiveTest do
 
   test "Needs attention counts the Release and the Mismatch", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
+    render_async(view, 5_000)
     assert has_element?(view, "#attention-rips", "Rip problems")
     assert has_element?(view, "#attention-rip-mismatches", "Audio differs from its rip log")
+  end
+
+  test "lists .log files that couldn't be read", %{conn: conn} do
+    release = Repo.get_by!(Release, title: "Blackjazz")
+
+    Repo.insert!(%Cantella.RipLogs.Check{
+      release_id: release.id,
+      unread: ["/music/Blackjazz [IOGMAR 016]/notes.log"]
+    })
+
+    {:ok, view, _html} = live(conn, ~p"/releases/rips")
+    open_artists(view)
+    assert has_element?(view, "#unread-#{release.id}", "notes.log")
+
+    {:ok, view, _html} = live(conn, ~p"/")
+    render_async(view, 5_000)
+    assert has_element?(view, "#attention-rips-unread", "Blackjazz")
   end
 end

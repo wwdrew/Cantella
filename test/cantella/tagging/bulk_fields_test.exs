@@ -97,6 +97,48 @@ defmodule Cantella.Tagging.BulkFieldsTest do
     assert sort.writing == nil
   end
 
+  test "a field being written keeps its place in the list", %{shining: shining, editor: editor} do
+    subject = {:artist, shining.id}
+    order = fn rows -> Enum.map(rows, & &1.field) end
+    {:ok, before} = BulkFields.read(editor, subject)
+
+    {:ok, plan} = BulkFields.plan(editor, subject, :album_artist_sort, "Shining")
+    {:ok, _change} = BulkFields.create(editor, subject, plan)
+
+    {:ok, writing} = BulkFields.read(editor, subject)
+    assert order.(writing) == order.(before)
+  end
+
+  test "files written while the fields are being read never show their old value", %{
+    shining: shining,
+    editor: editor
+  } do
+    subject = {:artist, shining.id}
+    {:ok, plan} = BulkFields.plan(editor, subject, :album_artist_sort, "Shining")
+    {:ok, change} = BulkFields.create(editor, subject, plan)
+
+    # The whole write lands just after the read has fetched the files' tags.
+    test = self()
+    handler = "write-mid-read-#{inspect(test)}"
+
+    :telemetry.attach(
+      handler,
+      [:cantella, :repo, :query],
+      fn _event, _measurements, %{source: source}, _config ->
+        if self() == test and source == "audio_files" do
+          :telemetry.detach(handler)
+          :ok = Cantella.Tagging.perform_change(change.id)
+        end
+      end,
+      nil
+    )
+
+    {:ok, rows} = BulkFields.read(editor, subject)
+    sort = Enum.find(rows, &(&1.field == :album_artist_sort))
+
+    assert [%{value: "Shining", files: 4}] = sort.values
+  end
+
   test "an Artist's credit fields are never set on a guest's track", %{
     shining: shining,
     editor: editor

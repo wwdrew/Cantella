@@ -21,6 +21,9 @@ defmodule CantellaWeb.DiscoverLive do
   # Refreshes can change the lists many times a second; reload at most this often.
   @reload_ms 1_000
 
+  # How many "Because you have…" artists show at first, and per "Show more".
+  @groups 10
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -37,6 +40,7 @@ defmodule CantellaWeb.DiscoverLive do
        can_edit: Authorization.can?(socket.assigns.current_scope, :edit_library),
        tab: :artists,
        expanded: MapSet.new(),
+       groups_shown: @groups,
        reload?: false
      )}
   end
@@ -57,7 +61,10 @@ defmodule CantellaWeb.DiscoverLive do
         _ -> :all
       end
 
-    {:noreply, socket |> assign(tab: tab, show: show, gaps: nil, related: nil) |> load()}
+    {:noreply,
+     socket
+     |> assign(tab: tab, show: show, gaps: nil, related: nil, groups_shown: @groups)
+     |> load()}
   end
 
   defp load(socket) do
@@ -97,6 +104,9 @@ defmodule CantellaWeb.DiscoverLive do
   def handle_info(_other, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_event("more-groups", _params, socket),
+    do: {:noreply, update(socket, :groups_shown, &(&1 + @groups))}
+
   def handle_event("want", %{"artist" => artist_id, "key" => key}, socket) do
     entry = find(socket, artist_id, key)
     item = entry.item
@@ -193,6 +203,7 @@ defmodule CantellaWeb.DiscoverLive do
       <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
       <.related
         :if={@tab == :artists}
+        groups_shown={@groups_shown}
         related={@related}
         show={@show}
         expanded={@expanded}
@@ -274,14 +285,27 @@ defmodule CantellaWeb.DiscoverLive do
   @shown 6
 
   attr :related, :map, required: true
+  attr :groups_shown, :integer, required: true
   attr :show, :atom, required: true
   attr :expanded, :any, required: true
   attr :can_edit, :boolean, required: true
 
   defp related(assigns) do
-    assigns = assign(assigns, :shown, @shown)
+    groups = assigns.related.groups
+
+    assigns =
+      assign(assigns,
+        shown: @shown,
+        visible_groups: Enum.take(groups, assigns.groups_shown),
+        hidden_groups: max(length(groups) - assigns.groups_shown, 0),
+        total: length(assigns.related.shared) + Enum.sum_by(groups, &length(&1.suggestions))
+      )
 
     ~H"""
+    <p :if={@total > 0} id="related-summary" class="mb-3 text-sm text-muted">
+      {@total} artists you might like, from {length(@related.groups)} of yours. The best
+      matches come first.
+    </p>
     <div id="related-show" class="join mb-3">
       <.link
         :for={
@@ -325,7 +349,7 @@ defmodule CantellaWeb.DiscoverLive do
       </section>
 
       <section
-        :for={%{artist: artist, suggestions: suggestions} <- @related.groups}
+        :for={%{artist: artist, suggestions: suggestions} <- @visible_groups}
         id={"related-group-#{artist.id}"}
         class="rounded-box border border-base-300"
       >
@@ -343,6 +367,14 @@ defmodule CantellaWeb.DiscoverLive do
           can_edit={@can_edit}
         />
       </section>
+      <button
+        :if={@hidden_groups > 0}
+        id="related-more-groups"
+        phx-click="more-groups"
+        class="btn btn-block"
+      >
+        Show {min(@hidden_groups, 10)} more of your artists ({@hidden_groups} left)
+      </button>
     </div>
     """
   end

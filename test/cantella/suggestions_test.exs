@@ -76,6 +76,14 @@ defmodule Cantella.SuggestionsTest do
     Oban.drain_queue(queue: :tags)
   end
 
+  defp count_queries(count) do
+    receive do
+      :query -> count_queries(count + 1)
+    after
+      0 -> count
+    end
+  end
+
   defp tags_on_disk(root, rel) do
     {:ok, %{tags: tags}} = Mutagen.read(Path.join(root.path, rel))
     Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
@@ -98,6 +106,46 @@ defmodule Cantella.SuggestionsTest do
     hwp = by_field(release("Blackjazz Live at the Heavy Water Plant", 2024))
     assert %{kind: :gap, theirs: "30001"} = hwp.discogs_release_id
     assert %{kind: :gap, theirs: "Digital Media"} = hwp.media
+  end
+
+  test "a source can't replace a catalogue number the files' folder also gives" do
+    cd = release("Blackjazz", 2010)
+
+    for link <- Repo.all(Cantella.ExternalLink),
+        link.subject_id == cd.id and link.details["facts"] do
+      details = put_in(link.details, ["facts", "catalog_number"], "OTHER 999")
+      link |> Ecto.Changeset.change(details: details) |> Repo.update!()
+    end
+
+    assert %{kind: :differs, theirs: "OTHER 999"} = by_field(cd).catalog_number
+
+    for file <- Repo.all(Cantella.Library.AudioFile) do
+      path = "Shining - Blackjazz (#{cd.catalog_number})/#{file.id}.flac"
+      file |> Ecto.Changeset.change(relative_path: path) |> Repo.update!()
+    end
+
+    refute Map.has_key?(by_field(cd), :catalog_number)
+  end
+
+  test "the library-wide list reads everything at once, not Release by Release", %{
+    editor: editor
+  } do
+    test = self()
+    handler = "count-queries-#{inspect(test)}"
+
+    :telemetry.attach(
+      handler,
+      [:cantella, :repo, :query],
+      fn _event, _measurements, _metadata, _config ->
+        if self() == test, do: send(test, :query)
+      end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    assert %{values: [_, _, _]} = Suggestions.attention(editor)
+    assert count_queries(0) <= 12
   end
 
   test "accepting writes the standard tags through a Tag Change, and the suggestion goes", %{

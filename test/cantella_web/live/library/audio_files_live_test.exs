@@ -48,6 +48,20 @@ defmodule CantellaWeb.Library.AudioFilesLiveTest do
     refute has_element?(view, "#next-page")
   end
 
+  test "searches paths by every word, in any case", %{conn: conn} do
+    insert_files!(3)
+    {:ok, view, _html} = live(conn, ~p"/library/files")
+
+    view |> form("#files-search", q: "low 002") |> render_change()
+    assert_patch(view, ~p"/library/files?q=low+002")
+    assert has_element?(view, "#files", "Low/002.flac")
+    refute has_element?(view, "#files", "Low/001.flac")
+    assert has_element?(view, "#files-search-count", "1 Audio File")
+
+    view |> form("#files-search", q: "nothing like this") |> render_change()
+    assert has_element?(view, "#files-no-match")
+  end
+
   test "anyone signed in can see it", %{conn: conn, user: user} do
     assert user.role == :viewer
     {:ok, _view, html} = live(conn, ~p"/library/files")

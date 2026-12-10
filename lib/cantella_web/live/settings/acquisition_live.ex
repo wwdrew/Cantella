@@ -235,10 +235,10 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         Acquisition
-        <:hint>
+        <:subtitle>
           Where Cantella searches for music, and what downloads it. Prowlarr is only searched;
           Cantella talks to each Download Client itself, as Lidarr does.
-        </:hint>
+        </:subtitle>
       </.header>
 
       <section id="prowlarr" class="space-y-3 panel">

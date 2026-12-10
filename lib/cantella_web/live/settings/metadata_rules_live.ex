@@ -8,6 +8,7 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
   use CantellaWeb, :live_view
 
   alias Cantella.{Casing, Library, Naming, Policies, TitleCase}
+  alias Cantella.Catalogue.SortName
   alias Cantella.Naming.Pattern
 
   on_mount {CantellaWeb.UserAuth, {:require, :manage_settings}}
@@ -37,6 +38,7 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
   defp load(socket) do
     assign(socket,
       style: Casing.style(),
+      the_first: SortName.the_first?(),
       exceptions: Enum.join(Casing.exceptions(), "\n"),
       policies: Policies.list()
     )
@@ -45,6 +47,11 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
   @impl true
   def handle_event("style", %{"style" => style}, socket) do
     :ok = Casing.set_style(socket.assigns.current_scope, String.to_existing_atom(style))
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+  end
+
+  def handle_event("the-first", %{"the" => the}, socket) do
+    :ok = SortName.set_the_first(socket.assigns.current_scope, the == "first")
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
@@ -138,6 +145,33 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
           How titles and file names are decided across the library.
         </:subtitle>
       </.header>
+
+      <section id="artist-sorting" class="mt-8 space-y-3">
+        <h2 class="text-lg font-semibold">Artists starting with “The”</h2>
+        <p class="text-sm text-muted">
+          Where they go in the Artists and Albums lists, and under which letter.
+        </p>
+        <form id="artist-sorting-form" phx-change="the-first" class="space-y-2 text-sm">
+          <label class="flex items-center gap-2">
+            <input
+              type="radio"
+              name="the"
+              value="ignore"
+              class="radio radio-sm"
+              checked={!@the_first}
+            /> Ignore “The” <span class="text-muted">(The Cult is under C)</span>
+          </label>
+          <label class="flex items-center gap-2">
+            <input
+              type="radio"
+              name="the"
+              value="first"
+              class="radio radio-sm"
+              checked={@the_first}
+            /> Keep “The” <span class="text-muted">(The Cult is under T)</span>
+          </label>
+        </form>
+      </section>
 
       <section id="capitalisation" class="mt-8 space-y-4">
         <h2 class="text-lg font-semibold">Capitalisation</h2>

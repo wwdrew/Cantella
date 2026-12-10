@@ -13,6 +13,9 @@ defmodule CantellaWeb.OverviewLive do
 
   alias CantellaWeb.Format
 
+  # The least time between one check of what needs attention and the next.
+  @cooldown_ms 2_000
+
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
@@ -33,9 +36,16 @@ defmodule CantellaWeb.OverviewLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Overview", cooling?: false, dirty?: false)
+     |> assign(
+       page_title: "Overview",
+       cooling?: false,
+       checking?: false,
+       dirty?: false,
+       checked?: false
+     )
      |> load()
-     |> load_async()}
+     |> check()
+     |> load_slow()}
   end
 
   # Scans finishing and inspection jobs ending are what change the numbers.
@@ -56,31 +66,82 @@ defmodule CantellaWeb.OverviewLive do
 
   # Ends a cool-down: reloads if something changed during it.
   def handle_info(:cooled, %{assigns: %{dirty?: true}} = socket),
-    do: {:noreply, socket |> assign(:dirty?, false) |> load() |> cool()}
+    do: {:noreply, socket |> assign(:cooling?, false) |> refresh()}
 
   def handle_info(:cooled, socket), do: {:noreply, assign(socket, :cooling?, false)}
 
-  def handle_info(:load_slow, socket) do
-    scope = socket.assigns.current_scope
-    {:ok, completeness} = Cantella.Discover.completeness(scope)
-    {:ok, new} = Cantella.Discover.new(scope)
-    {:ok, health} = Cantella.Catalogue.Health.report(scope)
-    {:noreply, assign(socket, completeness: completeness, new: new, health: health)}
-  end
-
   def handle_info(_progress, socket), do: {:noreply, socket}
 
-  # Jobs finish many times a second and a reload is not cheap, so the
-  # first change reloads at once and the rest wait for the cool-down to end.
-  @cooldown_ms 2_000
+  @impl true
+  def handle_async(:attention, result, socket) do
+    socket = assign(socket, :checking?, false)
 
-  defp refresh(%{assigns: %{cooling?: true}} = socket), do: assign(socket, :dirty?, true)
-  defp refresh(socket), do: socket |> load() |> cool()
+    socket =
+      case result do
+        {:ok, found} -> socket |> assign(found) |> assign(:checked?, true)
+        {:exit, _} -> socket
+      end
 
-  defp cool(socket) do
-    Process.send_after(self(), :cooled, @cooldown_ms)
-    assign(socket, cooling?: true, dirty?: false)
+    cond do
+      socket.assigns.cooling? ->
+        Process.send_after(self(), :cooled, @cooldown_ms)
+        {:noreply, socket}
+
+      # Something changed while the page's first check was running.
+      socket.assigns.dirty? ->
+        {:noreply, refresh(socket)}
+
+      true ->
+        {:noreply, socket}
+    end
   end
+
+  def handle_async(panel, {:ok, found}, socket) when panel in [:completeness, :new, :health],
+    do: {:noreply, assign(socket, panel, found)}
+
+  def handle_async(panel, {:exit, _}, socket) when panel in [:completeness, :new, :health],
+    do: {:noreply, socket}
+
+  # Jobs finish many times a second and a reload is not cheap, so the
+  # first change reloads at once and the rest wait until that check is
+  # done and a cool-down has passed.
+  defp refresh(%{assigns: %{cooling?: false, checking?: false}} = socket),
+    do: socket |> assign(:cooling?, true) |> load() |> check()
+
+  defp refresh(socket), do: assign(socket, :dirty?, true)
+
+  # What needs attention goes through the whole library, so it's worked
+  # out beside the page, which shows without waiting for it.
+  defp check(socket) do
+    if connected?(socket) and socket.assigns.overview do
+      scope = socket.assigns.current_scope
+
+      socket
+      |> assign(checking?: true, dirty?: false)
+      |> start_async(:attention, fn -> attention_of(scope) end)
+    else
+      assign(socket, cooling?: false, dirty?: false)
+    end
+  end
+
+  # Slower still, as each goes through every artist's Discography; only
+  # worked out when the page opens, each panel filling as it's ready.
+  defp load_slow(socket) do
+    socket = assign(socket, completeness: nil, new: nil, health: nil)
+
+    if connected?(socket) and socket.assigns.overview do
+      scope = socket.assigns.current_scope
+
+      socket
+      |> start_async(:completeness, fn -> ok!(Cantella.Discover.completeness(scope)) end)
+      |> start_async(:new, fn -> ok!(Cantella.Discover.new(scope)) end)
+      |> start_async(:health, fn -> ok!(Cantella.Catalogue.Health.report(scope)) end)
+    else
+      socket
+    end
+  end
+
+  defp ok!({:ok, found}), do: found
 
   defp load(socket) do
     scope = socket.assigns.current_scope
@@ -92,36 +153,12 @@ defmodule CantellaWeb.OverviewLive do
       {:ok, added} = Catalogue.added_per_week(scope, 12)
       {:ok, coming} = Cantella.Acquisition.Wanting.coming(scope, 20)
       {:ok, roots} = Library.list_storage_roots(scope)
-      {:ok, wrong_roots} = Library.misplaced_files(scope)
       {:ok, scans} = Library.latest_scans(scope)
       latest = Enum.map(roots, &{&1, scans[&1.id]})
       problems = latest |> Enum.map(fn {_root, scan} -> (scan && scan.problems_found) || 0 end)
 
       assign(socket,
-        tagging: Cantella.Tagging.attention(),
-        locked: Cantella.Tagging.Locks.attention(),
-        renames: Cantella.Renaming.attention(),
-        discogs: Cantella.Discogs.attention(scope),
-        musicbrainz: Cantella.MusicBrainz.attention(scope),
-        acoustid: Cantella.AcoustID.attention(scope),
-        lastfm: Cantella.LastFm.attention(scope),
-        tidal: Cantella.Tidal.attention(scope),
-        apple_music: Cantella.AppleMusic.attention(scope),
-        suggestions: Cantella.Suggestions.attention(scope),
-        artwork: Cantella.Artwork.attention(scope),
-        copies: Cantella.Conversion.Upkeep.out_of_date_count(),
-        rips: Cantella.RipLogs.attention(),
-        replaygain: Cantella.ReplayGain.attention(),
-        grouping:
-          if(Authorization.can?(scope, :edit_library),
-            do: Cantella.Catalogue.Grouping.disagreements(),
-            else: []
-          ),
         downloads: if(Cantella.Acquisition.configured?(), do: Cantella.Acquisition.counts()),
-        waiting_downloads: Cantella.Acquisition.waiting(),
-        upgrades: Cantella.Acquisition.Upgrades.notices(),
-        recycle_waiting: Cantella.Library.RecycleBin.waiting(),
-        wrong_roots: wrong_roots,
         overview: overview,
         catalogue: catalogue,
         recent_releases: recent_releases,
@@ -137,34 +174,45 @@ defmodule CantellaWeb.OverviewLive do
         added: [],
         coming: [],
         downloads: nil,
-        waiting_downloads: [],
-        upgrades: [],
-        recycle_waiting: [],
-        wrong_roots: [],
         latest_scans: [],
-        scan_problems: 0,
-        grouping: [],
-        suggestions: %{values: [], grouping: []},
-        artwork: %{count: 0, examples: []},
-        replaygain: %{missing: [], outdated: []},
-        rips: %{
-          count: 0,
-          examples: [],
-          mismatches: 0,
-          mismatch_examples: [],
-          disagreements: 0,
-          disagreement_examples: []
-        }
+        scan_problems: 0
       )
     end
   end
 
-  # Slower to work out, as each goes through every artist's Discography:
-  # done once connected, in this process, so the page shows at once and a
-  # click never lands mid-query.
-  defp load_async(socket) do
-    if connected?(socket) and socket.assigns.overview, do: send(self(), :load_slow)
-    assign(socket, completeness: nil, new: nil, health: nil)
+  defp attention_of(scope) do
+    {:ok, wrong_roots} = Library.misplaced_files(scope)
+
+    %{
+      tagging: Cantella.Tagging.attention(),
+      locked: Cantella.Tagging.Locks.attention(),
+      renames: Cantella.Renaming.attention(),
+      discogs: Cantella.Discogs.attention(scope),
+      musicbrainz: Cantella.MusicBrainz.attention(scope),
+      acoustid: Cantella.AcoustID.attention(scope),
+      lastfm: Cantella.LastFm.attention(scope),
+      tidal: Cantella.Tidal.attention(scope),
+      apple_music: Cantella.AppleMusic.attention(scope),
+      suggestions: Cantella.Suggestions.attention(scope),
+      artwork: Cantella.Artwork.attention(scope),
+      copies: Cantella.Conversion.Upkeep.out_of_date_count(),
+      rips: Cantella.RipLogs.attention(),
+      replaygain: Cantella.ReplayGain.attention(),
+      grouping:
+        if(Authorization.can?(scope, :edit_library),
+          do: Cantella.Catalogue.Grouping.disagreements(),
+          else: []
+        ),
+      duplicate_artists:
+        if(Authorization.can?(scope, :edit_library),
+          do: Cantella.Catalogue.ArtistMerge.attention(),
+          else: []
+        ),
+      waiting_downloads: Cantella.Acquisition.waiting(),
+      upgrades: Cantella.Acquisition.Upgrades.notices(),
+      recycle_waiting: Cantella.Library.RecycleBin.waiting(),
+      wrong_roots: wrong_roots
+    }
   end
 
   @impl true
@@ -187,6 +235,16 @@ defmodule CantellaWeb.OverviewLive do
           Welcome back, <b>{@current_scope.user.username}</b>
         </span>
       </.header>
+
+      <div :if={!@overview} id="overview-loading" class="space-y-3" aria-live="polite">
+        <p class="text-sm text-muted">
+          <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" />
+          Loading your library… this can take a few seconds.
+        </p>
+        <div class="flex gap-4">
+          <div :for={_ <- 1..4} class="skeleton h-32 w-56 rounded-box" />
+        </div>
+      </div>
 
       <div :if={@overview} class="space-y-6">
         <%!-- One row that scrolls sideways, however many widgets there are. --%>
@@ -378,7 +436,11 @@ defmodule CantellaWeb.OverviewLive do
             </.widget>
 
             <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={5}>
+              <p :if={!@checked?} id="needs-you-checking" class="text-sm text-muted">
+                <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" /> Checking…
+              </p>
               <button
+                :if={@checked?}
                 type="button"
                 id="needs-you"
                 phx-click={JS.toggle(to: "#needs-attention", in: "animate-rise", out: "opacity-0")}
@@ -406,7 +468,7 @@ defmodule CantellaWeb.OverviewLive do
           </div>
         </div>
 
-        <section id="needs-attention" class="panel hidden bg-base-200/60">
+        <section :if={@checked?} id="needs-attention" class="panel hidden bg-base-200/60">
           <div class="mb-2 flex items-center justify-between gap-2">
             <h2 class="font-semibold">Needs attention</h2>
             <span
@@ -575,6 +637,15 @@ defmodule CantellaWeb.OverviewLive do
               navigate={~p"/releases/rips"}
             />
             <.attention
+              :if={@rips.unread > 0}
+              id="attention-rips-unread"
+              icon="hero-document-magnifying-glass"
+              count={@rips.unread}
+              title="Rip logs that can't be read"
+              detail={"Not an EAC, XLD, whipper or dBpoweramp log Cantella knows: #{Enum.map_join(@rips.unread_examples, ", ", & &1.title)}."}
+              navigate={~p"/releases/rips"}
+            />
+            <.attention
               :if={@rips.count > 0}
               id="attention-rips"
               icon="hero-exclamation-triangle"
@@ -595,6 +666,7 @@ defmodule CantellaWeb.OverviewLive do
             <.discogs_conflicts discogs={@discogs} />
             <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
             <.grouping grouping={@grouping} />
+            <.duplicate_artists duplicates={@duplicate_artists} />
             <.discogs_failing discogs={@discogs} />
             <.musicbrainz_failing musicbrainz={@musicbrainz} />
             <.acoustid_failing acoustid={@acoustid} />
@@ -1065,8 +1137,9 @@ defmodule CantellaWeb.OverviewLive do
       if(assigns.apple_music.refused, do: 1, else: 0) +
       assigns.artwork.count + assigns.copies +
       assigns.rips.count + assigns.rips.mismatches +
-      assigns.rips.disagreements + length(assigns.replaygain.missing) +
+      assigns.rips.disagreements + assigns.rips.unread + length(assigns.replaygain.missing) +
       length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
-      length(assigns.upgrades) + length(assigns.recycle_waiting)
+      length(assigns.upgrades) + length(assigns.recycle_waiting) +
+      length(assigns.duplicate_artists)
   end
 end

@@ -12,7 +12,8 @@ defmodule Cantella.Catalogue.Browse do
   alias Cantella.{Authorization, Repo}
   alias Cantella.Accounts.Scope
 
-  alias Cantella.Catalogue.{Artist, Release, ReleaseGroup, Track}
+  alias Cantella.Catalogue.{Artist, Release, ReleaseGroup, SortName, Track}
+  import Cantella.Catalogue.SortName, only: [sort_key: 2, first_letter: 2]
 
   alias Cantella.Library.{AudioFile, FileType}
 
@@ -35,7 +36,7 @@ defmodule Cantella.Catalogue.Browse do
         from r in Release,
           left_join: a in assoc(r, :artist),
           order_by: [
-            fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name),
+            sort_key(a.sort_name, a.name),
             r.year,
             r.title
           ],
@@ -61,7 +62,7 @@ defmodule Cantella.Catalogue.Browse do
         from(g in ReleaseGroup, as: :group, left_join: a in assoc(g, :artist))
         |> album_files(nil, nil)
         |> order_by([group: g, artist: a], [
-          fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name),
+          sort_key(a.sort_name, a.name),
           g.year,
           g.title
         ])
@@ -263,8 +264,7 @@ defmodule Cantella.Catalogue.Browse do
     do: select(query, [group: g], fragment("upper(left(?, 1))", g.title))
 
   defp select_first_letter(query, _artist),
-    do:
-      select(query, [artist: a], fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name))
+    do: select(query, [artist: a], first_letter(a.sort_name, a.name))
 
   defp where_first_letter(query, :title, :before, letter),
     do: where(query, [group: g], fragment("upper(left(?, 1))", g.title) < ^letter)
@@ -277,7 +277,7 @@ defmodule Cantella.Catalogue.Browse do
       where(
         query,
         [artist: a],
-        fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name) < ^letter
+        first_letter(a.sort_name, a.name) < ^letter
       )
 
   defp where_first_letter(query, _artist, :after, letter),
@@ -285,7 +285,7 @@ defmodule Cantella.Catalogue.Browse do
       where(
         query,
         [artist: a],
-        fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name) > ^letter
+        first_letter(a.sort_name, a.name) > ^letter
       )
 
   defp album_order(query, :title, dir),
@@ -307,7 +307,7 @@ defmodule Cantella.Catalogue.Browse do
 
   defp album_order(query, _artist, dir) do
     order_by(query, [group: g, artist: a], [
-      {^dir, fragment("lower(coalesce(?, ?, ''))", a.sort_name, a.name)},
+      {^dir, sort_key(a.sort_name, a.name)},
       g.year,
       g.title
     ])
@@ -324,7 +324,7 @@ defmodule Cantella.Catalogue.Browse do
   defp album_letter(_group, sort) when sort in [:year, :added], do: nil
 
   defp album_letter(group, _artist),
-    do: letter(group.artist && (group.artist.sort_name || group.artist.name))
+    do: letter(group.artist && SortName.key(group.artist.sort_name, group.artist.name))
 
   defp letter(nil), do: "#"
 
@@ -440,7 +440,7 @@ defmodule Cantella.Catalogue.Browse do
           where:
             exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
               exists(from t in Track, where: t.artist_id == parent_as(:a).id),
-          order_by: fragment("lower(coalesce(?, ?))", a.sort_name, a.name),
+          order_by: sort_key(a.sort_name, a.name),
           select: %{
             artist: a,
             releases:
@@ -484,9 +484,11 @@ defmodule Cantella.Catalogue.Browse do
         if sort == :name,
           do:
             Repo.all(
-              from a in query,
-                group_by: fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name),
-                select: {fragment("upper(left(coalesce(?, ?), 1))", a.sort_name, a.name), count()}
+              from s in subquery(
+                     from a in query, select: %{letter: first_letter(a.sort_name, a.name)}
+                   ),
+                   group_by: s.letter,
+                   select: {s.letter, count()}
             )
             |> Enum.group_by(fn {l, _} -> if l =~ ~r/^[A-Z]$/, do: l, else: "#" end, &elem(&1, 1))
             |> Enum.map(fn {l, counts} -> {l, Enum.sum(counts)} end)
@@ -521,7 +523,11 @@ defmodule Cantella.Catalogue.Browse do
             }
         )
         |> Enum.map(
-          &Map.put(&1, :letter, sort == :name && letter(&1.artist.sort_name || &1.artist.name))
+          &Map.put(
+            &1,
+            :letter,
+            sort == :name && letter(SortName.key(&1.artist.sort_name, &1.artist.name))
+          )
         )
 
       {:ok, %{entries: entries, total: Repo.aggregate(query, :count), letters: letters}}
@@ -599,7 +605,7 @@ defmodule Cantella.Catalogue.Browse do
           [a],
           subquery(from r in Release, where: r.artist_id == parent_as(:a).id, select: count())
         ),
-      asc: dynamic([a], fragment("lower(coalesce(?, ?))", a.sort_name, a.name))
+      asc: dynamic([a], sort_key(a.sort_name, a.name))
     ]
 
   defp artist_order(:added),
@@ -611,11 +617,11 @@ defmodule Cantella.Catalogue.Browse do
             from r in Release, where: r.artist_id == parent_as(:a).id, select: max(r.inserted_at)
           )
         ),
-      asc: dynamic([a], fragment("lower(coalesce(?, ?))", a.sort_name, a.name))
+      asc: dynamic([a], sort_key(a.sort_name, a.name))
     ]
 
   defp artist_order(_name),
-    do: [asc: dynamic([a], fragment("lower(coalesce(?, ?))", a.sort_name, a.name))]
+    do: [asc: dynamic([a], sort_key(a.sort_name, a.name))]
 
   @doc """
   An Artist with their Releases (as album artist), and the other Releases

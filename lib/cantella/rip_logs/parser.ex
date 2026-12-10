@@ -1,9 +1,9 @@
 defmodule Cantella.RipLogs.Parser do
   @moduledoc """
-  Reads a rip log (#22, decision 2): EAC (in any of its languages), XLD or
-  whipper, recognised by its header; any other file is `:not_a_log`. Each
-  log gives one or more sessions (EAC appends re-rips to the same file),
-  each a map:
+  Reads a rip log (#22, decision 2): EAC (in any of its languages), XLD,
+  whipper or dBpoweramp, recognised by its header; any other file is
+  `:not_a_log`. Each log gives one or more sessions (EAC and dBpoweramp
+  append re-rips to the same file), each a map:
 
     * `"ripper"`, `"version"`, `"language"`, `"signature"` (`"signed"`,
       `"edited"` or `"unsigned"`), `"ripped_at"` as the log words it
@@ -16,7 +16,7 @@ defmodule Cantella.RipLogs.Parser do
       time) and `"problems"`
   """
 
-  alias Cantella.RipLogs.{EAC, Signature, Whipper, XLD}
+  alias Cantella.RipLogs.{DBpoweramp, EAC, Signature, Whipper, XLD}
 
   @doc "Parses a log file's bytes."
   def parse(bytes) when is_binary(bytes) do
@@ -28,6 +28,13 @@ defmodule Cantella.RipLogs.Parser do
 
       String.starts_with?(text, "Log created by: whipper") ->
         {:ok, [Whipper.parse(text) |> Map.put("signature", to_string(Signature.whipper(text)))]}
+
+      DBpoweramp.log?(text) ->
+        # dBpoweramp signs nothing.
+        case DBpoweramp.sessions(text) do
+          [] -> :not_a_log
+          sessions -> {:ok, Enum.map(sessions, &Map.put(&1, "signature", "unsigned"))}
+        end
 
       EAC.language(text) ->
         text = normalise(text)

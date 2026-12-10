@@ -8,12 +8,13 @@ defmodule CantellaWeb.AcoustIDComponents do
   attr :id, :string, required: true
   attr :row, :map, required: true
   attr :title, :boolean, default: true
+  attr :heading, :boolean, default: true, doc: "false when the page gives the file its own"
 
   def doubtful_picker(assigns) do
     ~H"""
     <section id={@id} class="space-y-3 panel">
-      <h2 :if={@title} class="text-sm font-semibold">Which recording is this?</h2>
-      <h2 :if={!@title} class="font-semibold">
+      <h2 :if={@heading and @title} class="text-sm font-semibold">Which recording is this?</h2>
+      <h2 :if={@heading and !@title} class="font-semibold">
         <.link
           :if={@row.release}
           navigate={~p"/releases/#{@row.release.id}"}
@@ -49,8 +50,8 @@ defmodule CantellaWeb.AcoustIDComponents do
               >
                 {alt["title"] || "Untitled recording"}
               </a>
-              <span class="text-xs text-subtle">· {percent(alt["score"])}</span>
             </p>
+            <CantellaWeb.EditionComponents.match_badge score={score(alt["score"])} />
             <p :if={release_titles(alt) != []} class="text-xs text-muted line-clamp-2">
               On {Enum.join(Enum.take(release_titles(alt), 3), ", ")}
               <span :if={length(release_titles(alt)) > 3}>
@@ -62,9 +63,9 @@ defmodule CantellaWeb.AcoustIDComponents do
             phx-click="acoustid-confirm"
             phx-value-id={@row.fingerprint.id}
             phx-value-recording={alt["recording_id"]}
-            class="btn btn-sm"
+            class="btn btn-sm btn-primary shrink-0"
           >
-            This one
+            Yes, this is it
           </button>
         </li>
       </ul>
@@ -75,7 +76,7 @@ defmodule CantellaWeb.AcoustIDComponents do
         phx-value-id={@row.fingerprint.id}
         class="btn btn-sm btn-ghost"
       >
-        None of these
+        None of these are right
       </button>
     </section>
     """
@@ -84,11 +85,12 @@ defmodule CantellaWeb.AcoustIDComponents do
   attr :id, :string, required: true
   attr :row, :map, required: true
   attr :musicbrainz?, :boolean, default: true
+  attr :heading, :boolean, default: true, doc: "false when the page gives the file its own"
 
   def unplaced_picker(assigns) do
     ~H"""
     <section id={@id} class="space-y-3 panel">
-      <h2 class="font-semibold">
+      <h2 :if={@heading} class="font-semibold">
         {heading(@row)}
         <span :if={@row.fingerprint.score} class="text-xs font-normal text-muted">
           · score {percent(@row.fingerprint.score)}
@@ -136,9 +138,9 @@ defmodule CantellaWeb.AcoustIDComponents do
             phx-click="acoustid-place"
             phx-value-id={@row.fingerprint.id}
             phx-value-release={release["id"]}
-            class="btn btn-sm"
+            class="btn btn-sm btn-primary shrink-0"
           >
-            This release
+            Yes, put it on this release
           </button>
         </li>
       </ul>
@@ -159,6 +161,12 @@ defmodule CantellaWeb.AcoustIDComponents do
     do: for(%{"title" => title} <- releases, is_binary(title), do: title)
 
   defp release_titles(_), do: []
+
+  defp score(score) when is_float(score), do: round(score * 100)
+  defp score(_), do: nil
+
+  @doc "The file's own title, or its album and track."
+  def row_heading(row), do: heading(row)
 
   defp percent(nil), do: "—"
   defp percent(score) when is_float(score), do: "#{round(score * 100)}%"

@@ -7,6 +7,7 @@ defmodule CantellaWeb.MetadataLive do
   use CantellaWeb, :live_view
 
   import CantellaWeb.MetadataComponents
+  import CantellaWeb.WorklistComponents
 
   import CantellaWeb.AttentionComponents
 
@@ -59,7 +60,12 @@ defmodule CantellaWeb.MetadataLive do
       acoustid: Cantella.AcoustID.attention(scope),
       suggestions: Cantella.Suggestions.attention(scope),
       grouping:
-        if(Authorization.can?(scope, :edit_library), do: Grouping.disagreements(), else: [])
+        if(Authorization.can?(scope, :edit_library), do: Grouping.disagreements(), else: []),
+      duplicates:
+        if(Authorization.can?(scope, :edit_library),
+          do: Cantella.Catalogue.ArtistMerge.attention(),
+          else: []
+        )
     )
   end
 
@@ -77,6 +83,20 @@ defmodule CantellaWeb.MetadataLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.metadata_tabs current={:overview} />
       <.header eyebrow="Manage" icon="hero-tag">Metadata</.header>
+
+      <.help_panel
+        id="metadata-help"
+        steps={[
+          "Under \"To review\", each line is a job waiting for you, with how many items it has.",
+          "Click a line, or its tab above, to work through that list.",
+          "Every list works the same way: open an artist, look at each release, press the button that fits."
+        ]}
+        note="Nothing changes until you press a button on one of those lists."
+      >
+        Metadata is the information about your music: titles, years, covers, and which Discogs or
+        MusicBrainz entry each release is. This page is the starting point. It shows what Cantella
+        thinks needs a look and how healthy your library is.
+      </.help_panel>
 
       <div class="space-y-4">
         <div :if={@failing} id="metadata-connections" role="alert" class="alert alert-warning">
@@ -106,6 +126,7 @@ defmodule CantellaWeb.MetadataLive do
             <.discogs_editions discogs={@discogs} />
             <.musicbrainz_editions musicbrainz={@musicbrainz} />
             <.grouping grouping={@grouping} />
+            <.duplicate_artists duplicates={@duplicates} />
             <.discogs_candidates discogs={@discogs} />
             <.acoustid_doubtful acoustid={@acoustid} />
             <.discogs_conflicts discogs={@discogs} />
@@ -311,10 +332,12 @@ defmodule CantellaWeb.MetadataLive do
   defp share(part, whole), do: round(part * 100 / whole)
 
   defp from_sources(assigns) do
-    %{discogs: d, musicbrainz: mb, acoustid: a, suggestions: s, grouping: g} = assigns
+    %{discogs: d, musicbrainz: mb, acoustid: a, suggestions: s, grouping: g, duplicates: dup} =
+      assigns
 
     d.candidates.count + d.editions.count + d.conflicts.count + mb.editions.count +
-      mb.conflicts.count + a.doubtful.count + length(s.values) + length(s.grouping) + length(g) >
+      mb.conflicts.count + a.doubtful.count + length(s.values) + length(s.grouping) + length(g) +
+      length(dup) >
       0
   end
 

@@ -8,6 +8,7 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   import CantellaWeb.MetadataComponents
 
   import CantellaWeb.SuggestionComponents
+  import CantellaWeb.WorklistComponents
 
   alias Cantella.{Discogs, MusicBrainz, Suggestions}
   alias Cantella.Catalogue.Grouping
@@ -23,7 +24,7 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
       Grouping.subscribe()
     end
 
-    {:ok, socket |> assign(:page_title, "Suggested values") |> load()}
+    {:ok, socket |> assign(:page_title, "Suggested values") |> init() |> load()}
   end
 
   defp load(socket) do
@@ -45,40 +46,108 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
 
+  # Each Artist's Releases with values waiting, and the pairs of their
+  # Releases that sources list as one album.
+  defp artists(waiting, grouping) do
+    (Enum.map(waiting, &Map.put(&1, :kind, :values)) ++
+       Enum.map(grouping, fn pair ->
+         %{kind: :pair, pair: pair, release: elem(pair.releases, 0)}
+       end))
+    |> by_artist()
+    |> Enum.map(fn group -> %{group | rows: Enum.sort_by(group.rows, & &1.release.title)} end)
+  end
+
+  defp pair_id(pair),
+    do: "#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"
+
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :artists, artists(assigns.waiting, assigns.grouping))
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.metadata_tabs current={:suggestions} />
-      <.header>
-        Suggested values
-        <:hint>
-          What Discogs and MusicBrainz know that your files don't, or say differently. Nothing is written until
-          you've checked a preview, and your values stand until then.
-        </:hint>
-      </.header>
+      <.header eyebrow="Manage" icon="hero-tag">Suggested values</.header>
 
-      <.empty :if={@waiting == [] and @grouping == []} id="suggested-values-empty">
+      <.help_panel
+        id="suggestions-help"
+        steps={[
+          "Click an artist to open it.",
+          "Each line shows a tag that is empty or different in your files, and what Discogs or MusicBrainz say it should be.",
+          "Tick the ones you want, then press \"Preview writing the ticked ones\". You'll see exactly what changes before anything is written.",
+          "Don't agree with a suggestion? Press \"Keep mine\" and it stops being suggested."
+        ]}
+      >
+        Discogs and MusicBrainz know things your files might not, such as the label, the year or the
+        catalogue number. Here Cantella lines them up against your tags. Where it notices that two
+        of your releases are really the same album, it asks you that too.
+      </.help_panel>
+
+      <.empty :if={@artists == []} id="suggested-values-empty">
         Nothing to suggest. <.link navigate={~p"/releases"} class="link">Back to Releases</.link>
       </.empty>
 
-      <div :if={@grouping != []} id="grouping-suggestions" class="space-y-2">
-        <.grouping_suggestion
-          :for={pair <- @grouping}
-          id={"grouping-suggestion-#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"}
-          pair={pair}
-        />
-      </div>
+      <div class="space-y-2">
+        <.artist_fold
+          :for={artist <- @artists}
+          id={"suggestions-artist-#{artist.key}"}
+          group={artist}
+          open={@open}
+        >
+          <:summary :let={group}>
+            {ngettext("1 release to look at", "%{count} releases to look at", length(group.rows))}
+            <span :if={count(group, &(&1.kind == :values)) > 0}>
+              · {ngettext(
+                "1 with suggested values",
+                "%{count} with suggested values",
+                count(group, &(&1.kind == :values))
+              )}
+            </span>
+            <span :if={count(group, &(&1.kind == :pair)) > 0}>
+              · {ngettext(
+                "1 maybe the same album",
+                "%{count} maybe the same album",
+                count(group, &(&1.kind == :pair))
+              )}
+            </span>
+          </:summary>
 
-      <div id="suggested-values" class="space-y-4">
-        <.suggested_values
-          :for={row <- @waiting}
-          id={"suggested-#{row.release.id}"}
-          release={row.release}
-          suggestions={row.suggestions}
-          tracks={row.tracks}
-          title={false}
-        />
+          <%= for row <- artist.rows do %>
+            <.item_fold
+              :if={row.kind == :values}
+              id={"suggested-item-#{row.release.id}"}
+              key={"values-#{row.release.id}"}
+              folded={@folded}
+            >
+              <:header>
+                <span class="font-medium">{row.release.title}</span>
+                <span class="text-xs text-muted">
+                  {CantellaWeb.CatalogueComponents.edition_line(row.release)}
+                </span>
+                <span class="ml-auto text-xs text-muted">
+                  {ngettext(
+                    "1 suggestion",
+                    "%{count} suggestions",
+                    length(row.suggestions) + Enum.sum(Enum.map(row.tracks, &length(&1.changes)))
+                  )}
+                </span>
+              </:header>
+              <.suggested_values
+                id={"suggested-#{row.release.id}"}
+                release={row.release}
+                suggestions={row.suggestions}
+                tracks={row.tracks}
+                title={false}
+                heading={false}
+              />
+            </.item_fold>
+            <.grouping_suggestion
+              :if={row.kind == :pair}
+              id={"grouping-suggestion-#{pair_id(row.pair)}"}
+              pair={row.pair}
+            />
+          <% end %>
+        </.artist_fold>
       </div>
     </Layouts.app>
     """

@@ -31,14 +31,26 @@ defmodule CantellaWeb.Library.AudioFilesLive do
 
     filter = Map.get(@filters, params["filter"])
 
+    search = String.trim(params["q"] || "")
+
     {:ok, result} =
-      Library.list_audio_files(socket.assigns.current_scope, page: page, filter: filter)
+      Library.list_audio_files(socket.assigns.current_scope,
+        page: page,
+        filter: filter,
+        search: if(search != "", do: search)
+      )
 
     {:noreply,
      socket
      |> assign(:filter, filter)
+     |> assign(:search, search)
      |> assign(Map.take(result, [:page, :total_pages, :total]))
      |> stream(:files, result.entries, reset: true)}
+  end
+
+  @impl true
+  def handle_event("search", %{"q" => q}, socket) do
+    {:noreply, push_patch(socket, to: page_path(socket.assigns.filter, String.trim(q), 1))}
   end
 
   @impl true
@@ -48,8 +60,12 @@ defmodule CantellaWeb.Library.AudioFilesLive do
       <.header eyebrow="Files" icon="hero-document">
         Files
         <:subtitle>
-          <span :if={!@filter}>
+          <span :if={!@filter and @search == ""}>
             {ngettext("1 Audio File", "%{count} Audio Files", @total)} across all Storage Roots.
+          </span>
+          <span :if={!@filter and @search != ""} id="files-search-count">
+            {ngettext("1 Audio File", "%{count} Audio Files", @total)} match “{@search}” ·
+            <.link patch={~p"/library/files"} class="link">Clear search</.link>
           </span>
           <span :if={@filter} id="files-filter">
             {filter_text(@filter, @total)} ·
@@ -66,7 +82,26 @@ defmodule CantellaWeb.Library.AudioFilesLive do
         </:actions>
       </.header>
 
-      <p :if={@total == 0 && !@filter} id="files-empty" class="text-sm text-subtle">
+      <form id="files-search" phx-change="search" phx-submit="search" class="max-w-md">
+        <input
+          type="search"
+          name="q"
+          value={@search}
+          placeholder="Search file paths: artist, album, track…"
+          phx-debounce="300"
+          aria-label="Search file paths"
+          class="input input-sm w-full"
+        />
+      </form>
+
+      <p
+        :if={@total == 0 && !@filter && @search != ""}
+        id="files-no-match"
+        class="text-sm text-subtle"
+      >
+        No Audio Files match “{@search}”.
+      </p>
+      <p :if={@total == 0 && !@filter && @search == ""} id="files-empty" class="text-sm text-subtle">
         No Audio Files yet. Scan a Storage Root to find them.
       </p>
 
@@ -97,7 +132,7 @@ defmodule CantellaWeb.Library.AudioFilesLive do
         <.link
           :if={@page > 1}
           id="prev-page"
-          patch={page_path(@filter, @page - 1)}
+          patch={page_path(@filter, @search, @page - 1)}
           class="btn btn-sm"
         >
           Previous
@@ -106,7 +141,7 @@ defmodule CantellaWeb.Library.AudioFilesLive do
         <.link
           :if={@page < @total_pages}
           id="next-page"
-          patch={page_path(@filter, @page + 1)}
+          patch={page_path(@filter, @search, @page + 1)}
           class="btn btn-sm"
         >
           Next
@@ -152,6 +187,11 @@ defmodule CantellaWeb.Library.AudioFilesLive do
         n
       )
 
-  defp page_path(nil, page), do: ~p"/library/files?#{[page: page]}"
-  defp page_path(filter, page), do: ~p"/library/files?#{[filter: filter, page: page]}"
+  defp page_path(filter, search, page) do
+    query =
+      [filter: filter, q: if(search != "", do: search), page: if(page > 1, do: page)]
+      |> Enum.reject(fn {_, v} -> is_nil(v) end)
+
+    ~p"/library/files?#{query}"
+  end
 end

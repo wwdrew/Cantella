@@ -1,6 +1,6 @@
 defmodule Cantella.RipLogs do
   @moduledoc """
-  Rip logs (#22): the EAC, XLD and whipper logs in a Release's folders,
+  Rip logs (#22): the EAC, XLD, whipper and dBpoweramp logs in a Release's folders,
   read (`Parser`), and each placed on the disc whose files it describes,
   by its contents (`Placement`), never its name. Several discs can share a
   folder. A Release's logs are read again when they or its lossless files
@@ -369,6 +369,7 @@ defmodule Cantella.RipLogs do
   defdelegate verifications(release_id), to: Results
   defdelegate verification(audio_file_id), to: Results
   defdelegate mismatches(), to: Results
+  defdelegate unread(), to: Results
   defdelegate with_problems(), to: Results
   defdelegate attention(), to: Results
 end

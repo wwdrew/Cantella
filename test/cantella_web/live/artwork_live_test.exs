@@ -2,6 +2,7 @@ defmodule CantellaWeb.ArtworkLiveTest do
   use CantellaWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
+  import CantellaWeb.WorklistHelpers
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
 
@@ -45,6 +46,7 @@ defmodule CantellaWeb.ArtworkLiveTest do
 
     test "works through art problems from Needs attention", %{conn: conn} do
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-artwork", "Cowboys, Spawn")
 
       {:ok, page, _html} =
@@ -54,6 +56,9 @@ defmodule CantellaWeb.ArtworkLiveTest do
         |> follow_redirect(conn, ~p"/releases/artwork")
 
       cowboys = "#artwork-#{release("Cowboys").id}"
+      assert has_element?(page, "#artwork-help", "Keep as it is")
+      refute has_element?(page, cowboys)
+      open_artists(page)
       assert has_element?(page, "#{cowboys} [data-problem=folder_only]", "Folder only")
       assert has_element?(page, "#{cowboys} [data-warning=small]", "600px")
       assert has_element?(page, "#{cowboys} figure img[src^='/artwork/']")
@@ -95,6 +100,8 @@ defmodule CantellaWeb.ArtworkLiveTest do
 
     test "sets what Small means", %{conn: conn} do
       {:ok, page, _html} = live(conn, ~p"/releases/artwork")
+      refute has_element?(page, "#artwork-min-size")
+      page |> element("#artwork-settings-toggle") |> render_click()
       page |> form("#artwork-min-size", min_size: "500") |> render_submit()
       refute has_element?(page, "[data-warning=small]")
     end

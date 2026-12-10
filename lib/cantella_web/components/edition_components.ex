@@ -9,18 +9,21 @@ defmodule CantellaWeb.EditionComponents do
   attr :source, :string, required: true, doc: ~s("discogs" or "musicbrainz")
   attr :search, :any, required: true, doc: "the Release's Editions.Search there, or nil"
   attr :title, :boolean, default: true, doc: "ask which edition this is"
+  attr :heading, :boolean, default: true, doc: "false when the page gives the Release its own"
 
   @doc """
   A Release's edition Candidates, each with the Edition details it agrees
   and disagrees with, plus None of these, Search again and paste a link.
   """
   def edition_picker(assigns) do
+    assigns = assign(assigns, :shown, 3)
+
     ~H"""
     <section id={@id} class="space-y-3 panel">
-      <h2 :if={@title} class="text-sm font-semibold">
+      <h2 :if={@heading and @title} class="text-sm font-semibold">
         Which edition is this on {Editions.source_name(@source)}?
       </h2>
-      <h2 :if={!@title} class="font-semibold">
+      <h2 :if={@heading and !@title} class="font-semibold">
         <.link navigate={~p"/releases/#{@release.id}"} class="hover:underline">
           {@release.title}
         </.link>
@@ -52,71 +55,30 @@ defmodule CantellaWeb.EditionComponents do
         :if={@search && @search.searched_at && !@search.dismissed_at && @search.candidates != []}
         class="space-y-2"
       >
-        <li
-          :for={candidate <- @search.candidates}
-          id={"edition-candidate-#{candidate.id}"}
-          class="flex items-start gap-3"
-        >
-          <img
-            :if={candidate.thumb}
-            src={candidate.thumb}
-            alt=""
-            class="size-12 shrink-0 rounded object-cover"
-            referrerpolicy="no-referrer"
-          />
-          <div :if={!candidate.thumb} class="size-12 shrink-0 rounded bg-base-200" />
-          <div class="min-w-0 flex-1 text-sm">
-            <p>
-              <a
-                href={release_url(@source, candidate)}
-                target="_blank"
-                rel="noopener"
-                class="link font-medium"
-              >
-                {candidate.title}
-              </a>
-              <span class="text-xs text-subtle">· {candidate_line(candidate)}</span>
-            </p>
-            <p class="flex flex-wrap gap-1 pt-0.5">
-              <span
-                :for={field <- candidate.agrees}
-                class="badge badge-xs badge-success badge-outline"
-                data-agrees={field}
-              >
-                {agrees(field)}
-              </span>
-              <span
-                :for={field <- candidate.disagrees}
-                class="badge badge-xs badge-warning badge-outline"
-                data-disagrees={field}
-              >
-                {detail_label(field)} differs
-              </span>
-            </p>
-            <.mapping_preview
-              :if={
-                "recordings" in candidate.agrees or
-                  "tracklist" in candidate.agrees or
-                  "tracklist" in candidate.disagrees
-              }
-              release={@release}
-              candidate={candidate}
-            />
-            <p
-              :if={candidate.rejection}
-              id={"edition-candidate-#{candidate.id}-rejected"}
-              class="text-xs text-warning"
-            >
-              {if candidate.rejection == :unlinked,
-                do: "You unlinked this before.",
-                else: "You chose None of these for this before."}
-            </p>
-          </div>
-          <button phx-click="edition-choose" phx-value-id={candidate.id} class="btn btn-sm">
-            This one
-          </button>
-        </li>
+        <.candidate_row
+          :for={candidate <- Enum.take(ranked(@search.candidates), @shown)}
+          candidate={candidate}
+          release={@release}
+          source={@source}
+        />
       </ul>
+      <details
+        :if={@search && !@search.dismissed_at && length(@search.candidates) > @shown}
+        id={"#{@id}-more"}
+        class="text-sm"
+      >
+        <summary class="cursor-pointer text-muted">
+          Show {length(@search.candidates) - @shown} less likely matches
+        </summary>
+        <ul class="mt-2 space-y-2">
+          <.candidate_row
+            :for={candidate <- Enum.drop(ranked(@search.candidates), @shown)}
+            candidate={candidate}
+            release={@release}
+            source={@source}
+          />
+        </ul>
+      </details>
 
       <div class="flex flex-wrap gap-3">
         <button
@@ -130,11 +92,14 @@ defmodule CantellaWeb.EditionComponents do
           phx-value-source={@source}
           class="btn btn-sm btn-ghost"
         >
-          {if @search.candidates == [], do: "Dismiss", else: "None of these"}
+          {if @search.candidates == [], do: "Skip this one", else: "None of these are right"}
         </button>
         <form id={"#{@id}-search-form"} phx-submit="edition-search" class="join">
           <input type="hidden" name="release" value={@release.id} />
           <input type="hidden" name="source" value={@source} />
+          <span class="join-item flex items-center bg-base-200 px-2 text-xs text-muted">
+            Not it? Search
+          </span>
           <input
             name="query"
             value={search_query(@search, @release)}
@@ -147,18 +112,148 @@ defmodule CantellaWeb.EditionComponents do
         <form id={"#{@id}-add-form"} phx-submit="edition-add" class="join">
           <input type="hidden" name="release" value={@release.id} />
           <input type="hidden" name="source" value={@source} />
+          <span class="join-item flex items-center bg-base-200 px-2 text-xs text-muted">
+            Know which? Paste its link
+          </span>
           <input
             name="url"
             placeholder={placeholder(@source)}
             class="input input-sm join-item"
             aria-label={"#{Editions.source_name(@source)} release link"}
           />
-          <button class="btn btn-sm join-item">Link</button>
+          <button class="btn btn-sm join-item">Use this link</button>
         </form>
       </div>
     </section>
     """
   end
+
+  attr :candidate, :any, required: true
+  attr :release, :any, required: true
+  attr :source, :string, required: true
+
+  defp candidate_row(assigns) do
+    ~H"""
+    <li
+      id={"edition-candidate-#{@candidate.id}"}
+      class="flex items-start gap-3"
+    >
+      <img
+        :if={@candidate.thumb}
+        src={@candidate.thumb}
+        alt=""
+        class="size-12 shrink-0 rounded object-cover"
+        referrerpolicy="no-referrer"
+      />
+      <div :if={!@candidate.thumb} class="size-12 shrink-0 rounded bg-base-200" />
+      <div class="min-w-0 flex-1 text-sm">
+        <p>
+          <a
+            href={release_url(@source, @candidate)}
+            target="_blank"
+            rel="noopener"
+            class="link font-medium"
+          >
+            {@candidate.title}
+          </a>
+          <span class="text-xs text-subtle">· {candidate_line(@candidate)}</span>
+        </p>
+        <.match_badge score={Editions.score(@candidate)} />
+        <p class="flex flex-wrap gap-1 pt-0.5">
+          <span
+            :for={field <- @candidate.agrees}
+            class="badge badge-xs badge-success badge-outline gap-1"
+            data-agrees={field}
+          >
+            <.icon name="hero-check" class="size-3" />{agrees(field)}
+          </span>
+          <span
+            :for={field <- @candidate.disagrees}
+            class="badge badge-xs badge-warning badge-outline gap-1"
+            data-disagrees={field}
+          >
+            <.icon name="hero-x-mark" class="size-3" />{differs(field)}
+          </span>
+        </p>
+        <.mapping_preview
+          :if={
+            "recordings" in @candidate.agrees or
+              "tracklist" in @candidate.agrees or
+              "tracklist" in @candidate.disagrees
+          }
+          release={@release}
+          candidate={@candidate}
+        />
+        <p
+          :if={@candidate.rejection}
+          id={"edition-candidate-#{@candidate.id}-rejected"}
+          class="text-xs text-warning"
+        >
+          {if @candidate.rejection == :unlinked,
+            do: "You unlinked this before.",
+            else: "You chose None of these for this before."}
+        </p>
+      </div>
+      <button
+        phx-click="edition-choose"
+        phx-value-id={@candidate.id}
+        class="btn btn-sm btn-primary shrink-0"
+      >
+        Yes, this is it
+      </button>
+    </li>
+    """
+  end
+
+  attr :score, :any, required: true, doc: "from `Editions.score/1`, or nil"
+
+  @doc "How well a candidate matches, as a percentage and in words."
+  def match_badge(%{score: nil} = assigns) do
+    ~H"""
+    <p class="text-xs text-muted" data-match="none">Not enough details to judge this one.</p>
+    """
+  end
+
+  def match_badge(assigns) do
+    assigns = assign(assigns, :level, Editions.match_level(assigns.score))
+
+    ~H"""
+    <p class="pt-0.5">
+      <span
+        data-match={@score}
+        data-level={@level}
+        class={[
+          "badge badge-sm font-medium",
+          @level == :likely && "badge-success",
+          @level == :possible && "badge-warning",
+          @level == :unlikely && "badge-ghost"
+        ]}
+        title="How many of the details we can compare agree. A guide, not a promise."
+      >
+        {@score}% match · {level_words(@level)}
+      </span>
+    </p>
+    """
+  end
+
+  defp level_words(:likely), do: "very likely it"
+  defp level_words(:possible), do: "possibly it"
+  defp level_words(:unlikely), do: "probably not it"
+
+  # The best match first; candidates with nothing to compare last.
+  # Ties go to the one with more details that agree.
+  defp ranked(candidates),
+    do: Enum.sort_by(candidates, &{-(Editions.score(&1) || -1), -length(&1.agrees)})
+
+  @doc "The best score among a search's candidates, or nil."
+  def best_score(%{candidates: candidates, dismissed_at: nil}) when is_list(candidates),
+    do:
+      candidates
+      |> Enum.map(&Editions.score/1)
+      |> Enum.reject(&is_nil/1)
+      |> Enum.max(fn -> nil end)
+
+  def best_score(_search), do: nil
 
   defp none_message(%{dismissed_at: %DateTime{}}, _source),
     do: "None of the suggestions were right."
@@ -254,10 +349,20 @@ defmodule CantellaWeb.EditionComponents do
   defp place_label({_disc, number}), do: "track #{number}"
   defp place_label(_), do: "on this edition"
 
-  defp agrees("recordings"), do: "Same recordings (AcoustID)"
-  defp agrees("tracklist"), do: "Tracklist agrees"
-  defp agrees("lengths"), do: "Lengths agree"
-  defp agrees(field), do: "#{detail_label(field)} agrees"
+  defp agrees("recordings"), do: "Same recordings (matched by sound)"
+  defp agrees("tracklist"), do: "Same track titles"
+  defp agrees("lengths"), do: "Same track lengths"
+  defp agrees("catalog_number"), do: "Same catalogue number"
+  defp agrees("tracks"), do: "Same number of tracks"
+  defp agrees("media"), do: "Same format"
+  defp agrees(field), do: "Same #{String.downcase(detail_label(field))}"
+
+  defp differs("tracklist"), do: "Different track titles"
+  defp differs("lengths"), do: "Different track lengths"
+  defp differs("catalog_number"), do: "Different catalogue number"
+  defp differs("tracks"), do: "Different number of tracks"
+  defp differs("media"), do: "Different format"
+  defp differs(field), do: "Different #{String.downcase(detail_label(field))}"
 
   defp detail_label("barcode"), do: "Barcode"
   defp detail_label("catalog_number"), do: "Catalogue number"

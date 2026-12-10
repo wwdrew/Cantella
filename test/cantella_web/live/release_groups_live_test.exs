@@ -159,6 +159,7 @@ defmodule CantellaWeb.ReleaseGroupsLiveTest do
       hwp = Repo.get_by!(Release, year: 2024, title: "Blackjazz Live at the Heavy Water Plant")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-grouping", "Live Blackjazz")
 
       {:ok, page, _html} =
@@ -177,6 +178,7 @@ defmodule CantellaWeb.ReleaseGroupsLiveTest do
       assert has_element?(page, "#other-editions #other-edition-#{other.id}")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       refute has_element?(overview, "#attention-grouping")
     end
 
@@ -200,6 +202,7 @@ defmodule CantellaWeb.ReleaseGroupsLiveTest do
       refute has_element?(page, "#same-album-form")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       refute has_element?(overview, "#attention-grouping")
     end
   end

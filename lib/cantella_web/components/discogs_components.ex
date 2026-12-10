@@ -85,14 +85,17 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :release_count, :integer, required: true
   attr :search, :any, required: true
   attr :title, :boolean, default: true, doc: "ask which Discogs artist this is"
+  attr :heading, :boolean, default: true, doc: "false when the page gives the Artist its own"
   attr :collapse_tools, :boolean, default: false, doc: "fold Search again and paste away"
 
   @doc "An Artist's Candidates to choose from, with Search again and paste a link."
   def candidate_picker(assigns) do
     ~H"""
     <section id={@id} class="space-y-3 panel">
-      <h2 :if={@title} class="text-sm font-semibold">Which {@artist.name} is this on Discogs?</h2>
-      <h2 :if={!@title} class="font-semibold">
+      <h2 :if={@heading and @title} class="text-sm font-semibold">
+        Which {@artist.name} is this on Discogs?
+      </h2>
+      <h2 :if={@heading and !@title} class="font-semibold">
         <.link navigate={~p"/artists/#{@artist.id}"} class="hover:underline">{@artist.name}</.link>
         <span class="text-xs font-normal text-muted">
           · {ngettext("1 Release", "%{count} Releases", @release_count)}
@@ -159,12 +162,19 @@ defmodule CantellaWeb.DiscogsComponents do
                   do: "You unlinked this before.",
                   else: "You chose None of these for this before."}
               </p>
+              <CantellaWeb.EditionComponents.match_badge score={
+                candidate_score(candidate, @release_count)
+              } />
               <p :if={candidate.profile} class="line-clamp-2 text-xs text-muted">
                 {candidate.profile}
               </p>
             </div>
-            <button phx-click="discogs-confirm" phx-value-id={candidate.id} class="btn btn-sm">
-              This one
+            <button
+              phx-click="discogs-confirm"
+              phx-value-id={candidate.id}
+              class="btn btn-sm btn-primary shrink-0"
+            >
+              Yes, this is them
             </button>
           </li>
         </ul>
@@ -177,7 +187,7 @@ defmodule CantellaWeb.DiscogsComponents do
         phx-value-artist={@artist.id}
         class="btn btn-sm btn-ghost"
       >
-        None of these
+        None of these are right
       </button>
 
       <details open={!@collapse_tools} class="group">
@@ -185,7 +195,7 @@ defmodule CantellaWeb.DiscogsComponents do
           :if={@collapse_tools}
           class="cursor-pointer text-xs text-muted hover:text-base-content"
         >
-          Search again or paste a link
+          Not them? Search again or paste a link
         </summary>
         <div class="flex flex-wrap gap-3 group-open:pt-2">
           <form id={"#{@id}-search-form"} phx-submit="discogs-search" class="join">
@@ -200,19 +210,29 @@ defmodule CantellaWeb.DiscogsComponents do
           </form>
           <form id={"#{@id}-add-form"} phx-submit="discogs-add" class="join">
             <input type="hidden" name="artist" value={@artist.id} />
+            <span class="join-item flex items-center bg-base-200 px-2 text-xs text-muted">
+              Know which? Paste its link
+            </span>
             <input
               name="url"
               placeholder="https://www.discogs.com/artist/…"
               class="input input-sm join-item"
               aria-label="Discogs artist link"
             />
-            <button class="btn btn-sm join-item">Link</button>
+            <button class="btn btn-sm join-item">Use this link</button>
           </form>
         </div>
       </details>
     </section>
     """
   end
+
+  # How many of your Releases the Discogs artist has, as a share.
+  defp candidate_score(%{overlap: overlap}, release_count)
+       when is_integer(overlap) and is_integer(release_count) and release_count > 0,
+       do: min(100, round(overlap * 100 / release_count))
+
+  defp candidate_score(_candidate, _release_count), do: nil
 
   attr :checklist, :map, required: true
   attr :artist, :any, required: true

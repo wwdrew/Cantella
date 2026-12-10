@@ -7,6 +7,7 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
   use CantellaWeb, :live_view
 
   import CantellaWeb.MetadataComponents
+  import CantellaWeb.WorklistComponents
 
   alias Cantella.{Authorization, ReplayGain}
 
@@ -15,7 +16,7 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: ReplayGain.subscribe()
-    {:ok, socket |> assign(:page_title, "ReplayGain") |> load()}
+    {:ok, socket |> assign(:page_title, "ReplayGain") |> init() |> load()}
   end
 
   @impl true
@@ -43,52 +44,80 @@ defmodule CantellaWeb.Catalogue.ReplayGainLive do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :can_edit, Authorization.can?(assigns.current_scope, :edit_library))
+    assigns =
+      assign(assigns,
+        can_edit: Authorization.can?(assigns.current_scope, :edit_library),
+        artists: by_artist(assigns.rows, fn {release, _statuses} -> release end)
+      )
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.metadata_tabs current={:replaygain} />
-      <.header>
+      <.header eyebrow="Manage" icon="hero-tag">
         ReplayGain
-        <:hint>
-          Releases whose files have no ReplayGain, only some of it, or ReplayGain that's out of date
-          (ReplayGain 1, or more than 1 dB from what Cantella measured). Writing is a Tag Change you
-          can undo.
-        </:hint>
         <:actions :if={@can_edit and @rows != []}>
           <button id="replaygain-write-all" phx-click="write" class="btn btn-sm btn-primary">
-            Write all
+            Fix all of them
           </button>
         </:actions>
       </.header>
 
+      <.help_panel
+        id="replaygain-help"
+        steps={[
+          "Click an artist to open it.",
+          "Each release shows what's wrong: no ReplayGain at all, only some of it, or ReplayGain that's out of date.",
+          "Press the button on a release to fix it, or \"Fix all of them\" at the top to fix everything in one go."
+        ]}
+        note="This writes volume tags into your files. It can be undone from Tag history."
+      >
+        ReplayGain is a small tag that tells your player how loud each track is, so a quiet album
+        and a loud one play at the same volume. Cantella measures your files and writes the tag.
+        These releases have none, or it's out of date.
+      </.help_panel>
+
       <p :if={@rows == []} id="replaygain-fine" class="text-sm text-muted">
-        Every measured Release's ReplayGain is up to date.
+        All done: every measured release's ReplayGain is up to date.
       </p>
 
-      <ul class="divide-y divide-base-300 text-sm">
-        <li
-          :for={{release, statuses} <- @rows}
-          id={"replaygain-#{release.id}"}
-          class="flex flex-wrap items-baseline gap-2 py-2"
+      <div class="space-y-2">
+        <.artist_fold
+          :for={artist <- @artists}
+          id={"replaygain-artist-#{artist.key}"}
+          group={artist}
+          open={@open}
         >
-          <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
-            {release.title}
-          </.link>
-          <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
-          <span :for={status <- statuses} class="badge badge-sm badge-warning badge-soft">
-            {CantellaWeb.ReplayGainComponents.status_text(status)}
-          </span>
-          <button
-            :if={@can_edit}
-            phx-click="write"
-            phx-value-id={release.id}
-            class="link ml-auto text-xs"
+          <:summary :let={group}>
+            {ngettext("1 release to fix", "%{count} releases to fix", length(group.rows))}
+          </:summary>
+          <.item_fold
+            :for={{release, statuses} <- artist.rows}
+            id={"replaygain-#{release.id}"}
+            key={release.id}
+            folded={@folded}
           >
-            {if :missing in statuses, do: "Write", else: "Upgrade"}
-          </button>
-        </li>
-      </ul>
+            <:header>
+              <span class="font-medium">{release.title}</span>
+              <span class="text-xs text-muted">
+                {CantellaWeb.CatalogueComponents.edition_line(release)}
+              </span>
+            </:header>
+            <div class="flex flex-wrap items-center gap-2 text-sm">
+              <span :for={status <- statuses} class="badge badge-sm badge-warning badge-soft">
+                {CantellaWeb.ReplayGainComponents.status_text(status)}
+              </span>
+              <button
+                :if={@can_edit}
+                phx-click="write"
+                phx-value-id={release.id}
+                class="btn btn-sm btn-primary ml-auto"
+              >
+                {if :missing in statuses, do: "Write ReplayGain", else: "Update ReplayGain"}
+              </button>
+            </div>
+          </.item_fold>
+        </.artist_fold>
+      </div>
     </Layouts.app>
     """
   end

@@ -33,6 +33,10 @@ defmodule Cantella.RipLogs.Checking do
     query |> Repo.all() |> Enum.filter(&FileType.lossless?(&1.format, &1.codec))
   end
 
+  # Raised when more kinds of log can be read, so every Release's are
+  # read again.
+  @reads 2
+
   # What a Release's logs are read from: the logs beside its lossless
   # files, and those files' audio.
   @doc false
@@ -50,7 +54,7 @@ defmodule Cantella.RipLogs.Checking do
     audio =
       files |> Enum.map(&[&1.id, &1.audio_hash && Base.encode16(&1.audio_hash)]) |> Enum.sort()
 
-    :crypto.hash(:sha256, :erlang.term_to_binary({logs, audio})) |> Base.encode16()
+    :crypto.hash(:sha256, :erlang.term_to_binary({@reads, logs, audio})) |> Base.encode16()
   end
 
   @doc false
@@ -72,19 +76,25 @@ defmodule Cantella.RipLogs.Checking do
     files = lossless_files(release_id)
     now = DateTime.utc_now(:second)
 
-    logs =
+    read =
       for dir <- dirs(files),
           here = Enum.filter(files, &(Path.dirname(&1.path) == dir)),
           discs = discs(here),
-          name <- log_names(dir),
-          path = Path.join(dir, name),
-          {:ok, bytes} <- [File.read(path)],
-          {:ok, sessions} <- [Parser.parse(bytes)],
-          {session, index} <- Enum.with_index(sessions) do
-        session
-        |> Placement.place(discs)
-        |> row(release_id, path, index, now)
+          name <- log_names(dir) do
+        path = Path.join(dir, name)
+
+        with {:ok, bytes} <- File.read(path),
+             {:ok, sessions} <- Parser.parse(bytes) do
+          for {session, index} <- Enum.with_index(sessions) do
+            session |> Placement.place(discs) |> row(release_id, path, index, now)
+          end
+        else
+          _ -> path
+        end
       end
+
+    {unread, read} = Enum.split_with(read, &is_binary/1)
+    logs = Enum.concat(read)
 
     Repo.transaction(fn ->
       Repo.delete_all(from l in Log, where: l.release_id == ^release_id)
@@ -96,13 +106,14 @@ defmodule Cantella.RipLogs.Checking do
           %{
             release_id: release_id,
             listing: listing(files),
+            unread: unread,
             stale: false,
             checked_at: now,
             inserted_at: now,
             updated_at: now
           }
         ],
-        on_conflict: {:replace, [:listing, :stale, :checked_at, :updated_at]},
+        on_conflict: {:replace, [:listing, :unread, :stale, :checked_at, :updated_at]},
         conflict_target: :release_id
       )
     end)

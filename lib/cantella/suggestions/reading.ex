@@ -6,8 +6,9 @@ defmodule Cantella.Suggestions.Reading do
 
   alias Cantella.{Authorization, Casing, Editions, ExternalLink, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Catalogue.{Release, ReleaseGroupChoice, TagFields, Track}
+  alias Cantella.Catalogue.{LocalCatalogNumbers, Release, ReleaseGroupChoice, TagFields, Track}
   alias Cantella.Library.AudioFile
+  alias Cantella.RipLogs.Log
   alias Cantella.Suggestions.KeptValue
   alias Cantella.Tagging.Locks
 
@@ -58,8 +59,10 @@ defmodule Cantella.Suggestions.Reading do
   def for_release(%Release{} = release) do
     links = links([release.id])
     kept = kept([release.id])
+    context = context([release.id], links)
 
-    (suggest(Repo.preload(release, :artist), links[release.id], kept) ++ track_ids(release))
+    (suggest(Repo.preload(release, :artist), links[release.id], kept, context) ++
+       track_id_suggestions(release.id, context))
     |> without_locked(Locks.for_release(release.id))
   end
 
@@ -79,6 +82,7 @@ defmodule Cantella.Suggestions.Reading do
     ids = Enum.uniq(Map.keys(links) ++ identified_release_ids())
     kept = kept(ids)
     locks = Locks.for_releases(ids)
+    context = context(ids, links)
     no_locks = %{release: %{}, tracks: %{}}
 
     Repo.all(
@@ -92,12 +96,12 @@ defmodule Cantella.Suggestions.Reading do
         release: &1,
         suggestions:
           without_locked(
-            suggest(&1, links[&1.id], kept) ++ track_ids(&1),
+            suggest(&1, links[&1.id], kept, context) ++ track_id_suggestions(&1.id, context),
             locks[&1.id] || no_locks
           ),
         tracks:
           without_locked_tracks(
-            suggest_tracks(&1, links[&1.id] || [], kept),
+            suggest_tracks(links[&1.id] || [], kept, files(context, &1.id), context.casing),
             locks[&1.id] || no_locks
           )
       }
@@ -122,12 +126,60 @@ defmodule Cantella.Suggestions.Reading do
     |> Map.new(&{{&1.release_id, &1.field}, &1})
   end
 
-  defp suggest(_release, nil, _kept), do: []
+  # What's read of Releases' files, all at once so the library-wide list
+  # costs the same few queries as one Release's: each present file with its
+  # Track and its tags already read into fields, in Track order.
+  defp context(release_ids, links) do
+    files =
+      Repo.all(
+        from f in AudioFile,
+          join: t in Track,
+          on: f.track_id == t.id,
+          where: t.release_id in ^release_ids and is_nil(f.missing_since),
+          order_by: [t.disc_number, t.track_number, t.position_key, f.relative_path],
+          # Only what's read below; a whole row carries the artwork list too.
+          select: {t, struct(f, [:id, :track_id, :audio_hash, :relative_path, :tags])}
+      )
+      |> Enum.map(fn {track, file} ->
+        %{
+          track: track,
+          audio_hash: file.audio_hash,
+          path: file.relative_path,
+          fields: TagFields.extract(file.tags || %{})
+        }
+      end)
 
-  defp suggest(release, links, kept) do
+    %{
+      links: links,
+      casing: Casing.styler(),
+      files: Enum.group_by(files, & &1.track.release_id),
+      identified:
+        files
+        |> Enum.map(& &1.audio_hash)
+        |> Enum.reject(&is_nil/1)
+        |> Cantella.AcoustID.identified(),
+      logs:
+        Repo.all(
+          from l in Log, where: l.release_id in ^release_ids, select: {l.release_id, l.path}
+        )
+        |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    }
+  end
+
+  defp files(context, release_id), do: Map.get(context.files, release_id, [])
+
+  defp suggest(_release, nil, _kept, _context), do: []
+
+  defp suggest(release, links, kept, context) do
     said = Enum.map(links, &{&1.source, theirs(&1)})
-    # Read the files' tags once, not once per field.
-    file_tags = file_tags(release.id)
+    files = files(context, release.id)
+    file_tags = files |> Enum.take(40) |> Enum.map(& &1.fields)
+
+    local =
+      LocalCatalogNumbers.texts(
+        Enum.map(files, &{&1.path, &1.fields.comment}),
+        Map.get(context.logs, release.id, [])
+      )
 
     Enum.flat_map(@fields, fn field ->
       ours = ours(release, field, file_tags)
@@ -135,9 +187,10 @@ defmodule Cantella.Suggestions.Reading do
       # What each source says, less what the files already agree with.
       differing =
         for {source, theirs} <- said,
-            value = Casing.apply(field, theirs[field]),
+            value = context.casing.(field, theirs[field]),
             not is_nil(value),
             not Editions.same?(field, ours, value),
+            not contradicts_files?(field, ours, value, local),
             do: {source, value}
 
       options =
@@ -183,28 +236,17 @@ defmodule Cantella.Suggestions.Reading do
   # the linked edition. One gap: `tracks` is `track_id => edits`. A file's
   # own IDs always stand.
   @doc false
-  def track_ids(release) do
-    files =
-      Repo.all(
-        from f in Cantella.Library.AudioFile,
-          join: t in Cantella.Catalogue.Track,
-          on: f.track_id == t.id,
-          where: t.release_id == ^release.id and is_nil(f.missing_since),
-          # Only what's read below; a whole row carries the artwork list too.
-          select: struct(f, [:id, :track_id, :audio_hash, :tags])
-      )
+  def track_ids(release),
+    do: track_id_suggestions(release.id, context([release.id], links([release.id])))
 
-    identified =
-      files
-      |> Enum.map(& &1.audio_hash)
-      |> Enum.reject(&is_nil/1)
-      |> Cantella.AcoustID.identified()
-
-    mb_by_track = mb_track_ids(release, files)
+  defp track_id_suggestions(release_id, context) do
+    files = files(context, release_id)
+    identified = context.identified
+    mb_by_track = mb_track_ids(context.links[release_id] || [], files)
 
     tracks =
-      for {track_id, track_files} <- Enum.group_by(files, & &1.track_id),
-          tagged = Enum.map(track_files, &Cantella.Catalogue.TagFields.extract(&1.tags || %{})),
+      for {track_id, track_files} <- Enum.group_by(files, & &1.track.id),
+          tagged = Enum.map(track_files, & &1.fields),
           edits =
             Map.merge(
               mb_id_edits(mb_by_track[track_id], tagged),
@@ -274,42 +316,35 @@ defmodule Cantella.Suggestions.Reading do
     )
   end
 
-  # MusicBrainz facts for this Release's Tracks, matched by disc and number.
-  defp mb_track_ids(release, files) do
-    case Enum.find(links([release.id])[release.id] || [], &(&1.source == "musicbrainz")) do
-      nil ->
-        %{}
+  # MusicBrainz facts for a Release's Tracks, matched by disc and number.
+  defp mb_track_ids(links, files) do
+    theirs =
+      case Enum.find(links, &(&1.source == "musicbrainz")) do
+        nil -> []
+        link -> link.details["facts"]["tracks"] || []
+      end
 
-      link ->
-        theirs = link.details["facts"]["tracks"] || []
-
-        if theirs == [] do
-          %{}
-        else
-          ours =
-            files
-            |> Enum.group_by(& &1.track_id)
-            |> Enum.map(fn {track_id, track_files} ->
-              file = hd(track_files)
-              fields = Cantella.Catalogue.TagFields.extract(file.tags || %{})
-
-              %{
-                track: %{id: track_id},
-                track_number: fields.track_number,
-                disc: fields.disc_number
-              }
-            end)
-
-          match(ours, theirs)
-        end
+    if theirs == [] do
+      %{}
+    else
+      files |> Enum.group_by(& &1.track.id) |> Enum.map(&placed/1) |> match(theirs)
     end
   end
+
+  defp placed({track_id, [%{fields: fields, path: path} | _]}),
+    do: %{
+      track: %{id: track_id},
+      title: fields.title,
+      track_number: fields.track_number,
+      disc: fields.disc_number,
+      path: path
+    }
 
   defp any_acoustid?(tracks, identified, files) do
     Enum.any?(tracks, fn {track_id, edits} ->
       Map.has_key?(edits, :acoustid_id) or
         (Map.has_key?(edits, :recording_mbid) and
-           Enum.any?(files, &(&1.track_id == track_id and identified[&1.audio_hash])))
+           Enum.any?(files, &(&1.track.id == track_id and identified[&1.audio_hash])))
     end)
   end
 
@@ -331,7 +366,11 @@ defmodule Cantella.Suggestions.Reading do
   def tracks_for_release(%Release{} = release) do
     links = links([release.id])[release.id] || []
     kept = kept([release.id])
-    release |> suggest_tracks(links, kept) |> without_locked_tracks(Locks.for_release(release.id))
+    context = context([release.id], %{})
+
+    links
+    |> suggest_tracks(kept, files(context, release.id), context.casing)
+    |> without_locked_tracks(Locks.for_release(release.id))
   end
 
   # A locked field (#150) is never suggested.
@@ -360,10 +399,10 @@ defmodule Cantella.Suggestions.Reading do
         do: %{track: track, changes: changes}
   end
 
-  defp suggest_tracks(_release, [], _kept), do: []
+  defp suggest_tracks([], _kept, _files, _casing), do: []
 
-  defp suggest_tracks(release, links, kept) do
-    ours = our_tracks(release)
+  defp suggest_tracks(links, kept, files, casing) do
+    ours = our_tracks(files)
 
     said =
       for link <- links,
@@ -372,7 +411,7 @@ defmodule Cantella.Suggestions.Reading do
           do: {link.source, match(ours, tracks)}
 
     for %{track: track} = our <- ours,
-        changes = track_changes(our, said, kept),
+        changes = track_changes(our, said, kept, casing),
         changes != [],
         do: %{track: track, changes: changes}
   end
@@ -380,19 +419,10 @@ defmodule Cantella.Suggestions.Reading do
   # The Release's Tracks with what their files say: `%{track, title,
   # artist, artist_sort, composer, discsubtitle, isrc, track_number,
   # disc}`, from the first present file.
-  defp our_tracks(release) do
-    Repo.all(
-      from t in Cantella.Catalogue.Track,
-        join: f in Cantella.Library.AudioFile,
-        on: f.track_id == t.id,
-        where: t.release_id == ^release.id and is_nil(f.missing_since),
-        order_by: [t.disc_number, t.track_number, t.position_key, f.relative_path],
-        select: {t, f.tags}
-    )
-    |> Enum.uniq_by(fn {t, _tags} -> t.id end)
-    |> Enum.map(fn {track, tags} ->
-      fields = Cantella.Catalogue.TagFields.extract(tags || %{})
-
+  defp our_tracks(files) do
+    files
+    |> Enum.uniq_by(& &1.track.id)
+    |> Enum.map(fn %{track: track, fields: fields, path: path} ->
       %{
         track: track,
         title: fields.title,
@@ -402,29 +432,51 @@ defmodule Cantella.Suggestions.Reading do
         discsubtitle: fields.discsubtitle,
         isrc: fields.isrc,
         track_number: fields.track_number,
-        disc: fields.disc_number
+        disc: fields.disc_number,
+        path: path
       }
     end)
   end
 
-  # track id => what a source lists at that place.
+  # track id => what a source lists for it: at its place by track number.
+  # A Track without one is matched by its title, or else by the number its
+  # file name starts with; never by where it sorts, which without numbers
+  # says nothing of the order on the disc.
   defp match(ours, theirs) do
     by_place = Map.new(theirs, &{{&1["disc"], &1["number"]}, &1})
-    in_order = length(ours) == length(theirs)
+    by_title = unique_by(theirs, &title_key(&1["title"]))
+    numbered = unique_by(Enum.filter(ours, &is_nil(&1.track_number)), &file_place/1)
 
-    ours
-    |> Enum.with_index()
-    |> Enum.flat_map(fn {our, i} ->
-      case {our.track_number, in_order} do
-        {nil, true} -> [{our.track.id, Enum.at(theirs, i)}]
-        {nil, false} -> []
-        {n, _} -> if t = by_place[{our.disc, n}], do: [{our.track.id, t}], else: []
-      end
-    end)
-    |> Map.new()
+    for our <- ours,
+        found =
+          if(our.track_number,
+            do: by_place[{our.disc, our.track_number}],
+            else:
+              by_title[title_key(our.title)] ||
+                (numbered[file_place(our)] && by_place[file_place(our)])
+          ),
+        into: %{},
+        do: {our.track.id, found}
   end
 
-  defp track_changes(our, said, kept) do
+  # Those whose key no other shares, by it.
+  defp unique_by(items, key) do
+    for {value, [item]} <- Enum.group_by(items, key), value not in [nil, ""], into: %{} do
+      {value, item}
+    end
+  end
+
+  defp title_key(title), do: Cantella.Discogs.name_key(title)
+
+  # The disc and the number "04-title.mp3" or "04 Title.flac" starts with.
+  defp file_place(%{disc: disc, path: path}) do
+    case Regex.run(~r/^(\d{1,2})[\s._-]+(?=\D)/, Path.basename(path)) do
+      [_, number] -> {disc, String.to_integer(number)}
+      nil -> nil
+    end
+  end
+
+  defp track_changes(our, said, kept, casing) do
     Enum.flat_map(@track_fields, fn field ->
       ours = if field == :track, do: our.track_number, else: Map.get(our, field)
       key = "track:#{our.track.id}:#{field}"
@@ -432,7 +484,7 @@ defmodule Cantella.Suggestions.Reading do
       differing =
         for {source, matched} <- said,
             theirs = matched[our.track.id],
-            value = their_track_value(theirs, field),
+            value = their_track_value(theirs, field, casing),
             not is_nil(value),
             not Editions.same?(field, ours && to_string(ours), to_string(value)),
             do: {source, value}
@@ -471,11 +523,9 @@ defmodule Cantella.Suggestions.Reading do
     end)
   end
 
-  defp their_track_value(theirs, :track), do: theirs["number"]
-  defp their_track_value(theirs, :disc), do: theirs["disc"]
-
-  defp their_track_value(theirs, field),
-    do: Casing.apply(field, theirs[to_string(field)])
+  defp their_track_value(theirs, :track, _casing), do: theirs["number"]
+  defp their_track_value(theirs, :disc, _casing), do: theirs["disc"]
+  defp their_track_value(theirs, field, casing), do: casing.(field, theirs[to_string(field)])
 
   # These live only in file tags, not on the Release row.
   @file_fields [
@@ -498,19 +548,6 @@ defmodule Cantella.Suggestions.Reading do
   defp ours(_release, :album_artist_mbid, _tags), do: nil
   defp ours(_release, field, tags) when field in @file_fields, do: file_field(tags, field)
   defp ours(release, field, _tags), do: Map.get(release, field)
-
-  # The tags of a Release's present files, each read into its fields once.
-  defp file_tags(release_id) do
-    Repo.all(
-      from f in AudioFile,
-        join: t in Track,
-        on: f.track_id == t.id,
-        where: t.release_id == ^release_id and is_nil(f.missing_since),
-        select: f.tags,
-        limit: 40
-    )
-    |> Enum.map(&TagFields.extract(&1 || %{}))
-  end
 
   defp file_field(tags, field) do
     tags
@@ -571,6 +608,15 @@ defmodule Cantella.Suggestions.Reading do
       album_artist_mbid: facts["album_artist_mbid"]
     }
   end
+
+  # A source never replaces a catalogue number the files also give in their
+  # names or comments with one they don't mention.
+  defp contradicts_files?(:catalog_number, ours, theirs, local),
+    do:
+      LocalCatalogNumbers.mentions?(local, ours) and
+        not LocalCatalogNumbers.mentions?(local, theirs)
+
+  defp contradicts_files?(_field, _ours, _theirs, _local), do: false
 
   defp kind(_field, _ours, []), do: nil
   defp kind(_field, _ours, [_, _ | _]), do: %{kind: :conflict, theirs: nil, sources: []}

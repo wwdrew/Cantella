@@ -192,7 +192,9 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
             {found.root.name} holds {found.wanted} only, but has {ngettext(
               "1 %{kind} file",
               "%{count} %{kind} files",
-              found.files, kind: other_kind(found.wanted))}
+              found.files,
+              kind: other_kind(found.wanted)
+            )}
             <span class="text-subtle">({CantellaWeb.Format.size(found.size)})</span>
           </p>
 

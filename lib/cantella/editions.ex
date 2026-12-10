@@ -16,6 +16,7 @@ defmodule Cantella.Editions do
 
   import Ecto.Query
 
+  alias Cantella.Catalogue.LocalCatalogNumbers
   alias Cantella.{Authorization, ExternalLink, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Release, Track}
@@ -203,7 +204,8 @@ defmodule Cantella.Editions do
       year: release.year,
       tracks: length(tracklist),
       tracklist: tracklist,
-      master: release.discogs_master_id
+      master: release.discogs_master_id,
+      local: LocalCatalogNumbers.for_release(release.id)
     }
   end
 
@@ -216,11 +218,7 @@ defmodule Cantella.Editions do
   def compare(candidate, ours) do
     checks = [
       {"barcode", agree(digits(ours.barcode), Enum.map(candidate.barcodes, &digits/1))},
-      {"catalog_number",
-       agree(
-         plain(ours.catalog_number),
-         candidate.catnos |> Enum.reject(&(plain(&1) == "none")) |> Enum.map(&plain/1)
-       )},
+      {"catalog_number", catalog_number_agree(candidate.catnos, ours)},
       {"label",
        agree(
          Cantella.Discogs.name_key(ours.label) |> blank(),
@@ -240,6 +238,50 @@ defmodule Cantella.Editions do
           for({field, :agree} <- checks, do: field),
       disagrees: for({field, :disagree} <- checks, do: field)
     })
+  end
+
+  @weights %{
+    "recordings" => 8,
+    "barcode" => 6,
+    "catalog_number" => 6,
+    "tracklist" => 5,
+    "lengths" => 3,
+    "label" => 2,
+    "tracks" => 2,
+    "media" => 1,
+    "country" => 1,
+    "year" => 1
+  }
+
+  @doc """
+  How well a found release matches, 0 to 100, from the details that agree
+  and disagree: a barcode, catalogue number or matching recordings count
+  most, a year least, and a disagreement counts half as much again as the
+  same agreement. A guide to sort and read the candidates by, not a true
+  probability. Nil when nothing could be compared.
+  """
+  def score(%{agrees: agrees, disagrees: disagrees}) do
+    weight = fn fields -> Enum.sum(for f <- fields || [], do: Map.get(@weights, f, 1)) end
+    {yes, no} = {weight.(agrees), weight.(disagrees) * 1.5}
+
+    if yes + no == 0, do: nil, else: round(100 * yes / (yes + no + 2))
+  end
+
+  @doc "A score in words: `:likely` (80 and up), `:possible` (50 and up) or `:unlikely`."
+  def match_level(score) when score >= 80, do: :likely
+  def match_level(score) when score >= 50, do: :possible
+  def match_level(_score), do: :unlikely
+
+  # A number the files mention in their names or comments counts as much as
+  # the one in their catalogue number tag.
+  defp catalog_number_agree(catnos, ours) do
+    if Enum.any?(catnos, &LocalCatalogNumbers.mentions?(Map.get(ours, :local, []), &1)),
+      do: :agree,
+      else:
+        agree(
+          plain(ours.catalog_number),
+          catnos |> Enum.reject(&(plain(&1) == "none")) |> Enum.map(&plain/1)
+        )
   end
 
   # Titles at the same disc and number: only when the edition lists titled

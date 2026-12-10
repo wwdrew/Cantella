@@ -167,7 +167,7 @@ defmodule Cantella.Catalogue.GroupingTest do
 
     for {folder, catno} <- [
           {"One Word (CDBRED 569)", "CDBRED 569"},
-          {"One Word (MDCP-4044)", "MDCP-4044"}
+          {"Shining - One Word (MDCP-4044)", "MDCP-4044"}
         ] do
       audio_file!(Path.join([dir, folder, "1.flac"]),
         tags: Map.merge(shining, %{"title" => "One", "track" => "1"}),

@@ -180,8 +180,8 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
           >
             <.icon name="hero-link" class="size-4" />
             {ngettext(
-              "Link 1 Artist to Discogs",
-              "Link %{count} Artists to Discogs",
+              "Match 1 artist to Discogs",
+              "Match %{count} artists to Discogs",
               @discogs_waiting
             )}
           </.link>

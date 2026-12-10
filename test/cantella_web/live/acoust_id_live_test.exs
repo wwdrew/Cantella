@@ -4,6 +4,7 @@ defmodule CantellaWeb.AcoustIDLiveTest do
 
   import Ecto.Query
   import Phoenix.LiveViewTest
+  import CantellaWeb.WorklistHelpers
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
   import Cantella.AcoustIDFixtures
@@ -101,10 +102,14 @@ defmodule CantellaWeb.AcoustIDLiveTest do
       print: print
     } do
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-acoustid-doubtful", "Recordings to identify")
 
       {:ok, page, _html} = live(conn, ~p"/library/acoustid")
+      assert has_element?(page, "#acoustid-help", "Yes, this is it")
+      open_artists(page)
       assert has_element?(page, "#acoustid-doubtful-#{print.id}")
+      assert has_element?(page, "#acoustid-doubtful-#{print.id} [data-match]", "% match")
 
       page
       |> element("button[phx-click=acoustid-confirm][phx-value-recording='#{@madness_live}']")
@@ -119,6 +124,7 @@ defmodule CantellaWeb.AcoustIDLiveTest do
 
     test "None of these clears the queue", %{conn: conn, print: print} do
       {:ok, page, _html} = live(conn, ~p"/library/acoustid")
+      open_artists(page)
 
       page
       |> element("#acoustid-doubtful-#{print.id}-dismiss")
