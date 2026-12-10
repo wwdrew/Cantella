@@ -8,7 +8,8 @@ defmodule Cantella.RipLogs.Placement do
   whole length matches; that fits too, less surely. The file names the
   log records break a tie between discs of the same lengths. An enhanced
   CD's data track, last in the table of contents, isn't audio, so the
-  table is also tried without it.
+  table is also tried without it. A first track starting some sectors in
+  may hold the gap before it, so it's also tried from sector 0.
 
   A whole-disc rip (one file) fits the file as long as the whole disc.
   """
@@ -36,8 +37,18 @@ defmodule Cantella.RipLogs.Placement do
   end
 
   defp tocs([]), do: []
-  defp tocs([_] = toc), do: [toc]
-  defp tocs(toc), do: [toc, Enum.drop(toc, -1)]
+
+  defp tocs(toc) do
+    tocs = if match?([_], toc), do: [toc], else: [toc, Enum.drop(toc, -1)]
+    Enum.uniq(tocs ++ Enum.map(tocs, &with_gap/1))
+  end
+
+  # A disc's first track can start a few sectors in, with a short gap
+  # before it that some rippers keep in the first track's file.
+  defp with_gap([%{"start" => start} = first | rest]) when is_integer(start) and start > 0,
+    do: [%{first | "start" => 0} | rest]
+
+  defp with_gap(toc), do: toc
 
   defp lengths(toc), do: Enum.map(toc, &((&1["end"] - &1["start"] + 1) * @samples_per_sector))
 

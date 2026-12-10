@@ -89,6 +89,7 @@ defmodule Cantella.Catalogue do
           done
         end)
 
+        Placer.split_shared_ids!(Process.get(:catalogue_releases))
         Placer.gather!(Process.get(:catalogue_releases))
       end)
     after
@@ -156,6 +157,7 @@ defmodule Cantella.Catalogue do
           Placer.gather!(MapSet.new([release.id]))
           Placer.rekey!(release, files)
           Enum.each(files, &Placer.catalogue_file!/1)
+          Placer.split_shared_ids!(Process.get(:catalogue_releases))
           Placer.gather!(Process.get(:catalogue_releases))
         end)
       after

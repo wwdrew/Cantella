@@ -1,0 +1,88 @@
+defmodule Cantella.Catalogue.ArtistMergeTest do
+  use Cantella.DataCase, async: true
+
+  import Ecto.Query
+  import Cantella.AccountsFixtures
+  import Cantella.AudioFixtures
+
+  alias Cantella.Library
+  alias Cantella.Repo
+  alias Cantella.Catalogue.{Artist, ArtistMerge, Release}
+
+  defp artist!(attrs),
+    do: Repo.insert!(struct(Artist, Map.merge(%{name: "Shihad", name_key: "shihad"}, attrs)))
+
+  defp release!(artist, title),
+    do:
+      Repo.insert!(%Release{
+        title: title,
+        artist_id: artist.id,
+        grouping_key: "tags:shihad|#{title}|#{System.unique_integer([:positive])}"
+      })
+
+  test "one Artist's releases all end up on the other, which keeps its ID" do
+    linked = artist!(%{musicbrainz_id: Ecto.UUID.generate(), sort_name: "Shihad"})
+    plain = artist!(%{})
+    release!(linked, "Old Gods")
+    release!(plain, "Killjoy")
+
+    ArtistMerge.merge!(linked.id, plain.id)
+
+    assert Repo.get(Artist, plain.id) == nil
+    assert Repo.get!(Artist, linked.id).musicbrainz_id == linked.musicbrainz_id
+
+    assert Repo.all(from r in Release, where: r.artist_id == ^linked.id, select: r.title)
+           |> Enum.sort() == ["Killjoy", "Old Gods"]
+  end
+
+  test "finds same-named Artists, the one with a MusicBrainz ID first" do
+    plain = artist!(%{})
+    linked = artist!(%{musicbrainz_id: Ecto.UUID.generate()})
+    artist!(%{name: "Tool", name_key: "tool"})
+
+    assert [[first, second]] = ArtistMerge.duplicates()
+    assert first.id == linked.id
+    assert second.id == plain.id
+  end
+
+  @moduletag :tmp_dir
+
+  test "cataloguing a file with a MusicBrainz ID folds in a same-named Artist without one",
+       %{tmp_dir: dir} do
+    admin = scope_fixture(:admin)
+    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    plain = artist!(%{})
+    linked = artist!(%{musicbrainz_id: Ecto.UUID.generate()})
+    release!(plain, "Killjoy")
+    plain_id = plain.id
+
+    audio_file!(Path.join([dir, "Shihad", "Old Gods", "01.flac"]),
+      tags: %{
+        "artist" => "Shihad",
+        "album_artist" => "Shihad",
+        "album" => "Old Gods",
+        "title" => "Tear Down Those Names",
+        "track" => "1",
+        "date" => "2021",
+        "MUSICBRAINZ_ARTISTID" => linked.musicbrainz_id,
+        "MUSICBRAINZ_ALBUMARTISTID" => linked.musicbrainz_id
+      },
+      seconds: 0.1
+    )
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+
+    assert [only] = Repo.all(from a in Artist, where: a.name_key == "shihad")
+    assert only.id == linked.id
+
+    assert Repo.get(Artist, plain_id) == nil
+
+    assert "Old Gods" in Repo.all(
+             from r in Release, where: r.artist_id == ^linked.id, select: r.title
+           )
+  end
+end

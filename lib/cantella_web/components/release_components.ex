@@ -100,9 +100,9 @@ defmodule CantellaWeb.ReleaseComponents do
             {render_slot(@badges)}
           </div>
           <p :if={@upgrade} id="release-upgrade" class="text-sm text-subtle">
-            Held as {Cantella.Acquisition.Rules.quality_name(@upgrade.held)}, below the cutoff ({Cantella.Acquisition.Rules.quality_name(
+            You have this as {Cantella.Acquisition.Rules.quality_name(@upgrade.held)}, and your target quality is {Cantella.Acquisition.Rules.quality_name(
               @upgrade.cutoff
-            )}). <span :if={@upgrade.wanted} class="text-primary">An upgrade is Wanted.</span>
+            )}. <span :if={@upgrade.wanted} class="text-primary">An upgrade is Wanted.</span>
             <button
               :if={!@upgrade.wanted and @can_edit}
               id="want-upgrade"

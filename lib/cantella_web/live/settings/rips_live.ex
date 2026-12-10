@@ -69,10 +69,10 @@ defmodule CantellaWeb.Settings.RipsLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.header>
         Rip verification
-        <:hint>
-          Files with a rip log are checked against it when the log is found, and again on a
-          schedule: bit rot doesn't change a file's size or date, so a Scan can't see it.
-        </:hint>
+        <:subtitle>
+          If a release has a rip log from when you copied the disc, Cantella checks your files
+          against it, now and then again on a schedule, to catch files that have quietly gone bad.
+        </:subtitle>
       </.header>
 
       <p id="rips-status" class="text-sm">

@@ -196,6 +196,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       outside.("2011")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-locked-changed", "Blackjazz")
 
       {:ok, metadata, _html} = live(conn, ~p"/metadata")
@@ -312,6 +313,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
       refute has_element?(page, "#unwritten-changes-write-ready")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-unwritten", "3")
 
       for dir <- dirs, do: File.chmod!(Path.join(root.path, dir), 0o755)

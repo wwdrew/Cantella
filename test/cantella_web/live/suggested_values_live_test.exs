@@ -118,7 +118,7 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       assert has_element?(page, "#fill-#{cd.id}", "SE →")
 
       page |> form("#fill-form", chosen: [label, country]) |> render_change()
-      assert has_element?(page, "#fill-write", "Write to 1 Release")
+      assert has_element?(page, "#fill-write", "Write to 1 release")
 
       {:ok, _metadata, html} =
         page
@@ -161,6 +161,7 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
 
     test "Keep mine, and grouping, from Needs attention", %{conn: conn, cd: cd, web: web} do
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-suggested-values", "1 pair to group")
 
       {:ok, page, _html} =
@@ -171,6 +172,11 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
 
       [a, b] = Enum.sort([cd.id, web.id])
       pair = "#grouping-suggestion-#{a}-#{b}"
+
+      # The page starts with each artist folded.
+      refute has_element?(page, pair)
+      assert has_element?(page, "#suggestions-help", "Keep mine")
+      page |> element("[id^=suggestions-artist-][id$=-toggle]") |> render_click()
       page |> element("#{pair} button", "Group them") |> render_click()
       refute has_element?(page, pair)
 

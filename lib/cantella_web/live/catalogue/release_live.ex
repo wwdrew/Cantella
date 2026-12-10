@@ -1033,7 +1033,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     })
     |> maybe_chip(assigns.discogs_conflict != nil or assigns.musicbrainz_conflict != nil, %{
       id: "chip-link-conflict",
-      label: "Link conflict",
+      label: "Two different links",
       patch: tab_path(id, :issues),
       icon: "hero-exclamation-triangle-mini",
       tone: :error
@@ -1042,35 +1042,35 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       can_edit and needs_source_link?(assigns),
       %{
         id: "chip-link",
-        label: "Link edition",
+        label: "Find on Discogs / MusicBrainz",
         patch: tab_path(id, :issues),
         icon: "hero-link-mini"
       }
     )
     |> maybe_chip(artwork_attention?(assigns.artwork), %{
       id: "chip-artwork",
-      label: "Artwork",
+      label: "Cover art problem",
       patch: tab_path(id, :issues),
       icon: "hero-photo-mini",
       tone: :warning
     })
     |> maybe_chip(assigns.unwritten != [], %{
       id: "chip-unwritten",
-      label: "Unwritten tags",
+      label: "Tags not saved to files yet",
       patch: tab_path(id, :issues),
       icon: "hero-pencil-square-mini",
       tone: :warning
     })
     |> maybe_chip(assigns.mismatched > 0, %{
       id: "chip-naming",
-      label: "File names",
+      label: "File names don't match",
       patch: tab_path(id, :issues),
       icon: "hero-document-text-mini",
       tone: :warning
     })
     |> maybe_chip(incomplete_copies?(assigns), %{
       id: "chip-copies",
-      label: "Incomplete copy",
+      label: "Copy is missing tracks",
       patch: tab_path(id, :files),
       icon: "hero-square-2-stack-mini",
       tone: :warning
@@ -1084,14 +1084,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     })
     |> maybe_chip(rip_attention?(assigns), %{
       id: "chip-rips",
-      label: "Rip check",
+      label: "Rip log problem",
       patch: tab_path(id, :issues),
       icon: "hero-exclamation-circle-mini",
       tone: :warning
     })
     |> maybe_chip(assigns.upgrade != nil and assigns.upgrade.wanted != true, %{
       id: "chip-upgrade",
-      label: "Below cutoff",
+      label: "Could be better quality",
       patch: tab_path(id, :tracks),
       icon: "hero-arrow-up-circle-mini",
       tone: :warning
@@ -1103,7 +1103,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp suggestions_label(%{suggestions: s, track_suggestions: t}) do
     n = length(s) + length(t)
-    ngettext("1 suggestion", "%{count} suggestions", n)
+    ngettext("1 tag suggestion", "%{count} tag suggestions", n)
   end
 
   defp needs_source_link?(assigns) do

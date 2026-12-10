@@ -87,6 +87,7 @@ defmodule CantellaWeb.ActivityLiveTest do
     test "closed, counts jobs in progress; open, a bar per thing, gone once done",
          %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       identify!("completed")
       job = identify!()
@@ -123,6 +124,7 @@ defmodule CantellaWeb.ActivityLiveTest do
     test "counts failures in red until they're dismissed", %{conn: conn, tmp_dir: dir} do
       failed_scan!(dir)
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       assert has_element?(drawer(view), "#activity-failures", "1 job failed. See Activity & Jobs")
       assert has_element?(drawer(view), ~s(#activity-failures a[href="/activity?state=failed"]))

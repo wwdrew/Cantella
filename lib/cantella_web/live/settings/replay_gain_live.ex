@@ -56,9 +56,9 @@ defmodule CantellaWeb.Settings.ReplayGainLive do
       <.header>
         ReplayGain
         <:subtitle>
-          Each Release's files are measured in the background (ReplayGain 2.0: EBU R128 loudness
-          against −18 LUFS, with true peaks), so their volume can be levelled. Measuring only reads
-          files; tags change only when you approve it.
+          Cantella measures how loud each release is, so your player can keep the volume even
+          between quiet and loud albums. Measuring only reads your files; tags change only when
+          you approve it.
         </:subtitle>
       </.header>
 

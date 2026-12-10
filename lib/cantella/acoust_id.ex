@@ -518,7 +518,7 @@ defmodule Cantella.AcoustID do
       Repo.all(
         from f in AudioFile,
           where: f.audio_hash in ^hashes and is_nil(f.missing_since),
-          preload: [:storage_root, track: :release],
+          preload: [:storage_root, track: [release: :artist]],
           order_by: [asc: f.first_seen_at]
       )
       |> Enum.group_by(& &1.audio_hash)

@@ -50,6 +50,8 @@ defmodule Cantella.Catalogue.Release do
     # The sources it's linked to ("discogs", "musicbrainz"), where loaded.
     field :linked, {:array, :string}, virtual: true, default: []
     field :track_count, :integer, virtual: true
+    # What naming its files needs from beyond it (Cantella.Naming.prepare/1).
+    field :naming_facts, :map, virtual: true
 
     timestamps(type: :utc_datetime)
   end

@@ -26,6 +26,7 @@ defmodule CantellaWeb.LastFmLiveTest do
       assert has_element?(view, "#lastfm-status[data-status=refused]")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-lastfm-refused", "Last.fm refused the key")
     end
   end

@@ -6,7 +6,7 @@ defmodule Cantella.RipLogs.Results do
 
   alias Cantella.Repo
   alias Cantella.RipLogs
-  alias Cantella.RipLogs.{Accuracy, Log, Lookup, Verification}
+  alias Cantella.RipLogs.{Accuracy, Check, Log, Lookup, Verification}
 
   def lookups(release_id) do
     keys =
@@ -44,7 +44,7 @@ defmodule Cantella.RipLogs.Results do
   def file_accuracy(_verification), do: nil
 
   @doc "Files whose disc the databases know, but whose audio no one else's rip agrees with."
-  def disagreements do
+  def disagreements(preload \\ [audio_file: :storage_root]) do
     logs = Repo.all(from l in Log, where: not is_nil(l.disc_number), preload: [release: :artist])
     keys = logs |> Enum.map(&RipLogs.lookup_key/1) |> Enum.reject(&is_nil/1) |> Enum.uniq()
     lookups = Repo.all(from l in Lookup, where: l.toc in ^keys) |> Map.new(&{&1.toc, &1})
@@ -55,7 +55,7 @@ defmodule Cantella.RipLogs.Results do
         from v in Verification,
           join: f in assoc(v, :audio_file),
           where: v.audio_file_id in ^ids and is_nil(f.missing_since),
-          preload: [audio_file: :storage_root]
+          preload: ^preload
       )
       |> Map.new(&{&1.audio_file_id, &1})
 
@@ -117,6 +117,17 @@ defmodule Cantella.RipLogs.Results do
     |> Enum.sort_by(fn {release, _} -> {release.artist && release.artist.name, release.title} end)
   end
 
+  @doc "Releases with `.log` files that couldn't be read as rip logs, with their paths."
+  def unread do
+    Repo.all(
+      from c in Check,
+        where: fragment("cardinality(?) > 0", c.unread),
+        preload: [release: :artist]
+    )
+    |> Enum.map(&{&1.release, &1.unread})
+    |> Enum.sort_by(fn {release, _} -> {release.artist && release.artist.name, release.title} end)
+  end
+
   @doc """
   For Needs attention: Releases whose logs show problems, and files whose
   audio differs from their log, with a few Releases of each.
@@ -124,7 +135,9 @@ defmodule Cantella.RipLogs.Results do
   def attention do
     rows = with_problems()
     mismatches = mismatches()
-    disagreements = disagreements()
+    unread = unread()
+    # Only counted here, so the files themselves, tags and all, stay unread.
+    disagreements = disagreements([])
 
     %{
       count: length(rows),
@@ -132,7 +145,9 @@ defmodule Cantella.RipLogs.Results do
       mismatches: mismatches |> Enum.map(&length(elem(&1, 1))) |> Enum.sum(),
       mismatch_examples: mismatches |> Enum.take(3) |> Enum.map(&elem(&1, 0)),
       disagreements: disagreements |> Enum.map(&length(elem(&1, 1))) |> Enum.sum(),
-      disagreement_examples: disagreements |> Enum.take(3) |> Enum.map(&elem(&1, 0))
+      disagreement_examples: disagreements |> Enum.take(3) |> Enum.map(&elem(&1, 0)),
+      unread: unread |> Enum.map(&length(elem(&1, 1))) |> Enum.sum(),
+      unread_examples: unread |> Enum.take(3) |> Enum.map(&elem(&1, 0))
     }
   end
 end

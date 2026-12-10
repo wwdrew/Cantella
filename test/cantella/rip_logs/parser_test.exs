@@ -118,6 +118,44 @@ defmodule Cantella.RipLogs.ParserTest do
     assert track["problems"] == ["Test and Copy CRCs differ", "Read error: 3"]
   end
 
+  test "a dBpoweramp log: its table of contents from each track's sectors, and each track" do
+    [log] = parse!("dbpoweramp.log")
+
+    assert %{
+             "ripper" => "dBpoweramp",
+             "version" => "15.1",
+             "ripped_at" => "02 January 2015 13:05",
+             "drive" => "ATAPI - iHAS122 C",
+             "read_offset" => 6,
+             "secure" => true,
+             "range" => false,
+             "signature" => "unsigned"
+           } = log
+
+    # "Ripped LBA 0 to 15846" stops short of 15846, where the next begins.
+    assert log["toc"] == [
+             %{"track" => 1, "start" => 0, "end" => 15845},
+             %{"track" => 2, "start" => 15846, "end" => 37158},
+             %{"track" => 3, "start" => 37159, "end" => 52313}
+           ]
+
+    assert [one, two, three] = log["tracks"]
+
+    assert %{
+             "number" => 1,
+             "filename" => "01 Artist - One.flac",
+             "test_crc" => nil,
+             "copy_crc" => "E1A76D8D",
+             "ar_v1" => nil,
+             "ar_v2" => "6A4D9097",
+             "accuraterip" => %{"status" => "accurate", "confidence" => 7, "version" => 2},
+             "problems" => []
+           } = one
+
+    assert %{"accuraterip" => nil, "problems" => []} = two
+    assert three["problems"] == ["Insecure  [Pass 1, Ultra 1 to 6]"]
+  end
+
   test "other text files aren't logs" do
     assert Parser.parse("Ripped by me, enjoy!\n") == :not_a_log
     assert Parser.parse(<<0xFF, 0xD8, 0xFF, 0xE0>>) == :not_a_log

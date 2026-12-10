@@ -28,6 +28,7 @@ defmodule CantellaWeb.OverviewLiveTest do
 
     test "says there's nothing to see in an empty library", %{conn: conn, user: user} do
       {:ok, view, html} = live(conn, ~p"/")
+      render_async(view, 5_000)
       assert html =~ user.username
       assert has_element?(view, "#stat-tracks", "0")
       assert has_element?(view, "#needs-attention", "Nothing needs your attention")
@@ -35,8 +36,18 @@ defmodule CantellaWeb.OverviewLiveTest do
       refute has_element?(view, "#library-activity a", "Add one")
     end
 
+    test "shows the library before it has checked what needs attention", %{conn: conn} do
+      html = conn |> get(~p"/") |> html_response(200)
+      page = LazyHTML.from_document(html)
+
+      assert Enum.count(LazyHTML.query(page, "#stat-tracks")) == 1
+      assert Enum.count(LazyHTML.query(page, "#needs-you-checking")) == 1
+      assert Enum.count(LazyHTML.query(page, "#needs-attention")) == 0
+    end
+
     test "has no health score before there are Releases", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       assert has_element?(view, "#widget-health #health-none")
     end
@@ -45,6 +56,7 @@ defmodule CantellaWeb.OverviewLiveTest do
       Repo.insert!(%Cantella.Catalogue.Release{title: "Spawn", grouping_key: "spawn"})
 
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       assert has_element?(view, "#health-score")
       assert has_element?(view, "#widget-health #health-tags a", "1")
@@ -70,6 +82,7 @@ defmodule CantellaWeb.OverviewLiveTest do
       insert_file!(root, "Low/02 Breaking Glass.mp3", %{format: :mp3, codec: "mp3"})
 
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       assert has_element?(view, "#attention-misplaced", "Settings → Storage Roots")
       assert has_element?(view, "#attention-misplaced", "No Storage Root holds lossy")
@@ -83,6 +96,7 @@ defmodule CantellaWeb.OverviewLiveTest do
 
       assert lossy.holds == "lossy"
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       assert has_element?(view, "#attention-misplaced", "Settings → Storage Roots")
       refute has_element?(view, "#attention-misplaced", "No Storage Root holds")
@@ -119,6 +133,7 @@ defmodule CantellaWeb.OverviewLiveTest do
       })
 
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       assert has_element?(view, "#count-files", "2")
       assert has_element?(view, "#health-audio-files", "files in 1 Storage Root")
@@ -170,6 +185,7 @@ defmodule CantellaWeb.OverviewLiveTest do
       end
 
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
 
       assert has_element?(view, "#attention-missing", "Spawn/01.m4a")
       assert has_element?(view, "#attention-missing", "Spawn/03.m4a")
@@ -179,6 +195,7 @@ defmodule CantellaWeb.OverviewLiveTest do
 
     test "shows every section in the sidebar, none disabled", %{conn: conn} do
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
       assert has_element?(view, ~s(#nav-overview[aria-current="page"]))
       assert has_element?(view, "#nav-discover")
       refute has_element?(view, ~s(#sidebar [aria-disabled="true"]))
@@ -199,10 +216,21 @@ defmodule CantellaWeb.OverviewLiveTest do
         })
 
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
       assert has_element?(view, "#latest-scan-#{root.id}", "Never scanned")
 
       {:ok, _scan} = Library.start_scan(scope, root)
       assert has_element?(view, ~s(#latest-scan-#{root.id}[data-status="queued"]))
+    end
+
+    test "a burst of changes reloads once, and once more after a cool-down", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      send(view.pid, {:discogs, :changed})
+      send(view.pid, {:discogs, :changed})
+
+      assert %{cooling?: true, dirty?: true} = :sys.get_state(view.pid).socket.assigns
     end
   end
 end

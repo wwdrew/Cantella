@@ -8,6 +8,7 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
   import CantellaWeb.MetadataComponents
 
   import CantellaWeb.ArtworkComponents
+  import CantellaWeb.WorklistComponents
 
   alias Cantella.{Artwork, Authorization}
 
@@ -18,7 +19,12 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Artwork.subscribe()
-    {:ok, assign(socket, page_title: "Artwork", rule: nil, selected: MapSet.new())}
+
+    {:ok,
+     socket
+     |> init()
+     |> update(:folded, &MapSet.put(&1, "artwork-settings"))
+     |> assign(page_title: "Artwork", rule: nil, selected: MapSet.new())}
   end
 
   @impl true
@@ -87,18 +93,33 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :artists, by_artist(assigns.rows))
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.metadata_tabs current={:artwork} />
-      <.header>
-        Artwork
-        <:hint>
-          Releases whose front cover is missing, in only one place, or disagrees with itself.
-          Nothing is changed here.
-        </:hint>
-      </.header>
+      <.header eyebrow="Manage" icon="hero-tag">Artwork</.header>
 
-      <nav id="artwork-rules" class="flex flex-wrap gap-2 text-sm" aria-label="Rules">
+      <.help_panel
+        id="artwork-help"
+        steps={[
+          "Click an artist to open it.",
+          "Each release shows what's wrong with its cover, such as no cover, a cover that's too small, or covers that don't agree.",
+          "Press \"Use the edition's cover…\" or \"Fix…\" to choose a better one. You'll see a preview before anything changes.",
+          "Happy with a cover as it is? Press \"Keep as it is\" and it stops being listed."
+        ]}
+      >
+        Cover art makes your library easy to browse and shows up in your music player. Cantella
+        checks every album's cover and lists the ones that are missing, too small, or inconsistent
+        between your files.
+      </.help_panel>
+
+      <nav
+        id="artwork-rules"
+        class="flex flex-wrap items-center gap-2 pb-2 text-sm"
+        aria-label="Rules"
+      >
+        <span class="text-muted">Show only:</span>
         <.link
           patch={~p"/releases/artwork"}
           class={["btn btn-xs", if(@rule == nil, do: "btn-primary", else: "btn-ghost")]}
@@ -116,77 +137,82 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
         </.link>
       </nav>
 
-      <form
-        :if={Authorization.can?(@current_scope, :manage_settings)}
-        id="artwork-min-size"
-        phx-submit="min-size"
-        class="flex items-center gap-2 text-sm"
-      >
-        <label for="artwork-min-size-input" class="text-subtle">
-          Small means under
-        </label>
-        <input
-          id="artwork-min-size-input"
-          type="number"
-          name="min_size"
-          value={@min_size}
-          min="100"
-          max="10000"
-          class="input input-xs w-24"
-        /> px on the short side <button class="btn btn-xs">Save</button>
-      </form>
+      <div :if={Authorization.can?(@current_scope, :manage_settings)} class="mb-3">
+        <.item_fold id="artwork-settings" key="artwork-settings" folded={@folded}>
+          <:header>
+            <span class="font-medium">Settings: what counts as small, and which images to save</span>
+          </:header>
+          <div class="space-y-3">
+            <form id="artwork-min-size" phx-submit="min-size" class="flex items-center gap-2 text-sm">
+              <label for="artwork-min-size-input" class="text-subtle">
+                A cover is "small" if it's under
+              </label>
+              <input
+                id="artwork-min-size-input"
+                type="number"
+                name="min_size"
+                value={@min_size}
+                min="100"
+                max="10000"
+                class="input input-xs w-24"
+              /> px on the short side <button class="btn btn-xs">Save</button>
+            </form>
 
-      <form
-        :if={Authorization.can?(@current_scope, :manage_settings)}
-        id="artwork-embed-sizes"
-        phx-submit="embed-sizes"
-        class="flex flex-wrap items-center gap-2 text-sm"
-      >
-        <span class="text-subtle">Embedded covers at most</span>
-        <label :for={{codec, label} <- codecs()} class="flex items-center gap-1">
-          <input
-            type="number"
-            name={"sizes[#{codec}]"}
-            value={@embed_sizes[codec]}
-            min="100"
-            max="10000"
-            class="input input-xs w-20"
-          />
-          <span class="text-subtle">{label}</span>
-        </label>
-        <span class="text-subtle">px</span>
-        <button class="btn btn-xs">Save</button>
-      </form>
+            <form
+              id="artwork-embed-sizes"
+              phx-submit="embed-sizes"
+              class="flex flex-wrap items-center gap-2 text-sm"
+            >
+              <span class="text-subtle">Covers saved inside files are at most</span>
+              <label :for={{codec, label} <- codecs()} class="flex items-center gap-1">
+                <input
+                  type="number"
+                  name={"sizes[#{codec}]"}
+                  value={@embed_sizes[codec]}
+                  min="100"
+                  max="10000"
+                  class="input input-xs w-20"
+                />
+                <span class="text-subtle">{label}</span>
+              </label>
+              <span class="text-subtle">px</span>
+              <button class="btn btn-xs">Save</button>
+            </form>
 
-      <form
-        :if={Authorization.can?(@current_scope, :manage_settings)}
-        id="artwork-image-types"
-        phx-submit="image-types"
-        class="flex flex-wrap items-center gap-3 text-sm"
-      >
-        <span class="text-subtle">Images for the folder:</span>
-        <label :for={type <- Artwork.image_types_offered()} class="flex items-center gap-1">
-          <input
-            type="checkbox"
-            name="types[]"
-            value={type}
-            checked={type in @image_types}
-            disabled={type == "Front"}
-            class="checkbox checkbox-xs"
-          />
-          {type}
-        </label>
-        <button class="btn btn-xs">Save</button>
-      </form>
+            <form
+              id="artwork-image-types"
+              phx-submit="image-types"
+              class="flex flex-wrap items-center gap-3 text-sm"
+            >
+              <span class="text-subtle">Images kept in the album folder:</span>
+              <label :for={type <- Artwork.image_types_offered()} class="flex items-center gap-1">
+                <input
+                  type="checkbox"
+                  name="types[]"
+                  value={type}
+                  checked={type in @image_types}
+                  disabled={type == "Front"}
+                  class="checkbox checkbox-xs"
+                />
+                {type}
+              </label>
+              <button class="btn btn-xs">Save</button>
+            </form>
+          </div>
+        </.item_fold>
+      </div>
 
       <.empty :if={@rows == []} id="artwork-empty">
-        {if @rule, do: "Nothing here.", else: "Every Release's art looks right."}
+        {if @rule, do: "Nothing here.", else: "All done: every release's cover looks right."}
         <.link navigate={~p"/releases"} class="link">Back to Releases</.link>
       </.empty>
 
-      <div :if={Enum.any?(@rows, &(one_answer?(&1) and not &1.kept))} class="flex items-center gap-2">
+      <div
+        :if={Enum.any?(@rows, &(one_answer?(&1) and not &1.kept))}
+        class="mb-2 flex items-center gap-2"
+      >
         <button id="artwork-select-all" phx-click="artwork-select-all" class="btn btn-xs btn-ghost">
-          Tick every one-answer fix
+          Tick every release that has one obvious fix
         </button>
         <.link
           :if={MapSet.size(@selected) > 0}
@@ -198,14 +224,40 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
         </.link>
       </div>
 
-      <div id="artwork-list" class="space-y-3">
-        <.artwork_status
-          :for={row <- @rows}
-          id={"artwork-#{row.release.id}"}
-          row={row}
-          selected={!row.kept && MapSet.member?(@selected, row.release.id)}
-          can_edit
-        />
+      <div id="artwork-list" class="space-y-2">
+        <.artist_fold
+          :for={artist <- @artists}
+          id={"artwork-artist-#{artist.key}"}
+          group={artist}
+          open={@open}
+        >
+          <:summary :let={group}>
+            {ngettext("1 release to look at", "%{count} releases to look at", length(group.rows))}
+          </:summary>
+          <.item_fold
+            :for={row <- artist.rows}
+            id={"artwork-item-#{row.release.id}"}
+            key={row.release.id}
+            folded={@folded}
+          >
+            <:header>
+              <span class="font-medium">{row.release.title}</span>
+              <span class="text-xs text-muted">
+                {CantellaWeb.CatalogueComponents.edition_line(row.release)}
+              </span>
+              <span class="ml-auto text-xs text-warning">
+                {Enum.map_join(row.problems ++ row.warnings, ", ", &label/1)}
+              </span>
+            </:header>
+            <.artwork_status
+              id={"artwork-#{row.release.id}"}
+              row={row}
+              selected={!row.kept && MapSet.member?(@selected, row.release.id)}
+              can_edit
+              heading={false}
+            />
+          </.item_fold>
+        </.artist_fold>
       </div>
     </Layouts.app>
     """

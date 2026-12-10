@@ -448,7 +448,9 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     {"artist", "The track's artist"},
     {"discnumber", "Disc number"},
     {"label", "Record label"},
-    {"catalognumber", "Catalogue number"}
+    {"catalognumber", "Catalogue number"},
+    {"releasetype", "Album, EP, single and so on"},
+    {"_verified", "1 if it has a rip log"}
   ]
 
   # `{name, meaning, example}` for the variables worth knowing, using the

@@ -19,7 +19,9 @@ defmodule CantellaWeb.ReplayGainComponents do
           phx-click="replaygain-write"
           class="btn btn-xs btn-primary ml-auto"
         >
-          {if Enum.any?(@sets, &(&1.status == :missing)), do: "Write ReplayGain", else: "Upgrade"}
+          {if Enum.any?(@sets, &(&1.status == :missing)),
+            do: "Write ReplayGain",
+            else: "Update ReplayGain"}
         </button>
       </div>
       <div

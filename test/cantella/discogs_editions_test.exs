@@ -268,6 +268,26 @@ defmodule Cantella.Discogs.EditionsTest do
              Editions.compare(%{theirs | country: "Germany", formats: ["Vinyl", "LP"]}, ours)
   end
 
+  test "a match score from how much agrees, with strong evidence counting most" do
+    score = &Editions.score(%{agrees: &1, disagrees: &2})
+
+    assert score.([], []) == nil
+    assert score.(["year"], []) < 50
+    assert score.(["barcode", "catalog_number"], []) >= 80
+    assert score.(["barcode", "catalog_number", "tracks", "label", "year"], []) > 85
+
+    # A strong detail disagreeing weighs more than the same one agreeing helps.
+    assert score.(["catalog_number", "tracks"], ["barcode"]) <
+             score.(["catalog_number", "tracks"], [])
+
+    assert score.(["year"], ["barcode", "catalog_number"]) < 20
+    assert score.(["recordings"], []) > score.(["tracks"], [])
+
+    assert Editions.match_level(95) == :likely
+    assert Editions.match_level(60) == :possible
+    assert Editions.match_level(30) == :unlikely
+  end
+
   test "titled tracklists agree or disagree by disc, number and title" do
     ours = %{
       barcode: nil,

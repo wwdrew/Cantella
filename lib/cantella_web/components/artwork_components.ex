@@ -70,6 +70,7 @@ defmodule CantellaWeb.ArtworkComponents do
   attr :row, :map, required: true, doc: "a row from Artwork.list/1"
   attr :can_edit, :boolean, default: false
   attr :title, :boolean, default: true, doc: "whether to name the Release"
+  attr :heading, :boolean, default: true, doc: "false when the page gives the Release its own"
 
   attr :selected, :any,
     default: nil,
@@ -97,7 +98,7 @@ defmodule CantellaWeb.ArtworkComponents do
         />
         <div class="flex-1 space-y-1">
           <.link
-            :if={@title}
+            :if={@heading and @title}
             navigate={~p"/releases/#{@row.release.id}"}
             class="font-medium hover:underline"
           >
@@ -106,7 +107,7 @@ defmodule CantellaWeb.ArtworkComponents do
               · {@row.release.artist.name}
             </span>
           </.link>
-          <p :if={!@title} class="font-medium">Artwork</p>
+          <p :if={@heading and !@title} class="font-medium">Artwork</p>
           <ul class="flex flex-wrap gap-1">
             <li
               :for={rule <- @row.problems}

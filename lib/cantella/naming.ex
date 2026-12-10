@@ -4,6 +4,10 @@ defmodule Cantella.Naming do
   Patterns use Picard's script syntax (`Naming.Pattern`) and get their
   values from the catalogue, so a name follows edits not yet written.
 
+  Two values aren't Picard's: `%_verified%` is "1" for a Release with a
+  rip log, and `%releasetype%` falls back to the linked MusicBrainz
+  release's type when the file isn't tagged with one.
+
   Values can't add folders: a `/` in one becomes `_`. Every folder and file
   name is made safe on any system: `\\ : * ? " < > |` and control characters
   become `_`, leading dots (hidden files) too, trailing dots and spaces go,
@@ -14,11 +18,12 @@ defmodule Cantella.Naming do
   import Ecto.Changeset, only: [validate_change: 3]
   import Ecto.Query
 
-  alias Cantella.{Authorization, Catalogue, Repo, Settings, Tagging}
+  alias Cantella.{Authorization, Catalogue, ExternalLink, Repo, Settings, Tagging}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Release, Track}
   alias Cantella.Library.{AudioFile, StorageRoot}
   alias Cantella.Naming.Pattern
+  alias Cantella.RipLogs.Log
 
   # Picard's default file naming script.
   @default """
@@ -92,11 +97,34 @@ defmodule Cantella.Naming do
   end
 
   @doc """
+  `release` with what its names need from beyond it read once, before
+  naming many of its files.
+  """
+  def prepare(%Release{} = release), do: %{release | naming_facts: facts(release)}
+
+  # A Release not in the library yet has neither.
+  defp facts(%{id: nil}), do: %{verified: false, release_type: nil}
+
+  defp facts(%{id: id}) do
+    %{
+      verified: Repo.exists?(from l in Log, where: l.release_id == ^id),
+      release_type:
+        Repo.one(
+          from l in ExternalLink,
+            where: l.subject_type == "release" and l.subject_id == ^id,
+            where: l.source == "musicbrainz" and l.status == :linked,
+            select: fragment("?->'facts'->>'release_type'", l.details)
+        )
+    }
+  end
+
+  @doc """
   The variables for one Audio File of a Track on a Release, named as in
   Picard. `release` needs its Tracks (with artists) and artist preloaded.
   """
   def variables(release, track, file) do
     values = Tagging.file_values(file)
+    facts = release.naming_facts || facts(release)
     album_artist = release.artist
     track_artist = track.artist || album_artist
     on_disc = Enum.filter(release.tracks, &(&1.disc_number == track.disc_number))
@@ -122,7 +150,8 @@ defmodule Cantella.Naming do
       "barcode" => release.barcode,
       "media" => release.media,
       "releasecountry" => release.country,
-      "releasetype" => values.release_type,
+      "releasetype" => values.release_type || facts.release_type,
+      "_verified" => if(facts.verified, do: "1"),
       "releasestatus" => values.release_status,
       "language" => values.language,
       "script" => values.script,
@@ -208,7 +237,7 @@ defmodule Cantella.Naming do
     |> Enum.map(fn {file, release_id} ->
       {:ok, release} = Catalogue.get_release(scope, release_id)
       track = Enum.find(release.tracks, &(&1.id == file.track_id))
-      %{release: release, track: track, file: file}
+      %{release: prepare(release), track: track, file: file}
     end)
   end
 

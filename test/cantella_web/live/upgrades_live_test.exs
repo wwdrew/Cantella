@@ -60,7 +60,12 @@ defmodule CantellaWeb.UpgradesLiveTest do
     release: release
   } do
     {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}")
-    assert has_element?(view, "#release-upgrade", "Held as MP3 320, below the cutoff (FLAC)")
+
+    assert has_element?(
+             view,
+             "#release-upgrade",
+             "You have this as MP3 320, and your target quality is FLAC"
+           )
 
     view |> element("#want-upgrade") |> render_click()
     assert has_element?(view, "#release-upgrade", "An upgrade is Wanted")
@@ -102,6 +107,7 @@ defmodule CantellaWeb.UpgradesLiveTest do
       })
 
     {:ok, overview, _html} = live(conn, ~p"/")
+    render_async(overview, 5_000)
 
     assert has_element?(
              overview,

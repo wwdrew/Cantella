@@ -19,7 +19,7 @@ defmodule Cantella.Tagging.BulkFields do
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Artist, Release, ReleaseGroup, Track}
   alias Cantella.Library.AudioFile
-  alias Cantella.Tagging.{Fields, Locks, TagChangeFile}
+  alias Cantella.Tagging.{Fields, Locks, Pending, TagChangeFile}
 
   # Fields of a Track's credit: read only where this Artist is the credit.
   @track_fields [:artist, :artist_sort, :artist_mbid]
@@ -47,7 +47,7 @@ defmodule Cantella.Tagging.BulkFields do
   @doc """
   Every field at the level: `[%{field, label, values: [%{value, files,
   releases}], sources: [%{value, releases}], needs_fix?, writing}]`,
-  those needing a fix first. `writing` is `%{done, total}` while a Tag
+  those needing a fix or being written first. `writing` is `%{done, total}` while a Tag
   Change setting the field on the level's files is still being written,
   nil otherwise; read from the database, so it holds across reloads. `subject` is `{:artist, id}`, `{:album, release_group_id}`
   or `{:release, id}`. Sources are shown to Editors only.
@@ -56,31 +56,50 @@ defmodule Cantella.Tagging.BulkFields do
     with :ok <- Authorization.authorize(scope, :view_library),
          {:ok, level, releases} <- releases(subject) do
       editor? = Authorization.can?(scope, :edit_library)
-      files = files(level, subject, releases)
-      sources = if editor?, do: sources(releases), else: %{}
-      writing = writing(files)
+      ids = Enum.map(releases, & &1.id)
 
-      rows =
-        for field <- fields(level) do
-          values = values(files, field)
-          theirs = Map.get(sources, field, [])
-          ours = values |> Enum.map(& &1.value) |> Enum.reject(&is_nil/1) |> MapSet.new()
-
-          %{
-            field: field,
-            label: Fields.label(field),
-            values: values,
-            sources: theirs,
-            writing: writing[to_string(field)],
-            needs_fix?:
-              length(values) > 1 or
-                Enum.any?(theirs, &(not MapSet.member?(ours, &1.value))) or
-                (values != [] and Enum.all?(values, &is_nil(&1.value)) and theirs != [])
-          }
-        end
-
-      {:ok, Enum.sort_by(rows, &(not &1.needs_fix?))}
+      # Read while a write may be going on, so the waiting edits come first.
+      Pending.preloaded(file_ids(ids), fn ->
+        {:ok, rows(level, subject, releases, editor?)}
+      end)
     end
+  end
+
+  # Rows needing a fix, or being written, come first: a row keeps its
+  # place from Write until its files are done.
+  defp rows(level, subject, releases, editor?) do
+    files = files(level, subject, releases)
+    sources = if editor?, do: sources(releases), else: %{}
+    writing = writing(files)
+
+    rows =
+      for field <- fields(level) do
+        values = values(files, field)
+        theirs = Map.get(sources, field, [])
+        ours = values |> Enum.map(& &1.value) |> Enum.reject(&is_nil/1) |> MapSet.new()
+
+        %{
+          field: field,
+          label: Fields.label(field),
+          values: values,
+          sources: theirs,
+          writing: writing[to_string(field)],
+          needs_fix?:
+            length(values) > 1 or
+              Enum.any?(theirs, &(not MapSet.member?(ours, &1.value))) or
+              (values != [] and Enum.all?(values, &is_nil(&1.value)) and theirs != [])
+        }
+      end
+
+    Enum.sort_by(rows, &(not (&1.needs_fix? or &1.writing != nil)))
+  end
+
+  defp file_ids(release_ids) do
+    from f in AudioFile,
+      join: t in Track,
+      on: f.track_id == t.id,
+      where: t.release_id in ^release_ids,
+      select: f.id
   end
 
   @doc """

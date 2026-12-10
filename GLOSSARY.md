@@ -11,7 +11,7 @@ A distinct piece of recorded audio, such as one performance or mix. Remasters, l
 _Avoid_: Song, tune
 
 **Release**:
-A specific published edition of a set of Tracks, such as the 2010 CD or a 2024 web release.
+A specific published edition of a set of Tracks, such as the 2010 CD or a 2024 web release. Albums of a box set stay separate Releases even when their files carry the box's one MusicBrainz release ID and their tracks would share a place.
 _Avoid_: Album (when meaning a specific edition)
 
 **Edition details**:
@@ -129,7 +129,7 @@ One approved making of Copies of a Release's Audio Files in another format, such
 _Avoid_: Transcode, export
 
 **Rip Log**:
-The log a CD ripper (EAC, XLD or whipper) wrote when it ripped one disc, kept in the Release's folder, such as `Shining - Blackjazz [IOGMAR 016] (1).log`. It belongs to the disc whose files fit its contents, whatever it's named. It says how the rip went and what each track's checksums were.
+The log a CD ripper (EAC, XLD, whipper or dBpoweramp) wrote when it ripped one disc, kept in the Release's folder, such as `Shining - Blackjazz [IOGMAR 016] (1).log`. It belongs to the disc whose files fit its contents, whatever it's named. It says how the rip went and what each track's checksums were.
 _Avoid_: Rip report, EAC log (for all of them)
 
 **Rip Problem**:

@@ -29,6 +29,7 @@ defmodule CantellaWeb.AppleMusicLiveTest do
       assert has_element?(view, "#apple-music-status[data-status=refused]")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-apple-music-refused")
     end
   end

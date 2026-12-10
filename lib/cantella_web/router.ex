@@ -62,6 +62,7 @@ defmodule CantellaWeb.Router do
       live "/library/acoustid", Catalogue.AcoustIDDoubtfulLive
       live "/artists", Catalogue.ArtistsLive
       live "/artists/discogs", Catalogue.DiscogsCandidatesLive
+      live "/artists/duplicates", Catalogue.DuplicateArtistsLive
       live "/artists/add", AddArtistLive
       live "/artists/:id", Catalogue.ArtistLive
       live "/releases", Catalogue.ReleasesLive

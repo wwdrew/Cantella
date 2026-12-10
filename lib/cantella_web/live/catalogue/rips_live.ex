@@ -8,6 +8,7 @@ defmodule CantellaWeb.Catalogue.RipsLive do
   use CantellaWeb, :live_view
 
   import CantellaWeb.MetadataComponents
+  import CantellaWeb.WorklistComponents
 
   alias Cantella.RipLogs
 
@@ -16,7 +17,7 @@ defmodule CantellaWeb.Catalogue.RipsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: RipLogs.subscribe()
-    {:ok, socket |> assign(:page_title, "Rip problems") |> load()}
+    {:ok, socket |> assign(:page_title, "Rip problems") |> init() |> load()}
   end
 
   @impl true
@@ -27,48 +28,97 @@ defmodule CantellaWeb.Catalogue.RipsLive do
       assign(socket,
         rows: RipLogs.with_problems(),
         mismatches: RipLogs.mismatches(),
-        disagreements: RipLogs.disagreements()
+        disagreements: RipLogs.disagreements(),
+        unread: RipLogs.unread()
       )
+
+  # Every problem as `%{kind, release, data}`, so each Artist's lists together.
+  defp problems(%{rows: rows, mismatches: mism, disagreements: dis, unread: unread}) do
+    Enum.map(mism, fn {r, d} -> %{kind: :mismatch, release: r, data: d} end) ++
+      Enum.map(dis, fn {r, d} -> %{kind: :disagreement, release: r, data: d} end) ++
+      Enum.map(unread, fn {r, d} -> %{kind: :unread, release: r, data: d} end) ++
+      Enum.map(rows, fn {r, d} -> %{kind: :log, release: r, data: d} end)
+  end
+
+  defp item_id(%{kind: :mismatch, release: r}), do: "mismatch-#{r.id}"
+  defp item_id(%{kind: :disagreement, release: r}), do: "disagreement-#{r.id}"
+  defp item_id(%{kind: :unread, release: r}), do: "unread-#{r.id}"
+  defp item_id(%{kind: :log, release: r}), do: "rips-#{r.id}"
+
+  defp what(:mismatch), do: "Audio differs from its rip log"
+  defp what(:disagreement), do: "No one else's rip agrees"
+  defp what(:unread), do: "Log can't be read"
+  defp what(:log), do: "The log reports a problem"
+
+  defp advice(:mismatch),
+    do:
+      "These files aren't what their log says came off the disc: bit rot, a bad copy, or an edit since. Rip the disc again, or restore the file from a backup."
+
+  defp advice(:disagreement),
+    do:
+      "AccurateRip or CTDB knows this disc, but no one else's rip of it matches these files, so even the original rip may have been off. Rip the disc again, ideally in another drive."
+
+  defp advice(:unread),
+    do:
+      "These .log files aren't an EAC, XLD, whipper or dBpoweramp log Cantella knows, so nothing is checked against them."
+
+  defp advice(:log),
+    do:
+      "What the log says went wrong when the disc was ripped, or that the log was changed since."
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :artists, assigns |> problems() |> by_artist())
+
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.metadata_tabs current={:rips} />
-      <.header>
-        Rip problems
-        <:hint>
-          What these Releases' rip logs say went wrong when they were ripped, or that a log was
-          changed since. Nothing's changed in the files.
-        </:hint>
-      </.header>
+      <.header eyebrow="Manage" icon="hero-tag">Rip problems</.header>
 
-      <p
-        :if={@rows == [] and @mismatches == [] and @disagreements == []}
-        id="rips-fine"
-        class="text-sm text-muted"
+      <.help_panel
+        id="rips-help"
+        steps={[
+          "Click an artist to open it.",
+          "Each item says what's wrong and what to do about it.",
+          "Most of these mean ripping the disc again. Cantella can't fix them itself."
+        ]}
+        note="Nothing here changes your files."
       >
-        No rip log shows a problem, and every file checked matches its log.
+        A rip log is the report your ripping program wrote when you copied a disc. Cantella checks
+        it against your files, so it can tell you when a file is damaged, wasn't a clean copy, or
+        has a log it doesn't understand.
+      </.help_panel>
+
+      <p :if={@artists == []} id="rips-fine" class="text-sm text-muted">
+        All done: no rip log shows a problem, and every file checked matches its log.
       </p>
 
-      <section :if={@mismatches != []} id="rips-mismatches" class="mb-6 space-y-2">
-        <h2 class="font-semibold">Audio that differs from its rip log</h2>
-        <p class="text-sm text-muted">
-          These files aren't what their log says came off the disc: bit rot, a bad copy, or an
-          edit since. Rip the disc again, or restore the file from a backup.
-        </p>
-        <ul class="divide-y divide-base-300 text-sm">
-          <li
-            :for={{release, verifications} <- @mismatches}
-            id={"mismatch-#{release.id}"}
-            class="py-2"
+      <div class="space-y-2">
+        <.artist_fold
+          :for={artist <- @artists}
+          id={"rips-artist-#{artist.key}"}
+          group={artist}
+          open={@open}
+        >
+          <:summary :let={group}>
+            {ngettext("1 problem", "%{count} problems", length(group.rows))}
+          </:summary>
+          <.item_fold
+            :for={row <- artist.rows}
+            id={item_id(row)}
+            key={item_id(row)}
+            folded={@folded}
           >
-            <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
-              {release.title}
+            <:header>
+              <span class="font-medium">{row.release.title}</span>
+              <span class="ml-auto text-xs text-warning">{what(row.kind)}</span>
+            </:header>
+            <p class="mb-2 text-sm text-muted">{advice(row.kind)}</p>
+            <.link navigate={~p"/releases/#{row.release.id}"} class="link text-sm">
+              Open this release
             </.link>
-            <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
-            <ul class="mt-1 space-y-0.5">
-              <li :for={v <- verifications}>
+            <ul :if={row.kind in [:mismatch, :disagreement]} class="mt-2 space-y-0.5">
+              <li :for={v <- row.data}>
                 <.link
                   navigate={~p"/library/files/#{v.audio_file_id}"}
                   class="font-mono text-xs hover:underline"
@@ -77,63 +127,26 @@ defmodule CantellaWeb.Catalogue.RipsLive do
                 </.link>
               </li>
             </ul>
-          </li>
-        </ul>
-      </section>
-
-      <section :if={@disagreements != []} id="rips-disagreements" class="mb-6 space-y-2">
-        <h2 class="font-semibold">No one else's rip agrees</h2>
-        <p class="text-sm text-muted">
-          AccurateRip or CTDB knows these discs, but no one else's rip of them matches these files,
-          so even the original rip may have been off. Rip the disc again, ideally in another drive.
-        </p>
-        <ul class="divide-y divide-base-300 text-sm">
-          <li
-            :for={{release, verifications} <- @disagreements}
-            id={"disagreement-#{release.id}"}
-            class="py-2"
-          >
-            <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
-              {release.title}
-            </.link>
-            <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
-            <ul class="mt-1 space-y-0.5">
-              <li :for={v <- verifications}>
-                <.link
-                  navigate={~p"/library/files/#{v.audio_file_id}"}
-                  class="font-mono text-xs hover:underline"
-                >
-                  {v.audio_file.relative_path}
-                </.link>
-              </li>
-            </ul>
-          </li>
-        </ul>
-      </section>
-
-      <h2 :if={@rows != [] and (@mismatches != [] or @disagreements != [])} class="font-semibold">
-        Rip problems
-      </h2>
-
-      <ul class="divide-y divide-base-300">
-        <li :for={{release, logs} <- @rows} id={"rips-#{release.id}"} class="py-3 text-sm">
-          <.link navigate={~p"/releases/#{release.id}"} class="font-medium hover:underline">
-            {release.title}
-          </.link>
-          <span :if={release.artist} class="text-muted">by {release.artist.name}</span>
-          <div :for={log <- logs} class="mt-1">
-            <p class="font-mono text-xs text-muted">
-              <span :if={log.disc_number} class="font-sans">Disc {log.disc_number} ·</span>
-              {Path.basename(log.path)}
+            <p
+              :for={path <- if(row.kind == :unread, do: row.data, else: [])}
+              class="mt-1 font-mono text-xs"
+            >
+              {path}
             </p>
-            <ul class="space-y-0.5 text-warning">
-              <li :for={problem <- log.problems}>
-                <.icon name="hero-exclamation-triangle" class="size-4" /> {problem}
-              </li>
-            </ul>
-          </div>
-        </li>
-      </ul>
+            <div :for={log <- if(row.kind == :log, do: row.data, else: [])} class="mt-2">
+              <p class="font-mono text-xs text-muted">
+                <span :if={log.disc_number} class="font-sans">Disc {log.disc_number} ·</span>
+                {Path.basename(log.path)}
+              </p>
+              <ul class="space-y-0.5 text-sm text-warning">
+                <li :for={problem <- log.problems}>
+                  <.icon name="hero-exclamation-triangle" class="size-4" /> {problem}
+                </li>
+              </ul>
+            </div>
+          </.item_fold>
+        </.artist_fold>
+      </div>
     </Layouts.app>
     """
   end

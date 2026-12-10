@@ -190,6 +190,33 @@ defmodule CantellaWeb.DiscoverLiveTest do
     end
   end
 
+  describe "Related, with many artists" do
+    setup :log_in_editor
+
+    test "shows ten of your artists at first, and more on request", %{conn: conn} do
+      for n <- 1..15 do
+        artist =
+          Repo.insert!(%Cantella.Catalogue.Artist{name: "Mine #{n}", name_key: "mine #{n}"})
+
+        Repo.insert!(%Cantella.Discover.RelatedArtist{
+          artist_id: artist.id,
+          source: "discogs",
+          relation: "member",
+          name: "Theirs #{n}",
+          discogs_id: "9#{n}"
+        })
+      end
+
+      {:ok, view, _html} = live(conn, ~p"/discover")
+      assert has_element?(view, "#related-summary")
+      assert render(view) |> String.split(~s(id="related-group-)) |> length() == 11
+      assert has_element?(view, "#related-more-groups")
+
+      view |> element("#related-more-groups") |> render_click()
+      assert render(view) |> String.split(~s(id="related-group-)) |> length() > 11
+    end
+  end
+
   describe "as a Viewer" do
     setup :log_in_viewer
 

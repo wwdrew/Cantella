@@ -104,6 +104,7 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     assert has_element?(view, ~s(#release-results .file-types li[data-format="mp3"]))
 
     {:ok, view, _html} = live(conn, ~p"/")
+    render_async(view, 5_000)
     assert has_element?(view, ~s(#recently-added .file-types li[data-format="flac"]))
   end
 
@@ -150,6 +151,7 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     assert has_element?(view, "#track-#{one.id}", "Duplicate")
 
     {:ok, view, _html} = live(conn, ~p"/")
+    render_async(view, 5_000)
     assert has_element?(view, "#attention-duplicates", "2")
     refute has_element?(view, "#attention-duplicates", "mp3")
   end

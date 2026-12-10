@@ -49,6 +49,7 @@ defmodule Cantella.Conversion.Planner do
       encoder = Conversion.aac_encoder(ffmpeg)
       missing = Conversion.missing_formats(ffmpeg)
       writable = Library.check_storage_root(root).status == :ok
+      release = Naming.prepare(release)
 
       entries =
         for track <- release.tracks, {file, in_root?} <- source(track, root) do

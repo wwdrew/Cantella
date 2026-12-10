@@ -22,11 +22,12 @@ defmodule Cantella.Library.Attention do
   audio changed and haven't been reviewed; `filter: :possible_moves` only
   those that may be a missing file moved, for a User to decide;
   `filter: :duplicates` only Duplicates, files of a Track held more than
-  once as the same file type.
+  once as the same file type. `search: "words"` keeps those whose path has
+  every word.
   """
   def list_audio_files(%Scope{} = scope, opts \\ []) do
     per_page = Keyword.get(opts, :per_page, 50)
-    query = filter_audio_files(Keyword.get(opts, :filter))
+    query = filter_audio_files(Keyword.get(opts, :filter)) |> matching(opts[:search])
 
     with :ok <- Authorization.authorize(scope, :view_library) do
       total = Repo.aggregate(query, :count)
@@ -45,6 +46,18 @@ defmodule Cantella.Library.Attention do
 
       {:ok, %{entries: entries, page: page, total_pages: total_pages, total: total}}
     end
+  end
+
+  # Every word of the search is somewhere in the path, in any case.
+  defp matching(query, nil), do: query
+
+  defp matching(query, search) do
+    search
+    |> String.split()
+    |> Enum.reduce(query, fn word, query ->
+      like = "%" <> String.replace(word, ["\\", "%", "_"], &("\\" <> &1)) <> "%"
+      where(query, [f], ilike(f.relative_path, ^like))
+    end)
   end
 
   @attention_filters [

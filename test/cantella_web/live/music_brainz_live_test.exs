@@ -58,6 +58,7 @@ defmodule CantellaWeb.MusicBrainzLiveTest do
 
     test "works through doubtful editions from Needs attention", %{conn: conn} do
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-musicbrainz-editions", "Animal, Grindstone")
 
       {:ok, metadata, _html} = live(conn, ~p"/metadata")
@@ -77,10 +78,14 @@ defmodule CantellaWeb.MusicBrainzLiveTest do
       grindstone = "#musicbrainz-edition-#{release("Grindstone").id}"
       animal = "#musicbrainz-edition-#{release("Animal").id}"
 
-      assert has_element?(page, "#{grindstone} [data-disagrees=year]", "Year differs")
+      page
+      |> element("#musicbrainz-artist-#{release("Animal").artist_id}-toggle")
+      |> render_click()
+
+      assert has_element?(page, "#{grindstone} [data-disagrees=year]", "Different year")
       assert has_element?(page, "#{grindstone} li a[href^='https://musicbrainz.org/release/']")
 
-      page |> element("#{animal} li:first-child button", "This one") |> render_click()
+      page |> element("#{animal} li:first-child button", "Yes, this is it") |> render_click()
       refute has_element?(page, animal)
 
       page |> element("#{grindstone}-dismiss") |> render_click()

@@ -66,6 +66,7 @@ defmodule Cantella.Renaming.Planner do
   # is nil, with a `reason`, when the pattern gives it no name).
   defp targets(release, one_off) do
     files = for track <- release.tracks, file <- track.audio_files, do: {track, file}
+    release = Naming.prepare(release)
     roots = files |> Enum.map(&elem(&1, 1).storage_root_id) |> Enum.uniq() |> roots()
 
     with {:ok, patterns} <- patterns(roots, present(one_off) || present(release.naming_pattern)) do

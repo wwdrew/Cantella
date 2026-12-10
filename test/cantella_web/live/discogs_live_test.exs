@@ -87,9 +87,10 @@ defmodule CantellaWeb.DiscogsLiveTest do
       conn: conn
     } do
       {:ok, artists, _html} = live(conn, ~p"/artists")
-      assert has_element?(artists, "#link-to-discogs", "Link 2 Artists to Discogs")
+      assert has_element?(artists, "#link-to-discogs", "Match 2 artists to Discogs")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
 
       assert has_element?(
                overview,
@@ -105,17 +106,25 @@ defmodule CantellaWeb.DiscogsLiveTest do
 
       bowie = "#discogs-artist-#{Repo.get_by!(Artist, name: "David Bowie").id}"
       pantera = "#discogs-artist-#{Repo.get_by!(Artist, name: "Pantera").id}"
-      assert has_element?(page, "#{bowie} li", "1 of your 1 Release")
       assert has_element?(page, pantera)
 
-      page |> element("#{bowie} li button", "This one") |> render_click()
+      # Each artist starts folded, with what Discogs found in its header.
+      assert has_element?(page, "#discogs-candidates-help", "Yes, this is them")
+      assert has_element?(page, "#{bowie}-toggle", "1 possible match")
+      refute has_element?(page, "#{bowie} li")
+      page |> element("#{bowie}-toggle") |> render_click()
+      assert has_element?(page, "#{bowie} li", "1 of your 1 Release")
+      assert has_element?(page, "#{bowie} [data-match]", "% match")
+      page |> element("#{bowie} li button", "Yes, this is them") |> render_click()
       refute has_element?(page, bowie)
       assert has_element?(page, pantera)
 
-      page |> element("#{pantera}-dismiss") |> render_click()
+      page |> element("#{pantera}-toggle") |> render_click()
+      page |> element("#{pantera}-picker-dismiss") |> render_click()
       assert has_element?(page, "#discogs-candidates-empty")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       refute has_element?(overview, "#attention-discogs-candidates")
 
       {:ok, artist, _html} =
@@ -162,7 +171,11 @@ defmodule CantellaWeb.DiscogsLiveTest do
 
       assert has_element?(page, "#discogs-candidates li:last-child", "Shining (2)")
       assert has_element?(page, "#discogs-candidates li:last-child", "You unlinked this before.")
-      page |> element("#discogs-candidates li:last-child button", "This one") |> render_click()
+
+      page
+      |> element("#discogs-candidates li:last-child button", "Yes, this is them")
+      |> render_click()
+
       assert has_element?(page, "#discogs-link", "Shining (2) on Discogs")
     end
 
@@ -212,6 +225,7 @@ defmodule CantellaWeb.DiscogsLiveTest do
       Oban.drain_queue(queue: :discogs, with_safety: false, with_limit: 1)
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-discogs-failing", "Discogs connection failing")
 
       {:ok, metadata, _html} = live(conn, ~p"/metadata")
@@ -228,6 +242,7 @@ defmodule CantellaWeb.DiscogsLiveTest do
     Oban.drain_queue(queue: :discogs, with_safety: false, with_limit: 1)
 
     {:ok, overview, _html} = live(log_in_user(conn, user_fixture(:editor)), ~p"/")
+    render_async(overview, 5_000)
     refute has_element?(overview, "#attention-discogs-failing")
   end
 end

@@ -124,7 +124,7 @@ defmodule CantellaWeb.AttentionComponents do
       unit={{"artist", "artists"}}
       icon="hero-user-group"
       count={@discogs.candidates.count}
-      title="Artists to link to Discogs"
+      title="Artists to match to Discogs"
       detail={"Candidates wait for you to choose: #{names(@discogs.candidates)}."}
       navigate={~p"/artists/discogs"}
     />
@@ -229,6 +229,28 @@ defmodule CantellaWeb.AttentionComponents do
       navigate={~p"/releases/#{elem(hd(@grouping).releases, 0).id}"}
     />
     """
+  end
+
+  attr :duplicates, :list, required: true, doc: "`ArtistMerge.attention/0`"
+
+  def duplicate_artists(assigns) do
+    ~H"""
+    <.attention
+      :if={@duplicates != []}
+      id="attention-duplicate-artists"
+      unit={{"artist", "artists"}}
+      icon="hero-user-group"
+      count={length(@duplicates)}
+      title="Duplicate artists"
+      detail={"The same artist is in your library twice, so their albums are split: #{duplicate_names(@duplicates)}. Merge them, or say they're different."}
+      navigate={~p"/artists/duplicates"}
+    />
+    """
+  end
+
+  defp duplicate_names(groups) do
+    names = groups |> Enum.map(&hd(&1).name) |> Enum.take(4) |> Enum.join(", ")
+    if length(groups) > 4, do: "#{names} and #{length(groups) - 4} more", else: names
   end
 
   attr :discogs, :any, required: true

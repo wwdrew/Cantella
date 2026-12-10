@@ -134,8 +134,11 @@ defmodule Cantella.RipLogsTest do
 
     assert %{disc_number: nil, unplaced: "It doesn't match any disc here"} = logs["other.log"]
 
-    # Only the problem shows in Needs attention.
+    # Only the problem shows in Needs attention, and the file that couldn't be read.
     assert %{count: 1, examples: [%Release{title: "Blackjazz"}]} = RipLogs.attention()
+    assert %{unread: 1, unread_examples: [%Release{title: "Blackjazz"}]} = RipLogs.attention()
+    assert [{%Release{title: "Blackjazz"}, [path]}] = RipLogs.unread()
+    assert Path.basename(path) == "notes.log"
   end
 
   test "the sweep reads logs when they appear or change, and not otherwise",

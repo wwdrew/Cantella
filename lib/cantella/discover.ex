@@ -41,11 +41,11 @@ defmodule Cantella.Discover do
     with :ok <- Authorization.authorize(scope, :view_library) do
       seen = seen(scope)
 
+      artists = Repo.all(from a in Artist, where: a.id in ^candidates())
+
       found =
-        for artist <- Repo.all(from a in Artist, where: a.id in ^candidates()),
-            list = Checklist.checklist(scope, artist.id),
-            list != nil,
-            entries = new_entries(list, seen, Wanting.for_artist(artist.id)),
+        for {artist, list, wanted} <- with_checklists(scope, artists),
+            entries = new_entries(list, seen, wanted),
             entries != [] do
           %{artist: artist, entries: Enum.sort_by(entries, & &1.appeared_at, {:desc, DateTime})}
         end
@@ -97,11 +97,7 @@ defmodule Cantella.Discover do
   def gaps(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
       found =
-        for artist <-
-              Repo.all(from a in Artist, where: a.id in subquery(held()), order_by: a.name),
-            list = Checklist.checklist(scope, artist.id),
-            list != nil,
-            wanted = Wanting.for_artist(artist.id),
+        for {artist, list, wanted} <- with_checklists(scope, held_artists()),
             entries = missing(list, wanted),
             entries != [] do
           %{artist: artist, score: list.score, entries: entries}
@@ -120,10 +116,12 @@ defmodule Cantella.Discover do
   """
   def completeness(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
+      held = held_artists()
+      lists = Checklist.checklists(scope, Enum.map(held, & &1.id))
+
       artists =
-        for artist <-
-              Repo.all(from a in Artist, where: a.id in subquery(held()), order_by: a.name),
-            list = Checklist.checklist(scope, artist.id),
+        for artist <- held,
+            list = lists[artist.id],
             list != nil,
             score = album_score(list),
             score.total > 0 do
@@ -147,9 +145,7 @@ defmodule Cantella.Discover do
   `%{artist_id => %{owned, total}}`, for those with a Discography.
   """
   def album_scores(%Scope{} = scope, artist_ids) do
-    for id <- artist_ids,
-        list = Checklist.checklist(scope, id),
-        list != nil,
+    for {id, list} <- Checklist.checklists(scope, artist_ids),
         score = album_score(list),
         score.total > 0,
         into: %{},
@@ -307,6 +303,20 @@ defmodule Cantella.Discover do
   end
 
   defp held, do: from(r in Release, where: not is_nil(r.artist_id), select: r.artist_id)
+
+  defp held_artists,
+    do: Repo.all(from a in Artist, where: a.id in subquery(held()), order_by: a.name)
+
+  # Those of `artists` with a checklist: `{artist, checklist, wanted}`.
+  defp with_checklists(scope, artists) do
+    ids = Enum.map(artists, & &1.id)
+    lists = Checklist.checklists(scope, ids)
+    wanted = Wanting.for_artists(ids)
+
+    for artist <- artists, list = lists[artist.id], list != nil do
+      {artist, list, Map.get(wanted, artist.id, %{})}
+    end
+  end
 
   defp seen(%Scope{user: user}) do
     Repo.all(from s in Seen, where: s.user_id == ^user.id, select: {s.item_type, s.item_id})

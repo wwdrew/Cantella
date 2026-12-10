@@ -62,6 +62,7 @@ defmodule CantellaWeb.DiscogsEditionsLiveTest do
 
     test "works through every doubtful edition on one page, from Needs attention", %{conn: conn} do
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       assert has_element?(overview, "#attention-discogs-editions", "Animal, Grindstone")
 
       {:ok, page, _html} =
@@ -72,19 +73,46 @@ defmodule CantellaWeb.DiscogsEditionsLiveTest do
 
       grindstone = "#discogs-edition-#{release("Grindstone").id}"
       animal = "#discogs-edition-#{release("Animal").id}"
+      shining = "#discogs-artist-#{release("Animal").artist_id}"
+
+      # The page says what to do, and starts with the artist folded.
+      assert has_element?(page, "#discogs-help", "Yes, this is it")
+      assert has_element?(page, shining, "Shining")
+      assert has_element?(page, shining, "2 releases to check")
+      refute has_element?(page, grindstone)
+
+      page |> element("#{shining}-toggle") |> render_click()
 
       assert has_element?(
                page,
                "#{grindstone} [data-agrees=catalog_number]",
-               "Catalogue number agrees"
+               "Same catalogue number"
              )
 
-      assert has_element?(page, "#{grindstone} [data-disagrees=tracks]", "Track count differs")
-      assert has_element?(page, "#{grindstone} [data-disagrees=tracklist]", "Tracklist differs")
+      assert has_element?(
+               page,
+               "#{grindstone} [data-disagrees=tracks]",
+               "Different number of tracks"
+             )
+
+      assert has_element?(
+               page,
+               "#{grindstone} [data-disagrees=tracklist]",
+               "Different track titles"
+             )
+
       assert has_element?(page, "#{grindstone} li", "10 tracks")
       assert has_element?(page, "#{grindstone} summary", "0 of 2 titles match this edition")
+      assert has_element?(page, "#{grindstone} [data-match]", "% match")
 
-      page |> element("#{animal} li:first-child button", "This one") |> render_click()
+      # Each release folds on its own, and its header says what it found.
+      assert has_element?(page, "#{shining} button", "Best match")
+      page |> element("#discogs-release-#{release("Grindstone").id}-toggle") |> render_click()
+      refute has_element?(page, grindstone)
+      page |> element("#discogs-release-#{release("Grindstone").id}-toggle") |> render_click()
+      assert has_element?(page, grindstone)
+
+      page |> element("#{animal} li:first-child button", "Yes, this is it") |> render_click()
       refute has_element?(page, animal)
 
       page |> element("#{grindstone}-dismiss") |> render_click()
@@ -126,6 +154,7 @@ defmodule CantellaWeb.DiscogsEditionsLiveTest do
       refute has_element?(page, "#discogs-edition")
 
       {:ok, overview, _html} = live(conn, ~p"/")
+      render_async(overview, 5_000)
       refute has_element?(overview, "#attention-discogs-editions")
     end
   end

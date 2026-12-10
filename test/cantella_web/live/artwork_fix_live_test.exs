@@ -2,6 +2,7 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
   use CantellaWeb.ConnCase, async: true
 
   import Phoenix.LiveViewTest
+  import CantellaWeb.WorklistHelpers
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
 
@@ -69,6 +70,7 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
     test "previews one fix and writes it", %{conn: conn} do
       cowboys = release("Cowboys")
       {:ok, list, _html} = live(conn, ~p"/releases/artwork")
+      open_artists(list)
 
       {:ok, page, _html} =
         list
@@ -86,6 +88,7 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
       drain()
 
       {:ok, list, _html} = live(conn, ~p"/releases/artwork")
+      open_artists(list)
       refute has_element?(list, "#artwork-#{cowboys.id}")
     end
 
@@ -115,6 +118,7 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
 
     test "approves several one-answer fixes together", %{conn: conn} do
       {:ok, list, _html} = live(conn, ~p"/releases/artwork")
+      open_artists(list)
       refute has_element?(list, "#artwork-#{release("Mixed").id}-select")
       list |> element("#artwork-select-all") |> render_click()
 
@@ -130,6 +134,7 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
       drain()
 
       {:ok, list, _html} = live(conn, ~p"/releases/artwork")
+      open_artists(list)
       assert has_element?(list, "#artwork-#{release("Mixed").id}")
       refute has_element?(list, "#artwork-#{release("Cowboys").id}")
       refute has_element?(list, "#artwork-#{release("Spawn").id}")
@@ -141,6 +146,7 @@ defmodule CantellaWeb.ArtworkFixLiveTest do
 
     test "sets embedded sizes per format", %{conn: conn} do
       {:ok, page, _html} = live(conn, ~p"/releases/artwork")
+      page |> element("#artwork-settings-toggle") |> render_click()
       page |> form("#artwork-embed-sizes", sizes: %{"flac" => "800"}) |> render_submit()
       assert Cantella.Artwork.embed_size("flac") == 800
 

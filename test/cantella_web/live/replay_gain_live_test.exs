@@ -3,6 +3,7 @@ defmodule CantellaWeb.ReplayGainLiveTest do
   use Oban.Testing, repo: Cantella.Repo
 
   import Phoenix.LiveViewTest
+  import CantellaWeb.WorklistHelpers
 
   alias Cantella.{Repo, ReplayGain}
   alias Cantella.Catalogue.{Recording, Release, Track}
@@ -102,11 +103,13 @@ defmodule CantellaWeb.ReplayGainLiveTest do
     {:ok, view, _html} = live(conn, ~p"/releases/#{cowboys.id}")
     assert has_element?(view, "#replaygain [data-status=outdated]", "out of date")
     assert has_element?(view, "#replaygain .replaygain-tags", "(ReplayGain 1)")
-    assert has_element?(view, "#replaygain-write", "Upgrade")
+    assert has_element?(view, "#replaygain-write", "Update ReplayGain")
   end
 
   test "the list, and writing all", %{conn: conn, releases: [blackjazz, cowboys]} do
     {:ok, view, _html} = live(conn, ~p"/releases/replaygain")
+    assert has_element?(view, "#replaygain-help", "volume")
+    open_artists(view)
 
     assert has_element?(view, "#replaygain-#{blackjazz.id}", "No ReplayGain")
     assert has_element?(view, "#replaygain-#{cowboys.id}", "out of date")
@@ -117,6 +120,7 @@ defmodule CantellaWeb.ReplayGainLiveTest do
 
   test "Needs attention", %{conn: conn} do
     {:ok, view, _html} = live(conn, ~p"/")
+    render_async(view, 5_000)
     assert has_element?(view, "#attention-replaygain-missing", "No ReplayGain")
     assert has_element?(view, "#attention-replaygain-outdated", "ReplayGain is out of date")
   end

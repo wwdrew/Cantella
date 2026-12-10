@@ -5,7 +5,7 @@ defmodule Cantella.Catalogue.Placer do
   import Ecto.Query
 
   alias Cantella.Repo
-  alias Cantella.Catalogue.{Artist, Names, Recording, Release, TagFields, Track}
+  alias Cantella.Catalogue.{Artist, ArtistMerge, Names, Recording, Release, TagFields, Track}
   alias Cantella.Library.{AudioFile, FileType}
   alias Cantella.Tagging.Pending
 
@@ -71,8 +71,13 @@ defmodule Cantella.Catalogue.Placer do
 
   defp album_matches_folder?(nil, _base), do: false
 
-  defp album_matches_folder?(album, base),
-    do: Names.key(Names.peel_album(album)) == Names.key(base)
+  # The folder may lead with the artist or year: "Carcass - Surgical Steel".
+  defp album_matches_folder?(album, base) do
+    album = Names.key(Names.peel_album(album))
+    base = Names.key(base)
+
+    base == album or String.ends_with?(base, " - " <> album)
+  end
 
   @doc "Places one Audio File in the catalogue from its tags."
   def catalogue_file!(%AudioFile{} = file) do
@@ -288,19 +293,50 @@ defmodule Cantella.Catalogue.Placer do
     changes = if sort_name, do: Map.put(changes, :sort_name, sort_name), else: changes
     changes = if mbid, do: Map.put(changes, :musicbrainz_id, mbid), else: changes
 
-    upsert!(existing || %Artist{}, changes)
+    (existing || %Artist{})
+    |> upsert!(changes)
+    |> one_of_a_name!()
+  end
+
+  # An Artist with a MusicBrainz ID and one without, of the same name, are
+  # one Artist: fold the one without into the one with.
+  defp one_of_a_name!(artist) do
+    same =
+      Repo.all(from a in Artist, where: a.name_key == ^artist.name_key and a.id != ^artist.id)
+
+    case {artist.musicbrainz_id, same} do
+      {nil, [linked | _]} when not is_nil(linked.musicbrainz_id) ->
+        ArtistMerge.merge!(linked.id, artist.id)
+
+      {mbid, [_ | _]} when not is_nil(mbid) ->
+        for plain <- same,
+            is_nil(plain.musicbrainz_id),
+            do: ArtistMerge.merge!(artist.id, plain.id)
+
+        Repo.get!(Artist, artist.id)
+
+      _ ->
+        artist
+    end
   end
 
   ## Releases and Tracks
 
-  # Releases with the same album artist, title and year are one Release,
+  # Files sharing a MusicBrainz release ID are one Release, except albums
+  # split from it (`split_shared_ids!/1`), keyed "mb:…|album:…".
+  #
+  # Without that ID, Releases with the same album artist, title and year are one Release,
   # unless their files carry differing Edition details (catalogue number,
   # barcode or media): then each edition is its own Release, keyed
   # "…|ed:…". A missing value never differs, so a file that says nothing
   # about its edition joins the plain Release, or the only edition there is.
   defp grouping_key(fields, album_artist) do
-    if fields.release_mbid do
-      "mb:#{fields.release_mbid}"
+    if mbid = fields.release_mbid do
+      own = fields.album && album_key(mbid, fields.album)
+
+      if own && Repo.exists?(from r in Release, where: r.grouping_key == ^own),
+        do: own,
+        else: "mb:#{mbid}"
     else
       base =
         "tags:#{album_artist && album_artist.name_key}|#{Names.key(fields.album)}|#{fields.year}"
@@ -308,6 +344,106 @@ defmodule Cantella.Catalogue.Placer do
       edition_key(base, edition(fields))
     end
   end
+
+  defp album_key(mbid, album), do: "mb:#{mbid}|album:#{Names.key(album)}"
+
+  @doc """
+  Takes apart Releases that hold different albums under one MusicBrainz
+  release ID, as a box set's rips can: two album names with differently
+  titled tracks at the same disc and number. The album with the most files
+  keeps the Release; each other one that clashes gets its own. Albums that
+  never clash, like discs with their own names, stay together.
+  """
+  def split_shared_ids!(release_ids) do
+    from(r in Release,
+      where: r.id in ^MapSet.to_list(release_ids) and like(r.grouping_key, "mb:%")
+    )
+    |> Repo.all()
+    |> Enum.each(&split_shared_id!/1)
+  end
+
+  defp split_shared_id!(%Release{grouping_key: "mb:" <> mbid} = release) do
+    files =
+      Repo.all(
+        from f in AudioFile,
+          join: t in Track,
+          on: f.track_id == t.id,
+          where: t.release_id == ^release.id and is_nil(f.missing_since),
+          order_by: f.relative_path
+      )
+      |> Enum.map(&{&1, effective_fields(&1)})
+      |> Enum.filter(fn {_file, fields} -> fields.release_mbid == mbid and fields.album end)
+
+    albums = Enum.group_by(files, fn {_file, fields} -> Names.key(fields.album) end)
+
+    case leaving(albums, Names.key(release.title)) do
+      [] ->
+        :ok
+
+      leaving ->
+        {:ok, _} =
+          Repo.transact(fn ->
+            lock_catalogue!()
+
+            for album <- leaving do
+              [{_file, fields} | _] = albums[album]
+              key = album_key(mbid, fields.album)
+
+              Repo.get_by(Release, grouping_key: key) ||
+                upsert!(%Release{grouping_key: key}, %{
+                  title: fields.album,
+                  artist_id: release.artist_id,
+                  musicbrainz_id: mbid
+                })
+            end
+
+            {:ok, :done}
+          end)
+
+        # Those leaving go first, so the tracks left behind get their own
+        # titles back.
+        {gone, staying} =
+          Enum.split_with(files, fn {_file, fields} -> Names.key(fields.album) in leaving end)
+
+        Enum.each(gone ++ staying, fn {file, _fields} ->
+          catalogue_file!(Repo.reload!(file))
+        end)
+    end
+  end
+
+  # The albums that must leave: taken largest first, each one that clashes
+  # with an album already staying.
+  defp leaving(albums, release_title) when map_size(albums) > 1 do
+    slots =
+      Map.new(albums, fn {album, files} ->
+        {album,
+         for {file, fields} <- files, fields.track_number, reduce: %{} do
+           slots ->
+             title = Names.key(track_title(fields, file))
+
+             Map.update(
+               slots,
+               {fields.disc_number, fields.track_number},
+               MapSet.new([title]),
+               &MapSet.put(&1, title)
+             )
+         end}
+      end)
+
+    albums
+    |> Enum.sort_by(fn {album, files} -> {-length(files), album != release_title, album} end)
+    |> Enum.reduce({[], []}, fn {album, _files}, {staying, leaving} ->
+      if Enum.any?(staying, &clash?(slots[&1], slots[album])),
+        do: {staying, [album | leaving]},
+        else: {[album | staying], leaving}
+    end)
+    |> elem(1)
+  end
+
+  defp leaving(_albums, _release_title), do: []
+
+  defp clash?(a, b),
+    do: Enum.any?(a, fn {slot, titles} -> b[slot] && MapSet.disjoint?(titles, b[slot]) end)
 
   @split_by [:catalog_number, :barcode, :media]
 
@@ -530,7 +666,8 @@ defmodule Cantella.Catalogue.Placer do
               artist =
                 fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
 
-              grouping_key(fields, album_artist!(file, fields, artist))
+              own_split_key(release, fields) ||
+                grouping_key(fields, album_artist!(file, fields, artist))
             end
           end)
           |> Enum.uniq()
@@ -546,6 +683,14 @@ defmodule Cantella.Catalogue.Placer do
 
     :ok
   end
+
+  # An album split from a shared release ID stays split under a new name.
+  defp own_split_key(%Release{grouping_key: key}, %{release_mbid: mbid} = fields)
+       when is_binary(mbid) do
+    if String.starts_with?(key, "mb:#{mbid}|album:"), do: album_key(mbid, fields.album)
+  end
+
+  defp own_split_key(_release, _fields), do: nil
 
   defp upsert!(struct, changes) do
     struct |> Ecto.Changeset.change(changes) |> Repo.insert_or_update!()

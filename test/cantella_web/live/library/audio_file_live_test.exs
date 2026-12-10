@@ -183,6 +183,7 @@ defmodule CantellaWeb.Library.AudioFileLiveTest do
       refute has_element?(view, "#join-move-#{old.id}")
 
       {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
       assert has_element?(view, "#attention-possible-moves", "Possible moves")
       assert has_element?(view, ~s(#attention-possible-moves a[href="/library/files/#{new.id}"]))
     end
