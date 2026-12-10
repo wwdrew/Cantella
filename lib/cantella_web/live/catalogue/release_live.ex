@@ -25,7 +25,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     Tagging
   }
 
-  alias Cantella.Catalogue.{Grouping, Uncatalogued}
+  alias Cantella.Catalogue.{Grouping, ReleaseMerge, Uncatalogued}
   alias Cantella.Library.FileType
   alias Cantella.Tagging.{Locks, Move}
   alias CantellaWeb.Format
@@ -291,6 +291,45 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   def handle_event("edition-" <> _ = event, params, socket) do
     {kind, message} = handle_edition_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+  end
+
+  def handle_event("merge-preview", %{"other" => other}, socket) do
+    case ReleaseMerge.plan(socket.assigns.current_scope, socket.assigns.release.id, other) do
+      {:ok, merge} ->
+        {:noreply, assign(socket, :merge, merge)}
+
+      {:error, :no_id} ->
+        {:noreply,
+         put_flash(
+           socket,
+           :error,
+           "Neither has a MusicBrainz release ID to share, so link one to MusicBrainz first."
+         )}
+
+      {:error, :unchanged} ->
+        {:noreply, put_flash(socket, :error, "Their files already agree.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That couldn't be merged.")}
+    end
+  end
+
+  def handle_event("merge-cancel", _params, socket), do: {:noreply, assign(socket, :merge, nil)}
+
+  def handle_event("merge-confirm", _params, %{assigns: %{merge: %{} = merge}} = socket) do
+    case ReleaseMerge.merge(socket.assigns.current_scope, merge) do
+      {:ok, _change} ->
+        {:noreply,
+         socket
+         |> assign(:merge, nil)
+         |> put_flash(
+           :info,
+           "Merging: the tags are being written. This page may move to the merged album when it finishes."
+         )}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That couldn't be merged.")}
+    end
   end
 
   def handle_event("same-album", %{"other" => other}, socket) when other != "" do
@@ -589,8 +628,17 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   # The Release may be gone, merged into another a moment ago.
   defp load_grouping(socket) do
     case Catalogue.find_release(socket.assigns.release.id) do
-      nil -> assign(socket, editions: [], same_album_choices: [], disagreements: [])
-      release -> load_grouping(socket, release)
+      nil ->
+        assign(socket,
+          editions: [],
+          same_album_choices: [],
+          disagreements: [],
+          merge_candidates: [],
+          merge: nil
+        )
+
+      release ->
+        load_grouping(socket, release)
     end
   end
 
@@ -614,7 +662,13 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     assign(socket,
       editions: editions,
       same_album_choices: choices,
-      disagreements: Grouping.disagreements(release.id)
+      disagreements: Grouping.disagreements(release.id),
+      merge_candidates:
+        if(Authorization.can?(socket.assigns.current_scope, :edit_library),
+          do: ReleaseMerge.candidates(release),
+          else: []
+        ),
+      merge: nil
     )
   end
 
@@ -783,6 +837,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
       <.problem_chips chips={@chips} />
 
+      <.merge_candidates candidates={@merge_candidates} merge={@merge} can_edit={@can_edit} />
       <.tabs>
         <:tab
           :for={{tab, label} <- visible_tabs(@tabs, @completionist)}

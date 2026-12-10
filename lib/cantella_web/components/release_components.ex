@@ -518,6 +518,54 @@ defmodule CantellaWeb.ReleaseComponents do
     tracks |> Enum.map(&(&1.recording.length_ms || 0)) |> Enum.sum()
   end
 
+  attr :candidates, :list, required: true
+  attr :merge, :map, default: nil
+  attr :can_edit, :boolean, required: true
+
+  # Shown above the tabs: the same album catalogued as two Releases.
+  def merge_candidates(assigns) do
+    ~H"""
+    <div :if={@can_edit and @candidates != []} id="merge-candidates" class="alert text-sm">
+      <.icon name="hero-arrows-pointing-in" class="size-5" />
+      <div class="space-y-2">
+        <p class="font-medium">Is this one album that got split in two?</p>
+        <p :for={c <- @candidates} id={"merge-candidate-#{c.release.id}"}>
+          <.link navigate={~p"/releases/#{c.release.id}"} class="link">{c.release.title}</.link>
+          <span class="text-muted">· {edition_line(c.release)} · {c.tracks} tracks</span>
+          <button
+            type="button"
+            phx-click="merge-preview"
+            phx-value-other={c.release.id}
+            class="btn btn-xs ml-2"
+          >
+            Merge them
+          </button>
+        </p>
+        <div :if={@merge} id="merge-preview" class="space-y-2 rounded-box bg-base-200 p-3">
+          <p>
+            {@merge.files} {if @merge.files == 1, do: "file", else: "files"} of “{@merge.drop.title}”
+            will have their MusicBrainz album ID changed to the one on “{@merge.keep.title}”,
+            so they join it as one release. You can undo it from the tag changes.
+          </p>
+          <div class="flex gap-2">
+            <button
+              type="button"
+              id="merge-confirm"
+              phx-click="merge-confirm"
+              class="btn btn-sm btn-primary"
+            >
+              Merge and write the tags
+            </button>
+            <button type="button" phx-click="merge-cancel" class="btn btn-sm btn-ghost">
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
   attr :release, :map, required: true
   attr :editions, :list, required: true
   attr :choices, :list, required: true

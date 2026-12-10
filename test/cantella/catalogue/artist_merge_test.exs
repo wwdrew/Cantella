@@ -50,7 +50,12 @@ defmodule Cantella.Catalogue.ArtistMergeTest do
   test "cataloguing a file with a MusicBrainz ID folds in a same-named Artist without one",
        %{tmp_dir: dir} do
     admin = scope_fixture(:admin)
-    {:ok, root} = Library.create_storage_root(admin, %{name: "Music", path: dir})
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
 
     plain = artist!(%{})
     linked = artist!(%{musicbrainz_id: Ecto.UUID.generate()})

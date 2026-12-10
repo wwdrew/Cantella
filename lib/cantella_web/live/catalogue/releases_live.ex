@@ -11,7 +11,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   import CantellaWeb.CatalogueComponents
 
   alias Cantella.{Catalogue, Library, SmartViews}
-  alias Cantella.Catalogue.{Completeness, Health}
+  alias Cantella.Catalogue.{Completeness, Health, ReleaseMerge}
   alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
@@ -43,6 +43,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
        view_error: nil,
        selecting: false,
        selected: MapSet.new(),
+       merge: nil,
        roots: roots,
        families: families,
        totals: totals,
@@ -121,7 +122,40 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   @impl true
   def handle_event("select-mode", _params, socket),
-    do: {:noreply, assign(socket, selecting: !socket.assigns.selecting, selected: MapSet.new())}
+    do:
+      {:noreply,
+       assign(socket, selecting: !socket.assigns.selecting, selected: MapSet.new(), merge: nil)}
+
+  def handle_event("merge-preview", _params, socket) do
+    case ReleaseMerge.plan_many(
+           socket.assigns.current_scope,
+           MapSet.to_list(socket.assigns.selected)
+         ) do
+      {:ok, merge} ->
+        {:noreply, assign(socket, :merge, merge)}
+
+      {:error, reason} ->
+        {:noreply, put_flash(socket, :error, merge_problem(reason))}
+    end
+  end
+
+  def handle_event("merge-cancel", _params, socket), do: {:noreply, assign(socket, :merge, nil)}
+
+  def handle_event("merge-confirm", _params, %{assigns: %{merge: %{} = merge}} = socket) do
+    case ReleaseMerge.merge_many(socket.assigns.current_scope, merge) do
+      :ok ->
+        {:noreply,
+         socket
+         |> assign(merge: nil, selected: MapSet.new(), selecting: false)
+         |> put_flash(
+           :info,
+           "Merging: the tags are being written. The albums join up when it finishes."
+         )}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That couldn't be merged.")}
+    end
+  end
 
   # A Release Group selects every edition in it.
   def handle_event("select", %{"ids" => ids}, socket) do
@@ -367,8 +401,38 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
           >
             Convert {ngettext("1 Release", "%{count} Releases", MapSet.size(@selected))}…
           </.link>
+          <button
+            :if={@selecting and MapSet.size(@selected) > 1}
+            id="releases-merge"
+            phx-click="merge-preview"
+            class="btn btn-sm"
+          >
+            Merge {MapSet.size(@selected)} Releases into one…
+          </button>
         </:actions>
       </.header>
+
+      <div :if={@merge} id="merge-preview" class="alert mb-3 text-sm">
+        <.icon name="hero-arrows-pointing-in" class="size-5" />
+        <div class="space-y-2">
+          <p>
+            They become one release, “{@merge.keep.title}”. Their files are retagged with
+            its MusicBrainz album ID:
+          </p>
+          <ul class="list-disc pl-5">
+            <li :for={m <- @merge.merges}>
+              {m.files} {if m.files == 1, do: "file", else: "files"} of “{m.drop.title}”
+            </li>
+          </ul>
+          <p class="text-muted">You can undo it from the tag changes.</p>
+          <div class="flex gap-2">
+            <button id="merge-confirm" phx-click="merge-confirm" class="btn btn-sm btn-primary">
+              Merge and write the tags
+            </button>
+            <button phx-click="merge-cancel" class="btn btn-sm btn-ghost">Cancel</button>
+          </div>
+        </div>
+      </div>
 
       <div
         id="albums-toolbar"
@@ -719,4 +783,13 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     do: "#{:erlang.float_to_binary(n / 1000, decimals: 1) |> String.trim_trailing(".0")}K"
 
   defp compact(n), do: "#{n}"
+
+  defp merge_problem(:too_few), do: "Select at least two releases to merge."
+  defp merge_problem(:different_artists), do: "They have to be by the same artist."
+
+  defp merge_problem(:no_id),
+    do: "None of them has a MusicBrainz release ID to share, so link one to MusicBrainz first."
+
+  defp merge_problem(:unchanged), do: "Their files already agree, so there's nothing to merge."
+  defp merge_problem(_), do: "That couldn't be merged."
 end
