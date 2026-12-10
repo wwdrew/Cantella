@@ -29,7 +29,7 @@ defmodule Cantella.Naming do
   @default """
   $if2(%albumartist%,%artist%)/
   $if(%albumartist%,%album%/,)
-  $if($gt(%totaldiscs%,1),$if($gt(%totaldiscs%,9),$num(%discnumber%,2),%discnumber%)-,)
+  $if($gt(%totaldiscs%,1),$num(%discnumber%,2)-,)
   $if($and(%albumartist%,%tracknumber%),$num(%tracknumber%,2) ,)
   $if(%_multiartist%,%artist% - ,)%title%
   """
