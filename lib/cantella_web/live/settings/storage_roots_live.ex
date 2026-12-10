@@ -30,6 +30,7 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
      |> assign(:problems, %{})
      |> assign(:removed, removed)
      |> assign(:move_plan, nil)
+     |> assign(selecting: MapSet.new(), selected: MapSet.new(), bulk_plan: nil)
      |> load_misplaced()
      |> stream(:roots, roots)
      |> check_roots(roots)}
@@ -211,7 +212,122 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
             {ngettext("1 file isn't", "%{count} files aren't", found.not_in_a_release)} in a Release yet, so can't be moved here.
           </p>
 
-          <ul class="divide-y divide-base-300 rounded-lg border border-base-300">
+          <div :if={found.destinations != []} class="flex justify-end">
+            <button
+              id={"select-mode-#{found.root.id}"}
+              type="button"
+              phx-click="select_mode"
+              phx-value-root={found.root.id}
+              class="btn btn-xs"
+            >
+              {if found.root.id in @selecting, do: "Done selecting", else: "Select Releases to move"}
+            </button>
+          </div>
+
+          <div
+            :if={found.root.id in @selecting}
+            id={"bulk-#{found.root.id}"}
+            class="rounded-lg border border-base-300"
+          >
+            <% {count, files, size} = selection_stats(found, @selected) %>
+            <label class="flex cursor-pointer items-center gap-3 border-b border-base-300 bg-base-200 px-3 py-2 text-sm">
+              <input
+                type="checkbox"
+                id={"tick-all-#{found.root.id}"}
+                phx-click="tick_all"
+                phx-value-root={found.root.id}
+                checked={count == length(found.releases) and count > 0}
+                class="checkbox checkbox-sm"
+              />
+              <span class="font-medium">Select all</span>
+              <span id={"bulk-stats-#{found.root.id}"} class="text-subtle">
+                {count} of {length(found.releases)} Releases selected · {ngettext(
+                  "1 file",
+                  "%{count} files",
+                  files
+                )} · {CantellaWeb.Format.size(size)}
+              </span>
+            </label>
+            <ul class="divide-y divide-base-300">
+              <li :for={release <- found.releases} id={"bulk-release-#{release.id}"}>
+                <label class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+                  <input
+                    type="checkbox"
+                    id={"tick-#{release.id}"}
+                    phx-click="tick"
+                    phx-value-id={release.id}
+                    checked={release.id in @selected}
+                    class="checkbox checkbox-sm"
+                  />
+                  <span class="min-w-0 flex-1">
+                    <span class="font-medium">{release.title}</span>
+                    <span :if={release.artist} class="text-subtle">· {release.artist}</span>
+                  </span>
+                  <span class="shrink-0 text-subtle">
+                    {ngettext("1 file", "%{count} files", release.files)} · {CantellaWeb.Format.size(
+                      release.size
+                    )}
+                  </span>
+                </label>
+              </li>
+            </ul>
+            <div class="space-y-2 border-t border-base-300 bg-base-200 px-3 py-2">
+              <form
+                :if={!@bulk_plan}
+                id={"bulk-plan-#{found.root.id}"}
+                phx-submit="bulk_plan"
+                class="flex flex-wrap items-center justify-end gap-2"
+              >
+                <input type="hidden" name="from" value={found.root.id} />
+                <select name="to" aria-label="Move to" class="select select-xs w-auto">
+                  {Phoenix.HTML.Form.options_for_select(
+                    Enum.map(found.destinations, &{&1.name, &1.id}),
+                    nil
+                  )}
+                </select>
+                <button id={"bulk-preview-#{found.root.id}"} class="btn btn-sm" disabled={count == 0}>
+                  Move {count} selected…
+                </button>
+              </form>
+              <div
+                :if={@bulk_plan && @bulk_plan.from.id == found.root.id}
+                id="bulk-confirm-panel"
+                class="space-y-2 text-sm"
+              >
+                <p class="font-medium">
+                  Move {ngettext("1 Release", "%{count} Releases", @bulk_plan.count)} ({ngettext(
+                    "1 file",
+                    "%{count} files",
+                    @bulk_plan.files
+                  )}, {CantellaWeb.Format.size(@bulk_plan.size)}) from {@bulk_plan.from.name} to {@bulk_plan.to.name}?
+                </p>
+                <p class="text-xs text-subtle">
+                  Each file is copied, checked, then the original goes to the Recycle Bin. Anything
+                  that can't move stays where it is. Progress is in Activity.
+                </p>
+                <div class="flex gap-2">
+                  <form id="bulk-confirm" phx-submit="bulk_confirm">
+                    <input type="hidden" name="from" value={@bulk_plan.from.id} />
+                    <input type="hidden" name="to" value={@bulk_plan.to.id} />
+                    <button class="btn btn-sm btn-primary">Move them now</button>
+                  </form>
+                  <button
+                    id="bulk-cancel"
+                    type="button"
+                    phx-click="bulk_cancel"
+                    class="btn btn-sm btn-ghost"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <ul
+            :if={found.root.id not in @selecting}
+            class="divide-y divide-base-300 rounded-lg border border-base-300"
+          >
             <li
               :for={release <- found.releases}
               id={"misplaced-release-#{release.id}"}
@@ -625,6 +741,77 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
     end
   end
 
+  def handle_event("select_mode", %{"root" => id}, socket) do
+    selecting =
+      if id in socket.assigns.selecting,
+        do: MapSet.delete(socket.assigns.selecting, id),
+        else: MapSet.put(socket.assigns.selecting, id)
+
+    {:noreply, assign(socket, selecting: selecting, selected: MapSet.new(), bulk_plan: nil)}
+  end
+
+  def handle_event("tick", %{"id" => id}, socket) do
+    selected =
+      if id in socket.assigns.selected,
+        do: MapSet.delete(socket.assigns.selected, id),
+        else: MapSet.put(socket.assigns.selected, id)
+
+    {:noreply, assign(socket, selected: selected, bulk_plan: nil)}
+  end
+
+  def handle_event("tick_all", %{"root" => id}, socket) do
+    ids =
+      for found <- socket.assigns.misplaced, found.root.id == id, r <- found.releases, do: r.id
+
+    all? = ids != [] and Enum.all?(ids, &(&1 in socket.assigns.selected))
+
+    selected =
+      if all?,
+        do: MapSet.difference(socket.assigns.selected, MapSet.new(ids)),
+        else: MapSet.union(socket.assigns.selected, MapSet.new(ids))
+
+    {:noreply, assign(socket, selected: selected, bulk_plan: nil)}
+  end
+
+  def handle_event("bulk_plan", %{"from" => from, "to" => to}, socket) do
+    with %StorageRoot{} = from <- Library.get_storage_root(from),
+         %StorageRoot{} = to <- Library.get_storage_root(to),
+         found when not is_nil(found) <-
+           Enum.find(socket.assigns.misplaced, &(&1.root.id == from.id)),
+         {count, files, size} when count > 0 <- selection_stats(found, socket.assigns.selected) do
+      {:noreply,
+       assign(socket, :bulk_plan, %{from: from, to: to, count: count, files: files, size: size})}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Tick the Releases to move first.")}
+    end
+  end
+
+  def handle_event("bulk_cancel", _params, socket),
+    do: {:noreply, assign(socket, :bulk_plan, nil)}
+
+  def handle_event("bulk_confirm", %{"from" => from, "to" => to}, socket) do
+    scope = socket.assigns.current_scope
+
+    with %StorageRoot{} = from <- Library.get_storage_root(from),
+         %StorageRoot{} = to <- Library.get_storage_root(to),
+         found when not is_nil(found) <-
+           Enum.find(socket.assigns.misplaced, &(&1.root.id == from.id)) do
+      ids = for r <- found.releases, r.id in socket.assigns.selected, do: r.id
+
+      # Planning looks at every file, so it runs off the LiveView process.
+      {:noreply,
+       socket
+       |> assign(:bulk_plan, nil)
+       |> put_flash(:info, "Queuing the moves to #{to.name}…")
+       |> start_async(:bulk_move, fn ->
+         results = Enum.map(ids, &Library.queue_root_move(scope, &1, from, to))
+         {to.name, Enum.count(results, &match?({:ok, _}, &1)), length(ids)}
+       end)}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't start those moves.")}
+    end
+  end
+
   def handle_event("cancel_move", _params, socket),
     do: {:noreply, assign(socket, :move_plan, nil)}
 
@@ -821,6 +1008,13 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
     assign(socket, :misplaced, misplaced)
   end
 
+  defp selection_stats(found, selected) do
+    chosen = Enum.filter(found.releases, &(&1.id in selected))
+
+    {length(chosen), chosen |> Enum.map(& &1.files) |> Enum.sum(),
+     chosen |> Enum.map(& &1.size) |> Enum.sum()}
+  end
+
   defp other_kind("lossless"), do: "lossy"
   defp other_kind("lossy"), do: "lossless"
 
@@ -863,6 +1057,21 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
   defp browse_error(reason), do: "Can't be read (#{inspect(reason)})"
 
   @impl true
+  def handle_async(:bulk_move, {:ok, {name, queued, asked}}, socket) do
+    message =
+      if queued == asked,
+        do:
+          "Moving #{ngettext("1 Release", "%{count} Releases", queued)} to #{name}. Progress is in Activity.",
+        else:
+          "Moving #{queued} of #{asked} Releases to #{name}; the rest had nothing that could move."
+
+    {:noreply,
+     socket |> assign(selected: MapSet.new()) |> clear_flash() |> put_flash(:info, message)}
+  end
+
+  def handle_async(:bulk_move, {:exit, _reason}, socket),
+    do: {:noreply, put_flash(socket, :error, "Couldn't queue those moves.")}
+
   def handle_async(:browse, _result, %{assigns: %{browser: nil}} = socket),
     do: {:noreply, socket}
 

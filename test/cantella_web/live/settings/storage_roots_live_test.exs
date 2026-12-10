@@ -341,6 +341,33 @@ defmodule CantellaWeb.Settings.StorageRootsLiveTest do
       refute has_element?(view, "#move-preview")
     end
 
+    test "selects Releases and moves them all at once", %{
+      conn: conn,
+      masters: masters,
+      lossy: lossy
+    } do
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+      release = Repo.get_by!(Cantella.Catalogue.Release, title: "Vulgar")
+
+      view |> element("#select-mode-#{masters.id}") |> render_click()
+      assert has_element?(view, "#bulk-stats-#{masters.id}", "0 of 1 Releases selected")
+      assert has_element?(view, "#bulk-preview-#{masters.id}[disabled]")
+
+      view |> element("#tick-all-#{masters.id}") |> render_click()
+      assert has_element?(view, "#bulk-stats-#{masters.id}", "1 of 1 Releases selected")
+
+      view |> form("#bulk-plan-#{masters.id}", %{to: lossy.id}) |> render_submit()
+      assert has_element?(view, "#bulk-confirm-panel", "Move 1 Release")
+
+      view |> form("#bulk-confirm") |> render_submit()
+      _ = render_async(view)
+
+      assert_enqueued(
+        worker: Cantella.Library.RootMoveWorker,
+        args: %{"release_id" => release.id}
+      )
+    end
+
     test "can cancel a preview", %{conn: conn, masters: masters, lossy: lossy} do
       {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
       release = Repo.get_by!(Cantella.Catalogue.Release, title: "Vulgar")
