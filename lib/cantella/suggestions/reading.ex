@@ -190,6 +190,7 @@ defmodule Cantella.Suggestions.Reading do
             value = context.casing.(field, theirs[field]),
             not is_nil(value),
             not Editions.same?(field, ours, value),
+            not vaguer_date?(field, ours, value),
             not contradicts_files?(field, ours, value, local),
             do: {source, value}
 
@@ -200,6 +201,7 @@ defmodule Cantella.Suggestions.Reading do
           %{value: value, sources: Enum.map(held, &elem(&1, 0))}
         end)
         |> Enum.sort_by(&hd(&1.sources))
+        |> join_dates(field)
 
       with %{} = suggestion <- kind(field, ours, options),
            false <- kept?(kept[{release.id, to_string(field)}], ours, differing) do
@@ -608,6 +610,38 @@ defmodule Cantella.Suggestions.Reading do
       album_artist_mbid: facts["album_artist_mbid"]
     }
   end
+
+  # A date the files hold in full ("2010-01-18") is never swapped for a
+  # vaguer one ("2010", "2010-01") that it starts with.
+  @doc false
+  def vaguer_date?(field, ours, theirs)
+      when field in [:date, :original_date] and is_binary(ours) and is_binary(theirs),
+      do: ours != theirs and String.starts_with?(ours, theirs)
+
+  def vaguer_date?(_field, _ours, _theirs), do: false
+
+  # Sources that give the same date to different precision ("1990" and
+  # "1990-08-28") agree: they're one option, with the fuller date.
+  @doc false
+  def join_dates(options, field) when field in [:date, :original_date] do
+    options
+    |> Enum.sort_by(&(-String.length(to_string(&1.value))))
+    |> Enum.reduce([], fn option, kept ->
+      case Enum.find_index(
+             kept,
+             &String.starts_with?(to_string(&1.value), to_string(option.value))
+           ) do
+        nil ->
+          kept ++ [option]
+
+        i ->
+          List.update_at(kept, i, &%{&1 | sources: Enum.uniq(&1.sources ++ option.sources)})
+      end
+    end)
+    |> Enum.sort_by(&hd(&1.sources))
+  end
+
+  def join_dates(options, _field), do: options
 
   # A source never replaces a catalogue number the files also give in their
   # names or comments with one they don't mention.
