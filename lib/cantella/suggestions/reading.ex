@@ -12,7 +12,7 @@ defmodule Cantella.Suggestions.Reading do
   alias Cantella.Suggestions.KeptValue
   alias Cantella.Tagging.Locks
 
-  @sources ["discogs", "musicbrainz", "musicbrainz_album"]
+  @sources ["discogs", "musicbrainz", "musicbrainz_album", "discogs_master"]
   @track_ids :track_ids
   @fields [
     :album,
@@ -127,8 +127,14 @@ defmodule Cantella.Suggestions.Reading do
 
   # An album link only stands in for an edition that isn't linked.
   defp without_album_when_edition(links) do
-    if Enum.any?(links, &(&1.source == "musicbrainz")),
-      do: Enum.reject(links, &(&1.source == "musicbrainz_album")),
+    links
+    |> reject_album_for("musicbrainz", "musicbrainz_album")
+    |> reject_album_for("discogs", "discogs_master")
+  end
+
+  defp reject_album_for(links, edition, album) do
+    if Enum.any?(links, &(&1.source == edition)),
+      do: Enum.reject(links, &(&1.source == album)),
       else: links
   end
 
@@ -594,6 +600,19 @@ defmodule Cantella.Suggestions.Reading do
       country: facts["country"],
       discogs_release_id: link.external_id,
       discogs_master_id: facts["master_id"]
+    }
+  end
+
+  # A Discogs Master: the album as Discogs groups its editions.
+  defp theirs(%ExternalLink{source: "discogs_master"} = link) do
+    facts = link.details["facts"] || %{}
+
+    %{
+      album: facts["album"],
+      album_artist: facts["album_artist"],
+      original_date: facts["original_date"],
+      genre: facts["genre"],
+      discogs_master_id: link.external_id
     }
   end
 

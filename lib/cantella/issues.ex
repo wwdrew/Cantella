@@ -138,6 +138,7 @@ defmodule Cantella.Issues do
     Enum.count(
       [
         Cantella.Discogs.configured?() and is_nil(Cantella.Discogs.linked("release", id)) and
+          is_nil(Cantella.Discogs.Masters.linked(id)) and
           is_nil(Cantella.Discogs.conflict("release", id)),
         Cantella.MusicBrainz.configured?() and is_nil(Cantella.MusicBrainz.linked("release", id)) and
           is_nil(Cantella.MusicBrainz.Albums.linked(id)) and

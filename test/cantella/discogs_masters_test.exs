@@ -1,0 +1,107 @@
+defmodule Cantella.Discogs.MastersTest do
+  # The token is app-wide config, so these run apart from async tests.
+  use Cantella.DataCase, async: false
+
+  import Cantella.DiscogsFixtures
+
+  alias Cantella.Catalogue.{Artist, Recording, Release, Track}
+  alias Cantella.Discogs.Masters
+  alias Cantella.Repo
+
+  setup do
+    connect_discogs()
+
+    stub_discogs(fn
+      %Plug.Conn{request_path: "/masters/500"} = conn ->
+        Req.Test.json(conn, %{
+          "id" => 500,
+          "title" => "Facelift",
+          "year" => 1990,
+          "genres" => ["Rock"],
+          "styles" => ["Grunge"],
+          "artists" => [%{"name" => "Alice In Chains", "anv" => "", "join" => ""}],
+          "tracklist" => [
+            %{"position" => "1", "title" => "We Die Young", "type_" => "track"},
+            %{"position" => "2", "title" => "Man In The Box", "type_" => "track"}
+          ]
+        })
+
+      conn ->
+        answer(conn)
+    end)
+
+    artist = Repo.insert!(%Artist{name: "Alice in Chains", name_key: "alice in chains"})
+    {:ok, artist: artist}
+  end
+
+  defp release!(artist, title, track_count) do
+    release =
+      Repo.insert!(%Release{
+        title: title,
+        artist_id: artist.id,
+        grouping_key: "k|#{title}|#{System.unique_integer([:positive])}"
+      })
+
+    for n <- 1..track_count do
+      recording = Repo.insert!(%Recording{title: "T#{n}", artist_id: artist.id})
+
+      Repo.insert!(%Track{
+        release_id: release.id,
+        recording_id: recording.id,
+        title: "T#{n}",
+        track_number: n,
+        disc_number: 1,
+        position_key: "1-#{n}"
+      })
+    end
+
+    release
+  end
+
+  test "links the Master with its album facts and tracklist, never an edition's details", %{
+    artist: artist
+  } do
+    release = release!(artist, "Facelift", 2)
+    assert :ok = Masters.perform(release.id, "500")
+
+    assert %{external_id: "500", name: "Facelift", details: %{"facts" => facts}} =
+             Masters.linked(release.id)
+
+    assert facts["original_date"] == "1990"
+    assert facts["genre"] == ["Grunge"]
+    assert [%{"title" => "We Die Young", "number" => 1}, _] = facts["tracks"]
+    refute Map.has_key?(facts, "label")
+    refute Map.has_key?(facts, "catalog_number")
+    refute Map.has_key?(facts, "barcode")
+  end
+
+  test "leaves the tracklist out when the Master lists a different number of tracks", %{
+    artist: artist
+  } do
+    release = release!(artist, "Facelift", 3)
+    assert :ok = Masters.perform(release.id, "500")
+    assert %{details: %{"facts" => facts}} = Masters.linked(release.id)
+    assert facts["album"] == "Facelift"
+    refute Map.has_key?(facts, "tracks")
+  end
+
+  test "won't link a Master whose title isn't the Release's", %{artist: artist} do
+    release = release!(artist, "Dirt", 2)
+    assert :ok = Masters.perform(release.id, "500")
+    assert Masters.linked(release.id) == nil
+  end
+
+  test "asks for the Master every viable edition belongs to, or none when they differ", %{
+    artist: artist
+  } do
+    release = release!(artist, "Facelift", 2)
+    queued = fn -> Repo.all(Oban.Job) |> Enum.filter(&(&1.args["task"] == "master_link")) end
+
+    Masters.link_agreed(release, [%{master_id: 500}, %{master_id: 500}])
+    assert [%{args: %{"master_id" => "500"}}] = queued.()
+
+    Repo.delete_all(Oban.Job)
+    Masters.link_agreed(release, [%{master_id: 500}, %{master_id: 600}, %{master_id: 0}])
+    assert queued.() == []
+  end
+end

@@ -45,6 +45,7 @@ defmodule Cantella.Activity do
     {"Discogs", "discography"} => "Reading discographies from Discogs",
     {"Discogs", "identify"} => "Checking the Discogs connection",
     {"Discogs", "link_release"} => "Linking Releases to Discogs",
+    {"Discogs", "master_link"} => "Reading albums (masters) from Discogs",
     {"Discogs", "match_edition"} => "Matching editions on Discogs",
     {"Discogs", "name"} => "Naming Discogs links",
     {"Discogs", "refresh_due"} => "Refreshing discographies from Discogs",

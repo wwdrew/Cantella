@@ -11,7 +11,7 @@ defmodule Cantella.RateLimit.Lanes do
 
   alias Cantella.RateLimit
 
-  @identity ~w(identify sweep link_release release_details match_edition search name versions)
+  @identity ~w(identify sweep link_release release_details match_edition master_link search name versions)
   @detail ~w(discography related cross_link collaborations collection)
 
   @doc "The lane for a job."

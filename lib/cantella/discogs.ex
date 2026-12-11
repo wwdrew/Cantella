@@ -131,6 +131,9 @@ defmodule Cantella.Discogs do
 
   def perform(%{"task" => "release_details", "link_id" => id}), do: Editing.release_details(id)
 
+  def perform(%{"task" => "master_link", "release_id" => id, "master_id" => master}),
+    do: Cantella.Discogs.Masters.perform(id, master)
+
   def perform(%{"task" => "versions", "master_id" => id}),
     do: Cantella.Discogs.Completionist.fetch(id)
 

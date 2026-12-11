@@ -8,6 +8,48 @@ defmodule CantellaWeb.DiscogsComponents do
   alias Cantella.Discogs.{Checklist, Collection, Completionist}
   alias CantellaWeb.Format
 
+  attr :link, :any, required: true, doc: "the Release's Discogs Master ExternalLink"
+  attr :release_id, :string, required: true
+  attr :can_edit, :boolean, default: false
+
+  @doc "The Master a Release is linked to when its edition isn't known."
+  def discogs_master_link(assigns) do
+    ~H"""
+    <div id="discogs-master-link" class="space-y-1 text-sm">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <a
+          href={Discogs.Masters.url(@link)}
+          target="_blank"
+          rel="noopener"
+          class="link font-medium"
+        >
+          <.icon name="hero-arrow-top-right-on-square" class="size-4" />
+          {@link.name || "This album"} on Discogs (the master)
+        </a>
+        <button
+          :if={@can_edit}
+          id="discogs-master-unlink"
+          phx-click="master-unlink"
+          class="btn btn-xs btn-ghost"
+        >
+          Unlink
+        </button>
+        <CantellaWeb.MusicBrainzComponents.look_again
+          :if={@can_edit}
+          id="discogs-master-look-again"
+          release_id={@release_id}
+          source="discogs"
+        />
+      </div>
+      <p class="text-muted">
+        Cantella knows which album this is on Discogs, but not which edition (which pressing). So
+        it only uses what's true of the album: its title, artist, original year, genres and
+        track list. If you find out the edition, pick it below.
+      </p>
+    </div>
+    """
+  end
+
   attr :link, :any, required: true, doc: "the linked ExternalLink"
   attr :can_edit, :boolean, default: false
 
