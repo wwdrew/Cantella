@@ -20,6 +20,7 @@ defmodule Cantella.Issues do
 
   # Order shown, and how each is put.
   @kinds [
+    damaged: "files in its folder that can't be read: damaged or cut short",
     disc_image: "disc ripped as one file, which its cue sheet can split into tracks",
     waiting_tags: "tag changes waiting to be written",
     locked_changed: "locked values the files no longer match",
@@ -94,7 +95,8 @@ defmodule Cantella.Issues do
       |> Enum.count(&(&1.kind in [:gap, :differs]))
 
     [
-      disc_image: if(match?({:ok, _}, Cantella.Splitting.for_release(release)), do: 1, else: 0),
+      damaged: length(Cantella.Library.Attention.damaged_beside(id)),
+      disc_image: if(Cantella.Splitting.for_release(release) == :none, do: 0, else: 1),
       waiting_tags: length(Cantella.Tagging.unwritten(release_id: id)),
       locked_changed:
         release |> Cantella.Tagging.release_value_rows() |> Enum.count(&(&1.changed != nil)),
