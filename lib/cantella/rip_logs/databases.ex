@@ -62,6 +62,51 @@ defmodule Cantella.RipLogs.Databases do
 
   defp hex(n), do: n |> Integer.to_string(16) |> String.downcase() |> String.pad_leading(8, "0")
 
+  # An enhanced CD's data track is in a second session, which starts
+  # 11400 sectors after the first one's lead-out.
+  @session_gap 11_400
+
+  @doc """
+  The table of contents as MusicBrainz takes it: first and last audio
+  track, the lead-out, then each audio track's start, all as absolute
+  sectors (the 150-sector pregap added). An enhanced CD's data track is
+  left out, and the audio session ends where it began.
+  """
+  def musicbrainz_toc(toc, audio_tracks) do
+    {audio, data} = split(toc, audio_tracks)
+
+    leadout =
+      case data do
+        [] -> List.last(audio)["end"] + 1
+        [first | _] -> first["start"] - @session_gap
+      end
+
+    [hd(audio)["track"], List.last(audio)["track"], leadout + 150] ++
+      Enum.map(audio, &(&1["start"] + 150))
+  end
+
+  @doc """
+  The MusicBrainz disc ID: SHA-1 over the table of contents in hex,
+  every one of 99 track slots filled, in MusicBrainz's URL-safe Base64.
+  """
+  def musicbrainz_disc_id(toc, audio_tracks) do
+    [first, last, leadout | starts] = musicbrainz_toc(toc, audio_tracks)
+    slots = starts ++ List.duplicate(0, 99 - length(starts))
+
+    text =
+      hex(first, 2) <> hex(last, 2) <> hex(leadout, 8) <> Enum.map_join(slots, &hex(&1, 8))
+
+    :crypto.hash(:sha, text)
+    |> Base.encode64()
+    |> String.replace(["+", "/", "="], fn
+      "+" -> "."
+      "/" -> "_"
+      "=" -> "-"
+    end)
+  end
+
+  defp hex(n, width), do: n |> Integer.to_string(16) |> String.pad_leading(width, "0")
+
   @doc "The table of contents as CTDB writes it: starts, data tracks marked, then the length."
   def ctdb_toc(toc, audio_tracks) do
     {audio, data} = split(toc, audio_tracks)

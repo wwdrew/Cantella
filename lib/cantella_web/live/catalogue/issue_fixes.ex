@@ -353,7 +353,9 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
     ~H"""
     <div :for={c <- @detail} class="space-y-1" data-source={c.source}>
       <p>
-        {source_name(c.source)}: your tags say
+        {source_name(c.source)}: {if c.conflict.origin == :disc_id,
+          do: "the disc in your rip log is",
+          else: "your tags say"}
         <a href={source_url(c.source, c.conflict)} target="_blank" rel="noopener" class="link">
           {c.conflict.name || c.conflict.external_id}
         </a>
@@ -372,7 +374,9 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
           myself={@myself}
           primary
         >
-          Use what the tags say
+          {if c.conflict.origin == :disc_id,
+            do: "Use what the rip log says",
+            else: "Use what the tags say"}
         </.act_button>
         <.act_button
           :if={c.current}

@@ -4,6 +4,11 @@ defmodule Cantella.MusicBrainz.Editions do
   compares and decides), for a Release whose tags carry no MusicBrainz
   release ID (#66, decision 1).
 
+  A rip log comes first: its MusicBrainz disc ID names the pressing
+  (#207, `DiscIds`). When MusicBrainz knows it, those releases are the
+  candidates, and only Edition details choose between pressings that
+  share it.
+
   When AcoustID identified its audio, the releases holding all of its
   identified recordings, with the same track count, are the candidates:
   that picks the album, and the Edition details pick the edition.
@@ -15,6 +20,7 @@ defmodule Cantella.MusicBrainz.Editions do
 
   alias Cantella.{Editions, ExternalLink, MusicBrainz, Repo}
   alias Cantella.AcoustID.Fingerprint
+  alias Cantella.MusicBrainz.DiscIds
   alias Cantella.Catalogue.Track
   alias Cantella.Library.AudioFile
 
@@ -57,7 +63,7 @@ defmodule Cantella.MusicBrainz.Editions do
         external_id: candidate.external_id,
         name: candidate.title,
         status: :linked,
-        origin: :matched,
+        origin: if("disc_id" in candidate.agrees, do: :disc_id, else: :matched),
         details: %{"facts" => candidate.facts}
       })
 
@@ -109,7 +115,36 @@ defmodule Cantella.MusicBrainz.Editions do
     end
   end
 
+  # A rip log's disc ID names the pressing, so it comes first, and an
+  # exact answer is the whole answer. A near one (same layout, disc ID not
+  # added yet) is evidence beside what AcoustID and the searches find.
   defp find(release, ours) do
+    case DiscIds.for_release(release.id) do
+      {:ok, {:exact, releases}} ->
+        {:ok, Enum.map(releases, &Map.put(candidate(&1), :disc_id, :exact))}
+
+      {:ok, {:near, releases}} ->
+        with {:ok, others} <- identify(release, ours) do
+          near = MapSet.new(releases, & &1["id"])
+          seen = MapSet.new(others, & &1.external_id)
+
+          {:ok,
+           Enum.map(
+             others,
+             &if(&1.external_id in near, do: Map.put(&1, :disc_id, :near), else: &1)
+           ) ++
+             for(r <- releases, r["id"] not in seen, do: Map.put(candidate(r), :disc_id, :near))}
+        end
+
+      {:ok, :none} ->
+        identify(release, ours)
+
+      error ->
+        error
+    end
+  end
+
+  defp identify(release, ours) do
     case fingerprinted(release, ours) do
       {:ok, []} -> search(release, ours)
       result -> result

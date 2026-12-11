@@ -29,7 +29,7 @@ defmodule Cantella.Issues do
     replaygain: "ReplayGain sets missing or out of date",
     artwork: "artwork problems",
     rips: "rip check problems",
-    link_conflicts: "links that disagree with the tags",
+    link_conflicts: "links that disagree with the tags or the rip log",
     unlinked: "sources not linked yet",
     grouping: "other Releases that may be the same album"
   ]

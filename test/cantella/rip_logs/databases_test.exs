@@ -22,6 +22,29 @@ defmodule Cantella.RipLogs.DatabasesTest do
       assert Databases.cddb_id(toc!("whipper-signed.log")) == 0xAB0B7C0C
     end
 
+    test "MusicBrainz's, as whipper logged it" do
+      # "MusicBrainz Disc ID: wIouaFuUciVX2jtd_fY_U2gNtns-", from the toc in its lookup URL
+      toc = toc!("whipper-signed.log")
+
+      assert Enum.join(Databases.musicbrainz_toc(toc, nil), "+") ==
+               "1+12+220662+150+19151+36911+56595+72049+91642+110143+124169+144001+162931+179863+200238"
+
+      assert Databases.musicbrainz_disc_id(toc, nil) == "wIouaFuUciVX2jtd_fY_U2gNtns-"
+
+      assert Databases.musicbrainz_disc_id(toc!("whipper-edited.log"), nil) ==
+               "wXcMD4BGh8KcpBCxKY.mfAfc_EY-"
+    end
+
+    test "MusicBrainz's for an enhanced CD: audio only, ending where the data session began" do
+      toc = [
+        %{"track" => 1, "start" => 0, "end" => 999},
+        %{"track" => 2, "start" => 1000, "end" => 1999},
+        %{"track" => 3, "start" => 13_400, "end" => 20_000}
+      ]
+
+      assert Databases.musicbrainz_toc(toc, 2) == [1, 2, 2150, 150, 1150]
+    end
+
     test "an enhanced CD: the data track is marked for CTDB, and left out of AccurateRip's count" do
       toc = [
         %{"track" => 1, "start" => 0, "end" => 999},
