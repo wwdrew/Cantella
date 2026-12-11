@@ -16,7 +16,8 @@ defmodule CantellaWeb.EditionComponents do
   and disagrees with, plus None of these, Search again and paste a link.
   """
   def edition_picker(assigns) do
-    assigns = assign(assigns, :shown, 3)
+    {good, weak} = split_likely(assigns.search)
+    assigns = assign(assigns, shown: 3, good: good, weak: weak)
 
     ~H"""
     <section id={@id} class="space-y-3 panel">
@@ -51,28 +52,38 @@ defmodule CantellaWeb.EditionComponents do
         {none_message(@search, @source)} Search again or paste a link.
       </p>
 
-      <ul
-        :if={@search && @search.searched_at && !@search.dismissed_at && @search.candidates != []}
-        class="space-y-2"
+      <p
+        :if={
+          @search && @search.searched_at && !@search.dismissed_at && @search.candidates != [] &&
+            @good == []
+        }
+        id={"#{@id}-unlikely"}
+        class="text-sm text-muted"
       >
+        Cantella can't tell which edition this is, and nothing {Editions.source_name(@source)} lists
+        looks like a likely match, so it hasn't matched one. That's fine: you don't have to pick
+        one, and it won't guess.
+      </p>
+
+      <ul :if={@good != []} class="space-y-2">
         <.candidate_row
-          :for={candidate <- Enum.take(ranked(@search.candidates), @shown)}
+          :for={candidate <- Enum.take(@good, @shown)}
           candidate={candidate}
           release={@release}
           source={@source}
         />
       </ul>
       <details
-        :if={@search && !@search.dismissed_at && length(@search.candidates) > @shown}
+        :if={length(@good) > @shown or @weak != []}
         id={"#{@id}-more"}
         class="text-sm"
       >
         <summary class="cursor-pointer text-muted">
-          Show {length(@search.candidates) - @shown} less likely matches
+          Show {length(@good) - min(length(@good), @shown) + length(@weak)} unlikely matches
         </summary>
         <ul class="mt-2 space-y-2">
           <.candidate_row
-            :for={candidate <- Enum.drop(ranked(@search.candidates), @shown)}
+            :for={candidate <- Enum.drop(@good, @shown) ++ @weak}
             candidate={candidate}
             release={@release}
             source={@source}
@@ -242,6 +253,15 @@ defmodule CantellaWeb.EditionComponents do
 
   # The best match first; candidates with nothing to compare last.
   # Ties go to the one with more details that agree.
+  defp split_likely(%{searched_at: %DateTime{}, dismissed_at: nil, candidates: [_ | _] = all}) do
+    {good, weak} =
+      all |> ranked() |> Enum.split_with(&((Editions.score(&1) || 0) >= 50))
+
+    {good, weak}
+  end
+
+  defp split_likely(_search), do: {[], []}
+
   defp ranked(candidates),
     do: Enum.sort_by(candidates, &{-(Editions.score(&1) || -1), -length(&1.agrees)})
 

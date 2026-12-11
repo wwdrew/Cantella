@@ -1007,6 +1007,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         <.musicbrainz_album_link
           :if={@musicbrainz_album && !@musicbrainz_link}
           link={@musicbrainz_album}
+          release_id={@release.id}
           can_edit={@can_edit}
         />
         <.artwork_status
@@ -1027,8 +1028,38 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           release={@release}
           search={@edition_search}
         />
+        <.album_choice
+          :if={@album_choices != [] and @can_edit and inline(@next_steps) != :album}
+          id="sources-album-choice"
+          choices={@album_choices}
+          release_id={@release.id}
+        />
+        <%!-- The album is what matters; the edition is for those who know it. --%>
+        <details
+          :if={
+            !@musicbrainz_link and @musicbrainz_configured and @can_edit and
+              (@album_choices != [] or @musicbrainz_album)
+          }
+          id="musicbrainz-edition-details"
+          class="panel"
+        >
+          <summary class="cursor-pointer text-sm font-medium">
+            Know the exact edition (pressing)? Choose it on MusicBrainz
+          </summary>
+          <div class="mt-3">
+            <.edition_picker
+              id="musicbrainz-edition"
+              source="musicbrainz"
+              release={@release}
+              search={@musicbrainz_search}
+            />
+          </div>
+        </details>
         <.edition_picker
-          :if={!@musicbrainz_link and @musicbrainz_configured and @can_edit}
+          :if={
+            !@musicbrainz_link and @musicbrainz_configured and @can_edit and
+              @album_choices == [] and !@musicbrainz_album
+          }
           id="musicbrainz-edition"
           source="musicbrainz"
           release={@release}
@@ -1137,8 +1168,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
        "Tell Cantella which album this is on MusicBrainz or Discogs. Until it knows, it can't fill in the missing tags.",
        "Find it", tab_path(id, :sources)},
       {assigns.album_choices != [],
-       "The audio matches more than one album on MusicBrainz. Pick the one that's yours, and Cantella can fill in the missing tags.",
-       nil, :album},
+       if(length(assigns.album_choices) == 1,
+         do:
+           "Cantella thinks this is “#{hd(assigns.album_choices).facts["album"]}” on MusicBrainz. Confirm it, and Cantella can fill in the missing tags.",
+         else:
+           "Cantella found #{length(assigns.album_choices)} albums on MusicBrainz that this could be. Pick yours, and it can fill in the missing tags."
+       ), nil, :album},
       {suggested > 0 and assigns.unnameable == 0,
        "Cantella has #{suggested} tag suggestions from MusicBrainz or Discogs. Tick the ones you want and press the button to write them to the files.",
        nil, :suggestions},
@@ -1189,7 +1224,11 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           </.link>
         </li>
       </ol>
-      <.album_choice :if={inline(@steps) == :album} choices={@album_choices} />
+      <.album_choice
+        :if={inline(@steps) == :album}
+        choices={@album_choices}
+        release_id={@release.id}
+      />
       <.suggested_values
         :if={inline(@steps) == :suggestions}
         id="suggested"
