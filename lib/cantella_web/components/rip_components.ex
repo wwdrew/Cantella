@@ -73,8 +73,15 @@ defmodule CantellaWeb.RipComponents do
         >
           {databases_summary(log, @verifications, @lookups)}
         </p>
-        <p :for={id <- (log.image || %{})["audio_file_ids"] || []} class="rip-image mt-1 text-xs">
+        <p :for={id <- whole_disc_files(log)} class="rip-image mt-1 text-xs">
           Whole-disc file: <.verdict verification={@verifications[id]} file_id={id} />
+        </p>
+        <p :if={split_ids(log) != []} class="rip-image mt-1 text-xs">
+          Whole disc, now split into {length(split_ids(log))} files, joined:
+          <.verdict
+            verification={@verifications[hd(split_ids(log))]}
+            file_id={hd(split_ids(log))}
+          />
         </p>
 
         <ul :if={log.problems != []} class="rip-problems mt-2 space-y-0.5 text-warning">
@@ -296,6 +303,21 @@ defmodule CantellaWeb.RipComponents do
 
   defp offset(n) when n > 0, do: "+#{n}"
   defp offset(n), do: Integer.to_string(n)
+
+  # A whole-disc rip's one file, or the files it was split into.
+  defp whole_disc_files(log) do
+    case (log.image || %{})["audio_file_ids"] do
+      [id] -> [id]
+      _ -> []
+    end
+  end
+
+  defp split_ids(log) do
+    case (log.image || %{})["audio_file_ids"] do
+      [_, _ | _] = ids -> ids
+      _ -> []
+    end
+  end
 
   defp test_and_copy(%{"test_crc" => test, "copy_crc" => copy})
        when is_binary(test) and is_binary(copy),

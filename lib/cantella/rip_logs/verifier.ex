@@ -6,6 +6,10 @@ defmodule Cantella.RipLogs.Verifier do
   for it; matching any log is enough. The audio is compared, never the
   tags, so a file retagged or recompressed since still matches.
 
+  A whole-disc rip split into a file per track has only the disc's
+  checksum: those files are decoded joined, in order, and each matches
+  when the whole does.
+
   A file is checked again only when its audio or what its logs say
   changes, unless an Editor asks.
   """
@@ -41,9 +45,18 @@ defmodule Cantella.RipLogs.Verifier do
     files =
       Repo.all(from f in AudioFile, where: f.id in ^Map.keys(targets), preload: :storage_root)
 
+    due =
+      for file <- files,
+          entries = targets[file.id],
+          opts[:force] || due?(seen[file.id], file, entries),
+          into: %{},
+          do: {file.id, entries}
+
+    joined = joined(logs, files, due)
+
     for file <- files, entries = targets[file.id] do
-      if opts[:force] || due?(seen[file.id], file, entries),
-        do: file |> verify(entries) |> save(file, release_id),
+      if Map.has_key?(due, file.id),
+        do: file |> verify(entries, joined) |> save(file, release_id),
         else: relink(seen[file.id], entries)
     end
 
@@ -90,6 +103,46 @@ defmodule Cantella.RipLogs.Verifier do
     Enum.group_by(tracks ++ images, &elem(&1, 0), &elem(&1, 1))
   end
 
+  # Each split whole-disc rip with a file due, its files decoded joined.
+  defp joined(logs, files, due) do
+    by_id = Map.new(files, &{&1.id, &1})
+
+    for log <- logs,
+        ids = split(log),
+        Enum.any?(ids, &Map.has_key?(due, &1)),
+        into: %{} do
+      parts = Enum.map(ids, &by_id[&1])
+      {log.id, if(Enum.all?(parts), do: compute_joined(parts), else: {:error, :missing})}
+    end
+  end
+
+  defp split(%Log{image: %{"audio_file_ids" => [_, _ | _] = ids}}), do: ids
+  defp split(_log), do: nil
+
+  defp compute_joined(files) do
+    paths = Enum.map(files, &Path.join(&1.storage_root.path, &1.relative_path))
+    lengths = Enum.map(paths, &FFprobe.samples/1)
+
+    with :ok <- Enum.find(Enum.map(files, &cd_audio/1), :ok, &(&1 != :ok)),
+         true <-
+           Enum.all?(lengths, &is_integer/1) || {:error, "Its exact length couldn't be read"},
+         total = Enum.sum(lengths),
+         {:ok, state} <-
+           Enum.reduce_while(paths, {:ok, Checksums.new(total, false, false)}, fn path,
+                                                                                  {:ok, st} ->
+             case decode(path, st) do
+               {:ok, st} -> {:cont, {:ok, st}}
+               error -> {:halt, error}
+             end
+           end) do
+      computed = Checksums.finish(state)
+
+      if computed["samples"] == total,
+        do: {:ok, computed},
+        else: {:error, "It couldn't be decoded whole"}
+    end
+  end
+
   defp due?(nil, _file, _entries), do: true
 
   defp due?(%Verification{} = seen, file, entries),
@@ -120,15 +173,28 @@ defmodule Cantella.RipLogs.Verifier do
   end
 
   @doc false
-  def verify(%AudioFile{} = file, entries) do
+  def verify(%AudioFile{} = file, entries, joined \\ %{}) do
     key = expected_key(entries)
 
     with :ok <- cd_audio(file),
          {:ok, computed} <- compute(file, entries) do
       comparisons =
         for entry <- entries do
-          wanted = expected(entry)
-          now = Map.take(computed, Map.keys(wanted))
+          # A split disc's files are compared joined; when they couldn't
+          # be, the disc's checksum says nothing of this one.
+          {wanted, against} =
+            case entry do
+              %{kind: :image, log: %{id: id}} when is_map_key(joined, id) ->
+                case joined[id] do
+                  {:ok, whole} -> {expected(entry), whole}
+                  _ -> {%{}, %{}}
+                end
+
+              _ ->
+                {expected(entry), computed}
+            end
+
+          now = Map.take(against, Map.keys(wanted))
 
           %{
             "log_id" => entry.log.id,
