@@ -76,7 +76,7 @@ defmodule CantellaWeb.DiscogsEditionsLiveTest do
       shining = "#discogs-artist-#{release("Animal").artist_id}"
 
       # The page says what to do, and starts with the artist folded.
-      assert has_element?(page, "#discogs-help", "Yes, this is it")
+      assert has_element?(page, "#discogs-help", "None of these are right")
       assert has_element?(page, shining, "Shining")
       assert has_element?(page, shining, "2 releases to check")
       refute has_element?(page, grindstone)

@@ -579,6 +579,15 @@ defmodule Cantella.Editions do
             where:
               l.subject_type == "release" and l.subject_id == parent_as(:s).release_id and
                 l.source == ^source and l.status == :linked
+        ),
+      # Once either source knows the album, which pressing it is can wait: it
+      # isn't something anyone must be asked.
+      where:
+        not exists(
+          from l in ExternalLink,
+            where:
+              l.subject_type == "release" and l.subject_id == parent_as(:s).release_id and
+                l.source in ["musicbrainz_album", "discogs_master"] and l.status == :linked
         )
   end
 
@@ -658,6 +667,17 @@ defmodule Cantella.Editions do
               where:
                 l.subject_type == "release" and l.subject_id == parent_as(:release).id and
                   l.source == ^source and l.status == :linked
+          ),
+        # An album already known with all it can give needs no new search.
+        where:
+          not exists(
+            from l in ExternalLink,
+              where:
+                l.subject_type == "release" and l.subject_id == parent_as(:release).id and
+                  l.status == :linked and
+                  ((^source == "discogs" and l.source == "discogs_master") or
+                     (^source == "musicbrainz" and l.source == "musicbrainz_album" and
+                        fragment("(? -> 'facts') \\? 'tracks'", l.details)))
           ),
         select: {r.id, r.title}
     )

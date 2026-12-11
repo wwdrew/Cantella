@@ -5,6 +5,7 @@ defmodule CantellaWeb.MusicBrainzLiveTest do
   import Phoenix.LiveViewTest
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
+  import Ecto.Query, only: [from: 2]
   import Cantella.MusicBrainzFixtures
 
   alias Cantella.{Library, Repo}
@@ -57,6 +58,11 @@ defmodule CantellaWeb.MusicBrainzLiveTest do
     setup :log_in_editor
 
     test "works through doubtful editions from Needs attention", %{conn: conn} do
+      # Editions are only asked about while the album itself isn't known.
+      Cantella.Repo.delete_all(
+        from l in Cantella.ExternalLink, where: l.source == "musicbrainz_album"
+      )
+
       {:ok, overview, _html} = live(conn, ~p"/")
       render_async(overview, 5_000)
       assert has_element?(overview, "#attention-musicbrainz-editions", "Animal, Grindstone")

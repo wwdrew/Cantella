@@ -39,6 +39,17 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
   end
 
   @impl true
+  def handle_event("look-again-all", _params, socket) do
+    count = Editions.look_again_all([socket.assigns.source])
+
+    {:noreply,
+     put_flash(
+       socket,
+       :info,
+       "Looking again at #{count} releases in the background. Ones whose album is found leave this list by themselves."
+     )}
+  end
+
   def handle_event("edition-" <> _ = event, params, socket) do
     {kind, message} = handle_edition_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load()}
@@ -69,16 +80,33 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
       <.help_panel
         id={"#{@source}-help"}
         steps={[
-          "Click an artist to open it.",
-          "Look at the best match first. Ticks mean the detail is the same as in your files; crosses mean it's different.",
-          "If one is yours, press \"Yes, this is it\". If none is, press \"None of these are right\", or search again, or paste a link."
+          "Press the button below first. Cantella works out the album itself, and releases it manages leave this list.",
+          "You never have to pick one. Cantella doesn't guess, so a release stays here only until you pick, or skip it.",
+          "Pick an entry only if you know which edition (pressing) is yours. If none is, press \"None of these are right\"."
         ]}
       >
-        {Editions.source_name(@source)} is a big public database of released music. Linking each of
-        your releases to its entry there lets Cantella check your tags and suggest fixes. For the
-        releases below, Cantella found a few entries that might be yours but wasn't sure which, or
-        found none.
+        This list is only for the exact edition (the pressing), which Cantella can't always tell. The
+        album is what matters most, and Cantella finds that from {Editions.source_name(@source)} and from
+        your audio without being asked. Nothing changes until you press a button.
       </.help_panel>
+
+      <div
+        :if={@waiting != []}
+        id={"#{@source}-look-again"}
+        class="panel flex flex-wrap items-center gap-3"
+      >
+        <button
+          id={"#{@source}-look-again-all"}
+          phx-click="look-again-all"
+          class="btn btn-primary btn-sm"
+        >
+          Let Cantella look for the albums again
+        </button>
+        <span class="text-sm text-muted">
+          Searches the {length(@waiting)} releases below again, in the background. It links the
+          album where it can tell, and takes the track list and year from it.
+        </span>
+      </div>
 
       <p :if={@waiting == []} id={"#{@source}-editions-empty"} class="text-sm text-muted">
         All done: nothing is waiting for you here.

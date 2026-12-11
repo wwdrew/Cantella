@@ -134,10 +134,10 @@ defmodule Cantella.MusicBrainzTest do
       assert %{outcome: :none} = Editions.search_for(london.id, "musicbrainz")
       assert Editions.waiting?(Editions.search_for(london.id, "musicbrainz"))
 
+      # Animal and Grindstone are each of one album, which is linked, so
+      # nobody is asked which pressing; London's album is unknown.
       assert Enum.map(Editions.attention("musicbrainz"), & &1.title) == [
-               "2011-11-10 London",
-               "Animal",
-               "Grindstone"
+               "2011-11-10 London"
              ]
 
       [first | _] = search.candidates
