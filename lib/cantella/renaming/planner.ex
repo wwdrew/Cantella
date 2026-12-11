@@ -70,6 +70,20 @@ defmodule Cantella.Renaming.Planner do
 
   @loses_number "It has no track number in its tags, only in its file name, so renaming it would lose the number. Set the track number first."
 
+  @doc """
+  How many of the Release's present files can't be named yet because
+  their track number is only in their file name. Doesn't touch the disk.
+  """
+  def unnameable(%Release{} = release) do
+    case targets(release, nil) do
+      {:ok, targets} ->
+        Enum.count(targets, &(&1.reason == @loses_number and &1.file.missing_since == nil))
+
+      {:error, _} ->
+        0
+    end
+  end
+
   # Every Audio File of the Release with where its pattern puts it (`to`
   # is nil, with a `reason`, when the pattern gives it no name).
   defp targets(release, one_off) do

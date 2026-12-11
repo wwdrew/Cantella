@@ -157,6 +157,11 @@ defmodule Cantella.RenamingTest do
     release = release!(editor, "Facelift")
 
     assert Renaming.mismatched(release) == 0
+    assert Renaming.unnameable(release) == 1
+
+    {:ok, [entry]} = Cantella.Issues.by_release(editor, [release.id])
+    assert Enum.any?(entry.problems, &(&1.kind == :unnameable and &1.count == 1))
+
     {:ok, plan} = Renaming.plan(editor, release)
     assert plan.files == []
     assert [%{reason: "It has no track number" <> _}] = plan.skipped

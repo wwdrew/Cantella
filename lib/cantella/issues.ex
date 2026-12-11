@@ -25,6 +25,7 @@ defmodule Cantella.Issues do
     locked_changed: "locked values the files no longer match",
     track_tags: "track tags MusicBrainz or Discogs would fill or change",
     file_names: "files not named by the Naming Pattern",
+    unnameable: "files that can't be named yet: no track number in their tags",
     replaygain: "ReplayGain sets missing or out of date",
     artwork: "artwork problems",
     rips: "rip check problems",
@@ -99,6 +100,7 @@ defmodule Cantella.Issues do
         release |> Cantella.Tagging.release_value_rows() |> Enum.count(&(&1.changed != nil)),
       track_tags: track_suggestions,
       file_names: Cantella.Renaming.mismatched(release),
+      unnameable: Cantella.Renaming.unnameable(release),
       replaygain:
         id
         |> Cantella.ReplayGain.compared()
