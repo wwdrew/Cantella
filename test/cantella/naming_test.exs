@@ -66,7 +66,7 @@ defmodule Cantella.NamingTest do
     shut_up = %Release{title: "Shut Up, You Fucking Baby!", artist: cross, tracks: [lunch, disc2]}
 
     assert Naming.path(Naming.default_pattern(), vars(shut_up, lunch), ".mp3") ==
-             {:ok, "David Cross/Shut Up, You Fucking Baby!/1-01 Lunch With Frankenstein.mp3"}
+             {:ok, "David Cross/Shut Up, You Fucking Baby!/01-01 Lunch With Frankenstein.mp3"}
 
     trip = %Track{
       title: "(Can't You) Trip Like I Do",
