@@ -837,7 +837,13 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         release_ids={[@release.id]}
       />
 
-      <.next_steps steps={@next_steps} />
+      <.next_steps
+        steps={@next_steps}
+        release={@release}
+        suggestions={@suggestions}
+        tracks={@track_suggestions}
+        unwritten={@unwritten}
+      />
 
       <.problem_chips chips={@chips} />
 
@@ -896,7 +902,9 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
             pair={pair}
           />
           <.suggested_values
-            :if={@suggestions != [] or @track_suggestions != []}
+            :if={
+              (@suggestions != [] or @track_suggestions != []) and inline(@next_steps) != :suggestions
+            }
             id="suggested"
             release={@release}
             suggestions={@suggestions}
@@ -998,7 +1006,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       <div id="release-panel-files" class={["space-y-4", @tab != :files && "hidden"]}>
         <.change_status :if={@change} change={@change} />
         <.rename_status :if={@rename} rename={@rename} />
-        <.unwritten_changes id="unwritten-changes" unwritten={@unwritten} can_edit={@can_edit} />
+        <.unwritten_changes
+          :if={inline(@next_steps) != :unwritten}
+          id="unwritten-changes"
+          unwritten={@unwritten}
+          can_edit={@can_edit}
+        />
 
         <p :if={@mismatched > 0} id="naming-note" class="text-sm text-muted">
           <.icon name="hero-document-text" class="size-4" />
@@ -1080,22 +1093,32 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
        "Tell Cantella which album this is on MusicBrainz or Discogs. Until it knows, it can't fill in the missing tags.",
        "Find it", tab_path(id, :sources)},
       {suggested > 0 and assigns.unnameable == 0,
-       "Cantella has #{suggested} tag suggestions from MusicBrainz or Discogs. Check them and write them to the files.",
-       "Review the suggestions", tab_path(id, :metadata)},
-      {assigns.unnameable > 0,
-       "#{assigns.unnameable} files can't be named yet because they have no track number in their tags. Write the suggested track numbers first (most of the 'tag suggestions' are these), then rename.",
-       "Review the suggestions", tab_path(id, :metadata)},
-      {assigns.unwritten != [], "Tag changes are waiting to be saved to the files.", "Save them",
-       tab_path(id, :issues)},
+       "Cantella has #{suggested} tag suggestions from MusicBrainz or Discogs. Tick the ones you want and press the button to write them to the files.",
+       nil, :suggestions},
+      {assigns.unnameable > 0 and suggested > 0,
+       "#{assigns.unnameable} files can't be named yet because they have no track number in their tags. The suggestions below include the track numbers: tick them and write them, then the files can be renamed.",
+       nil, :suggestions},
+      {assigns.unnameable > 0 and suggested == 0,
+       "#{assigns.unnameable} files can't be named yet because they have no track number in their tags, and Cantella has no suggestion to fill it in. Link the album first.",
+       "Find it", tab_path(id, :sources)},
+      {assigns.unwritten != [], "Tag changes are waiting to be saved to the files.", nil,
+       :unwritten},
       {assigns.mismatched > 0,
        "#{assigns.mismatched} file names don't match your Naming Pattern. Rename them.",
        "Preview the renames", ~p"/releases/#{id}?panel=rename"}
     ]
     |> Enum.filter(&elem(&1, 0))
-    |> Enum.map(fn {_, text, button, path} -> %{text: text, button: button, path: path} end)
+    |> Enum.map(fn
+      {_, text, nil, inline} -> %{text: text, button: nil, path: nil, inline: inline}
+      {_, text, button, path} -> %{text: text, button: button, path: path, inline: nil}
+    end)
   end
 
   attr :steps, :list, required: true
+  attr :release, :any, required: true
+  attr :suggestions, :list, required: true
+  attr :tracks, :list, required: true
+  attr :unwritten, :list, required: true
 
   defp next_steps(assigns) do
     ~H"""
@@ -1109,14 +1132,35 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         >
           <span class="w-5 shrink-0 font-semibold">{i}.</span>
           <span class="min-w-0 flex-1">{step.text}</span>
-          <.link patch={step.path} class={["btn btn-sm", i == 1 && "btn-primary"]}>
+          <.link
+            :if={step.button}
+            patch={step.path}
+            class={["btn btn-sm", i == 1 && "btn-primary"]}
+          >
             {step.button}
           </.link>
         </li>
       </ol>
+      <.suggested_values
+        :if={inline(@steps) == :suggestions}
+        id="suggested"
+        release={@release}
+        suggestions={@suggestions}
+        tracks={@tracks}
+      />
+      <.unwritten_changes
+        :if={inline(@steps) == :unwritten}
+        id="unwritten-changes"
+        unwritten={@unwritten}
+        can_edit={true}
+      />
     </section>
     """
   end
+
+  # The working part of the first step, shown in the box itself.
+  defp inline([%{inline: inline} | _]), do: inline
+  defp inline(_), do: nil
 
   defp problem_chips(assigns, can_edit) do
     id = assigns.release.id
