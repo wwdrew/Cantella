@@ -62,7 +62,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     entry =
       case entries do
         [entry] -> entry
-        [] -> %{socket.assigns.entry | fields: [], problems: []}
+        [] -> Map.merge(socket.assigns.entry, %{fields: [], problems: [], stage: nil})
       end
 
     counts = Map.new(entry.problems, &{&1.kind, &1.count})
@@ -262,6 +262,59 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
         do: cf.id
   end
 
+  attr :id, :string, required: true
+  attr :entry, :map, required: true
+
+  # Where the Release is: each Stage done, to do now, or waiting.
+  defp stage_strip(assigns) do
+    %{entry: entry} = assigns
+    current = entry[:stage]
+    order = Map.new(Enum.with_index(Issues.stages()))
+
+    to_do =
+      Enum.frequencies_by(entry.problems, &(&1[:stage] || :tags))
+      |> Map.update(:tags, length(entry.fields), &(&1 + length(entry.fields)))
+
+    stages =
+      for stage <- Issues.stages() do
+        count = Map.get(to_do, stage, 0)
+
+        state =
+          cond do
+            count == 0 -> :done
+            current == nil or stage == current -> :now
+            order[stage] > order[current] -> :waits
+            true -> :now
+          end
+
+        %{stage: stage, count: count, state: state}
+      end
+
+    assigns = assign(assigns, stages: stages, current: current)
+
+    ~H"""
+    <ol id={@id} class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+      <li
+        :for={s <- @stages}
+        id={"#{@id}-#{s.stage}"}
+        data-state={s.state}
+        class={[
+          "flex items-center gap-1",
+          s.state == :now && "font-semibold",
+          s.state == :waits && "text-faint",
+          s.state == :done && "text-success"
+        ]}
+      >
+        <.icon :if={s.state == :done} name="hero-check-circle-mini" class="size-4" />
+        {Issues.stage_name(s.stage)}<span :if={s.state == :now}>: {s.count} to do</span>
+        <span :if={s.state == :waits}>
+          : waits for {String.downcase(Issues.stage_name(@current))}
+        </span>
+      </li>
+    </ol>
+    """
+  end
+
   @impl true
   def render(assigns) do
     assigns = assign(assigns, :release, assigns.entry.release)
@@ -298,13 +351,20 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
         show_ok={false}
       />
 
+      <.stage_strip
+        :if={@entry.fields != [] or @entry.problems != []}
+        id={"#{@id}-stages"}
+        entry={@entry}
+      />
+
       <ul :if={@entry.problems != []} class="row-list text-sm">
         <li
           :for={problem <- @entry.problems}
           id={"#{@id}-#{problem.kind}"}
           data-kind={problem.kind}
+          data-stage={problem[:stage]}
           data-open={to_string(MapSet.member?(@open, problem.kind))}
-          class="px-2 py-1.5"
+          class={["px-2 py-1.5", problem[:waits_for] && "opacity-60"]}
         >
           <div class="flex min-h-8 items-center gap-2">
             <button
@@ -334,6 +394,13 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
             />
             <span class="min-w-0 flex-1">
               <span class="font-medium">{problem.count}</span> {problem.text}
+              <span
+                :if={problem[:waits_for]}
+                id={"#{@id}-#{problem.kind}-waits"}
+                class="ml-1 text-xs text-faint"
+              >
+                · waits for {String.downcase(Issues.stage_name(problem.waits_for))} first
+              </span>
             </span>
             <span
               :if={@busy[problem.kind]}

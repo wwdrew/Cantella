@@ -72,8 +72,16 @@ A field of a Release, or of one of its Tracks, that an Editor has locked so Cant
 _Avoid_: Protected field, override
 
 **Suggested value**:
-A value outside sources hold for a field that a Release leaves empty or holds differently, such as Discogs and MusicBrainz both giving Indie Recordings as the Blackjazz CD's label. One per field, naming every source that holds it; when sources disagree with each other, a User picks one. Never written until a User accepts it. Keeping the file's own value instead is remembered for every source.
+A value outside sources hold for a field that a Release leaves empty or holds differently, such as Discogs and MusicBrainz both giving Indie Recordings as the Blackjazz CD's label. One per field, naming every source that holds it; when sources disagree with each other, the Main source's value is suggested and the other is shown under Sources differ (ADR-0015). Never written until a User accepts it. Keeping the file's own value instead is remembered for every source.
 _Avoid_: Candidate (that's a possible External Link), correction
+
+**Main source**:
+The outside source whose values win, set once for the whole library: MusicBrainz by default, or Discogs. The other source fills gaps the Main source leaves, and stands in as the Main source for a Release the Main source can't be linked to, such as a bootleg only Discogs lists (ADR-0015).
+_Avoid_: Primary source, source of truth
+
+**Stage**:
+One of the three groups a Release's issues are worked in, in order: Shape (the right files, grouped correctly, rips checked), Tags, then Finishing (names, artwork, ReplayGain). A later Stage's issues wait for the earlier one. A Release is done when no Stage has an issue (ADR-0015).
+_Avoid_: Phase (that's the spec's development phases), step
 
 **Policy**:
 A standing rule an Editor switches on once, such as "Fill empty fields where sources agree". Cantella checks the library on a schedule and proposes Tag Changes (or Artwork Changes) that still wait for an Editor to write. A Policy never writes files by itself.

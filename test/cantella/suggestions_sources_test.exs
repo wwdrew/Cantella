@@ -122,11 +122,11 @@ defmodule Cantella.SuggestionsSourcesTest do
   test "sources that agree make one suggestion naming both; each adds its own IDs", %{cd: cd} do
     s = by_field(cd)
 
-    assert %{kind: :gap, theirs: "Indie Recordings", sources: ["discogs", "musicbrainz"]} =
+    assert %{kind: :gap, theirs: "Indie Recordings", sources: ["musicbrainz", "discogs"]} =
              s.label
 
-    assert %{kind: :gap, sources: ["discogs", "musicbrainz"]} = s.barcode
-    assert %{kind: :differs, ours: "SE", sources: ["discogs", "musicbrainz"]} = s.country
+    assert %{kind: :gap, sources: ["musicbrainz", "discogs"]} = s.barcode
+    assert %{kind: :differs, ours: "SE", sources: ["musicbrainz", "discogs"]} = s.country
 
     # Agreed differs (not only empty gaps) are Fillable.
     {:ok, fillable} = Suggestions.fillable(scope_fixture(:editor))
@@ -162,7 +162,7 @@ defmodule Cantella.SuggestionsSourcesTest do
            end)
   end
 
-  test "sources that disagree make a conflict to pick from; Keep mine covers both", %{
+  test "sources that disagree: the Main source decides, the other is listed as differing", %{
     cd: cd,
     editor: editor
   } do
@@ -170,26 +170,24 @@ defmodule Cantella.SuggestionsSourcesTest do
     link = Cantella.MusicBrainz.linked("release", cd.id)
     :ok = Cantella.MusicBrainz.perform(%{"task" => "release_details", "link_id" => link.id})
 
+    assert %{kind: :gap, theirs: "Indie Recordings Norway", sources: ["musicbrainz"]} =
+             by_field(cd).label
+
     assert %{
-             kind: :conflict,
-             options: [
-               %{value: "Indie Recordings", sources: ["discogs"]},
-               %{value: "Indie Recordings Norway", sources: ["musicbrainz"]}
-             ]
-           } = by_field(cd).label
+             value: "Indie Recordings Norway",
+             others: [%{value: "Indie Recordings", sources: ["discogs"]}]
+           } =
+             Enum.find(Suggestions.differences(cd), &(&1.field == :label))
 
-    # A conflict is only written once a source is picked.
-    assert Suggestions.edits(cd, [:label]) == %{}
-
-    assert Suggestions.edits(cd, [{:label, "musicbrainz"}, :barcode]) == %{
+    assert Suggestions.edits(cd, [:label, :barcode]) == %{
              label: "Indie Recordings Norway",
              barcode: "7090014381281"
            }
 
-    assert Suggestions.parse_wanted("label:musicbrainz,barcode,nonsense") == [
-             {:label, "musicbrainz"},
-             :barcode
-           ]
+    # With Discogs as the Main source, it decides instead.
+    :ok = Cantella.Suggestions.MainSource.set(scope_fixture(:admin), "discogs")
+    assert %{theirs: "Indie Recordings", sources: ["discogs"]} = by_field(cd).label
+    :ok = Cantella.Suggestions.MainSource.set(scope_fixture(:admin), "musicbrainz")
 
     :ok = Suggestions.keep(editor, cd.id, :label)
     refute Map.has_key?(by_field(cd), :label)
@@ -197,7 +195,7 @@ defmodule Cantella.SuggestionsSourcesTest do
     # A source saying something new brings it back.
     musicbrainz_label("Indie")
     :ok = Cantella.MusicBrainz.perform(%{"task" => "release_details", "link_id" => link.id})
-    assert %{kind: :conflict} = by_field(cd).label
+    assert %{kind: :gap, theirs: "Indie"} = by_field(cd).label
   end
 
   test "a pair both sources call one album is one suggestion naming both", %{cd: cd, web: web} do
