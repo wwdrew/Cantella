@@ -18,7 +18,13 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: AcoustID.subscribe()
-    {:ok, socket |> assign(:page_title, "Identify recordings") |> init() |> load()}
+
+    {:ok,
+     socket
+     |> assign(:page_title, "Identify recordings")
+     |> assign(selecting: false, selected: MapSet.new())
+     |> init()
+     |> load()}
   end
 
   defp load(socket) do
@@ -40,6 +46,40 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "Couldn't identify that recording.")}
     end
+  end
+
+  def handle_event("select-mode", _params, socket),
+    do: {:noreply, assign(socket, selecting: !socket.assigns.selecting, selected: MapSet.new())}
+
+  def handle_event("tick", %{"id" => id}, socket) do
+    selected =
+      if id in socket.assigns.selected,
+        do: MapSet.delete(socket.assigns.selected, id),
+        else: MapSet.put(socket.assigns.selected, id)
+
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("tick-all", _params, socket) do
+    ids = MapSet.new(socket.assigns.waiting, &to_string(&1.fingerprint.id))
+
+    selected =
+      if MapSet.subset?(ids, socket.assigns.selected),
+        do: MapSet.new(),
+        else: ids
+
+    {:noreply, assign(socket, :selected, selected)}
+  end
+
+  def handle_event("confirm-selected", _params, socket) do
+    scope = socket.assigns.current_scope
+    ids = MapSet.to_list(socket.assigns.selected)
+
+    {:noreply,
+     socket
+     |> assign(selected: MapSet.new())
+     |> put_flash(:info, "Taking the best match for #{length(ids)} files…")
+     |> start_async(:confirm_selected, fn -> AcoustID.confirm_best(scope, ids) end)}
   end
 
   def handle_event("acoustid-dismiss", %{"id" => id}, socket) do
@@ -66,7 +106,32 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
   end
 
   @impl true
+  def handle_async(:confirm_selected, {:ok, {:ok, n}}, socket) do
+    {:noreply,
+     socket
+     |> clear_flash()
+     |> put_flash(:info, "#{ngettext("1 file", "%{count} files", n)} identified.")
+     |> load()}
+  end
+
+  def handle_async(:confirm_selected, {:exit, _reason}, socket),
+    do: {:noreply, put_flash(socket, :error, "Couldn't identify those files.")}
+
+  @impl true
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
+
+  defp bulk_order(row),
+    do: {row.release && row.release.title, (row.file && row.file.relative_path) || ""}
+
+  defp best(row), do: List.first(row.fingerprint.alternatives) || %{}
+  defp best_title(row), do: best(row)["title"] || "Untitled recording"
+
+  defp best_percent(row) do
+    case best(row)["score"] do
+      score when is_float(score) -> "#{round(score * 100)}%"
+      _ -> "?"
+    end
+  end
 
   @no_album %{artist_id: nil, artist: %{name: "Files with no album yet"}}
 
@@ -103,7 +168,69 @@ defmodule CantellaWeb.Catalogue.AcoustIDDoubtfulLive do
         No recordings are waiting to be identified.
       </.empty>
 
-      <div class="space-y-2">
+      <section :if={@waiting != []} id="bulk-identify" class="mb-4 space-y-2">
+        <div class="flex justify-end">
+          <button id="select-mode" type="button" phx-click="select-mode" class="btn btn-sm">
+            {if @selecting, do: "Done selecting", else: "Select files to identify"}
+          </button>
+        </div>
+
+        <div :if={@selecting} id="bulk-panel" class="rounded-lg border border-base-300">
+          <label class="flex cursor-pointer items-center gap-3 border-b border-base-300 bg-base-200 px-3 py-2 text-sm">
+            <input
+              type="checkbox"
+              id="tick-all"
+              phx-click="tick-all"
+              checked={MapSet.size(@selected) == length(@waiting)}
+              class="checkbox checkbox-sm"
+            />
+            <span class="font-medium">Select all</span>
+            <span id="bulk-stats" class="text-subtle">
+              {MapSet.size(@selected)} of {length(@waiting)} files selected
+            </span>
+          </label>
+          <ul class="divide-y divide-base-300">
+            <li
+              :for={row <- Enum.sort_by(@waiting, &bulk_order/1)}
+              id={"bulk-row-#{row.fingerprint.id}"}
+            >
+              <label class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+                <input
+                  type="checkbox"
+                  id={"tick-#{row.fingerprint.id}"}
+                  phx-click="tick"
+                  phx-value-id={row.fingerprint.id}
+                  checked={to_string(row.fingerprint.id) in @selected}
+                  class="checkbox checkbox-sm"
+                />
+                <span class="min-w-0 flex-1 truncate">
+                  <span class="font-medium">{row_heading(row)}</span>
+                  <span :if={row.file} class="text-subtle">
+                    · {Path.basename(row.file.relative_path)}
+                  </span>
+                </span>
+                <span class="shrink-0 text-subtle">
+                  best match: <span class="text-base-content">{best_title(row)}</span>
+                  ({best_percent(row)})
+                </span>
+              </label>
+            </li>
+          </ul>
+          <div class="flex justify-end border-t border-base-300 bg-base-200 px-3 py-2">
+            <button
+              id="confirm-selected"
+              type="button"
+              phx-click="confirm-selected"
+              disabled={MapSet.size(@selected) == 0}
+              class="btn btn-sm btn-primary"
+            >
+              Yes, take the best match for {MapSet.size(@selected)} selected
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <div :if={!@selecting} class="space-y-2">
         <.artist_fold
           :for={artist <- @artists}
           id={"acoustid-artist-#{artist.key}"}
