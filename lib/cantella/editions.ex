@@ -80,6 +80,7 @@ defmodule Cantella.Editions do
     Repo.all(
       from s in Search,
         join: r in assoc(s, :release),
+        as: :release,
         where: s.source == ^source and is_nil(s.searched_at),
         select: {s.release_id, r.title}
     )
@@ -625,6 +626,41 @@ defmodule Cantella.Editions do
       nil -> {:error, :not_found}
       error -> error
     end
+  end
+
+  @doc """
+  Searches again, quietly in the background, every release that is still
+  waiting or found nothing and that no Editor turned down, in `sources`.
+  Searches made before Cantella could link an album by itself (or take an
+  album's track list) get another chance, without anyone pressing a thing.
+  Nothing is linked to an edition by this unless it's sure; the rate limits
+  pace the requests. Returns how many were queued.
+  """
+  def look_again_all(sources \\ ["discogs", "musicbrainz"]) do
+    for source <- sources,
+        {release_id, title} <- waiting_for_another_look(source),
+        reduce: 0 do
+      count ->
+        module(source).queue_edition(release_id, title, false)
+        count + 1
+    end
+  end
+
+  defp waiting_for_another_look(source) do
+    Repo.all(
+      from s in Search,
+        join: r in assoc(s, :release),
+        as: :release,
+        where: s.source == ^source and is_nil(s.dismissed_at) and s.outcome in [:waiting, :none],
+        where:
+          not exists(
+            from l in ExternalLink,
+              where:
+                l.subject_type == "release" and l.subject_id == parent_as(:release).id and
+                  l.source == ^source and l.status == :linked
+          ),
+        select: {r.id, r.title}
+    )
   end
 
   @doc """

@@ -36,12 +36,30 @@ defmodule Cantella.FingerprintEditionsTest do
     @animal_cd => %{
       "title" => "Animal",
       "date" => "2018",
-      "media" => [%{"format" => "CD", "track-count" => 2}]
+      "media" => [
+        %{
+          "format" => "CD",
+          "track-count" => 2,
+          "tracks" => [
+            %{"position" => 1, "title" => "Animal"},
+            %{"position" => 2, "title" => "Hole"}
+          ]
+        }
+      ]
     },
     @animal_web => %{
       "title" => "Animal",
       "date" => "2018",
-      "media" => [%{"format" => "Digital Media", "track-count" => 2}]
+      "media" => [
+        %{
+          "format" => "Digital Media",
+          "track-count" => 2,
+          "tracks" => [
+            %{"position" => 1, "title" => "Animal"},
+            %{"position" => 2, "title" => "Hole"}
+          ]
+        }
+      ]
     }
   }
 
@@ -160,6 +178,10 @@ defmodule Cantella.FingerprintEditionsTest do
     assert is_nil(MusicBrainz.linked("release", animal.id))
 
     assert %ExternalLink{external_id: "cd5183e5-d9b2-44f2-8a66-63a20c08614c", status: :linked} =
+             MusicBrainz.Albums.linked(animal.id)
+
+    # It takes the track numbers and names from the editions it was found by.
+    assert %{details: %{"facts" => %{"tracks" => [%{"number" => 1}, %{"number" => 2}]}}} =
              MusicBrainz.Albums.linked(animal.id)
 
     # Album-level only: nothing that belongs to one edition.
