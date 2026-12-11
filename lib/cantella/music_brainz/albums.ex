@@ -24,20 +24,16 @@ defmodule Cantella.MusicBrainz.Albums do
   def source, do: @source
 
   @doc """
-  Links the album when every candidate edition (found through the
-  Release's recordings) belongs to the same release group. Does nothing
-  when an edition is linked, an album is already, or the candidates are
-  not all of one album.
+  Links the album when every candidate edition belongs to the same release
+  group and at least one of them is a likely match. Does nothing when an
+  edition is linked, an album is already, or the candidates are of more
+  than one album (an Editor chooses then, see `choices/1`).
   """
   def link_agreed(release, candidates) do
-    groups =
-      candidates
-      |> Enum.filter(& &1[:recordings])
-      |> Enum.map(&get_in(&1, [:facts, "release_group_mbid"]))
-      |> Enum.uniq()
+    groups = candidates |> Enum.map(&get_in(&1, [:facts, "release_group_mbid"])) |> Enum.uniq()
 
     with [group] when is_binary(group) <- groups,
-         true <- length(Enum.filter(candidates, & &1[:recordings])) == length(candidates),
+         true <- Enum.any?(candidates, &likely?/1),
          nil <- MusicBrainz.linked("release", release.id),
          nil <- linked(release.id) do
       facts = candidates |> hd() |> Map.fetch!(:facts) |> album_facts()
@@ -59,33 +55,34 @@ defmodule Cantella.MusicBrainz.Albums do
     :ok
   end
 
+  defp likely?(candidate) do
+    candidate[:recordings] == true or
+      Cantella.Editions.match_level(Cantella.Editions.score(candidate) || 0) != :unlikely
+  end
+
   @doc "What of a release's facts is true of its album."
   def album_facts(facts), do: Map.take(facts, @album_facts)
 
   @doc """
-  The albums a waiting search's editions belong to, when they are more than
-  one and every edition holds the Release's recordings:
-  `[%{id, facts, editions}]`. Empty otherwise.
+  The albums a waiting search's editions belong to, best first:
+  `[%{id, facts, editions, score}]`. An album counts when one of its
+  editions is a possible match or better; editions that fit nothing, such
+  as a cassette or a regional pressing of another album, don't make an
+  album of their own. Empty once an Editor has said None of these.
   """
   def choices(nil), do: []
+  def choices(%{dismissed_at: %DateTime{}}), do: []
 
   def choices(%{candidates: candidates}) do
-    sound = Enum.filter(candidates, &("recordings" in &1.agrees))
-
-    groups =
-      sound
-      |> Enum.filter(&(&1.album["release_group_mbid"] not in [nil, ""]))
-      |> Enum.group_by(& &1.album["release_group_mbid"])
-
-    if sound != [] and length(sound) == Enum.sum(Enum.map(groups, fn {_, c} -> length(c) end)) and
-         map_size(groups) > 1 do
-      for {id, editions} <- groups do
-        %{id: id, facts: hd(editions).album, editions: length(editions)}
-      end
-      |> Enum.sort_by(&{&1.facts["original_date"] || "9999", &1.facts["album"] || ""})
-    else
-      []
-    end
+    candidates
+    |> Enum.filter(&(&1.album["release_group_mbid"] not in [nil, ""]))
+    |> Enum.group_by(& &1.album["release_group_mbid"])
+    |> Enum.map(fn {id, editions} ->
+      score = editions |> Enum.map(&(Cantella.Editions.score(&1) || 0)) |> Enum.max()
+      %{id: id, facts: hd(editions).album, editions: length(editions), score: score}
+    end)
+    |> Enum.reject(&(&1.score < 50))
+    |> Enum.sort_by(&{-&1.score, &1.facts["original_date"] || "9999", &1.facts["album"] || ""})
   end
 
   @doc """

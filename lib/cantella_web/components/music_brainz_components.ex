@@ -101,6 +101,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
   defp result(_, _), do: {:error, "That didn't work. Try again."}
 
   attr :link, :any, required: true, doc: "the album's ExternalLink"
+  attr :release_id, :string, required: true
   attr :can_edit, :boolean, default: false
 
   def musicbrainz_album_link(assigns) do
@@ -124,6 +125,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
         >
           Unlink
         </button>
+        <.look_again :if={@can_edit} id="musicbrainz-album-look-again" release_id={@release_id} />
       </div>
       <p class="text-muted">
         Cantella knows which album this is, but not which edition (which pressing). So it only uses
@@ -134,16 +136,42 @@ defmodule CantellaWeb.MusicBrainzComponents do
     """
   end
 
+  attr :id, :string, required: true
+  attr :release_id, :string, required: true
+
+  @doc "Asks MusicBrainz again, as if for the first time. Nothing is linked or changed by it."
+  def look_again(assigns) do
+    ~H"""
+    <button
+      id={@id}
+      phx-click="edition-search"
+      phx-value-release={@release_id}
+      phx-value-source="musicbrainz"
+      class="btn btn-xs btn-ghost"
+      title="Asks MusicBrainz again. Nothing is linked until you choose."
+    >
+      <.icon name="hero-arrow-path" class="size-3.5" /> Look again
+    </button>
+    """
+  end
+
   attr :choices, :list, required: true
+  attr :release_id, :string, required: true
   attr :id, :string, default: "album-choice"
 
   def album_choice(assigns) do
     ~H"""
     <section id={@id} class="space-y-2 rounded-lg border border-base-300 p-3">
-      <h3 class="font-semibold">Which album is this?</h3>
+      <div class="flex flex-wrap items-center gap-3">
+        <h3 class="font-semibold">
+          {if length(@choices) == 1, do: "Is this the album?", else: "Which album is this?"}
+        </h3>
+        <.look_again id={"#{@id}-look-again"} release_id={@release_id} />
+      </div>
       <p class="text-sm text-muted">
-        The audio matches more than one album on MusicBrainz. Pick the one that's yours. You can
-        pick the exact edition afterwards, if you know it.
+        {if length(@choices) == 1,
+          do: "This is the likeliest album on MusicBrainz.",
+          else: "These are the likeliest albums on MusicBrainz, best first."} Pick the one that's yours. You only need the exact edition (the pressing) if you know it, and you can set that afterwards.
       </p>
       <ul class="divide-y divide-base-300 text-sm">
         <li
@@ -164,7 +192,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
               · {choice.facts["album_artist"]}
               <span :if={choice.facts["original_date"]}>· {choice.facts["original_date"]}</span>
               <span :if={choice.facts["release_type"]}>· {choice.facts["release_type"]}</span>
-              · {ngettext("1 edition", "%{count} editions", choice.editions)}
+              · {ngettext("1 edition found", "%{count} editions found", choice.editions)}
             </span>
           </span>
           <button phx-click="album-choose" phx-value-id={choice.id} class="btn btn-sm btn-primary">
