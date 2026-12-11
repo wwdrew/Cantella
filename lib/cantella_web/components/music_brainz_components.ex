@@ -41,7 +41,9 @@ defmodule CantellaWeb.MusicBrainzComponents do
     <div id="musicbrainz-conflict" class="alert alert-warning text-sm">
       <.icon name="hero-exclamation-triangle" class="size-5" />
       <div class="flex-1">
-        Your tags say this is
+        {if @conflict.origin == :disc_id,
+          do: "The disc in your rip log is",
+          else: "Your tags say this is"}
         <a href={MusicBrainz.url(@conflict)} target="_blank" rel="noopener" class="link">
           {@conflict.name || @conflict.external_id}
         </a>
@@ -63,7 +65,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
           phx-value-choice="use"
           class="btn btn-sm"
         >
-          Use the tags' link
+          {if @conflict.origin == :disc_id, do: "Use the rip log's", else: "Use the tags' link"}
         </button>
         <button
           id="musicbrainz-keep"
@@ -84,6 +86,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
   defp origin(%{origin: :added} = link), do: "Added by #{username(link)}"
   defp origin(%{origin: :matched}), do: "Matched from your Edition details"
   defp origin(%{origin: :crossed}), do: "Linked through Discogs"
+  defp origin(%{origin: :disc_id}), do: "Matched from your rip log's disc"
   defp origin(_link), do: nil
 
   defp username(%{user: %{username: username}}), do: username
