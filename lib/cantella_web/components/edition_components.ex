@@ -369,6 +369,8 @@ defmodule CantellaWeb.EditionComponents do
   defp place_label({_disc, number}), do: "track #{number}"
   defp place_label(_), do: "on this edition"
 
+  defp agrees("disc_id"), do: "Same disc (from the rip log)"
+  defp agrees("disc_layout"), do: "Nearly the same disc layout (from the rip log)"
   defp agrees("recordings"), do: "Same recordings (matched by sound)"
   defp agrees("tracklist"), do: "Same track titles"
   defp agrees("lengths"), do: "Same track lengths"
