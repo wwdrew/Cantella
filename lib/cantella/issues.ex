@@ -134,17 +134,23 @@ defmodule Cantella.Issues do
     )
   end
 
+  # How many connected sources have no link to the Release. Knowing the
+  # album from either source is enough to fill in the gaps, so an album or
+  # master link means none; a conflict is settled in its own line.
   defp unlinked(id) do
-    Enum.count(
-      [
-        Cantella.Discogs.configured?() and is_nil(Cantella.Discogs.linked("release", id)) and
-          is_nil(Cantella.Discogs.Masters.linked(id)) and
-          is_nil(Cantella.Discogs.conflict("release", id)),
-        Cantella.MusicBrainz.configured?() and is_nil(Cantella.MusicBrainz.linked("release", id)) and
-          is_nil(Cantella.MusicBrainz.Albums.linked(id)) and
-          is_nil(Cantella.MusicBrainz.conflict("release", id))
-      ],
-      & &1
-    )
+    if Cantella.MusicBrainz.Albums.linked(id) || Cantella.Discogs.Masters.linked(id) do
+      0
+    else
+      Enum.count(
+        [
+          Cantella.Discogs.configured?() and is_nil(Cantella.Discogs.linked("release", id)) and
+            is_nil(Cantella.Discogs.conflict("release", id)),
+          Cantella.MusicBrainz.configured?() and
+            is_nil(Cantella.MusicBrainz.linked("release", id)) and
+            is_nil(Cantella.MusicBrainz.conflict("release", id))
+        ],
+        & &1
+      )
+    end
   end
 end

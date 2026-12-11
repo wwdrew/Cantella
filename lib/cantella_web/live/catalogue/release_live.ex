@@ -1105,7 +1105,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           can_edit={@can_edit}
         />
         <details
-          :if={!@discogs_link and @discogs_configured and @can_edit and @discogs_master}
+          :if={
+            !@discogs_link and @discogs_configured and @can_edit and
+              (@discogs_master || @musicbrainz_album)
+          }
           id="discogs-edition-details"
           class="panel"
         >
@@ -1122,7 +1125,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           </div>
         </details>
         <.edition_picker
-          :if={!@discogs_link and @discogs_configured and @can_edit and !@discogs_master}
+          :if={
+            !@discogs_link and @discogs_configured and @can_edit and !@discogs_master and
+              !@musicbrainz_album
+          }
           id="discogs-edition"
           source="discogs"
           release={@release}
@@ -1138,7 +1144,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         <details
           :if={
             !@musicbrainz_link and @musicbrainz_configured and @can_edit and
-              (@album_choices != [] or @musicbrainz_album)
+              ((@album_choices != [] or @musicbrainz_album) || @discogs_master)
           }
           id="musicbrainz-edition-details"
           class="panel"
@@ -1158,7 +1164,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         <.edition_picker
           :if={
             !@musicbrainz_link and @musicbrainz_configured and @can_edit and
-              @album_choices == [] and !@musicbrainz_album
+              @album_choices == [] and !@musicbrainz_album and !@discogs_master
           }
           id="musicbrainz-edition"
           source="musicbrainz"
@@ -1470,11 +1476,21 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     ngettext("1 tag suggestion", "%{count} tag suggestions", n)
   end
 
+  # Needs a link only when no source knows the album at all: one source's
+  # album (or edition) is enough to fill in the gaps.
   defp needs_source_link?(assigns) do
-    (assigns.discogs_configured and is_nil(assigns.discogs_link) and
-       is_nil(assigns.discogs_conflict) and is_nil(assigns.discogs_master)) or
-      (assigns.musicbrainz_configured and is_nil(assigns.musicbrainz_link) and
-         is_nil(assigns.musicbrainz_conflict) and is_nil(assigns.musicbrainz_album))
+    (assigns.discogs_configured or assigns.musicbrainz_configured) and
+      Enum.all?(
+        [
+          assigns.discogs_link,
+          assigns.discogs_conflict,
+          assigns.discogs_master,
+          assigns.musicbrainz_link,
+          assigns.musicbrainz_conflict,
+          assigns.musicbrainz_album
+        ],
+        &is_nil/1
+      )
   end
 
   defp artwork_attention?(nil), do: false

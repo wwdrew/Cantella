@@ -30,29 +30,94 @@ defmodule Cantella.MusicBrainz.Albums do
   than one album (an Editor chooses then, see `choices/1`).
   """
   def link_agreed(release, candidates) do
-    groups = candidates |> Enum.map(&get_in(&1, [:facts, "release_group_mbid"])) |> Enum.uniq()
+    cond do
+      MusicBrainz.linked("release", release.id) ->
+        :ok
 
-    with [group] when is_binary(group) <- groups,
-         true <- Enum.any?(candidates, &likely?/1),
-         nil <- MusicBrainz.linked("release", release.id),
-         nil <- linked(release.id) do
-      facts = candidates |> hd() |> Map.fetch!(:facts) |> album_facts()
+      link = linked(release.id) ->
+        refresh_tracks(link, release, candidates)
 
-      Repo.insert!(%ExternalLink{
-        subject_type: "release",
-        subject_id: release.id,
-        source: @source,
-        external_id: group,
-        name: facts["album"],
-        status: :linked,
-        origin: :matched,
-        details: %{"facts" => facts}
-      })
+      true ->
+        groups =
+          candidates |> Enum.map(&group_of/1) |> Enum.uniq()
+
+        with [group] when is_binary(group) <- groups,
+             true <- Enum.any?(candidates, &likely?/1) do
+          facts = candidates |> hd() |> album_of() |> with_tracks(release, group, candidates)
+
+          Repo.insert!(%ExternalLink{
+            subject_type: "release",
+            subject_id: release.id,
+            source: @source,
+            external_id: group,
+            name: facts["album"],
+            status: :linked,
+            origin: :matched,
+            details: %{"facts" => facts}
+          })
+
+          MusicBrainz.broadcast()
+        end
+
+        :ok
+    end
+  end
+
+  # An album has no tracklist of its own, but the editions found for the
+  # Release's recordings do, and editions of one album number their tracks
+  # alike. The best-scoring one with as many tracks as the Release has
+  # supplies them, so track numbers and titles can be suggested.
+  defp with_tracks(facts, release, group, candidates) do
+    case tracks_from(release, group, candidates) do
+      nil -> facts
+      tracks -> Map.put(facts, "tracks", tracks)
+    end
+  end
+
+  defp tracks_from(release, group, candidates) do
+    wanted = Cantella.Editions.ours(Repo.preload(release, :artist)).tracks
+
+    candidates
+    |> Enum.filter(&(group_of(&1) == group))
+    |> Enum.map(&{Map.get(&1, :tracklist), Cantella.Editions.score(&1) || 0})
+    |> Enum.filter(fn {tracks, _} -> is_list(tracks) and length(tracks) == wanted end)
+    |> Enum.sort_by(&(-elem(&1, 1)))
+    |> case do
+      [{tracks, _} | _] -> tracks
+      [] -> nil
+    end
+  end
+
+  # Fills in the tracklist of an album linked before it had one.
+  defp refresh_tracks(%ExternalLink{details: details} = link, release, candidates) do
+    facts = details["facts"] || %{}
+
+    with false <- Map.has_key?(facts, "tracks"),
+         tracks when is_list(tracks) <- tracks_from(release, link.external_id, candidates) do
+      link
+      |> Ecto.Changeset.change(
+        details: Map.put(details, "facts", Map.put(facts, "tracks", tracks))
+      )
+      |> Repo.update!()
 
       MusicBrainz.broadcast()
     end
 
     :ok
+  end
+
+  defp group_of(candidate) do
+    case Map.get(candidate, :facts) do
+      %{} = facts -> facts["release_group_mbid"]
+      _ -> Map.get(candidate, :album, %{})["release_group_mbid"]
+    end
+  end
+
+  defp album_of(candidate) do
+    case Map.get(candidate, :facts) do
+      %{} = facts -> album_facts(facts)
+      _ -> Map.get(candidate, :album, %{})
+    end
   end
 
   defp likely?(candidate) do
@@ -94,7 +159,15 @@ defmodule Cantella.MusicBrainz.Albums do
       nil ->
         {:error, :not_found}
 
-      %{facts: facts} ->
+      %{facts: facts, id: _} ->
+        facts =
+          with_tracks(
+            facts,
+            Repo.get!(Cantella.Catalogue.Release, release_id),
+            group_id,
+            search.candidates
+          )
+
         unless linked(release_id) do
           Repo.insert!(%ExternalLink{
             subject_type: "release",
@@ -120,7 +193,8 @@ defmodule Cantella.MusicBrainz.Albums do
   edition doesn't say which album, or an album is already linked.
   """
   def keep_album(%ExternalLink{details: details}, release_id, user_id) do
-    facts = album_facts(get_in(details, ["facts"]) || %{})
+    edition = get_in(details, ["facts"]) || %{}
+    facts = edition |> album_facts() |> keep_tracks(edition)
     group = facts["release_group_mbid"]
 
     if is_binary(group) and group != "" and is_nil(linked(release_id)) do
@@ -140,6 +214,9 @@ defmodule Cantella.MusicBrainz.Albums do
     MusicBrainz.broadcast()
     :ok
   end
+
+  defp keep_tracks(facts, %{"tracks" => [_ | _] = tracks}), do: Map.put(facts, "tracks", tracks)
+  defp keep_tracks(facts, _edition), do: facts
 
   @doc "Removes a Release's album link."
   def unlink(release_id) do

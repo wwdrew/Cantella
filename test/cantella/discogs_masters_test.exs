@@ -104,4 +104,40 @@ defmodule Cantella.Discogs.MastersTest do
     Masters.link_agreed(release, [%{master_id: 500}, %{master_id: 600}, %{master_id: 0}])
     assert queued.() == []
   end
+
+  test "looks again, in the background, at searches still waiting or empty, but not turned-down ones",
+       %{artist: artist} do
+    waiting = release!(artist, "Facelift", 2)
+    turned_down = release!(artist, "Dirt", 2)
+    linked = release!(artist, "Jar of Flies", 2)
+
+    for {r, outcome, dismissed} <- [
+          {waiting, :waiting, nil},
+          {turned_down, :waiting, DateTime.utc_now(:second)},
+          {linked, :waiting, nil}
+        ] do
+      Repo.insert!(%Cantella.Editions.Search{
+        release_id: r.id,
+        source: "discogs",
+        outcome: outcome,
+        dismissed_at: dismissed
+      })
+    end
+
+    Repo.insert!(%Cantella.ExternalLink{
+      subject_type: "release",
+      subject_id: linked.id,
+      source: "discogs",
+      external_id: "1",
+      status: :linked,
+      origin: :confirmed
+    })
+
+    assert Cantella.Editions.look_again_all(["discogs"]) == 1
+
+    assert [%{args: %{"release_id" => id, "asked" => false}}] =
+             Repo.all(Oban.Job) |> Enum.filter(&(&1.args["task"] == "match_edition"))
+
+    assert id == waiting.id
+  end
 end
