@@ -143,6 +143,25 @@ defmodule Cantella.RenamingTest do
     end
   end
 
+  test "won't rename a file that has its track number only in its name", %{
+    admin: admin,
+    editor: editor,
+    root: root
+  } do
+    audio_file!(Path.join(root.path, "Band/04-band-song-rec.flac"),
+      tags: %{artist: "Band", album_artist: "Band", album: "Facelift", title: "song"},
+      seconds: 0.1
+    )
+
+    catalogue!(admin, root)
+    release = release!(editor, "Facelift")
+
+    assert Renaming.mismatched(release) == 0
+    {:ok, plan} = Renaming.plan(editor, release)
+    assert plan.files == []
+    assert [%{reason: "It has no track number" <> _}] = plan.skipped
+  end
+
   test "renames a Release's files to their pattern, and other files follow", %{
     admin: admin,
     editor: editor,

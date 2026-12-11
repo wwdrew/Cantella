@@ -57,10 +57,18 @@ defmodule Cantella.Renaming.Planner do
   """
   def mismatched(%Release{} = release) do
     case targets(release, nil) do
-      {:ok, targets} -> Enum.count(targets, &(&1.to != &1.from and &1.file.missing_since == nil))
-      {:error, _} -> 0
+      {:ok, targets} ->
+        Enum.count(
+          targets,
+          &(not is_nil(&1.to) and &1.to != &1.from and &1.file.missing_since == nil)
+        )
+
+      {:error, _} ->
+        0
     end
   end
+
+  @loses_number "It has no track number in its tags, only in its file name, so renaming it would lose the number. Set the track number first."
 
   # Every Audio File of the Release with where its pattern puts it (`to`
   # is nil, with a `reason`, when the pattern gives it no name).
@@ -77,14 +85,22 @@ defmodule Cantella.Renaming.Planner do
 
          {to, reason} =
            case Naming.path(patterns[root.id], vars, Path.extname(file.relative_path)) do
-             {:ok, to} -> {to, nil}
-             {:error, message} -> {nil, message}
+             {:ok, to} ->
+               if is_nil(track.track_number) and numbered_name?(file),
+                 do: {nil, @loses_number},
+                 else: {to, nil}
+
+             {:error, message} ->
+               {nil, message}
            end
 
          %{file: file, root: root, from: file.relative_path, to: to, reason: reason}
        end)}
     end
   end
+
+  defp numbered_name?(file),
+    do: Path.basename(file.relative_path) =~ ~r/^\d+(\D|$)/
 
   defp roots(ids),
     do: Repo.all(from r in StorageRoot, where: r.id in ^ids) |> Map.new(&{&1.id, &1})
