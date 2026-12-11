@@ -28,6 +28,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   alias Cantella.Catalogue.{Grouping, ReleaseMerge, Uncatalogued}
   alias Cantella.Library.FileType
   alias Cantella.Tagging.{Locks, Move}
+
+  @edition_fields [:label, :catalog_number, :barcode, :media, :country]
   alias CantellaWeb.Format
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
@@ -231,6 +233,59 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     {kind, message} = handle_musicbrainz_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
   end
+
+  def handle_event("unlink-ask", %{"id" => _}, socket) do
+    scope = socket.assigns.current_scope
+
+    with %{id: _} = link <- socket.assigns.musicbrainz_link,
+         {:ok, editor} <- Tagging.editor(scope, socket.assigns.release.id) do
+      rows =
+        for field <- @edition_fields,
+            %{value: value, variants: variants} = editor.values[field],
+            value not in [nil, ""],
+            do: %{
+              field: field,
+              label: String.capitalize(Tagging.label(field)),
+              value: Tagging.shown(field, value),
+              files:
+                variants
+                |> Enum.reject(&(elem(&1, 0) in [nil, ""]))
+                |> Enum.flat_map(&elem(&1, 1))
+                |> length()
+            }
+
+      {:noreply, assign(socket, :unlinking, %{link: link, rows: rows})}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't work out what unlinking does.")}
+    end
+  end
+
+  def handle_event("unlink-cancel", _params, socket),
+    do: {:noreply, assign(socket, :unlinking, nil)}
+
+  # The Editor has been told, on the page, which tags go with the edition.
+  def handle_event("unlink-do", params, %{assigns: %{unlinking: %{link: link}}} = socket) do
+    scope = socket.assigns.current_scope
+    release = socket.assigns.release
+    wanted = for f <- @edition_fields, Atom.to_string(f) in List.wrap(params["fields"]), do: f
+
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         :ok <- remove_tags(scope, release, wanted),
+         :ok <- MusicBrainz.unlink(scope, link.id) do
+      MusicBrainz.Albums.keep_album(link, release.id, scope.user.id)
+
+      message =
+        if wanted == [],
+          do: "Unlinked. The album stays linked, if MusicBrainz named it.",
+          else: "Unlinked, and the tags are being removed from the files."
+
+      {:noreply, socket |> assign(:unlinking, nil) |> put_flash(:info, message) |> load_discogs()}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "That didn't work. Nothing was changed.")}
+    end
+  end
+
+  def handle_event("unlink-do", _params, socket), do: {:noreply, socket}
 
   def handle_event("album-choose", %{"id" => group_id}, socket) do
     scope = socket.assigns.current_scope
@@ -663,6 +718,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           same_album_choices: [],
           disagreements: [],
           merge_candidates: [],
+          unlinking: nil,
           merge: nil
         )
 
@@ -697,7 +753,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           do: ReleaseMerge.candidates(release),
           else: []
         ),
-      merge: nil
+      merge: nil,
+      unlinking: nil
     )
   end
 
@@ -1003,7 +1060,13 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           current={@musicbrainz_link}
           can_edit={@can_edit}
         />
-        <.musicbrainz_link :if={@musicbrainz_link} link={@musicbrainz_link} can_edit={@can_edit} />
+        <.musicbrainz_link
+          :if={@musicbrainz_link}
+          link={@musicbrainz_link}
+          can_edit={@can_edit}
+          ask
+        />
+        <.unlink_ask :if={@unlinking} unlinking={@unlinking} />
         <.musicbrainz_album_link
           :if={@musicbrainz_album && !@musicbrainz_link}
           link={@musicbrainz_album}
@@ -1153,6 +1216,22 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp recent(change),
     do: if(DateTime.diff(DateTime.utc_now(), change.updated_at) < 3600, do: change)
+
+  defp remove_tags(_scope, _release, []), do: :ok
+
+  defp remove_tags(scope, release, fields) do
+    with {:ok, editor} <- Tagging.editor(scope, release.id),
+         edits = %{release: Map.new(fields, &{&1, nil}), tracks: %{}},
+         {:ok, plan} <- Tagging.plan(scope, editor.release, edits, ignore_locks: true) do
+      if plan.files == [],
+        do: :ok,
+        else:
+          (case Tagging.create_change(scope, editor.release, plan) do
+             {:ok, _} -> :ok
+             other -> other
+           end)
+    end
+  end
 
   defp tab_path(release_id, :tracks), do: ~p"/releases/#{release_id}"
   defp tab_path(release_id, tab), do: ~p"/releases/#{release_id}?tab=#{tab}"

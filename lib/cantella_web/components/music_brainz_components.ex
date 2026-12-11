@@ -6,6 +6,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
 
   attr :link, :any, required: true, doc: "the linked ExternalLink"
   attr :can_edit, :boolean, default: false
+  attr :ask, :boolean, default: false, doc: "ask on the page first, which tags go too"
 
   def musicbrainz_link(assigns) do
     ~H"""
@@ -18,9 +19,11 @@ defmodule CantellaWeb.MusicBrainzComponents do
       <button
         :if={@can_edit}
         id="musicbrainz-unlink"
-        phx-click="musicbrainz-unlink"
+        phx-click={if @ask, do: "unlink-ask", else: "musicbrainz-unlink"}
         phx-value-id={@link.id}
-        data-confirm="Unlink this from MusicBrainz? Cantella won't link it again by itself."
+        data-confirm={
+          if !@ask, do: "Unlink this from MusicBrainz? Cantella won't link it again by itself."
+        }
         class="btn btn-xs btn-ghost"
       >
         Unlink
@@ -99,6 +102,61 @@ defmodule CantellaWeb.MusicBrainzComponents do
   defp result(:ok, message), do: {:info, message}
   defp result({:error, :unauthorized}, _), do: {:error, "You can't change MusicBrainz links."}
   defp result(_, _), do: {:error, "That didn't work. Try again."}
+
+  attr :unlinking, :map, required: true, doc: "%{link, rows: [%{field, label, value, files}]}"
+
+  @doc "What unlinking an edition does, said first: the album stays, the edition's tags go."
+  def unlink_ask(assigns) do
+    ~H"""
+    <form
+      id="unlink-ask"
+      phx-submit="unlink-do"
+      class="space-y-2 rounded-lg border border-warning/60 bg-warning/10 p-3 text-sm"
+    >
+      <h3 class="font-semibold">Unlink “{@unlinking.link.name}” from MusicBrainz?</h3>
+      <p>
+        Cantella will forget this edition and never pick it again. If MusicBrainz says which
+        album it belongs to, the album stays linked, so you keep the album-level details.
+      </p>
+      <div :if={@unlinking.rows != []} class="space-y-1">
+        <p>
+          These tags in your files belong to an edition, not to the album. Ticked ones will be
+          <strong>removed from the files</strong>
+          when you press the button:
+        </p>
+        <label :for={row <- @unlinking.rows} class="flex items-center gap-2">
+          <input
+            type="checkbox"
+            name="fields[]"
+            value={row.field}
+            checked
+            class="checkbox checkbox-sm"
+          />
+          <span>
+            {row.label}: <strong>{row.value}</strong>
+            <span class="text-muted">({ngettext("1 file", "%{count} files", row.files)})</span>
+          </span>
+        </label>
+      </div>
+      <p :if={@unlinking.rows == []} class="text-muted">
+        None of your files carry edition tags, so no files will change.
+      </p>
+      <div class="flex gap-2">
+        <button id="unlink-do" class="btn btn-sm btn-primary">
+          {if @unlinking.rows == [], do: "Unlink", else: "Unlink and remove the ticked tags"}
+        </button>
+        <button
+          type="button"
+          id="unlink-cancel"
+          phx-click="unlink-cancel"
+          class="btn btn-sm btn-ghost"
+        >
+          Keep it linked
+        </button>
+      </div>
+    </form>
+    """
+  end
 
   attr :link, :any, required: true, doc: "the album's ExternalLink"
   attr :release_id, :string, required: true
