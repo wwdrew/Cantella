@@ -11,7 +11,10 @@ defmodule Cantella.RipLogs.Placement do
   table is also tried without it. A first track starting some sectors in
   may hold the gap before it, so it's also tried from sector 0.
 
-  A whole-disc rip (one file) fits the file as long as the whole disc.
+  A whole-disc rip (one file) fits the file as long as the whole disc,
+  or, once split along its cue sheet, the files each as long as a track:
+  the log's one checksum then covers those files joined in order, and
+  each file is given its place, so other rips can be asked about it.
   """
 
   @samples_per_sector 588
@@ -156,7 +159,16 @@ defmodule Cantella.RipLogs.Placement do
 
   defp place_image(_session, _discs, []), do: {:error, "It has no table of contents"}
 
+  # Split along its cue sheet first: files each as long as a track are
+  # surer than one file as long as some reading of the table.
   defp place_image(session, discs, tocs) do
+    case place_split(session, discs, tocs) do
+      {:ok, _, _} = placed -> placed
+      _ -> place_whole(session, discs, tocs)
+    end
+  end
+
+  defp place_whole(session, discs, tocs) do
     totals = Enum.map(tocs, &total/1)
 
     fits =
@@ -179,10 +191,50 @@ defmodule Cantella.RipLogs.Placement do
           end
       end
 
-    with {:ok, {disc, file}} <- chosen do
-      image = Map.put(session["image"] || %{}, "audio_file_ids", [file.id])
-      audio_tracks = Enum.find(tocs, &(total(&1) == file.samples)) |> length()
-      {:ok, disc, session |> Map.put("image", image) |> Map.put("audio_tracks", audio_tracks)}
+    case chosen do
+      {:ok, {disc, file}} ->
+        image = Map.put(session["image"] || %{}, "audio_file_ids", [file.id])
+        audio_tracks = Enum.find(tocs, &(total(&1) == file.samples)) |> length()
+        {:ok, disc, session |> Map.put("image", image) |> Map.put("audio_tracks", audio_tracks)}
+
+      error ->
+        error
+    end
+  end
+
+  # A whole-disc rip split into a file per track: each file exactly as
+  # long as its track.
+  defp place_split(session, discs, tocs) do
+    fits =
+      for disc <- discs,
+          length(disc.tracks) > 1,
+          toc <- tocs,
+          fit(disc, lengths(toc)) == :exact,
+          do: {disc, toc}
+
+    case Enum.uniq_by(fits, fn {disc, _} -> disc.disc end) do
+      [{disc, toc}] ->
+        ids =
+          for {track, len} <- Enum.zip(disc.tracks, lengths(toc)),
+              do: Enum.find(track.files, &(&1.samples == len)).id
+
+        tracks =
+          for {{entry, id}, i} <- Enum.with_index(Enum.zip(toc, ids), 1),
+              do: %{"number" => entry["track"], "position" => i, "audio_file_ids" => [id]}
+
+        image = Map.put(session["image"] || %{}, "audio_file_ids", ids)
+
+        {:ok, disc.disc,
+         session
+         |> Map.put("image", image)
+         |> Map.put("tracks", tracks)
+         |> Map.put("audio_tracks", length(toc))}
+
+      [] ->
+        {:error, none(discs)}
+
+      _ ->
+        {:error, "It fits more than one disc here"}
     end
   end
 
