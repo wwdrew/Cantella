@@ -542,6 +542,16 @@ defmodule CantellaWeb.OverviewLive do
               navigate={~p"/library/files?filter=misplaced"}
               files={@overview.examples.misplaced}
             />
+            <.attention
+              :if={@overview.not_in_album > 0}
+              id="attention-not-in-album"
+              icon="hero-question-mark-circle"
+              count={@overview.not_in_album}
+              title="Files in no album"
+              detail="They have no album tag, so they aren't on any album page. Give each folder an album tag, or keep a disc image's cue sheet beside it."
+              navigate={~p"/library/files?filter=not_in_album"}
+              files={@overview.examples.not_in_album}
+            />
             <.tag_conflicts tagging={@tagging} />
             <.ready_to_write tagging={@tagging} />
             <.unwritten tagging={@tagging} />
@@ -1123,7 +1133,7 @@ defmodule CantellaWeb.OverviewLive do
     mb = assigns.musicbrainz
 
     o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
-      o.misplaced +
+      o.misplaced + o.not_in_album +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.locked.count +
       assigns.renames.count +
       assigns.scan_problems + d.candidates.count + d.editions.count + d.conflicts.count +

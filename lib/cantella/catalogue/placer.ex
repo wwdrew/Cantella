@@ -29,10 +29,41 @@ defmodule Cantella.Catalogue.Placer do
     do:
       file.tags
       |> Kernel.||(%{})
+      |> with_cue(file)
       |> TagFields.extract()
       |> TagFields.apply_edits(Pending.edits(file.id))
       |> peel_album_catalog()
       |> peel_folder_catalog(file)
+
+  # A disc ripped as one file often has no tags of its own: its cue sheet
+  # holds the album, performer, date and genre (#206). Those place it, so
+  # it's an album whose disc image can be split. The file's own tags win.
+  defp with_cue(tags, file) do
+    if TagFields.extract(tags).album, do: tags, else: cue_tags(tags, file)
+  end
+
+  defp cue_tags(tags, file) do
+    %{storage_root: root} = Repo.preload(file, :storage_root)
+
+    case Cantella.Splitting.cue_for(Path.join(root.path, file.relative_path)) do
+      {:ok, _path, %{tags: disc}} ->
+        own = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+
+        %{
+          "album" => disc[:title],
+          "artist" => disc[:performer],
+          "albumartist" => disc[:performer],
+          "date" => disc[:date],
+          "genre" => disc[:genre]
+        }
+        |> Enum.reject(fn {_key, value} -> value in [nil, ""] end)
+        |> Map.new(fn {key, value} -> {key, [value]} end)
+        |> Map.merge(own)
+
+      _none ->
+        tags
+    end
+  end
 
   defp peel_album_catalog(%{album: album} = fields) when is_binary(album) do
     case Names.peel_catalog(album) do
