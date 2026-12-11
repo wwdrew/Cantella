@@ -30,6 +30,8 @@ defmodule CantellaWeb.AcoustIDLiveTest do
              )
 
       assert has_element?(page, "#suggested-track_ids", "from AcoustID")
+      # Done in the "What to do next" box, not on another tab.
+      assert has_element?(page, "#next-steps #suggested-track_ids")
 
       page |> form("#suggested-form", use: ["track_ids"]) |> render_submit()
       editor = page
