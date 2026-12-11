@@ -27,6 +27,8 @@ defmodule Cantella.Editions.Candidate do
     field :agrees, {:array, :string}, default: []
     field :disagrees, {:array, :string}, default: []
     field :position, :integer
+    # Album-level facts of the release group it belongs to, when known.
+    field :album, :map, default: %{}
 
     # Why it was rejected before, if it was: :unlinked or :none_of_these.
     field :rejection, :any, virtual: true

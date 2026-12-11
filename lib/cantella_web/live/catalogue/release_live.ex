@@ -232,6 +232,34 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
   end
 
+  def handle_event("album-choose", %{"id" => group_id}, socket) do
+    scope = socket.assigns.current_scope
+
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         :ok <-
+           MusicBrainz.Albums.choose(
+             socket.assigns.release.id,
+             socket.assigns.musicbrainz_search,
+             group_id,
+             scope.user.id
+           ) do
+      {:noreply, socket |> put_flash(:info, "Linked to that album.") |> load_discogs()}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "Couldn't link that album.")}
+    end
+  end
+
+  def handle_event("album-unlink", _params, socket) do
+    case Authorization.authorize(socket.assigns.current_scope, :edit_library) do
+      :ok ->
+        MusicBrainz.Albums.unlink(socket.assigns.release.id)
+        {:noreply, socket |> put_flash(:info, "Unlinked the album.") |> load_discogs()}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("uncatalogued-edit", params, socket) do
     hint =
       if params["kind"] not in [nil, ""],
@@ -702,6 +730,13 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp load_discogs(socket) do
     id = socket.assigns.release.id
     release = Catalogue.find_release(id)
+    album_link = MusicBrainz.Albums.linked(id)
+    musicbrainz_search = Editions.search_for(id, "musicbrainz")
+
+    album_choices =
+      if is_nil(MusicBrainz.linked("release", id)) and is_nil(album_link),
+        do: MusicBrainz.Albums.choices(musicbrainz_search),
+        else: []
 
     assign(socket,
       completionist: completionist_of(socket.assigns.current_scope, release),
@@ -712,9 +747,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       edition_search: Editions.search_for(id, "discogs"),
       musicbrainz_configured: MusicBrainz.configured?(),
       musicbrainz_link: MusicBrainz.linked("release", id),
-      musicbrainz_album: Cantella.MusicBrainz.Albums.linked(id),
+      musicbrainz_album: album_link,
+      album_choices: album_choices,
       musicbrainz_conflict: MusicBrainz.conflict("release", id),
-      musicbrainz_search: Editions.search_for(id, "musicbrainz"),
+      musicbrainz_search: musicbrainz_search,
       suggestions: if(release, do: Cantella.Suggestions.for_release(release), else: []),
       track_suggestions:
         if(release, do: Cantella.Suggestions.tracks_for_release(release), else: []),
@@ -841,6 +877,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       <.next_steps
         steps={@next_steps}
         release={@release}
+        album_choices={@album_choices}
         suggestions={@suggestions}
         tracks={@track_suggestions}
         unwritten={@unwritten}
@@ -967,6 +1004,11 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           can_edit={@can_edit}
         />
         <.musicbrainz_link :if={@musicbrainz_link} link={@musicbrainz_link} can_edit={@can_edit} />
+        <.musicbrainz_album_link
+          :if={@musicbrainz_album && !@musicbrainz_link}
+          link={@musicbrainz_album}
+          can_edit={@can_edit}
+        />
         <.artwork_status
           :if={
             @artwork &&
@@ -994,7 +1036,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         />
         <.empty
           :if={
-            !@discogs_link and !@musicbrainz_link and !@discogs_conflict and !@musicbrainz_conflict and
+            !@discogs_link and !@musicbrainz_link and !@musicbrainz_album and !@discogs_conflict and
+              !@musicbrainz_conflict and
               !@uncatalogued_hint and !@release.uncatalogued_kind and !@uncatalogued_editing and
               is_nil(@artwork)
           }
@@ -1093,6 +1136,9 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       {needs_source_link?(assigns),
        "Tell Cantella which album this is on MusicBrainz or Discogs. Until it knows, it can't fill in the missing tags.",
        "Find it", tab_path(id, :sources)},
+      {assigns.album_choices != [],
+       "The audio matches more than one album on MusicBrainz. Pick the one that's yours, and Cantella can fill in the missing tags.",
+       nil, :album},
       {suggested > 0 and assigns.unnameable == 0,
        "Cantella has #{suggested} tag suggestions from MusicBrainz or Discogs. Tick the ones you want and press the button to write them to the files.",
        nil, :suggestions},
@@ -1117,6 +1163,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   attr :steps, :list, required: true
   attr :release, :any, required: true
+  attr :album_choices, :list, default: []
   attr :suggestions, :list, required: true
   attr :tracks, :list, required: true
   attr :unwritten, :list, required: true
@@ -1142,6 +1189,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           </.link>
         </li>
       </ol>
+      <.album_choice :if={inline(@steps) == :album} choices={@album_choices} />
       <.suggested_values
         :if={inline(@steps) == :suggestions}
         id="suggested"

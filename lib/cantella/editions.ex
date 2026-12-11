@@ -459,7 +459,8 @@ defmodule Cantella.Editions do
             thumb: c.thumb,
             agrees: c.agrees,
             disagrees: c.disagrees,
-            position: position
+            position: position,
+            album: c[:album] || %{}
           })
         end)
 
