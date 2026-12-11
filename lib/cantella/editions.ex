@@ -441,6 +441,9 @@ defmodule Cantella.Editions do
   defp searched!(search, outcome, candidates) do
     {:ok, _} =
       Repo.transact(fn ->
+        # Two searches of one Release at once take turns, or each keeps
+        # its own copy of every Candidate.
+        Repo.one!(from s in Search, where: s.id == ^search.id, lock: "FOR UPDATE")
         Repo.delete_all(from c in Candidate, where: c.search_id == ^search.id)
 
         candidates
@@ -655,9 +658,29 @@ defmodule Cantella.Editions do
     end
   end
 
-  defp waiting_for_another_look(source) do
+  @doc """
+  Searches again, in the background, the waiting searches of these
+  Releases whose Candidates were turned down on their number of tracks:
+  run after their files changed (a disc image split into tracks, say),
+  they were compared with the Release as it was. Returns how many.
+  """
+  def look_again_changed(release_ids) do
+    ids = Enum.to_list(release_ids)
+
+    for source <- ["discogs", "musicbrainz"],
+        ids != [] and module(source).configured?(),
+        {release_id, title} <- waiting_for_another_look(source, ids),
+        reduce: 0 do
+      count ->
+        module(source).queue_edition(release_id, title, false)
+        count + 1
+    end
+  end
+
+  defp waiting_for_another_look(source, only \\ nil) do
     Repo.all(
-      from s in Search,
+      from(s in Search,
+        as: :search,
         join: r in assoc(s, :release),
         as: :release,
         where: s.source == ^source and is_nil(s.dismissed_at) and s.outcome in [:waiting, :none],
@@ -680,6 +703,22 @@ defmodule Cantella.Editions do
                         fragment("(? -> 'facts') \\? 'tracks'", l.details)))
           ),
         select: {r.id, r.title}
+      )
+      |> only_changed(only)
+    )
+  end
+
+  defp only_changed(query, nil), do: query
+
+  defp only_changed(query, ids) do
+    where(
+      query,
+      [release: r],
+      r.id in ^ids and
+        exists(
+          from c in Candidate,
+            where: c.search_id == parent_as(:search).id and "tracks" in c.disagrees
+        )
     )
   end
 

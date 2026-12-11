@@ -315,4 +315,73 @@ defmodule Cantella.RipVerificationTest do
     assert %{verdict: :unverifiable, reason: "It isn't CD audio (16-bit, 44.1 kHz stereo)"} =
              Cantella.RipLogs.Verifier.verify(file, [])
   end
+
+  # An EAC log of the whole disc ripped to one file: one CRC for it all.
+  defp eac_range_log(pcms, crc) do
+    {rows, _} =
+      Enum.map_reduce(Enum.with_index(pcms, 1), 0, fn {pcm, n}, start ->
+        len = div(byte_size(pcm), 2352)
+        {"       #{n}  |  0:00.00 |  0:00.10 |  #{start}  |  #{start + len - 1}", start + len}
+      end)
+
+    """
+    Exact Audio Copy V1.0 beta 4 from 7. December 2014
+
+    EAC extraction logfile from 7. April 2018, 1:03
+
+    Used drive  : TEST DRIVE   Adapter: 1  ID: 0
+
+    Read mode               : Secure
+    Read offset correction                      : 6
+    Null samples used in CRC calculations       : Yes
+
+    TOC of the extracted CD
+
+         Track |   Start  |  Length  | Start sector | End sector
+        ---------------------------------------------------------
+    #{Enum.join(rows, "\n")}
+
+
+    Range status and errors
+
+    Selected range
+
+         Filename C:\\Rips\\Disc.wav
+
+         Test CRC #{crc}
+         Copy CRC #{crc}
+         Copy OK
+
+    No errors occurred
+
+    End of status report
+    """
+  end
+
+  test "a whole-disc rip split into tracks matches when its files joined do",
+       %{folder: folder, release: release, pcms: pcms} do
+    log = Path.join(folder, "Shining - Blackjazz [IOGMAR 016].log")
+    whole = :erlang.crc32(Enum.join(pcms)) |> Integer.to_string(16) |> String.pad_leading(8, "0")
+    File.write!(log, eac_range_log(pcms, whole))
+
+    :ok = RipLogs.check(release.id)
+    assert [%{disc_number: 1, range: true} = placed] = RipLogs.for_release(release.id)
+    assert placed.image["audio_file_ids"] == Enum.map(1..3, &file(&1).id)
+    assert Enum.map(placed.tracks, & &1["position"]) == [1, 2, 3]
+
+    Oban.drain_queue(queue: :rip_verify)
+    verdicts = RipLogs.verifications(release.id)
+
+    for n <- 1..3 do
+      assert %{verdict: :matches, comparisons: [_, _]} = verdicts[file(n).id]
+    end
+
+    # One CRC for the whole disc: if it differs, no file can be trusted.
+    File.write!(log, eac_range_log(pcms, "0BADBAD0"))
+    File.touch!(log, System.os_time(:second) + 5)
+    :ok = RipLogs.check(release.id)
+    Oban.drain_queue(queue: :rip_verify)
+    verdicts = RipLogs.verifications(release.id)
+    assert Enum.all?(1..3, &(verdicts[file(&1).id].verdict == :mismatch))
+  end
 end
