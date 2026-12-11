@@ -304,8 +304,9 @@ defmodule Cantella.Splitting do
   @doc """
   Whether a Release is a disc ripped as one FLAC with a cue sheet beside
   it that splits it into two or more tracks: `{:ok, %{file, path, cue_path,
-  cue}}` or `:none`. Cheap: it reads the folder and the cue sheet, not the
-  audio.
+  cue}}`; `{:error, why}` when its cue sheet is there but can't be read
+  as one Cantella splits; or `:none`. Cheap: it reads the folder and the
+  cue sheet, not the audio.
   """
   def for_release(%Release{} = release) do
     files =
@@ -317,36 +318,57 @@ defmodule Cantella.Splitting do
     with [%{format: :flac} = file] <- files,
          file = Repo.preload(file, :storage_root),
          path = Path.join(file.storage_root.path, file.relative_path),
-         {:ok, cue_path, cue} <- find_cue(path) do
+         {:ok, cue_path, cue} <- cue_for(path) do
       {:ok, %{file: file, path: path, cue_path: cue_path, cue: cue}}
     else
+      {:error, why} -> {:error, why}
       _ -> :none
     end
   end
 
-  # The cue sheet beside the image that names it (or the only one there),
-  # with two or more tracks.
-  defp find_cue(image) do
+  @doc """
+  The cue sheet beside an audio file that names it, or the only one there,
+  with two or more tracks: `{:ok, cue_path, cue}`. `{:error, why}` when the
+  cue sheet for it can't be read as one (it names several files, say), and
+  `:none` when there isn't one.
+  """
+  def cue_for(image) do
     dir = Path.dirname(image)
     name = image |> Path.basename() |> String.downcase()
 
-    cues =
+    read =
       with {:ok, names} <- File.ls(dir) do
         for entry <- Enum.sort(names),
             String.downcase(Path.extname(entry)) == ".cue",
             {:ok, text} <- [read_text(Path.join(dir, entry))],
-            {:ok, cue} <- [parse_cue(text)],
-            length(cue.tracks) >= 2,
-            do: {Path.join(dir, entry), cue}
+            do: {Path.join(dir, entry), text, parse_cue(text)}
       else
         _ -> []
       end
+
+    cues =
+      for {path, _text, {:ok, cue}} <- read, length(cue.tracks) >= 2, do: {path, cue}
 
     named =
       Enum.find(cues, fn {_path, cue} -> String.downcase(Path.basename(cue.file)) == name end)
 
     case named || (match?([_], cues) && hd(cues)) do
       {path, cue} -> {:ok, path, cue}
+      _ -> refused(read, name)
+    end
+  end
+
+  # A cue sheet that couldn't be read as one, when it's the only one there
+  # or it names the file.
+  defp refused(read, name) do
+    failed = for {_path, text, {:error, why}} <- read, do: {text, why}
+
+    mentions =
+      Enum.filter(failed, fn {text, _} -> String.contains?(String.downcase(text), name) end)
+
+    case {mentions, read} do
+      {[{_, why} | _], _} -> {:error, why}
+      {[], [{_path, _text, {:error, why}}]} -> {:error, why}
       _ -> :none
     end
   end
@@ -419,6 +441,7 @@ defmodule Cantella.Splitting do
   defp detected(release) do
     case for_release(release) do
       {:ok, found} -> {:ok, found}
+      {:error, why} -> {:error, "Cantella can't split it: #{why}."}
       :none -> {:error, "It isn't a disc in one file with a cue sheet any more."}
     end
   end

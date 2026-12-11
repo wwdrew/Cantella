@@ -14,6 +14,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   alias Cantella.Tagging.Locks
 
   @kinds [
+    :damaged,
     :disc_image,
     :rips,
     :link_conflicts,
@@ -50,6 +51,17 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
       :none ->
         %{preview: nil, error: "It isn't a disc in one file with a cue sheet any more.", cue: nil}
     end
+  end
+
+  def load(:damaged, _scope, release) do
+    %{
+      files:
+        for(
+          f <- Cantella.Library.Attention.damaged_beside(release.id),
+          do: %{id: f.id, path: f.relative_path, why: f.inspection_error}
+        ),
+      logged: RipLogs.for_release(release.id) != []
+    }
   end
 
   def load(:rips, _scope, release) do
@@ -325,6 +337,24 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
         Split into {length(@detail.preview.plan)} tracks
       </.act_button>
     </div>
+    """
+  end
+
+  def body(%{kind: :damaged} = assigns) do
+    ~H"""
+    <ul class="space-y-0.5">
+      <li :for={f <- @detail.files} id={"#{@id}-damaged-#{f.id}"}>
+        <.link navigate={~p"/library/files/#{f.id}"} class="font-mono link">
+          {Path.basename(f.path)}
+        </.link>:
+        <span class="text-subtle">{f.why}</span>
+      </li>
+    </ul>
+    <p>
+      Cantella can't repair these. Put back a good copy from a backup, or rip the track again{if @detail.logged,
+        do: " (its rip log is here, so the new rip is checked against it)",
+        else: ""}. The next scan reads it.
+    </p>
     """
   end
 
