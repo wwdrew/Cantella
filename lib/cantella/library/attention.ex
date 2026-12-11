@@ -22,7 +22,8 @@ defmodule Cantella.Library.Attention do
   audio changed and haven't been reviewed; `filter: :possible_moves` only
   those that may be a missing file moved, for a User to decide;
   `filter: :duplicates` only Duplicates, files of a Track held more than
-  once as the same file type. `search: "words"` keeps those whose path has
+  once as the same file type; `filter: :not_in_album` only files placed in
+  no album. `search: "words"` keeps those whose path has
   every word.
   """
   def list_audio_files(%Scope{} = scope, opts \\ []) do
@@ -67,7 +68,8 @@ defmodule Cantella.Library.Attention do
     :no_snapshot,
     :possible_moves,
     :duplicates,
-    :misplaced
+    :misplaced,
+    :not_in_album
   ]
 
   # Files of removed Storage Roots are left out everywhere: removing a root
@@ -142,6 +144,17 @@ defmodule Cantella.Library.Attention do
                    (f.format == :m4a and f.codec == "alac"))))
   end
 
+  # Present, readable files the catalogue placed in no album (#206): they
+  # have no album tag, and no cue sheet beside them to give one.
+  defp filter_audio_files(:not_in_album) do
+    where(
+      filter_audio_files(nil),
+      [f],
+      is_nil(f.missing_since) and is_nil(f.recycled_at) and is_nil(f.inspection_error) and
+        not is_nil(f.catalogued_at) and is_nil(f.track_id)
+    )
+  end
+
   defp filter_audio_files(:possible_moves) do
     from f in filter_audio_files(nil),
       where: f.id in subquery(select(FileHistory.possible_moves(), [m], m.id))
@@ -193,6 +206,7 @@ defmodule Cantella.Library.Attention do
          possible_moves: Repo.aggregate(filter_audio_files(:possible_moves), :count),
          duplicates: Repo.aggregate(filter_audio_files(:duplicates), :count),
          misplaced: Repo.aggregate(filter_audio_files(:misplaced), :count),
+         not_in_album: Repo.aggregate(filter_audio_files(:not_in_album), :count),
          storage_roots: Repo.aggregate(Roots.attached_roots(), :count),
          formats: formats,
          families: families(present),
@@ -228,6 +242,43 @@ defmodule Cantella.Library.Attention do
       Map.update!(acc, family, &(&1 + n))
     end)
   end
+
+  @doc """
+  Files beside a Release's own, in the same folders, that couldn't be read
+  (#206): a damaged or cut-short track the album is quietly missing.
+  """
+  def damaged_beside(release_id) do
+    folders =
+      from f in AudioFile,
+        join: t in Cantella.Catalogue.Track,
+        on: t.id == f.track_id,
+        where: t.release_id == ^release_id and is_nil(f.missing_since),
+        distinct: true,
+        select: %{
+          root: f.storage_root_id,
+          dir: fragment("regexp_replace(?, '/[^/]*$', '')", f.relative_path)
+        }
+
+    Repo.all(
+      from f in AudioFile,
+        join: d in subquery(folders),
+        on:
+          d.root == f.storage_root_id and
+            d.dir == fragment("regexp_replace(?, '/[^/]*$', '')", f.relative_path),
+        where:
+          not is_nil(f.inspection_error) and is_nil(f.missing_since) and is_nil(f.recycled_at),
+        order_by: f.relative_path
+    )
+  end
+
+  @doc """
+  Why a file is in no album, in plain words: it has no tags at all, or
+  tags but no album tag.
+  """
+  def not_in_album_reason(%AudioFile{tags: tags}) when tags in [nil, %{}],
+    do: "No tags at all"
+
+  def not_in_album_reason(%AudioFile{}), do: "No album tag"
 
   defp examples(filter) do
     Repo.all(

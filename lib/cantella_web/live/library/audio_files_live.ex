@@ -13,7 +13,8 @@ defmodule CantellaWeb.Library.AudioFilesLive do
     "audio_changed" => :audio_changed,
     "possible_moves" => :possible_moves,
     "duplicates" => :duplicates,
-    "misplaced" => :misplaced
+    "misplaced" => :misplaced,
+    "not_in_album" => :not_in_album
   }
 
   @impl true
@@ -105,6 +106,10 @@ defmodule CantellaWeb.Library.AudioFilesLive do
         No Audio Files yet. Scan a Storage Root to find them.
       </p>
 
+      <p :if={@total == 0 && @filter} id="files-filter-empty" class="text-sm text-subtle">
+        Nothing here now. <.link patch={~p"/library/files"} class="link">Show all files</.link>
+      </p>
+
       <.table :if={@total > 0} id="files" rows={@streams.files}>
         <:col :let={{_id, file}} label="Path">
           <.link
@@ -117,6 +122,13 @@ defmodule CantellaWeb.Library.AudioFilesLive do
             {file.relative_path}
           </.link>
           <span :if={file.missing_since} class="ml-1 text-xs text-warning">missing</span>
+          <span
+            :if={@filter == :not_in_album}
+            id={"not-in-album-reason-#{file.id}"}
+            class="ml-1 text-xs text-subtle"
+          >
+            {Cantella.Library.Attention.not_in_album_reason(file)}
+          </span>
         </:col>
         <:col :let={{_id, file}} label="Root">{file.storage_root.name}</:col>
         <:col :let={{_id, file}} label="Format">{Format.format(file.format)}</:col>
@@ -173,6 +185,14 @@ defmodule CantellaWeb.Library.AudioFilesLive do
       ngettext(
         "1 Audio File in a library that doesn't hold its kind",
         "%{count} Audio Files in libraries that don't hold their kind",
+        n
+      )
+
+  defp filter_text(:not_in_album, n),
+    do:
+      ngettext(
+        "1 Audio File in no album",
+        "%{count} Audio Files in no album",
         n
       )
 
