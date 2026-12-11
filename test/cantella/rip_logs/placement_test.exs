@@ -87,4 +87,27 @@ defmodule Cantella.RipLogs.PlacementTest do
     assert %{unplaced: "Its files' exact lengths couldn't be read"} =
              Placement.place(session([5, 7]), [disc(1, [nil, nil])])
   end
+
+  test "a whole-disc rip split along its cue sheet places on its tracks, in order" do
+    session =
+      session([5, 7])
+      |> Map.merge(%{"range" => true, "tracks" => [], "image" => %{"copy_crc" => "ABCD1234"}})
+
+    assert %{disc: 2, unplaced: nil, session: placed} =
+             Placement.place(session, [disc(1, [5, 8]), disc(2, [5, 7])])
+
+    assert placed["image"]["audio_file_ids"] == ["2-1", "2-2"]
+    assert placed["image"]["copy_crc"] == "ABCD1234"
+    assert placed["audio_tracks"] == 2
+
+    assert [%{"number" => 1, "position" => 1, "audio_file_ids" => ["2-1"]}, %{"position" => 2}] =
+             placed["tracks"]
+
+    # Still one file as long as the disc, when there is one.
+    assert %{disc: 1, session: %{"image" => %{"audio_file_ids" => ["1-1"]}}} =
+             Placement.place(session, [disc(1, [12])])
+
+    assert %{disc: nil, unplaced: "It doesn't match any disc here"} =
+             Placement.place(session, [disc(1, [6, 7])])
+  end
 end

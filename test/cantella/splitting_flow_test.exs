@@ -158,10 +158,25 @@ defmodule Cantella.SplittingFlowTest do
 
     assert [_] = Path.wildcard(Path.join(bin, "**/Overkill - Horrorscope.flac"))
 
+    # Tidied before the new tracks are in, the Release isn't lost with
+    # the image: its links and edition stay with it.
+    Cantella.Catalogue.remove_orphans!()
+    assert Repo.get(Release, release.id)
+
     # It queued its own rescan, so the new tracks join the library.
     Oban.drain_queue(queue: :scans)
     Oban.drain_queue(queue: :inspect)
     Oban.drain_queue(queue: :catalogue)
+
+    # The image's own track goes with it; the album lists just the tracks.
+    assert [%Release{id: same}] = Repo.all(Release)
+    assert same == release.id
+    titles = release(admin).tracks |> Enum.map(& &1.title)
+    assert titles == ["Coma", "Infectious", "Blood Money"]
+
+    refute Repo.get_by!(AudioFile,
+             relative_path: "Overkill/Horrorscope/Overkill - Horrorscope.flac"
+           ).track_id
 
     {:ok, entries} = Issues.by_release(admin, Repo.all(from r in Release, select: r.id))
     refute Enum.any?(entries, fn e -> Enum.any?(e.problems, &(&1.kind == :disc_image)) end)

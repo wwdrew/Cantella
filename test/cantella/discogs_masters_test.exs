@@ -140,4 +140,42 @@ defmodule Cantella.Discogs.MastersTest do
 
     assert id == waiting.id
   end
+
+  # Overkill's Horrorscope: searched while it was one disc-image file, every
+  # edition was turned down on its 11 tracks; split, it's searched again.
+  test "a release whose files changed is searched again when its choices were turned down on track count",
+       %{artist: artist} do
+    split = release!(artist, "Facelift", 2)
+    same = release!(artist, "Dirt", 2)
+    untouched = release!(artist, "Jar of Flies", 2)
+
+    for {r, disagrees} <- [
+          {split, ["tracks"]},
+          {same, ["catalog_number"]},
+          {untouched, ["tracks"]}
+        ] do
+      search =
+        Repo.insert!(%Cantella.Editions.Search{
+          release_id: r.id,
+          source: "discogs",
+          outcome: :waiting
+        })
+
+      Repo.insert!(%Cantella.Editions.Candidate{
+        search_id: search.id,
+        external_id: "1",
+        title: r.title,
+        disagrees: disagrees,
+        position: 0
+      })
+    end
+
+    assert Cantella.Editions.look_again_changed([split.id, same.id]) == 1
+
+    assert [%{args: %{"release_id" => id, "asked" => false}}] =
+             Repo.all(Oban.Job) |> Enum.filter(&(&1.args["task"] == "match_edition"))
+
+    assert id == split.id
+    assert Cantella.Editions.look_again_changed([]) == 0
+  end
 end
