@@ -99,4 +99,80 @@ defmodule CantellaWeb.MusicBrainzComponents do
   defp result(:ok, message), do: {:info, message}
   defp result({:error, :unauthorized}, _), do: {:error, "You can't change MusicBrainz links."}
   defp result(_, _), do: {:error, "That didn't work. Try again."}
+
+  attr :link, :any, required: true, doc: "the album's ExternalLink"
+  attr :can_edit, :boolean, default: false
+
+  def musicbrainz_album_link(assigns) do
+    ~H"""
+    <div id="musicbrainz-album-link" class="space-y-1 text-sm">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <a
+          href={MusicBrainz.Albums.url(@link)}
+          target="_blank"
+          rel="noopener"
+          class="link font-medium"
+        >
+          <.icon name="hero-arrow-top-right-on-square" class="size-4" />
+          {@link.name || "This album"} on MusicBrainz (the album)
+        </a>
+        <button
+          :if={@can_edit}
+          id="musicbrainz-album-unlink"
+          phx-click="album-unlink"
+          class="btn btn-xs btn-ghost"
+        >
+          Unlink
+        </button>
+      </div>
+      <p class="text-muted">
+        Cantella knows which album this is, but not which edition (which pressing). So it only uses
+        what's true of the album itself: title, artist, original date and type. If you find out
+        the edition, pick it below.
+      </p>
+    </div>
+    """
+  end
+
+  attr :choices, :list, required: true
+  attr :id, :string, default: "album-choice"
+
+  def album_choice(assigns) do
+    ~H"""
+    <section id={@id} class="space-y-2 rounded-lg border border-base-300 p-3">
+      <h3 class="font-semibold">Which album is this?</h3>
+      <p class="text-sm text-muted">
+        The audio matches more than one album on MusicBrainz. Pick the one that's yours. You can
+        pick the exact edition afterwards, if you know it.
+      </p>
+      <ul class="divide-y divide-base-300 text-sm">
+        <li
+          :for={choice <- @choices}
+          id={"album-choice-#{choice.id}"}
+          class="flex flex-wrap items-center gap-3 py-2"
+        >
+          <span class="min-w-0 flex-1">
+            <a
+              href={"https://musicbrainz.org/release-group/#{choice.id}"}
+              target="_blank"
+              rel="noopener"
+              class="link font-medium"
+            >
+              {choice.facts["album"]}
+            </a>
+            <span class="text-muted">
+              · {choice.facts["album_artist"]}
+              <span :if={choice.facts["original_date"]}>· {choice.facts["original_date"]}</span>
+              <span :if={choice.facts["release_type"]}>· {choice.facts["release_type"]}</span>
+              · {ngettext("1 edition", "%{count} editions", choice.editions)}
+            </span>
+          </span>
+          <button phx-click="album-choose" phx-value-id={choice.id} class="btn btn-sm btn-primary">
+            This album
+          </button>
+        </li>
+      </ul>
+    </section>
+    """
+  end
 end

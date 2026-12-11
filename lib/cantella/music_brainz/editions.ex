@@ -242,6 +242,7 @@ defmodule Cantella.MusicBrainz.Editions do
           end,
       thumb: nil,
       facts: facts,
+      album: Cantella.MusicBrainz.Albums.album_facts(facts),
       tracklist: facts["tracks"] || [],
       credits: r["artist-credit"] || []
     }

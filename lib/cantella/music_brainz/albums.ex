@@ -40,7 +40,7 @@ defmodule Cantella.MusicBrainz.Albums do
          true <- length(Enum.filter(candidates, & &1[:recordings])) == length(candidates),
          nil <- MusicBrainz.linked("release", release.id),
          nil <- linked(release.id) do
-      facts = candidates |> hd() |> Map.fetch!(:facts) |> Map.take(@album_facts)
+      facts = candidates |> hd() |> Map.fetch!(:facts) |> album_facts()
 
       Repo.insert!(%ExternalLink{
         subject_type: "release",
@@ -58,6 +58,78 @@ defmodule Cantella.MusicBrainz.Albums do
 
     :ok
   end
+
+  @doc "What of a release's facts is true of its album."
+  def album_facts(facts), do: Map.take(facts, @album_facts)
+
+  @doc """
+  The albums a waiting search's editions belong to, when they are more than
+  one and every edition holds the Release's recordings:
+  `[%{id, facts, editions}]`. Empty otherwise.
+  """
+  def choices(nil), do: []
+
+  def choices(%{candidates: candidates}) do
+    sound = Enum.filter(candidates, &("recordings" in &1.agrees))
+
+    groups =
+      sound
+      |> Enum.filter(&(&1.album["release_group_mbid"] not in [nil, ""]))
+      |> Enum.group_by(& &1.album["release_group_mbid"])
+
+    if sound != [] and length(sound) == Enum.sum(Enum.map(groups, fn {_, c} -> length(c) end)) and
+         map_size(groups) > 1 do
+      for {id, editions} <- groups do
+        %{id: id, facts: hd(editions).album, editions: length(editions)}
+      end
+      |> Enum.sort_by(&{&1.facts["original_date"] || "9999", &1.facts["album"] || ""})
+    else
+      []
+    end
+  end
+
+  @doc """
+  An Editor links the album they chose from `choices/1`. Returns `:ok`,
+  or `{:error, :not_found}` when that album isn't one of the choices.
+  """
+  def choose(release_id, search, group_id, user_id) do
+    case Enum.find(choices(search), &(&1.id == group_id)) do
+      nil ->
+        {:error, :not_found}
+
+      %{facts: facts} ->
+        unless linked(release_id) do
+          Repo.insert!(%ExternalLink{
+            subject_type: "release",
+            subject_id: release_id,
+            source: @source,
+            external_id: group_id,
+            name: facts["album"],
+            status: :linked,
+            origin: :confirmed,
+            user_id: user_id,
+            details: %{"facts" => facts}
+          })
+        end
+
+        MusicBrainz.broadcast()
+        :ok
+    end
+  end
+
+  @doc "Removes a Release's album link."
+  def unlink(release_id) do
+    Repo.delete_all(
+      from l in ExternalLink,
+        where: l.subject_type == "release" and l.subject_id == ^release_id and l.source == @source
+    )
+
+    MusicBrainz.broadcast()
+    :ok
+  end
+
+  @doc "The album's page on MusicBrainz."
+  def url(%{external_id: id}), do: "https://musicbrainz.org/release-group/#{id}"
 
   @doc "The Release's album link, if it has one."
   def linked(release_id) do
