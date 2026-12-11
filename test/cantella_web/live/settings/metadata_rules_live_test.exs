@@ -34,6 +34,18 @@ defmodule CantellaWeb.Settings.MetadataRulesLiveTest do
   describe "as an Admin" do
     setup :log_in_admin
 
+    test "chooses the Main source: MusicBrainz unless Discogs is picked", %{conn: conn} do
+      {:ok, page, _html} = live(conn, ~p"/settings/metadata-rules")
+      assert has_element?(page, "#main-source-form input[value=musicbrainz][checked]")
+
+      page |> form("#main-source-form", main: "discogs") |> render_change()
+      assert Cantella.Suggestions.MainSource.get() == "discogs"
+      assert has_element?(page, "#main-source-form input[value=discogs][checked]")
+
+      page |> form("#main-source-form", main: "musicbrainz") |> render_change()
+      assert Cantella.Suggestions.MainSource.get() == "musicbrainz"
+    end
+
     test "chooses Title Case and its exceptions, and tries a title", %{conn: conn} do
       {:ok, page, _html} = live(conn, ~p"/settings/metadata-rules")
       assert has_element?(page, "#nav-metadata-rules")
