@@ -200,4 +200,43 @@ defmodule Cantella.RipLogsTest do
     assert %{disc: 1, session: %{"image" => %{"audio_file_ids" => ["image"]}}} =
              Cantella.RipLogs.Placement.place(session, discs)
   end
+
+  # Overkill's Horrorscope: split from one file, its tracks are scanned
+  # before they're catalogued, so a sweep straight after the scan finds
+  # no Release for its log.
+  test "logs are read again once new files are catalogued",
+       %{folder: folder, release: release} do
+    File.write!(Path.join(folder, "#{@folder} (1).log"), eac_log([10, 12]))
+    assert :ok = RipLogs.check(release.id)
+    assert [%{disc_number: 1}] = RipLogs.for_release(release.id)
+
+    # The old files go and new ones of the same lengths appear, as a split
+    # makes them; the log stays.
+    for disc <- 1..2, n <- 1..2, do: File.rm!(Path.join(folder, "#{disc}-0#{n} Track.flac"))
+
+    for {len, n} <- Enum.with_index([10, 12], 1) do
+      cd_flac!(Path.join(folder, "0#{n} Split.flac"), len, %{
+        "artist" => "Shining",
+        "album_artist" => "Shining",
+        "album" => "Blackjazz",
+        "title" => "Track #{n}",
+        "track" => "#{n}"
+      })
+    end
+
+    root = Repo.one!(from r in Cantella.Library.StorageRoot, limit: 1)
+    {:ok, _} = Library.start_scan(scope_fixture(:admin), root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    # The sweep queued by the scan runs before cataloguing.
+    Oban.drain_queue(queue: :rip_logs)
+    Oban.drain_queue(queue: :catalogue)
+    Oban.drain_queue(queue: :rip_logs)
+
+    placed =
+      Repo.all(from l in Cantella.RipLogs.Log, where: not is_nil(l.disc_number))
+      |> Enum.map(&Path.basename(&1.path))
+
+    assert "#{@folder} (1).log" in placed
+  end
 end

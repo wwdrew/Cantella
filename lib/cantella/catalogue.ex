@@ -92,6 +92,8 @@ defmodule Cantella.Catalogue do
         Placer.split_shared_ids!(Process.get(:catalogue_releases))
         Placer.gather!(Process.get(:catalogue_releases))
       end)
+
+      Process.put(:catalogue_touched, Process.get(:catalogue_releases))
     after
       Process.delete(:catalogue_folders)
       Process.delete(:catalogue_releases)
@@ -103,7 +105,11 @@ defmodule Cantella.Catalogue do
     Cantella.Discogs.after_cataloguing()
     Cantella.MusicBrainz.after_cataloguing()
     Cantella.AcoustID.after_cataloguing()
+    Cantella.Editions.look_again_changed(Process.delete(:catalogue_touched) || [])
     Cantella.ReplayGain.queue_sweep()
+    # Again now the files have their Releases: read straight after a scan,
+    # a disc just split has no Release yet and its logs looked gone.
+    Cantella.RipLogs.queue_sweep()
     Cantella.Acquisition.after_cataloguing()
     Cantella.Catalogue.Collaborations.queue_due()
     :ok
@@ -190,6 +196,41 @@ defmodule Cantella.Catalogue do
     :ok
   end
 
+  # A Track whose files were all moved to the Recycle Bin (a disc image
+  # once split, say) goes, unless it's all its Release has left: then the
+  # Release, its links and edition stay until other files join it. Its
+  # files are placed again should they come back.
+  defp remove_recycled_tracks! do
+    ids =
+      Repo.all(
+        from t in Track,
+          as: :t,
+          where:
+            exists(from f in AudioFile, where: f.track_id == parent_as(:t).id) and
+              not exists(
+                from f in AudioFile,
+                  where: f.track_id == parent_as(:t).id and is_nil(f.recycled_at)
+              ) and
+              exists(
+                from o in Track,
+                  join: f in AudioFile,
+                  on: f.track_id == o.id,
+                  where:
+                    o.release_id == parent_as(:t).release_id and o.id != parent_as(:t).id and
+                      is_nil(f.recycled_at)
+              ),
+          select: t.id
+      )
+
+    if ids != [] do
+      Repo.update_all(from(f in AudioFile, where: f.track_id in ^ids),
+        set: [track_id: nil, catalogued_at: nil]
+      )
+
+      Repo.delete_all(from t in Track, where: t.id in ^ids)
+    end
+  end
+
   @doc "The Artist with this name (as catalogue names compare), or nil."
   def artist_named(nil), do: nil
   def artist_named(name), do: Repo.get_by(Artist, name_key: Names.key(name))
@@ -218,6 +259,8 @@ defmodule Cantella.Catalogue do
 
   @doc false
   def remove_orphans! do
+    remove_recycled_tracks!()
+
     Repo.delete_all(
       from t in Track,
         as: :t,
