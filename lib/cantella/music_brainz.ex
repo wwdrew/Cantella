@@ -109,7 +109,8 @@ defmodule Cantella.MusicBrainz do
 
   # Its artists come from the tags and the Discogs links; nothing to add here.
   @doc false
-  def link_agreed_artist(_release, _candidates), do: :ok
+  def link_agreed_artist(release, candidates),
+    do: Cantella.MusicBrainz.Albums.link_agreed(release, candidates)
 
   @doc false
   def perform(%{"task" => "sweep"}), do: sweep()

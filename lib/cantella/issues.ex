@@ -140,6 +140,7 @@ defmodule Cantella.Issues do
         Cantella.Discogs.configured?() and is_nil(Cantella.Discogs.linked("release", id)) and
           is_nil(Cantella.Discogs.conflict("release", id)),
         Cantella.MusicBrainz.configured?() and is_nil(Cantella.MusicBrainz.linked("release", id)) and
+          is_nil(Cantella.MusicBrainz.Albums.linked(id)) and
           is_nil(Cantella.MusicBrainz.conflict("release", id))
       ],
       & &1
