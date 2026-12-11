@@ -24,8 +24,11 @@ defmodule Cantella.ExternalLink do
     # From tags, confirmed from Candidates, or added by hand; `:candidate`
     # for a Candidate rejected with "None of these"; `:matched` from a
     # Release's Edition details; `:crossed` through the other source's link
-    # (MusicBrainz's Discogs links).
-    field :origin, Ecto.Enum, values: [:tags, :confirmed, :added, :candidate, :matched, :crossed]
+    # (MusicBrainz's Discogs links); `:disc_id` from a rip log's MusicBrainz
+    # disc ID.
+    field :origin, Ecto.Enum,
+      values: [:tags, :confirmed, :added, :candidate, :matched, :crossed, :disc_id]
+
     belongs_to :user, Cantella.Accounts.User
     # What the link learned, e.g. a Discogs release's "master_id".
     field :details, :map, default: %{}

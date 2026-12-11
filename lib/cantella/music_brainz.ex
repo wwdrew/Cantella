@@ -23,6 +23,7 @@ defmodule Cantella.MusicBrainz do
   alias Cantella.MusicBrainz.{
     Client,
     Connection,
+    DiscIds,
     Discographies,
     Editing,
     Editions,
@@ -120,6 +121,8 @@ defmodule Cantella.MusicBrainz do
   def perform(%{"task" => "match_edition", "release_id" => id} = args),
     do: Editions.perform(id, args["asked"] == true)
 
+  def perform(%{"task" => "check_disc", "release_id" => id}), do: DiscIds.check(id)
+
   def perform(%{"task" => "discography", "artist_id" => id}), do: Discographies.refresh(id)
 
   def perform(%{"task" => "collaborations"}),
@@ -190,6 +193,15 @@ defmodule Cantella.MusicBrainz do
           )
 
     Editions.queue_unsearched(Enum.map(tagged, &elem(&1, 0)))
+
+    for {release_id, title} <- DiscIds.unchecked(),
+        do:
+          queue(
+            %{"task" => "check_disc", "release_id" => release_id},
+            "MusicBrainz · check #{title} against its rip log",
+            5
+          )
+
     Discographies.queue_due()
     Connection.broadcast()
   end
