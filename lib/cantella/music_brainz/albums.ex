@@ -114,6 +114,33 @@ defmodule Cantella.MusicBrainz.Albums do
     end
   end
 
+  @doc """
+  When an edition link goes, the album it belongs to stays: links the album
+  from the edition's own facts (its release group). Does nothing when the
+  edition doesn't say which album, or an album is already linked.
+  """
+  def keep_album(%ExternalLink{details: details}, release_id, user_id) do
+    facts = album_facts(get_in(details, ["facts"]) || %{})
+    group = facts["release_group_mbid"]
+
+    if is_binary(group) and group != "" and is_nil(linked(release_id)) do
+      Repo.insert!(%ExternalLink{
+        subject_type: "release",
+        subject_id: release_id,
+        source: @source,
+        external_id: group,
+        name: facts["album"],
+        status: :linked,
+        origin: :confirmed,
+        user_id: user_id,
+        details: %{"facts" => facts}
+      })
+    end
+
+    MusicBrainz.broadcast()
+    :ok
+  end
+
   @doc "Removes a Release's album link."
   def unlink(release_id) do
     Repo.delete_all(

@@ -101,6 +101,8 @@ defmodule CantellaWeb.MusicBrainzLiveTest do
       refute has_element?(page, "#discogs-edition")
 
       page |> element("#musicbrainz-unlink") |> render_click()
+      assert has_element?(page, "#unlink-ask", "Unlink")
+      page |> form("#unlink-ask") |> render_submit()
       assert has_element?(page, "#musicbrainz-edition")
 
       page
