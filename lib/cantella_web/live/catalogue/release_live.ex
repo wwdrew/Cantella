@@ -516,6 +516,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> assign(:unwritten, Tagging.unwritten(release_id: release.id))
     |> assign(:rename, recent(Renaming.latest(release.id)))
     |> assign(:mismatched, Renaming.mismatched(release))
+    |> assign(:unnameable, Renaming.unnameable(release))
     |> load_rips()
     |> assign(:replaygain, Cantella.ReplayGain.compared(release.id))
     |> load_grouping()
@@ -1119,6 +1120,13 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> maybe_chip(assigns.mismatched > 0, %{
       id: "chip-naming",
       label: "File names don't match",
+      patch: tab_path(id, :issues),
+      icon: "hero-document-text-mini",
+      tone: :warning
+    })
+    |> maybe_chip(assigns.unnameable > 0, %{
+      id: "chip-unnameable",
+      label: "Files can't be named yet",
       patch: tab_path(id, :issues),
       icon: "hero-document-text-mini",
       tone: :warning

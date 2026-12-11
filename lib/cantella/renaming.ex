@@ -21,6 +21,7 @@ defmodule Cantella.Renaming do
   defdelegate plan(scope, release), to: Planner
   defdelegate plan(scope, release, opts), to: Planner
   defdelegate mismatched(release), to: Planner
+  defdelegate unnameable(release), to: Planner
 
   defdelegate create(scope, release, plan), to: Runner
   defdelegate perform(id), to: Runner

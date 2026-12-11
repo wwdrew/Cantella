@@ -587,6 +587,21 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     """
   end
 
+  defp problem_body(%{kind: :unnameable} = assigns) do
+    ~H"""
+    <div id={"#{@id}-unnameable"} class="space-y-1">
+      <p class="text-subtle">
+        These files have their track number only in their file name, so renaming them now would
+        lose it. Write the track numbers into their tags first: the Metadata tab has them
+        suggested from Discogs or MusicBrainz. Then they can be named.
+      </p>
+      <.link :if={@can_edit} navigate={~p"/releases/#{@release.id}?tab=metadata"} class="btn btn-xs">
+        Open the tag suggestions
+      </.link>
+    </div>
+    """
+  end
+
   defp problem_body(%{kind: :replaygain, can_edit: true} = assigns) do
     ~H"""
     <div class="flex items-center gap-2">
