@@ -18,22 +18,43 @@ defmodule Cantella.Issues do
   alias Cantella.Catalogue.Release
   alias Cantella.Tagging.BulkFields
 
-  # Order shown, and how each is put.
+  # Order shown, stage by stage, and how each is put.
   @kinds [
     damaged: "files in its folder that can't be read: damaged or cut short",
     disc_image: "disc ripped as one file, which its cue sheet can split into tracks",
-    waiting_tags: "tag changes waiting to be written",
-    locked_changed: "locked values the files no longer match",
+    grouping: "other Releases that may be the same album",
+    rips: "rip check problems",
+    unlinked: "not linked to MusicBrainz or Discogs yet",
+    link_conflicts: "links that disagree with the tags or the rip log",
     track_tags: "track tags MusicBrainz or Discogs would fill or change",
+    locked_changed: "locked values the files no longer match",
+    waiting_tags: "tag changes waiting to be written",
     file_names: "files not named by the Naming Pattern",
     unnameable: "files that can't be named yet: no track number in their tags",
-    replaygain: "ReplayGain sets missing or out of date",
     artwork: "artwork problems",
-    rips: "rip check problems",
-    link_conflicts: "links that disagree with the tags or the rip log",
-    unlinked: "sources not linked yet",
-    grouping: "other Releases that may be the same album"
+    replaygain: "ReplayGain sets missing or out of date"
   ]
+
+  # The Stages a Release is finished in, in order (ADR-0015): the right
+  # files, grouped and checked; then their tags; then what's built from
+  # the tags. A later Stage's issues wait for the earlier ones.
+  @stages [
+    shape: [:damaged, :disc_image, :grouping, :rips],
+    tags: [:unlinked, :link_conflicts, :track_tags, :locked_changed, :waiting_tags],
+    finishing: [:file_names, :unnameable, :artwork, :replaygain]
+  ]
+
+  @doc "The Stages, in order: `:shape`, `:tags`, `:finishing`."
+  def stages, do: Keyword.keys(@stages)
+
+  @doc "The Stage a kind of issue belongs to. Fields to fix are Tags."
+  def stage(kind),
+    do: Enum.find_value(@stages, :tags, fn {stage, kinds} -> kind in kinds && stage end)
+
+  @doc "A Stage's name, as the page shows it."
+  def stage_name(:shape), do: "Files"
+  def stage_name(:tags), do: "Tags"
+  def stage_name(:finishing), do: "Finishing"
 
   @editor_only [:disc_image, :track_tags, :unlinked, :grouping]
 
@@ -49,9 +70,11 @@ defmodule Cantella.Issues do
     do: Repo.all(from r in Release, where: r.release_group_id == ^release_group_id, select: r.id)
 
   @doc """
-  Each Release with something wrong: `[%{release, fields, problems}]`,
-  earliest first. `fields` are `BulkFields` rows needing a fix (or being
-  written); `problems` are `[%{kind, count, text}]` in `kinds/0` order.
+  Each Release with something wrong: `[%{release, fields, problems,
+  stage}]`, earliest first. `fields` are `BulkFields` rows needing a fix
+  (or being written); `problems` are `[%{kind, count, text, stage,
+  waits_for}]` in `kinds/0` order. `stage` is the first Stage with
+  something to do; a problem in a later one `waits_for` it.
   """
   def by_release(%Scope{} = scope, release_ids) do
     with :ok <- Authorization.authorize(scope, :view_library) do
@@ -70,10 +93,26 @@ defmodule Cantella.Issues do
                 do: %{kind: kind, count: count, text: Keyword.fetch!(@kinds, kind)}
               ),
             fields != [] or problems != [],
-            do: %{release: release, fields: fields, problems: problems}
+            do: staged(%{release: release, fields: fields, problems: problems})
 
       {:ok, Enum.sort_by(entries, &{&1.release.year || 9999, &1.release.title})}
     end
+  end
+
+  defp staged(%{fields: fields, problems: problems} = entry) do
+    busy =
+      MapSet.new(Enum.map(problems, &stage(&1.kind)) ++ if(fields != [], do: [:tags], else: []))
+
+    current = Enum.find(stages(), &MapSet.member?(busy, &1))
+    order = Map.new(Enum.with_index(stages()))
+
+    problems =
+      for p <- problems do
+        stage = stage(p.kind)
+        Map.merge(p, %{stage: stage, waits_for: if(order[stage] > order[current], do: current)})
+      end
+
+    Map.merge(entry, %{problems: problems, stage: current})
   end
 
   @doc "How many things to fix across the entries."
@@ -136,23 +175,19 @@ defmodule Cantella.Issues do
     )
   end
 
-  # How many connected sources have no link to the Release. Knowing the
-  # album from either source is enough to fill in the gaps, so an album or
-  # master link means none; a conflict is settled in its own line.
+  # 1 when no connected source has the Release at all: one source is
+  # enough, since it fills the tags and the other only fills gaps
+  # (ADR-0015). An edition or an album link counts; a conflict is settled
+  # in its own line.
   defp unlinked(id) do
-    if Cantella.MusicBrainz.Albums.linked(id) || Cantella.Discogs.Masters.linked(id) do
-      0
-    else
-      Enum.count(
-        [
-          Cantella.Discogs.configured?() and is_nil(Cantella.Discogs.linked("release", id)) and
-            is_nil(Cantella.Discogs.conflict("release", id)),
-          Cantella.MusicBrainz.configured?() and
-            is_nil(Cantella.MusicBrainz.linked("release", id)) and
-            is_nil(Cantella.MusicBrainz.conflict("release", id))
-        ],
-        & &1
-      )
-    end
+    configured? = Cantella.Discogs.configured?() or Cantella.MusicBrainz.configured?()
+
+    linked? =
+      Cantella.Discogs.linked("release", id) || Cantella.Discogs.conflict("release", id) ||
+        Cantella.MusicBrainz.linked("release", id) ||
+        Cantella.MusicBrainz.conflict("release", id) ||
+        Cantella.MusicBrainz.Albums.linked(id) || Cantella.Discogs.Masters.linked(id)
+
+    if configured? and !linked?, do: 1, else: 0
   end
 end

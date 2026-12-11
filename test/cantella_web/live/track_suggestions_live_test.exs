@@ -57,28 +57,21 @@ defmodule CantellaWeb.TrackSuggestionsLiveTest do
 
   setup :log_in_editor
 
-  test "a Track's title is picked from the sources and previewed", %{
+  test "a Track's title comes from the Main source and is previewed", %{
     conn: conn,
     cd: cd,
     madness: madness
   } do
     {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
     row = "#suggested-track-#{madness.id}-title"
-    assert has_element?(page, "#{row}[data-kind=conflict]", "the sources disagree")
-
-    assert has_element?(
-             page,
-             "#{row} [data-option=musicbrainz]",
-             "The Madness and the Damage Done"
-           )
+    refute has_element?(page, "#{row}[data-kind=conflict]")
+    assert has_element?(page, row, "The Madness and the Damage Done")
 
     page
-    |> form("#suggested-form", choose: %{"track:#{madness.id}:title" => "musicbrainz"})
+    |> form("#suggested-form", use: ["track:#{madness.id}:title"])
     |> render_submit()
 
-    editor = page
-
-    assert has_element?(editor, "#tag-preview", "The Madness and the Damage Done")
+    assert has_element?(page, "#tag-preview", "The Madness and the Damage Done")
   end
 
   test "Keep mine on a Track", %{conn: conn, cd: cd, madness: madness} do

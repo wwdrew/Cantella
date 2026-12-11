@@ -6,8 +6,10 @@ defmodule Cantella.Suggestions do
   (ADR-0011), and each works without the other.
 
   A field is one suggestion however many sources hold it (#66, decision
-  4): sources that agree are named together; sources that disagree with
-  each other make a conflict, which an Editor settles by picking one.
+  4): sources that agree are named together. When they disagree, the Main
+  source decides and the other fills only what it leaves empty
+  (ADR-0015); what the other holds instead is listed by `differences/1`,
+  for reading.
 
   Nothing is written until an Editor accepts, through the usual preview,
   and the file's value always stands until then. "Keep mine" covers the
@@ -60,6 +62,7 @@ defmodule Cantella.Suggestions do
   defdelegate waiting_all(), to: Reading
   defdelegate track_ids(release), to: Reading
   defdelegate tracks_for_release(release), to: Reading
+  defdelegate differences(release), to: Reading
   defdelegate grouping(opts \\ []), to: Reading
   defdelegate attention(scope), to: Reading
 
