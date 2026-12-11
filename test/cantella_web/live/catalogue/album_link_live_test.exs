@@ -178,4 +178,47 @@ defmodule CantellaWeb.Catalogue.AlbumLinkLiveTest do
     refute has_element?(view, "#discogs-master-link")
     assert Cantella.Discogs.Masters.linked(release.id) == nil
   end
+
+  test "a release whose album is known isn't asked about its edition, and the rest can be searched again",
+       %{conn: conn} do
+    known = release!()
+
+    unknown =
+      Repo.insert!(%Release{
+        title: "Hole",
+        artist_id: known.artist_id,
+        grouping_key: "k|hole|#{System.unique_integer([:positive])}"
+      })
+
+    for r <- [known, unknown] do
+      Repo.insert!(%Search{
+        release_id: r.id,
+        source: "discogs",
+        outcome: :waiting,
+        searched_at: DateTime.utc_now(:second)
+      })
+    end
+
+    Repo.insert!(%ExternalLink{
+      subject_type: "release",
+      subject_id: known.id,
+      source: "discogs_master",
+      external_id: "500",
+      name: "Animal",
+      status: :linked,
+      origin: :matched,
+      details: %{"facts" => %{"album" => "Animal"}}
+    })
+
+    {:ok, view, _} = live(conn, ~p"/releases/discogs")
+    # Only the release whose album isn't known is asked about.
+    assert has_element?(view, "#discogs-artist-#{known.artist_id}", "1 release to check")
+
+    view |> element("#discogs-look-again-all") |> render_click()
+
+    assert [%{args: %{"release_id" => id}}] =
+             Repo.all(Oban.Job) |> Enum.filter(&(&1.args["task"] == "match_edition"))
+
+    assert id == unknown.id
+  end
 end
