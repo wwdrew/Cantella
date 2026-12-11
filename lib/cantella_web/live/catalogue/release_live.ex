@@ -304,6 +304,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     end
   end
 
+  def handle_event("master-unlink", _params, socket) do
+    case Authorization.authorize(socket.assigns.current_scope, :edit_library) do
+      :ok ->
+        Discogs.Masters.unlink(socket.assigns.release.id)
+
+        {:noreply,
+         socket |> put_flash(:info, "Unlinked the album from Discogs.") |> load_discogs()}
+
+      _ ->
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("album-unlink", _params, socket) do
     case Authorization.authorize(socket.assigns.current_scope, :edit_library) do
       :ok ->
@@ -799,6 +812,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       completionist: completionist_of(socket.assigns.current_scope, release),
       discogs_configured: Discogs.configured?(),
       discogs_link: Discogs.linked("release", id),
+      discogs_master: Discogs.Masters.linked(id),
       discogs_conflict: Discogs.conflict("release", id),
       discogs_unlinked: Discogs.unlinked_tag_id(id),
       edition_search: Editions.search_for(id, "discogs"),
@@ -1046,6 +1060,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           can_edit={@can_edit}
         />
         <.discogs_link :if={@discogs_link} link={@discogs_link} can_edit={@can_edit} />
+        <.discogs_master_link
+          :if={@discogs_master && !@discogs_link}
+          link={@discogs_master}
+          release_id={@release.id}
+          can_edit={@can_edit}
+        />
         <p
           :if={!@discogs_link && @discogs_unlinked}
           id="discogs-unlinked-note"
@@ -1084,8 +1104,25 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           title={false}
           can_edit={@can_edit}
         />
+        <details
+          :if={!@discogs_link and @discogs_configured and @can_edit and @discogs_master}
+          id="discogs-edition-details"
+          class="panel"
+        >
+          <summary class="cursor-pointer text-sm font-medium">
+            Know the exact edition (pressing)? Choose it on Discogs
+          </summary>
+          <div class="mt-3">
+            <.edition_picker
+              id="discogs-edition"
+              source="discogs"
+              release={@release}
+              search={@edition_search}
+            />
+          </div>
+        </details>
         <.edition_picker
-          :if={!@discogs_link and @discogs_configured and @can_edit}
+          :if={!@discogs_link and @discogs_configured and @can_edit and !@discogs_master}
           id="discogs-edition"
           source="discogs"
           release={@release}
@@ -1130,7 +1167,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         />
         <.empty
           :if={
-            !@discogs_link and !@musicbrainz_link and !@musicbrainz_album and !@discogs_conflict and
+            !@discogs_link and !@discogs_master and !@musicbrainz_link and !@musicbrainz_album and
+              !@discogs_conflict and
               !@musicbrainz_conflict and
               !@uncatalogued_hint and !@release.uncatalogued_kind and !@uncatalogued_editing and
               is_nil(@artwork)
@@ -1434,7 +1472,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp needs_source_link?(assigns) do
     (assigns.discogs_configured and is_nil(assigns.discogs_link) and
-       is_nil(assigns.discogs_conflict)) or
+       is_nil(assigns.discogs_conflict) and is_nil(assigns.discogs_master)) or
       (assigns.musicbrainz_configured and is_nil(assigns.musicbrainz_link) and
          is_nil(assigns.musicbrainz_conflict) and is_nil(assigns.musicbrainz_album))
   end

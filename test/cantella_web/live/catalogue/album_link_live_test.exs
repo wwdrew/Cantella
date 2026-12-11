@@ -155,4 +155,27 @@ defmodule CantellaWeb.Catalogue.AlbumLinkLiveTest do
     assert has_element?(view, "#musicbrainz-edition-unlikely", "hasn't matched one")
     assert has_element?(view, "#musicbrainz-edition-more", "1 unlikely")
   end
+
+  test "shows the Discogs master it's linked to, and unlinks it", %{conn: conn} do
+    release = release!()
+
+    Repo.insert!(%ExternalLink{
+      subject_type: "release",
+      subject_id: release.id,
+      source: "discogs_master",
+      external_id: "500",
+      name: "Animal",
+      status: :linked,
+      origin: :matched,
+      details: %{"facts" => %{"album" => "Animal"}}
+    })
+
+    {:ok, view, _} = live(conn, ~p"/releases/#{release.id}?tab=sources")
+    assert has_element?(view, "#discogs-master-link", "not which edition")
+    assert has_element?(view, "#discogs-master-link", "track list")
+
+    view |> element("#discogs-master-unlink") |> render_click()
+    refute has_element?(view, "#discogs-master-link")
+    assert Cantella.Discogs.Masters.linked(release.id) == nil
+  end
 end

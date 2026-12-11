@@ -196,6 +196,7 @@ defmodule CantellaWeb.MusicBrainzComponents do
 
   attr :id, :string, required: true
   attr :release_id, :string, required: true
+  attr :source, :string, default: "musicbrainz"
 
   @doc "Asks MusicBrainz again, as if for the first time. Nothing is linked or changed by it."
   def look_again(assigns) do
@@ -204,9 +205,9 @@ defmodule CantellaWeb.MusicBrainzComponents do
       id={@id}
       phx-click="edition-search"
       phx-value-release={@release_id}
-      phx-value-source="musicbrainz"
+      phx-value-source={@source}
       class="btn btn-xs btn-ghost"
-      title="Asks MusicBrainz again. Nothing is linked until you choose."
+      title="Asks again. Nothing is linked until you choose."
     >
       <.icon name="hero-arrow-path" class="size-3.5" /> Look again
     </button>

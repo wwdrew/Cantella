@@ -55,10 +55,13 @@ defmodule Cantella.Discogs.Editions do
   # the same artist, by the name Discogs gives (numbered, so it names one
   # artist), and that's the Release's Artist, that's the Artist: one look at
   # a release says which Discogs ID.
-  def link_agreed_artist(%{artist: nil}, _candidates), do: :ok
+  def link_agreed_artist(%{artist: nil} = release, candidates),
+    do: Discogs.Masters.link_agreed(release, Enum.filter(candidates, &Editions.clear?/1))
 
-  def link_agreed_artist(%{artist: artist}, candidates) do
+  def link_agreed_artist(%{artist: artist} = release, candidates) do
     viable = Enum.filter(candidates, &Editions.clear?/1)
+    # No edition is sure, but they may all be of one Master: the album.
+    Discogs.Masters.link_agreed(release, viable)
 
     with nil <- Discogs.linked("artist", artist.id),
          [first | _] <- viable,
@@ -189,6 +192,7 @@ defmodule Cantella.Discogs.Editions do
       labels: result["label"] |> List.wrap() |> Enum.uniq(),
       catnos: List.wrap(result["catno"]),
       barcodes: List.wrap(result["barcode"]),
+      master_id: result["master_id"],
       tracks: nil,
       tracklist: [],
       thumb: Discogs.image(result["thumb"])
@@ -216,6 +220,7 @@ defmodule Cantella.Discogs.Editions do
           ((version["format"] || "") |> String.split(", ") |> Enum.reject(&(&1 == ""))),
       labels: List.wrap(version["label"]),
       catnos: List.wrap(version["catno"]),
+      master_id: version["master_id"],
       barcodes: [],
       tracks: nil,
       tracklist: [],
