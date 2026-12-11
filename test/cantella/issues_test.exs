@@ -63,6 +63,31 @@ defmodule Cantella.IssuesTest do
     assert Issues.total(entries) >= 5
   end
 
+  test "issues come in Stages: renaming waits until the tags are done", %{shining: shining} do
+    {:ok, entries} =
+      Issues.by_release(scope_fixture(:editor), Issues.artist_release_ids(shining.id))
+
+    blackjazz = Enum.find(entries, &(&1.release.title == "Blackjazz"))
+    grindstone = Enum.find(entries, &(&1.release.title == "Grindstone"))
+
+    # Blackjazz's genre is a Tags fix, so its file names wait for it.
+    assert blackjazz.stage == :tags
+
+    assert %{stage: :finishing, waits_for: :tags} =
+             Enum.find(blackjazz.problems, &(&1.kind == :file_names))
+
+    # Grindstone's tags are fine: renaming is what's left, and it's now.
+    assert grindstone.stage == :finishing
+
+    assert %{stage: :finishing, waits_for: nil} =
+             Enum.find(grindstone.problems, &(&1.kind == :file_names))
+
+    assert Issues.stages() == [:shape, :tags, :finishing]
+    assert Issues.stage(:disc_image) == :shape
+    assert Issues.stage(:rips) == :shape
+    assert Issues.stage(:replaygain) == :finishing
+  end
+
   test "drilling down to one Release lists only its issues", %{shining: shining} do
     blackjazz = Repo.get_by!(Release, title: "Blackjazz", artist_id: shining.id)
     {:ok, [entry]} = Issues.by_release(scope_fixture(:editor), [blackjazz.id])

@@ -65,7 +65,7 @@ defmodule Cantella.TrackSuggestionsTest do
   end
 
   test "the full date fills the year's gap", %{cd: cd} do
-    assert %{kind: :gap, ours: "2010", theirs: "2010-01-18", sources: ["discogs", "musicbrainz"]} =
+    assert %{kind: :gap, ours: "2010", theirs: "2010-01-18", sources: ["musicbrainz", "discogs"]} =
              Enum.find(Suggestions.for_release(cd), &(&1.field == :date))
 
     # Release-group first release date fills original_date when the files lack it.
@@ -76,17 +76,16 @@ defmodule Cantella.TrackSuggestionsTest do
   test "each Track's title, artist and number, matched by place", %{cd: cd} do
     changes = changes(cd)
 
-    # The sources spell it differently from each other.
+    # The sources spell it differently from each other: the Main source,
+    # MusicBrainz, decides (ADR-0015).
     assert %{
-             kind: :conflict,
+             kind: :differs,
              ours: "Madness",
-             options: [
-               %{value: "The Madness And The Damage Done", sources: ["discogs"]},
-               %{value: "The Madness and the Damage Done", sources: ["musicbrainz"]}
-             ]
+             theirs: "The Madness and the Damage Done",
+             sources: ["musicbrainz"]
            } = changes[{"Madness", :title}]
 
-    assert %{kind: :gap, theirs: "Shining", sources: ["discogs", "musicbrainz"]} =
+    assert %{kind: :gap, theirs: "Shining", sources: ["musicbrainz", "discogs"]} =
              changes[{"Fisheye", :artist}]
 
     # Numbered by order, since the files' count and the sources' agree.
@@ -97,10 +96,10 @@ defmodule Cantella.TrackSuggestionsTest do
              changes[{"Fisheye", :discsubtitle}]
 
     # Composer: Discogs Composed By / Written-By agree with MusicBrainz.
-    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["discogs", "musicbrainz"]} =
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz", "discogs"]} =
              changes[{"Madness", :composer}]
 
-    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["discogs", "musicbrainz"]} =
+    assert %{kind: :gap, theirs: "Jørgen Munkeby", sources: ["musicbrainz", "discogs"]} =
              changes[{"Fisheye", :composer}]
 
     assert %{kind: :gap, theirs: "NO2EU1001010", sources: ["musicbrainz"]} =
@@ -117,7 +116,7 @@ defmodule Cantella.TrackSuggestionsTest do
     assert %{
              kind: :differs,
              theirs: "The Madness And The Damage Done",
-             sources: ["discogs", "musicbrainz"]
+             sources: ["musicbrainz", "discogs"]
            } = changes(cd)[{"Madness", :title}]
 
     :ok = Cantella.Casing.set_exceptions(admin, "damage done")

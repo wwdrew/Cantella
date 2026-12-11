@@ -71,27 +71,27 @@ defmodule CantellaWeb.SuggestedValuesSourcesLiveTest do
 
   setup :log_in_editor
 
-  test "a conflict between sources is picked from, then previewed", %{conn: conn, cd: cd} do
+  test "the Main source's value is suggested, and what the other says is listed", %{
+    conn: conn,
+    cd: cd
+  } do
     {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
-    assert has_element?(page, "#suggested-label[data-kind=conflict]", "the sources disagree")
 
-    assert has_element?(
-             page,
-             "#suggested-label [data-option=musicbrainz]",
-             "Indie Recordings Norway"
-           )
+    assert has_element?(page, "#suggested-label", "Indie Recordings Norway")
+    assert has_element?(page, "#suggested-label", "from MusicBrainz")
+    refute has_element?(page, "#suggested-label[data-kind=conflict]")
 
-    refute has_element?(page, "#suggested-label input[checked]")
+    assert has_element?(page, "#sources-differ-label", "Indie Recordings Norway")
+    assert has_element?(page, "#sources-differ-label [data-other=discogs]", "Indie Recordings")
+
     assert has_element?(page, "#suggested-barcode", "from Discogs")
-    assert has_element?(page, "#suggested-media", "from Discogs and MusicBrainz")
+    assert has_element?(page, "#suggested-media", "from MusicBrainz and Discogs")
 
     page
-    |> form("#suggested-form", use: ["media"], choose: %{"label" => "musicbrainz"})
+    |> form("#suggested-form", use: ["label", "media"])
     |> render_submit()
 
-    editor = page
-
-    assert has_element?(editor, "#tag-preview", "Indie Recordings Norway")
-    assert has_element?(editor, "#tag-preview", "CD")
+    assert has_element?(page, "#tag-preview", "Indie Recordings Norway")
+    assert has_element?(page, "#tag-preview", "CD")
   end
 end

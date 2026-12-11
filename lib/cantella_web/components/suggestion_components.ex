@@ -125,6 +125,43 @@ defmodule CantellaWeb.SuggestionComponents do
   end
 
   attr :id, :string, required: true
+  attr :differences, :list, required: true
+
+  @doc """
+  Where the sources disagree with each other (ADR-0015): what the deciding
+  source holds, and what the other holds instead. For reading only; the
+  deciding source's value is the one suggested.
+  """
+  def sources_differ(assigns) do
+    ~H"""
+    <details id={@id} class="panel text-sm">
+      <summary class="cursor-pointer font-semibold">
+        Sources differ
+        <span class="font-normal text-subtle">
+          · {ngettext("1 field", "%{count} fields", length(@differences))}, for reference
+        </span>
+      </summary>
+      <p class="mt-2 text-xs text-subtle">
+        The Main source's value is the one suggested. Change the Main source in Settings → Metadata rules.
+      </p>
+      <dl class="mt-2 space-y-1">
+        <div :for={d <- @differences} id={"#{@id}-#{d.field}"} class="flex flex-wrap gap-x-2">
+          <dt class="w-36 shrink-0 capitalize text-subtle">{label(d.field)}</dt>
+          <dd>
+            <span class="font-medium">{shown(d.field, d.value)}</span>
+            <span class="text-xs text-faint">({sources(d.sources)})</span>
+            <span :for={other <- d.others} data-other={Enum.join(other.sources, ",")}>
+              <span class="text-faint">· {sources(other.sources)} says</span>
+              <span class="font-medium">{shown(d.field, other.value)}</span>
+            </span>
+          </dd>
+        </div>
+      </dl>
+    </details>
+    """
+  end
+
+  attr :id, :string, required: true
   attr :pair, :map, required: true
 
   @doc "Two Releases linked sources list as one album: group them, or keep them apart."

@@ -9,7 +9,7 @@ defmodule Cantella.Suggestions.Reading do
   alias Cantella.Catalogue.{LocalCatalogNumbers, Release, ReleaseGroupChoice, TagFields, Track}
   alias Cantella.Library.AudioFile
   alias Cantella.RipLogs.Log
-  alias Cantella.Suggestions.KeptValue
+  alias Cantella.Suggestions.{KeptValue, MainSource}
   alias Cantella.Tagging.Locks
 
   @sources ["discogs", "musicbrainz", "musicbrainz_album", "discogs_master"]
@@ -119,10 +119,17 @@ defmodule Cantella.Suggestions.Reading do
 
     query = if ids == :all, do: query, else: where(query, [l], l.subject_id in ^ids)
 
+    main = MainSource.get()
+
+    # Deciding first: the Main source's edition, its album, then the
+    # other source's (ADR-0015).
     query
     |> Repo.all()
     |> Enum.group_by(& &1.subject_id)
-    |> Map.new(fn {id, links} -> {id, without_album_when_edition(links)} end)
+    |> Map.new(fn {id, links} ->
+      {id,
+       links |> without_album_when_edition() |> Enum.sort_by(&MainSource.rank(&1.source, main))}
+    end)
   end
 
   # An album link only stands in for an edition that isn't linked.
@@ -185,9 +192,29 @@ defmodule Cantella.Suggestions.Reading do
 
   defp files(context, release_id), do: Map.get(context.files, release_id, [])
 
-  defp suggest(_release, nil, _kept, _context), do: []
-
   defp suggest(release, links, kept, context) do
+    for %{suggestion: %{} = suggestion} <- decide(release, links, kept, context),
+        do: suggestion
+  end
+
+  @doc """
+  Where a Release's sources disagree with each other (ADR-0015): `%{field,
+  value, sources, others}`, `value` being what the deciding source holds
+  and `others` (`%{value, sources}`) what the rest hold instead. For
+  reading only: the deciding source's value is the one suggested.
+  """
+  def differences(%Release{} = release) do
+    links = links([release.id])
+    context = context([release.id], links)
+
+    for %{others: [_ | _]} = entry <-
+          decide(Repo.preload(release, :artist), links[release.id], %{}, context),
+        do: Map.take(entry, [:field, :value, :sources, :others])
+  end
+
+  defp decide(_release, nil, _kept, _context), do: []
+
+  defp decide(release, links, kept, context) do
     said = Enum.map(links, &{&1.source, theirs(&1)})
     files = files(context, release.id)
     file_tags = files |> Enum.take(40) |> Enum.map(& &1.fields)
@@ -201,40 +228,89 @@ defmodule Cantella.Suggestions.Reading do
     Enum.flat_map(@fields, fn field ->
       ours = ours(release, field, file_tags)
 
-      # What each source says, less what the files already agree with.
-      differing =
+      held =
         for {source, theirs} <- said,
             value = context.casing.(field, theirs[field]),
             not is_nil(value),
-            not Editions.same?(field, ours, value),
-            not vaguer_date?(field, ours, value),
-            not contradicts_files?(field, ours, value, local),
             do: {source, value}
 
-      options =
-        differing
-        |> Enum.group_by(fn {_source, value} -> Editions.comparable(field, value) end)
-        |> Enum.map(fn {_key, [{_, value} | _] = held} ->
-          %{value: value, sources: Enum.map(held, &elem(&1, 0))}
-        end)
-        |> Enum.sort_by(&hd(&1.sources))
-        |> join_dates(field)
+      case lead(field, held, &Editions.same?(field, &1, &2)) do
+        nil ->
+          []
 
-      with %{} = suggestion <- kind(field, ours, options),
-           false <- kept?(kept[{release.id, to_string(field)}], ours, differing) do
-        [
-          Map.merge(suggestion, %{
-            field: field,
-            ours: ours,
-            options: options,
-            signature: signature(differing)
-          })
-        ]
-      else
-        _ -> []
+        %{value: value, sources: sources, others: others} ->
+          # What each source says, less what the files already agree with:
+          # what "Keep mine" remembers.
+          differing =
+            for {source, v} <- held,
+                not Editions.same?(field, ours, v),
+                not vaguer_date?(field, ours, v),
+                do: {source, v}
+
+          suggestion =
+            with false <- Editions.same?(field, ours, value),
+                 false <- vaguer_date?(field, ours, value),
+                 false <- contradicts_files?(field, ours, value, local),
+                 %{} = suggestion <- kind(field, ours, value, sources),
+                 false <- kept?(kept[{release.id, to_string(field)}], ours, differing) do
+              Map.merge(suggestion, %{
+                field: field,
+                ours: ours,
+                options: [%{value: value, sources: sources}],
+                signature: signature(differing)
+              })
+            else
+              _ -> nil
+            end
+
+          [
+            %{
+              field: field,
+              value: value,
+              sources: sources,
+              others: others,
+              suggestion: suggestion
+            }
+          ]
       end
     end)
   end
+
+  @doc false
+  # The value that decides a field, from `held` (`{source, value}` in rank
+  # order): the first source's, joined by every source that agrees, and for
+  # a date the fullest of the agreeing ones ("1990" and "1990-08-28" agree).
+  # `others` are the values that disagree, by value.
+  def lead(_field, [], _same?), do: nil
+
+  def lead(field, [{_source, first} | _] = held, same?) do
+    {agree, disagree} =
+      Enum.split_with(held, fn {_source, value} ->
+        same?.(first, value) or dates_agree?(field, first, value)
+      end)
+
+    value =
+      if field in [:date, :original_date],
+        do: agree |> Enum.map(&elem(&1, 1)) |> Enum.max_by(&String.length(to_string(&1))),
+        else: first
+
+    others =
+      disagree
+      |> Enum.group_by(fn {_source, value} -> Editions.comparable(field, value) end)
+      |> Enum.map(fn {_key, [{_, value} | _] = them} ->
+        %{value: value, sources: Enum.map(them, &elem(&1, 0))}
+      end)
+      |> join_dates(field)
+
+    %{value: value, sources: agree |> Enum.map(&elem(&1, 0)) |> Enum.uniq(), others: others}
+  end
+
+  defp dates_agree?(field, a, b) when field in [:date, :original_date] do
+    {a, b} = {to_string(a), to_string(b)}
+    String.starts_with?(a, b) or String.starts_with?(b, a)
+  end
+
+  defp dates_agree?(_field, _a, _b), do: false
 
   # Releases holding audio AcoustID identified.
   defp identified_release_ids do
@@ -500,30 +576,26 @@ defmodule Cantella.Suggestions.Reading do
       ours = if field == :track, do: our.track_number, else: Map.get(our, field)
       key = "track:#{our.track.id}:#{field}"
 
-      differing =
+      held =
         for {source, matched} <- said,
             theirs = matched[our.track.id],
             value = their_track_value(theirs, field, casing),
             not is_nil(value),
-            not Editions.same?(field, ours && to_string(ours), to_string(value)),
             do: {source, value}
 
-      options =
-        differing
-        |> Enum.group_by(fn {_source, value} -> value |> to_string() |> String.trim() end)
-        |> Enum.map(fn {_key, [{_, value} | _] = held} ->
-          %{value: value, sources: Enum.map(held, &elem(&1, 0))}
-        end)
-        |> Enum.sort_by(&hd(&1.sources))
+      same? = &Editions.same?(field, &1 && to_string(&1), to_string(&2))
 
+      differing =
+        for {source, value} <- held, not same?.(ours, value), do: {source, value}
+
+      # The first-ranked source that lists it decides (ADR-0015).
       kind =
-        case options do
-          [] -> nil
-          [_, _ | _] -> %{kind: :conflict, theirs: nil, sources: []}
-          [%{value: v, sources: s}] when is_nil(ours) -> %{kind: :gap, theirs: v, sources: s}
-          _ when field == :track -> nil
-          [%{value: v, sources: s}] -> %{kind: :differs, theirs: v, sources: s}
+        case lead(field, held, &(String.trim(to_string(&1)) == String.trim(to_string(&2)))) do
+          nil -> nil
+          %{value: v, sources: s} -> track_kind(field, ours, v, s, same?)
         end
+
+      options = if kind, do: [%{value: kind.theirs, sources: kind.sources}], else: []
 
       with %{} = suggestion <- kind,
            false <- kept?(kept[{our.track.release_id, key}], ours && to_string(ours), differing) do
@@ -540,6 +612,15 @@ defmodule Cantella.Suggestions.Reading do
         _ -> []
       end
     end)
+  end
+
+  defp track_kind(field, ours, value, sources, same?) do
+    cond do
+      same?.(ours, value) -> nil
+      is_nil(ours) -> %{kind: :gap, theirs: value, sources: sources}
+      field == :track -> nil
+      true -> %{kind: :differs, theirs: value, sources: sources}
+    end
   end
 
   defp their_track_value(theirs, :track, _casing), do: theirs["number"]
@@ -699,10 +780,7 @@ defmodule Cantella.Suggestions.Reading do
 
   defp contradicts_files?(_field, _ours, _theirs, _local), do: false
 
-  defp kind(_field, _ours, []), do: nil
-  defp kind(_field, _ours, [_, _ | _]), do: %{kind: :conflict, theirs: nil, sources: []}
-
-  defp kind(field, ours, [%{value: value, sources: sources}]) do
+  defp kind(field, ours, value, sources) do
     cond do
       is_nil(ours) ->
         %{kind: :gap, theirs: value, sources: sources}

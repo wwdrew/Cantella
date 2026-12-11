@@ -825,6 +825,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       suggestions: if(release, do: Cantella.Suggestions.for_release(release), else: []),
       track_suggestions:
         if(release, do: Cantella.Suggestions.tracks_for_release(release), else: []),
+      differences: if(release, do: Cantella.Suggestions.differences(release), else: []),
       grouping_suggestions: Cantella.Suggestions.grouping(release_id: id)
     )
   end
@@ -1093,6 +1094,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           release_id={@release.id}
           can_edit={@can_edit}
         />
+        <.sources_differ :if={@differences != []} id="sources-differ" differences={@differences} />
         <.artwork_status
           :if={
             @artwork &&
@@ -1281,43 +1283,61 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp tab_path(release_id, tab), do: ~p"/releases/#{release_id}?tab=#{tab}"
 
   # What to do, in the order that works, in plain words. The first is
-  # the one to do now.
+  # the one to do now. Only the earliest Stage with something to do is
+  # offered (ADR-0015): files first, then tags, then renaming.
   defp steps_for(assigns) do
     id = assigns.release.id
     suggested = length(assigns.suggestions) + length(assigns.track_suggestions)
+    shape = shape_issues(assigns.issues)
 
     [
-      {needs_source_link?(assigns),
+      {shape > 0, :shape,
+       "Sort out the files first: #{shape} #{if shape == 1, do: "thing needs", else: "things need"} fixing before tagging is worth doing.",
+       "Show them", tab_path(id, :issues)},
+      {needs_source_link?(assigns), :tags,
        "Tell Cantella which album this is on MusicBrainz or Discogs. Until it knows, it can't fill in the missing tags.",
        "Find it", tab_path(id, :sources)},
-      {assigns.album_choices != [],
+      {assigns.album_choices != [], :tags,
        if(length(assigns.album_choices) == 1,
          do:
            "Cantella thinks this is “#{hd(assigns.album_choices).facts["album"]}” on MusicBrainz. Confirm it, and Cantella can fill in the missing tags.",
          else:
            "Cantella found #{length(assigns.album_choices)} albums on MusicBrainz that this could be. Pick yours, and it can fill in the missing tags."
        ), nil, :album},
-      {suggested > 0 and assigns.unnameable == 0,
+      {suggested > 0 and assigns.unnameable == 0, :tags,
        "Cantella has #{suggested} tag suggestions from MusicBrainz or Discogs. Tick the ones you want and press the button to write them to the files.",
        nil, :suggestions},
-      {assigns.unnameable > 0 and suggested > 0,
+      {assigns.unnameable > 0 and suggested > 0, :tags,
        "#{assigns.unnameable} files can't be named yet because they have no track number in their tags. The suggestions below include the track numbers: tick them and write them, then the files can be renamed.",
        nil, :suggestions},
-      {assigns.unnameable > 0 and suggested == 0,
+      {assigns.unnameable > 0 and suggested == 0, :tags,
        "#{assigns.unnameable} files can't be named yet because they have no track number in their tags, and Cantella has no suggestion to fill it in. Link the album first.",
        "Find it", tab_path(id, :sources)},
-      {assigns.unwritten != [], "Tag changes are waiting to be saved to the files.", nil,
+      {assigns.unwritten != [], :tags, "Tag changes are waiting to be saved to the files.", nil,
        :unwritten},
-      {assigns.mismatched > 0,
+      {assigns.mismatched > 0, :finishing,
        "#{assigns.mismatched} file names don't match your Naming Pattern. Rename them.",
        "Preview the renames", ~p"/releases/#{id}?panel=rename"}
     ]
     |> Enum.filter(&elem(&1, 0))
+    |> earliest_stage()
     |> Enum.map(fn
-      {_, text, nil, inline} -> %{text: text, button: nil, path: nil, inline: inline}
-      {_, text, button, path} -> %{text: text, button: button, path: path, inline: nil}
+      {_, _, text, nil, inline} -> %{text: text, button: nil, path: nil, inline: inline}
+      {_, _, text, button, path} -> %{text: text, button: button, path: path, inline: nil}
     end)
   end
+
+  defp earliest_stage([]), do: []
+
+  defp earliest_stage(steps) do
+    stage = Enum.find(Cantella.Issues.stages(), fn s -> Enum.any?(steps, &(elem(&1, 1) == s)) end)
+    Enum.filter(steps, &(elem(&1, 1) == stage))
+  end
+
+  defp shape_issues([%{problems: problems}]),
+    do: problems |> Enum.filter(&(&1[:stage] == :shape)) |> Enum.map(& &1.count) |> Enum.sum()
+
+  defp shape_issues(_not_loaded), do: 0
 
   attr :steps, :list, required: true
   attr :release, :any, required: true
