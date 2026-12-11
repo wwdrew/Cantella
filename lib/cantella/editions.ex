@@ -155,6 +155,22 @@ defmodule Cantella.Editions do
   # Release's fingerprinted recordings, the only one nothing disagrees
   # with (#66, decision 1).
   defp sure(ranked) do
+    case Enum.filter(ranked, &("disc_id" in &1.agrees and blocking_disagrees(&1) == [])) do
+      [only] -> only
+      [] -> sure_otherwise(ranked)
+      # Pressings sharing one disc layout: a barcode or catalogue number
+      # picks one, else an Editor does.
+      several -> only_one(Enum.filter(several, &by_number?/1))
+    end
+  end
+
+  defp by_number?(candidate),
+    do: Enum.any?(candidate.agrees, &(&1 in ["barcode", "catalog_number"]))
+
+  defp only_one([only]), do: only
+  defp only_one(_), do: nil
+
+  defp sure_otherwise(ranked) do
     case Enum.filter(ranked, &hard?/1) do
       [only] ->
         if blocking_disagrees(only) == [], do: only
@@ -237,14 +253,23 @@ defmodule Cantella.Editions do
 
     Map.merge(candidate, %{
       agrees:
-        if(candidate[:recordings], do: ["recordings"], else: []) ++
+        disc_agrees(candidate[:disc_id]) ++
+          if(candidate[:recordings], do: ["recordings"], else: []) ++
           for({field, :agree} <- checks, do: field),
       disagrees: for({field, :disagree} <- checks, do: field)
     })
   end
 
+  # A rip log's disc ID that MusicBrainz knows ("disc_id"), or only a
+  # nearly matching layout ("disc_layout").
+  defp disc_agrees(:exact), do: ["disc_id"]
+  defp disc_agrees(:near), do: ["disc_layout"]
+  defp disc_agrees(_), do: []
+
   @weights %{
+    "disc_id" => 10,
     "recordings" => 8,
+    "disc_layout" => 4,
     "barcode" => 6,
     "catalog_number" => 6,
     "tracklist" => 5,
@@ -389,7 +414,11 @@ defmodule Cantella.Editions do
   holds the Release's fingerprinted recordings.
   """
   def hard?(candidate),
-    do: Enum.any?(candidate.agrees, &(&1 in ["barcode", "catalog_number", "recordings"]))
+    do:
+      Enum.any?(
+        candidate.agrees,
+        &(&1 in ["disc_id", "barcode", "catalog_number", "recordings"])
+      )
 
   defp digits(nil), do: nil
   defp digits(text), do: text |> String.replace(~r/\D/, "") |> blank()
