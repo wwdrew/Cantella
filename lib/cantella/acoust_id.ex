@@ -571,6 +571,25 @@ defmodule Cantella.AcoustID do
     end
   end
 
+  @doc """
+  Confirms the best-scoring alternative of each of these doubtful
+  fingerprints at once. Returns `{:ok, confirmed}`, the number that were
+  still waiting.
+  """
+  def confirm_best(%Scope{} = scope, fingerprint_ids) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      confirmed =
+        for id <- fingerprint_ids,
+            %Fingerprint{outcome: :doubtful, dismissed_at: nil, alternatives: [best | _]} <-
+              [Repo.get(Fingerprint, id)],
+            {:ok, _} <- [confirm(scope, id, best["recording_id"])],
+            reduce: 0,
+            do: (n -> n + 1)
+
+      {:ok, confirmed}
+    end
+  end
+
   @doc "None of these: the alternatives are dismissed and leave Needs attention."
   def dismiss(%Scope{} = scope, fingerprint_id) do
     with :ok <- Authorization.authorize(scope, :edit_library),

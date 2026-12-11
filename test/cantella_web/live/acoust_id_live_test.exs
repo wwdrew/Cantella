@@ -122,6 +122,24 @@ defmodule CantellaWeb.AcoustIDLiveTest do
       assert track.recording.musicbrainz_id == @madness_live
     end
 
+    test "select files and take the best match for all of them", %{conn: conn, print: print} do
+      {:ok, page, _html} = live(conn, ~p"/library/acoustid")
+
+      page |> element("#select-mode") |> render_click()
+      assert has_element?(page, "#bulk-stats", "0 of 1 files selected")
+      assert has_element?(page, "#confirm-selected[disabled]")
+
+      page |> element("#tick-all") |> render_click()
+      assert has_element?(page, "#bulk-stats", "1 of 1 files selected")
+      assert has_element?(page, "#bulk-row-#{print.id}", "best match:")
+
+      page |> element("#confirm-selected") |> render_click()
+      render_async(page)
+
+      assert has_element?(page, "#acoustid-doubtful-empty")
+      assert Repo.get!(Fingerprint, print.id).outcome == :identified
+    end
+
     test "None of these clears the queue", %{conn: conn, print: print} do
       {:ok, page, _html} = live(conn, ~p"/library/acoustid")
       open_artists(page)
