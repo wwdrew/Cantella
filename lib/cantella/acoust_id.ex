@@ -166,8 +166,8 @@ defmodule Cantella.AcoustID do
   def perform(%{"task" => "identify", "fingerprint_id" => id}), do: identify(id)
 
   # Every present, catalogued audio payload with no fingerprint yet, and
-  # any not looked up (a lost job, a refusal, or a doubtful row that
-  # never kept its alternatives).
+  # any not looked up (a lost job or a refusal). What AcoustID answered is
+  # kept, even when it was nothing to show: asking again returns the same.
   defp sweep do
     hashes =
       Repo.all(
@@ -197,14 +197,6 @@ defmodule Cantella.AcoustID do
         }
       ),
       on_conflict: :nothing
-    )
-
-    # Doubtful rows from before alternatives were kept: look them up again.
-    Repo.update_all(
-      from(p in Fingerprint,
-        where: p.outcome == :doubtful and p.alternatives == [] and is_nil(p.dismissed_at)
-      ),
-      set: [looked_up_at: nil]
     )
 
     for id <- Repo.all(from p in Fingerprint, where: is_nil(p.looked_up_at), select: p.id),

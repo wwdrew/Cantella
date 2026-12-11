@@ -2,6 +2,7 @@ defmodule Cantella.AcoustIDTest do
   # The key is app-wide config, so these run apart from async tests.
   use Cantella.DataCase, async: false
 
+  import Ecto.Query, only: [from: 2]
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
   import Cantella.AcoustIDFixtures
@@ -223,6 +224,36 @@ defmodule Cantella.AcoustIDTest do
     assert {:snooze, 300} = perform_job(AcoustID.Worker, job.args)
     assert %{refused: true} = AcoustID.status()
     assert AcoustID.failing?()
+  end
+
+  test "a doubtful answer with nothing to show isn't asked for again on every start", %{
+    tmp_dir: dir
+  } do
+    Application.put_env(:cantella, :acoustid_key, "test-key")
+    on_exit(fn -> Application.delete_env(:cantella, :acoustid_key) end)
+    scan!(dir)
+    stub_acoustid(%{})
+
+    [sweep] = all_enqueued(queue: :acoustid)
+    :ok = perform_job(AcoustID.Worker, sweep.args)
+
+    print = Repo.one!(from p in Fingerprint, limit: 1)
+
+    print
+    |> Ecto.Changeset.change(
+      outcome: :doubtful,
+      alternatives: [],
+      looked_up_at: DateTime.utc_now(:second)
+    )
+    |> Repo.update!()
+
+    Repo.delete_all(Oban.Job)
+    :ok = perform_job(AcoustID.Worker, %{"task" => "sweep"})
+
+    refute Enum.any?(
+             all_enqueued(queue: :acoustid, args: %{"task" => "identify"}),
+             &(&1.args["fingerprint_id"] == print.id)
+           )
   end
 
   test "switched off, no audio is fingerprinted", %{tmp_dir: dir} do
