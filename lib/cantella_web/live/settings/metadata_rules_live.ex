@@ -39,6 +39,7 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
     assign(socket,
       style: Casing.style(),
       the_first: SortName.the_first?(),
+      main_source: Cantella.Suggestions.MainSource.get(),
       exceptions: Enum.join(Casing.exceptions(), "\n"),
       policies: Policies.list()
     )
@@ -47,6 +48,12 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
   @impl true
   def handle_event("style", %{"style" => style}, socket) do
     :ok = Casing.set_style(socket.assigns.current_scope, String.to_existing_atom(style))
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+  end
+
+  def handle_event("main-source", %{"main" => main}, socket)
+      when main in ~w(musicbrainz discogs) do
+    :ok = Cantella.Suggestions.MainSource.set(socket.assigns.current_scope, main)
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
@@ -145,6 +152,36 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
           How titles and file names are decided across the library.
         </:subtitle>
       </.header>
+
+      <section id="main-source" class="mt-8 space-y-3">
+        <h2 class="text-lg font-semibold">Main source</h2>
+        <p class="text-sm text-muted">
+          When MusicBrainz and Discogs disagree, the Main source's value is the one suggested.
+          The other fills in what the Main source leaves empty, and stands in for albums the
+          Main source doesn't have.
+        </p>
+        <form id="main-source-form" phx-change="main-source" class="space-y-2 text-sm">
+          <label class="flex items-center gap-2">
+            <input
+              type="radio"
+              name="main"
+              value="musicbrainz"
+              class="radio radio-sm"
+              checked={@main_source == "musicbrainz"}
+            /> MusicBrainz
+            <span class="text-muted">(recommended: what Picard and media servers read)</span>
+          </label>
+          <label class="flex items-center gap-2">
+            <input
+              type="radio"
+              name="main"
+              value="discogs"
+              class="radio radio-sm"
+              checked={@main_source == "discogs"}
+            /> Discogs
+          </label>
+        </form>
+      </section>
 
       <section id="artist-sorting" class="mt-8 space-y-3">
         <h2 class="text-lg font-semibold">Artists starting with “The”</h2>

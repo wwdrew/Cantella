@@ -4,6 +4,7 @@ defmodule CantellaWeb.IssuesFixesLiveTest do
   use Oban.Testing, repo: Cantella.Repo
 
   import Phoenix.LiveViewTest
+  import Ecto.Query
   import Cantella.AudioFixtures
   import Cantella.DiscogsFixtures
   import Cantella.MusicBrainzFixtures
@@ -142,11 +143,49 @@ defmodule CantellaWeb.IssuesFixesLiveTest do
       assert Repo.reload!(conflict).status == :linked
     end
 
+    test "the Stages: the files come first, and tag fixes wait for them", %{
+      conn: conn,
+      release: release
+    } do
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?tab=issues")
+      render_async(view)
+      strip = "#release-issues-#{release.id}-stages"
+
+      assert has_element?(view, "#{strip}-shape[data-state=now]", "Files")
+      assert has_element?(view, "#{strip}-tags[data-state=waits]", "waits for files")
+
+      assert has_element?(
+               view,
+               "#release-issues-#{release.id}-link_conflicts-waits",
+               "waits for files first"
+             )
+
+      assert has_element?(view, "#next-step-1", "Sort out the files first")
+      refute has_element?(view, "#next-step-2")
+    end
+
+    test "one source linked is enough: no edition to link (ADR-0015)", %{
+      conn: conn,
+      release: release
+    } do
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?tab=issues")
+      render_async(view)
+      refute has_element?(view, "#release-issues-#{release.id}-unlinked")
+    end
+
     test "an edition to link: candidates shown, and None of these settles it", %{
       conn: conn,
       release: release,
       search: search
     } do
+      # With no source linked at all, it's an issue.
+      Repo.update_all(
+        from(l in ExternalLink,
+          where: l.subject_id == ^release.id and l.subject_type == "release"
+        ),
+        set: [status: :rejected]
+      )
+
       {view, body, card} = open_line(conn, release, :unlinked)
       assert has_element?(view, body, "MusicBrainz")
       assert has_element?(view, body, "2010 · NO · CD")
