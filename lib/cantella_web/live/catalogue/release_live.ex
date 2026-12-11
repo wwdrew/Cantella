@@ -732,6 +732,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         tabs: @tabs,
         can_edit: can_edit,
         chips: problem_chips(assigns, can_edit),
+        next_steps: if(can_edit, do: steps_for(assigns), else: []),
         tab_counts: tab_counts(assigns, can_edit),
         accuracy_by_file:
           accuracy_by_file(
@@ -835,6 +836,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         scope={@current_scope}
         release_ids={[@release.id]}
       />
+
+      <.next_steps steps={@next_steps} />
 
       <.problem_chips chips={@chips} />
 
@@ -1065,6 +1068,55 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp tab_path(release_id, :tracks), do: ~p"/releases/#{release_id}"
   defp tab_path(release_id, tab), do: ~p"/releases/#{release_id}?tab=#{tab}"
+
+  # What to do, in the order that works, in plain words. The first is
+  # the one to do now.
+  defp steps_for(assigns) do
+    id = assigns.release.id
+    suggested = length(assigns.suggestions) + length(assigns.track_suggestions)
+
+    [
+      {needs_source_link?(assigns),
+       "Tell Cantella which album this is on MusicBrainz or Discogs. Until it knows, it can't fill in the missing tags.",
+       "Find it", tab_path(id, :sources)},
+      {suggested > 0 and assigns.unnameable == 0,
+       "Cantella has #{suggested} tag suggestions from MusicBrainz or Discogs. Check them and write them to the files.",
+       "Review the suggestions", tab_path(id, :metadata)},
+      {assigns.unnameable > 0,
+       "#{assigns.unnameable} files can't be named yet because they have no track number in their tags. Write the suggested track numbers first (most of the 'tag suggestions' are these), then rename.",
+       "Review the suggestions", tab_path(id, :metadata)},
+      {assigns.unwritten != [], "Tag changes are waiting to be saved to the files.", "Save them",
+       tab_path(id, :issues)},
+      {assigns.mismatched > 0,
+       "#{assigns.mismatched} file names don't match your Naming Pattern. Rename them.",
+       "Preview the renames", ~p"/releases/#{id}?panel=rename"}
+    ]
+    |> Enum.filter(&elem(&1, 0))
+    |> Enum.map(fn {_, text, button, path} -> %{text: text, button: button, path: path} end)
+  end
+
+  attr :steps, :list, required: true
+
+  defp next_steps(assigns) do
+    ~H"""
+    <section :if={@steps != []} id="next-steps" class="panel space-y-2 border-primary/40">
+      <h2 class="font-semibold">What to do next</h2>
+      <ol class="space-y-2 text-sm">
+        <li
+          :for={{step, i} <- Enum.with_index(@steps, 1)}
+          id={"next-step-#{i}"}
+          class={["flex flex-wrap items-center gap-3", i > 1 && "text-muted"]}
+        >
+          <span class="w-5 shrink-0 font-semibold">{i}.</span>
+          <span class="min-w-0 flex-1">{step.text}</span>
+          <.link patch={step.path} class={["btn btn-sm", i == 1 && "btn-primary"]}>
+            {step.button}
+          </.link>
+        </li>
+      </ol>
+    </section>
+    """
+  end
 
   defp problem_chips(assigns, can_edit) do
     id = assigns.release.id
