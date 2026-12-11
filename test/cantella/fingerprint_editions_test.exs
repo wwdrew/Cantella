@@ -154,6 +154,43 @@ defmodule Cantella.FingerprintEditionsTest do
     assert Enum.all?(mapping.rows, & &1.by_sound)
   end
 
+  test "editions that can't be told apart but are one album link the album" do
+    animal = release("Animal")
+
+    assert is_nil(MusicBrainz.linked("release", animal.id))
+
+    assert %ExternalLink{external_id: "cd5183e5-d9b2-44f2-8a66-63a20c08614c", status: :linked} =
+             MusicBrainz.Albums.linked(animal.id)
+
+    # Album-level only: nothing that belongs to one edition.
+    fields = animal |> Cantella.Suggestions.for_release() |> Enum.map(& &1.field)
+    assert :release_group_mbid in fields
+
+    refute Enum.any?(
+             fields,
+             &(&1 in [:label, :catalog_number, :barcode, :country, :media, :date])
+           )
+  end
+
+  test "an album link stands aside once an edition is linked" do
+    animal = release("Animal")
+    assert MusicBrainz.Albums.linked(animal.id)
+
+    Repo.insert!(%ExternalLink{
+      subject_type: "release",
+      subject_id: animal.id,
+      source: "musicbrainz",
+      external_id: @animal_cd,
+      name: "Animal",
+      status: :linked,
+      origin: :confirmed,
+      details: %{"facts" => %{"album" => "Animal", "label" => "Indie"}}
+    })
+
+    fields = animal |> Cantella.Suggestions.for_release() |> Enum.map(& &1.field)
+    assert :label in fields
+  end
+
   test "audio AcoustID doesn't know falls back to searching" do
     assert %{outcome: :none, candidates: []} =
              Editions.search_for(release("2011-11-10 London").id, "musicbrainz")

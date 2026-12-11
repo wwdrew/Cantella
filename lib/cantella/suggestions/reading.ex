@@ -12,7 +12,7 @@ defmodule Cantella.Suggestions.Reading do
   alias Cantella.Suggestions.KeptValue
   alias Cantella.Tagging.Locks
 
-  @sources ["discogs", "musicbrainz"]
+  @sources ["discogs", "musicbrainz", "musicbrainz_album"]
   @track_ids :track_ids
   @fields [
     :album,
@@ -118,7 +118,18 @@ defmodule Cantella.Suggestions.Reading do
         order_by: l.source
 
     query = if ids == :all, do: query, else: where(query, [l], l.subject_id in ^ids)
-    query |> Repo.all() |> Enum.group_by(& &1.subject_id)
+
+    query
+    |> Repo.all()
+    |> Enum.group_by(& &1.subject_id)
+    |> Map.new(fn {id, links} -> {id, without_album_when_edition(links)} end)
+  end
+
+  # An album link only stands in for an edition that isn't linked.
+  defp without_album_when_edition(links) do
+    if Enum.any?(links, &(&1.source == "musicbrainz")),
+      do: Enum.reject(links, &(&1.source == "musicbrainz_album")),
+      else: links
   end
 
   defp kept(release_ids) do
@@ -583,6 +594,23 @@ defmodule Cantella.Suggestions.Reading do
       country: facts["country"],
       discogs_release_id: link.external_id,
       discogs_master_id: facts["master_id"]
+    }
+  end
+
+  # An album link: only what's true of the album, never an edition's label,
+  # catalogue number, barcode, country or media.
+  defp theirs(%ExternalLink{source: "musicbrainz_album"} = link) do
+    facts = link.details["facts"] || %{}
+
+    %{
+      album: facts["album"],
+      album_artist: facts["album_artist"],
+      album_artist_sort: facts["album_artist_sort"],
+      original_date: facts["original_date"],
+      release_type: facts["release_type"],
+      compilation: facts["compilation"],
+      release_group_mbid: facts["release_group_mbid"],
+      album_artist_mbid: facts["album_artist_mbid"]
     }
   end
 

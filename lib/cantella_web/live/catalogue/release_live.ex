@@ -712,6 +712,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       edition_search: Editions.search_for(id, "discogs"),
       musicbrainz_configured: MusicBrainz.configured?(),
       musicbrainz_link: MusicBrainz.linked("release", id),
+      musicbrainz_album: Cantella.MusicBrainz.Albums.linked(id),
       musicbrainz_conflict: MusicBrainz.conflict("release", id),
       musicbrainz_search: Editions.search_for(id, "musicbrainz"),
       suggestions: if(release, do: Cantella.Suggestions.for_release(release), else: []),
@@ -1269,7 +1270,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     (assigns.discogs_configured and is_nil(assigns.discogs_link) and
        is_nil(assigns.discogs_conflict)) or
       (assigns.musicbrainz_configured and is_nil(assigns.musicbrainz_link) and
-         is_nil(assigns.musicbrainz_conflict))
+         is_nil(assigns.musicbrainz_conflict) and is_nil(assigns.musicbrainz_album))
   end
 
   defp artwork_attention?(nil), do: false
