@@ -507,6 +507,14 @@ defmodule CantellaWeb.OverviewLive do
               <p class="text-2xl font-semibold tabular-nums text-success">{done(@stages)}</p>
               <p class="text-sm">Done</p>
               <p class="text-xs text-muted">nothing left to fix</p>
+              <.link
+                :if={@stages.finished != []}
+                id="stage-finished"
+                navigate={~p"/releases?stage=finished"}
+                class="link link-hover text-xs"
+              >
+                {length(@stages.finished)} finished this week
+              </.link>
             </div>
           </div>
           <p :if={@stages} class="mt-2 text-xs text-muted">

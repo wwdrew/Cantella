@@ -14,8 +14,6 @@ Each area page ends with its own **Gaps**. This page pulls them into one list so
 
 - **Formats not read**: `.wma`, `.ape`, `.dsf`/`.dff`; non-FLAC disc images can't be split ([Library](/Cantella/reference/library-and-scanning/), [Splitting](/Cantella/reference/splitting/)).
 - **Login throttling**, single sign-on, self-service password change ([Users](/Cantella/reference/users-and-access/)).
-- **"Done" is not recorded**, so no "finished this week" list ([Issues](/Cantella/reference/issues-and-stages/)).
-- **Your Discogs** can't Want a wantlist item.
 - **Other Policies**: only one exists ([Suggested values](/Cantella/reference/suggested-values/)).
 - **Pregap as its own track** when splitting; **several images in one folder** ([Splitting](/Cantella/reference/splitting/)).
 
