@@ -52,6 +52,7 @@ defmodule Cantella.Application do
              Cantella.Library.fail_interrupted_scans(started_at)
              Cantella.Renaming.recover_interrupted(started_at)
              Cantella.Library.report_storage_access()
+             if Cantella.Accounts.setup_required?(), do: Cantella.Accounts.SetupToken.announce()
              Cantella.Catalogue.resume()
              Cantella.Discogs.connect()
              Cantella.MusicBrainz.connect()

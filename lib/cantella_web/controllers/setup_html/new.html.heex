@@ -4,6 +4,15 @@
   subtitle="Create the first account. It will be the Admin, and can add other users later."
 >
   <.form for={@form} id="setup-form" action={~p"/setup"} class="space-y-2">
+    <.input
+      name="setup_token"
+      id="setup-token"
+      value=""
+      label="Setup code (written to Cantella's log when it starts)"
+      autocomplete="off"
+      errors={List.wrap(@token_error)}
+      required
+    />
     <.input field={@form[:username]} label="Username" autocomplete="username" required />
     <.input
       field={@form[:password]}

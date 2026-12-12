@@ -5,14 +5,27 @@ defmodule CantellaWeb.UserAuthTest do
 
   alias Cantella.Accounts
 
+  defp submit_setup(conn, user, code \\ "test-setup-code"),
+    do: post(conn, ~p"/setup", setup_token: code, user: user)
+
   describe "before any User exists" do
+    test "setup needs the code from the log", %{conn: conn} do
+      for code <- ["", "wrong", nil] do
+        conn = submit_setup(conn, %{username: "intruder", password: valid_password()}, code)
+        assert html_response(conn, 200) =~ "setup code"
+        refute get_session(conn, :user_token)
+      end
+
+      assert Accounts.setup_required?()
+    end
+
     test "every page sends you to setup", %{conn: conn} do
       assert redirected_to(get(conn, ~p"/")) == ~p"/setup"
       assert redirected_to(get(conn, ~p"/login")) == ~p"/setup"
     end
 
     test "setup creates the Admin and logs them in", %{conn: conn} do
-      conn = post(conn, ~p"/setup", user: %{username: "drew", password: valid_password()})
+      conn = submit_setup(conn, %{username: "drew", password: valid_password()})
       assert redirected_to(conn) == ~p"/"
       assert get_session(conn, :user_token)
 
@@ -21,7 +34,7 @@ defmodule CantellaWeb.UserAuthTest do
     end
 
     test "setup shows validation errors", %{conn: conn} do
-      conn = post(conn, ~p"/setup", user: %{username: "drew", password: "short"})
+      conn = submit_setup(conn, %{username: "drew", password: "short"})
       assert html_response(conn, 200) =~ "should be at least 10 character"
       assert Accounts.setup_required?()
     end
