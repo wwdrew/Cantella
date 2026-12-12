@@ -16,25 +16,23 @@ defmodule Cantella.Artwork.Client do
     Cantella.RateLimit.wait(:musicbrainz)
     path = if kind == :release_group, do: "release-group", else: "release"
 
-    case request("https://coverartarchive.org/#{path}/#{mbid}") do
-      {:ok, body} when is_map(body) -> {:ok, body}
-      {:ok, body} when is_binary(body) -> {:ok, JSON.decode!(body)}
-      error -> error
-    end
-  rescue
-    JSON.DecodeError -> {:error, :unavailable}
+    "https://coverartarchive.org/#{path}/#{mbid}" |> request() |> decoded()
   end
 
   @doc "A JSON answer from an image source other than the Cover Art Archive (Apple's search)."
-  def json(url, params) do
-    case request(url, params: params) do
-      {:ok, body} when is_binary(body) -> {:ok, JSON.decode!(body)}
-      {:ok, body} when is_map(body) -> {:ok, body}
-      error -> error
+  def json(url, params), do: url |> request(params: params) |> decoded()
+
+  # An answer that isn't JSON is the service having trouble.
+  defp decoded({:ok, body}) when is_map(body), do: {:ok, body}
+
+  defp decoded({:ok, body}) when is_binary(body) do
+    case JSON.decode(body) do
+      {:ok, decoded} -> {:ok, decoded}
+      {:error, _} -> {:error, :unavailable}
     end
-  rescue
-    JSON.DecodeError -> {:error, :unavailable}
   end
+
+  defp decoded(error), do: error
 
   @doc "An image's bytes."
   def download(url) do

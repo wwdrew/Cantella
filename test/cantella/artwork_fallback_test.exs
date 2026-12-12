@@ -134,7 +134,7 @@ defmodule Cantella.ArtworkFallbackTest do
     {:ok, plan} = Fix.plan(editor, release("Live Blackjazz").id)
     assert plan.needs_pick
     assert [%{album: true, where: ["From the album, not your edition"]} = choice] = plan.choices
-    assert {:error, :needs_pick} = Fix.apply(editor, release("Live Blackjazz").id)
+    assert {:error, :needs_pick} = Fix.start(editor, release("Live Blackjazz").id)
 
     html = status("Live Blackjazz")
     assert html =~ "data-album-cover"

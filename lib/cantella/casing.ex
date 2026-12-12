@@ -46,13 +46,10 @@ defmodule Cantella.Casing do
   @doc "Whether `field` is a title the style covers."
   def title_field?(field), do: field in @title_fields
 
-  @doc "A source's `value` for `field` in the Editor's style; other fields and values pass through."
-  def apply(field, value) when field in @title_fields and is_binary(value),
-    do: styler().(field, value)
-
-  def apply(_field, value), do: value
-
-  @doc "`apply/2` with the preference read once, for going through many values."
+  @doc """
+  A function of a field and a source's value giving the value in the Editor's
+  style, with the preference read once. Other fields and values pass through.
+  """
   def styler do
     case style() do
       :title ->

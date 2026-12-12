@@ -85,7 +85,7 @@ defmodule Cantella.ArtworkFixTest do
     assert plan.folder == []
     assert [%{fields: %{front_cover: {nil, "Front cover 1000×1000"}}}, _] = plan.files
 
-    {:ok, _change} = Fix.apply(editor, cowboys.id)
+    {:ok, _change} = Fix.start(editor, cowboys.id)
     drain()
 
     for n <- [1, 2] do
@@ -139,7 +139,7 @@ defmodule Cantella.ArtworkFixTest do
     assert [%{"path" => cover, "from" => nil}] = plan.folder
     assert Path.basename(cover) == "cover.png"
 
-    {:ok, change} = Fix.apply(editor, shut.id)
+    {:ok, change} = Fix.start(editor, shut.id)
     drain()
 
     assert [%{"type" => 3, "sha256" => sha}] = pictures(file)
@@ -208,7 +208,7 @@ defmodule Cantella.ArtworkFixTest do
     mixed = release("Mixed")
     {:ok, plan} = Fix.plan(editor, mixed.id)
     assert plan.needs_pick
-    assert {:error, :needs_pick} = Fix.apply(editor, mixed.id)
+    assert {:error, :needs_pick} = Fix.start(editor, mixed.id)
 
     embedded = Enum.find(plan.choices, &(&1.where == ["embedded in 2"]))
     {:ok, plan} = Fix.plan(editor, mixed.id, embedded.sha256)
@@ -217,7 +217,7 @@ defmodule Cantella.ArtworkFixTest do
     assert [%{"path" => ^old, "to" => nil}, %{"path" => ^new, "from" => nil}] = plan.folder
     assert plan.files == []
 
-    {:ok, change} = Fix.apply(editor, mixed.id, embedded.sha256)
+    {:ok, change} = Fix.start(editor, mixed.id, embedded.sha256)
     drain()
     refute File.exists?(old)
     assert problems("Mixed") == []
@@ -233,7 +233,7 @@ defmodule Cantella.ArtworkFixTest do
     shut = release("Shut Up")
     {:ok, plan} = Fix.plan(editor, shut.id)
     [%{"path" => cover}] = plan.folder
-    {:ok, change} = Fix.apply(editor, shut.id)
+    {:ok, change} = Fix.start(editor, shut.id)
 
     # Another tool writes a cover in the meantime.
     image!(cover, "mandelbrot", 500)
