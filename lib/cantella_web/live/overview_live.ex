@@ -48,6 +48,12 @@ defmodule CantellaWeb.OverviewLive do
      |> load_slow()}
   end
 
+  @impl true
+  def handle_event("count-stages", _params, socket) do
+    Cantella.StageCounts.refresh()
+    {:noreply, put_flash(socket, :info, "Counting. This takes a few minutes on a big library.")}
+  end
+
   # Scans finishing and inspection jobs ending are what change the numbers.
   @impl true
   def handle_info({:scan, _scan}, socket), do: {:noreply, refresh(socket)}
@@ -158,6 +164,7 @@ defmodule CantellaWeb.OverviewLive do
       problems = latest |> Enum.map(fn {_root, scan} -> (scan && scan.problems_found) || 0 end)
 
       assign(socket,
+        stages: Cantella.StageCounts.get(),
         downloads: if(Cantella.Acquisition.configured?(), do: Cantella.Acquisition.counts()),
         overview: overview,
         catalogue: catalogue,
@@ -169,6 +176,7 @@ defmodule CantellaWeb.OverviewLive do
       )
     else
       assign(socket,
+        stages: nil,
         overview: nil,
         recent_releases: [],
         added: [],
@@ -469,6 +477,41 @@ defmodule CantellaWeb.OverviewLive do
             </.widget>
           </div>
         </div>
+
+        <section id="stage-counts" class="panel bg-base-200/60">
+          <div class="flex flex-wrap items-center gap-2">
+            <h2 class="font-semibold">What's left, album by album</h2>
+            <span :if={@stages} class="text-xs text-muted">
+              counted {Format.datetime(@stages.at)}
+            </span>
+            <button id="stage-counts-refresh" phx-click="count-stages" class="btn btn-xs ml-auto">
+              {if @stages, do: "Count again", else: "Count now"}
+            </button>
+          </div>
+          <p :if={!@stages} class="mt-2 text-sm text-muted">
+            Not counted yet. Press Count now; it takes a few minutes on a big library.
+          </p>
+          <div :if={@stages} class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <.link
+              :for={{stage, ids} <- ordered_stages(@stages)}
+              id={"stage-#{stage}"}
+              navigate={~p"/releases?#{[stage: stage]}"}
+              class="rounded-box border border-base-300 p-3 hover:border-primary"
+            >
+              <p class="text-2xl font-semibold tabular-nums">{length(ids)}</p>
+              <p class="text-sm">{Cantella.Issues.stage_name(stage)}</p>
+              <p class="text-xs text-muted">{stage_hint(stage)}</p>
+            </.link>
+            <div id="stage-done" class="rounded-box border border-base-300 p-3">
+              <p class="text-2xl font-semibold tabular-nums text-success">{done(@stages)}</p>
+              <p class="text-sm">Done</p>
+              <p class="text-xs text-muted">nothing left to fix</p>
+            </div>
+          </div>
+          <p :if={@stages} class="mt-2 text-xs text-muted">
+            Each album is counted once, at the first stage it still needs work in. Work from left to right.
+          </p>
+        </section>
 
         <section :if={@checked?} id="needs-attention" class="panel hidden bg-base-200/60">
           <div class="mb-2 flex items-center justify-between gap-2">
@@ -944,6 +987,16 @@ defmodule CantellaWeb.OverviewLive do
         "#{moving} No Storage Root holds #{Enum.join(kinds, " or ")} audio, so add one first."
     end
   end
+
+  defp ordered_stages(%{stages: stages}),
+    do: Enum.map(Cantella.Issues.stages(), &{&1, stages[&1]})
+
+  defp done(%{total: total, stages: stages}),
+    do: max(total - (stages |> Map.values() |> Enum.map(&length/1) |> Enum.sum()), 0)
+
+  defp stage_hint(:shape), do: "check you have the right files"
+  defp stage_hint(:tags), do: "link them and fix their tags"
+  defp stage_hint(:finishing), do: "names, artwork and ReplayGain"
 
   defp health_check("tags"), do: "Tags incomplete"
   defp health_check("links"), do: "Not linked"

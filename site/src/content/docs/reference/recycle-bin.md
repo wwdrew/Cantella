@@ -45,7 +45,7 @@ Where you see it: **Recycle Bin** (`/recycle-bin`), Needs attention, the Setting
 | Emptying twice | Refused (already emptied) | ❌ |
 | Dismiss | Reminder stops; files stay | ❌ |
 | Viewers see/empty the Bin | Not allowed | ❌ |
-| A recycled file restored by hand then scanned | Placed again | ❌ |
+| **Restore** puts a batch back where it was | Nothing overwritten; what can't go back stays listed | ✅ `restore_test` |
 | Bin runs out of space | Not specified | ❌ |
 
 ## Tests
@@ -55,4 +55,4 @@ Where you see it: **Recycle Bin** (`/recycle-bin`), Needs attention, the Setting
 ## Gaps
 
 There is **no dedicated test file for the Recycle Bin**. Its own rules (location validation, collisions, empty and dismiss, permissions, restoring by hand) are tested only incidentally through the features that fill it.
-**Restore** isn't a feature: to bring a file back you move it out by hand and rescan. Consider whether an in-app **Restore** is wanted.
+**Restore** puts a batch's files back where they were and scans the Storage Root. A file whose old place is taken, or whose Storage Root can't be reached, stays in the bin with the reason shown.

@@ -159,10 +159,10 @@ A new Release that would land back in its source can't be written.
 | Provenance (accepted/edited/outside/import/move/restored) | Shown | ◐ UI tests cover some kinds |
 | Ogg Vorbis/Opus tag writes and snapshots | Writes tested in `ogg_test`; restore on Ogg noted untested in ADR-0001 | ◐ |
 | Policy-proposed Tag Changes (scheduled) | Held as Unwritten | ❌ |
-| Two Editors editing one Release at once | Not specified | ❌ |
+| Two Editors editing one Release | Both land; the later wins a shared field | ✅ `tag_write_safety_test` |
 | Cover art embedded/removed by an edit | See Artwork page | ◐ |
 | Very long field values; unusual Unicode in tags | Not specified | ❌ |
-| Write fails halfway (disk full) | File left as it was | ❌ |
+| Write fails halfway, changes nothing or damages audio | File left as it was | ✅ `tag_write_safety_test` |
 | ID3 v2.2/v2.3 upgrade notice | Shown | ❌ |
 
 ## Tests
@@ -172,9 +172,7 @@ A new Release that would land back in its source can't be written.
 
 ## Gaps
 
-1. **Failure injection**: a write failing mid-way (disk full, permissions change, process killed) is the safety promise of the write cycle but isn't tested.
-2. **The ID3 upgrade notice** (v2.2/v2.3 → v2.4) isn't asserted.
-3. **Ogg snapshots**: ADR-0001 records restore for Ogg as untested; the tests cover tagging Ogg but not byte-exact restore.
-4. **Concurrent edits** to one Release by two Editors.
-5. **Policy-proposed changes** (the scheduled path into Unwritten) have no test.
-6. **Odd content**: very long values, exotic Unicode, multi-value fields with delimiters.
+1. **The ID3 upgrade notice** (v2.2/v2.3 → v2.4) isn't asserted.
+2. **Ogg snapshots**: ADR-0001 records restore for Ogg as untested; the tests cover tagging Ogg but not byte-exact restore.
+3. **Policy-proposed changes** (the scheduled path into Unwritten) have no test.
+4. **Odd content**: very long values, exotic Unicode, multi-value fields with delimiters.

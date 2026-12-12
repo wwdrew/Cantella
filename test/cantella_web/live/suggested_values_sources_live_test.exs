@@ -94,4 +94,24 @@ defmodule CantellaWeb.SuggestedValuesSourcesLiveTest do
     assert has_element?(page, "#tag-preview", "Indie Recordings Norway")
     assert has_element?(page, "#tag-preview", "CD")
   end
+
+  test "a locked field is shown as your value, over what each source says", %{
+    conn: conn,
+    cd: cd
+  } do
+    editor = scope_fixture(:editor)
+    :ok = Cantella.Tagging.Locks.lock(editor, cd.id, :label)
+    {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
+
+    assert has_element?(page, "#sources-differ-label [data-yours]", "your value")
+
+    assert has_element?(
+             page,
+             "#sources-differ-label [data-other=musicbrainz]",
+             "Indie Recordings Norway"
+           )
+
+    assert has_element?(page, "#sources-differ-label [data-other=discogs]", "Indie Recordings")
+    refute has_element?(page, "#suggested-label")
+  end
 end

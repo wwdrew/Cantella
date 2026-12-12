@@ -111,7 +111,7 @@ off. Today there is one: **Fill empty fields where sources agree**. A Policy pro
 | Only Admins on rules | Enforced | ✅ `metadata_rules_live_test` |
 | Neither source linked | No suggestions | ◐ implied |
 | Main source not linked: other stands in | Yes | ◐ `suggestions_sources_test` partly |
-| Locked field shown as "your value" in Sources differ | Not built | ❌ (planned in ADR-0015) |
+| Locked field shown as "your value" in Sources differ | Yes | ✅ `suggested_values_sources_live_test` |
 | Genre lists (several genres) differing in order | Not specified | ❌ |
 | Switching the Main source after suggestions were kept | "Keep mine" persists | ❌ |
 | Language/script from MusicBrainz text representation | Recorded | ✅ `music_brainz_test` |
@@ -123,8 +123,7 @@ off. Today there is one: **Fill empty fields where sources agree**. A Policy pro
 
 ## Gaps
 
-1. **Locked fields as "your value"** in Sources differ is in ADR-0015 but not built.
-2. **Genres** (multi-valued) comparison across sources has no test for order or duplicates.
-3. **Switching the Main source** with kept values, or with a Release linked to neither, isn't tested end to end.
-4. **Only one Policy exists.** The Policy framework supports more; decide which others would be worth having.
-5. **Title Case** has no test for non-English words, apostrophes, or hyphenated words beyond its unit test.
+1. **Genres** (multi-valued) comparison across sources has no test for order or duplicates.
+2. **Switching the Main source** with kept values, or with a Release linked to neither, isn't tested end to end.
+3. **Only one Policy exists.** The Policy framework supports more; decide which others would be worth having.
+4. **Title Case** has no test for non-English words, apostrophes, or hyphenated words beyond its unit test.

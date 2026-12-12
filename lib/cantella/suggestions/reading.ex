@@ -200,16 +200,34 @@ defmodule Cantella.Suggestions.Reading do
   @doc """
   Where a Release's sources disagree with each other (ADR-0015): `%{field,
   value, sources, others}`, `value` being what the deciding source holds
-  and `others` (`%{value, sources}`) what the rest hold instead. For
-  reading only: the deciding source's value is the one suggested.
+  and `others` (`%{value, sources}`) what the rest hold instead. A Locked
+  field beats every source, so its `value` is the User's own (as shown),
+  `sources` is `:yours`, and `others` is whatever any source says instead.
+  For reading only: the deciding source's value is the one suggested.
   """
   def differences(%Release{} = release) do
     links = links([release.id])
     context = context([release.id], links)
 
-    for %{others: [_ | _]} = entry <-
-          decide(Repo.preload(release, :artist), links[release.id], %{}, context),
-        do: Map.take(entry, [:field, :value, :sources, :others])
+    locks = Locks.for_release(release.id).release
+
+    Repo.preload(release, :artist)
+    |> decide(links[release.id], %{}, context)
+    |> Enum.map(&Map.take(&1, [:field, :value, :sources, :others]))
+    |> Enum.map(&yours(&1, locks[&1.field]))
+    |> Enum.reject(&(&1.others == []))
+  end
+
+  defp yours(entry, nil), do: entry
+
+  defp yours(%{field: field} = entry, lock) do
+    others =
+      Enum.reject(
+        [Map.take(entry, [:value, :sources]) | entry.others],
+        &(Cantella.Tagging.shown(field, &1.value) == lock.value)
+      )
+
+    %{field: field, value: lock.value, sources: :yours, others: others}
   end
 
   defp decide(_release, nil, _kept, _context), do: []

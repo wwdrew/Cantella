@@ -38,7 +38,7 @@ The **Overview** is the home page: how much you hold, what needs doing, and what
 | View name validation | Right | ✅ `smart_views_test` |
 | Search: grouped results | Works | ◐ no dedicated test file; check live tests |
 | Health score "links" check: one source is enough | Yes | ✅ `health_test` |
-| Library-wide stage counts on Overview | Not built | ❌ |
+| Albums waiting at each stage, and done | Counted every three hours, or on request | ✅ `stage_counts_test` |
 
 ## Tests
 
@@ -46,5 +46,4 @@ The **Overview** is the home page: how much you hold, what needs doing, and what
 
 ## Gaps
 
-- Library-wide stage counts are not shown on the Overview.
 - Global search has no direct test of its grouping or ordering.
