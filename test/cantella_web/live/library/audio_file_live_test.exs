@@ -1,5 +1,7 @@
 defmodule CantellaWeb.Library.AudioFileLiveTest do
-  use CantellaWeb.ConnCase, async: true
+  # Writes settings or Storage Roots other tests also write: run alone, or the
+  # unique indexes deadlock.
+  use CantellaWeb.ConnCase, async: false
 
   import Phoenix.LiveViewTest
 
