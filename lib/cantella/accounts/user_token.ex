@@ -6,11 +6,14 @@ defmodule Cantella.Accounts.UserToken do
   @foreign_key_type :binary_id
 
   @rand_size 32
-  @session_validity_in_days 60
+  # A session ends this long after logging in, or sooner if it sits unused.
+  @session_validity_in_days 30
+  @session_idle_days 14
 
   schema "users_tokens" do
     field :token, :binary
     field :context, :string
+    field :last_used_at, :utc_datetime
     belongs_to :user, Cantella.Accounts.User
 
     timestamps(type: :utc_datetime, updated_at: false)
@@ -25,12 +28,16 @@ defmodule Cantella.Accounts.UserToken do
     {token, %__MODULE__{token: token, context: "session", user_id: user.id}}
   end
 
-  @doc "Query returning the enabled User a valid session token belongs to."
+  @doc """
+  Query returning the enabled User a valid session token belongs to, and
+  when the session was last used.
+  """
   def verify_session_token_query(token) do
     from t in by_token_and_context_query(token, "session"),
       join: u in assoc(t, :user),
       where: t.inserted_at > ago(@session_validity_in_days, "day") and is_nil(u.disabled_at),
-      select: u
+      where: coalesce(t.last_used_at, t.inserted_at) > ago(@session_idle_days, "day"),
+      select: {u, t.last_used_at}
   end
 
   def by_token_and_context_query(token, context) do
