@@ -5,7 +5,7 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
   """
   use CantellaWeb, :live_view
 
-  alias Cantella.Discogs
+  alias Cantella.{Accounts, Discogs}
   alias Cantella.Discogs.{Collection, Completionist}
   alias CantellaWeb.Format
 
@@ -30,6 +30,22 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
 
   @impl true
+  def handle_event("password", %{"current" => current, "new" => new}, socket) do
+    case Accounts.change_own_password(socket.assigns.current_scope, current, new) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Password changed. Log in with the new one.")
+         |> redirect(to: ~p"/login")}
+
+      {:error, :wrong_password} ->
+        {:noreply, put_flash(socket, :error, "That isn't your current password.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "The new password needs 10 to 72 characters.")}
+    end
+  end
+
   def handle_event("completionist", params, socket) do
     :ok = Completionist.set(socket.assigns.current_scope, :library, nil, params["on"] == "true")
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
@@ -107,6 +123,33 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
             </.info>
           </p>
         </div>
+      </section>
+
+      <section id="password" class="mt-10 space-y-3">
+        <h2 class="text-lg font-semibold">Password</h2>
+        <p class="text-sm text-muted">
+          Changing it signs you out everywhere, so you log in again with the new one.
+        </p>
+        <.form for={%{}} id="password-form" phx-submit="password" class="flex flex-wrap gap-2">
+          <input
+            type="password"
+            name="current"
+            placeholder="Current password"
+            class="input"
+            autocomplete="current-password"
+            required
+          />
+          <input
+            type="password"
+            name="new"
+            placeholder="New password (10 characters or more)"
+            class="input w-72"
+            autocomplete="new-password"
+            minlength="10"
+            required
+          />
+          <button type="submit" class="btn">Change password</button>
+        </.form>
       </section>
 
       <section id="discogs-account" class="mt-10 space-y-3">

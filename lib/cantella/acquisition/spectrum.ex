@@ -59,7 +59,7 @@ defmodule Cantella.Acquisition.Spectrum do
 
     case System.cmd(
            ffmpeg,
-           ~w(-nostdin -hide_banner -nostats -t 90 -i) ++
+           ~w(-nostdin -hide_banner -nostats -t 90 -protocol_whitelist file,pipe -i) ++
              [path, "-filter_complex", graph] ++ outputs,
            stderr_to_stdout: true
          ) do

@@ -13,7 +13,7 @@ Each area page ends with its own **Gaps**. This page pulls them into one list so
 ## 2. Features that aren't built, or are undecided
 
 - **Formats not read**: `.wma`, `.ape`, `.dsf`/`.dff`; non-FLAC disc images can't be split ([Library](/Cantella/reference/library-and-scanning/), [Splitting](/Cantella/reference/splitting/)).
-- **Login throttling**, single sign-on, self-service password change ([Users](/Cantella/reference/users-and-access/)).
+- **Single sign-on** ([Users](/Cantella/reference/users-and-access/)).
 - **Other Policies**: only one exists ([Suggested values](/Cantella/reference/suggested-values/)).
 - **Pregap as its own track** when splitting; **several images in one folder** ([Splitting](/Cantella/reference/splitting/)).
 

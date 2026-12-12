@@ -72,7 +72,7 @@ defmodule Cantella.Artwork.Store do
 
     # ffmpeg's JPEG encoder writes baseline JPEGs, which every player reads.
     args =
-      ~w(-nostdin -v error -y -i) ++
+      ~w(-nostdin -v error -y -protocol_whitelist file,pipe -i) ++
         [
           path(sha),
           "-vf",

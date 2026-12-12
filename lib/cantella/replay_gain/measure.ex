@@ -42,7 +42,7 @@ defmodule Cantella.ReplayGain.Measure do
         Enum.map_join(0..(count - 1), "", &"[j#{&1}]") <>
         "concat=n=#{count}:v=0:a=1,#{measure.("album")}[album]"
 
-    inputs = Enum.flat_map(paths, &["-i", &1])
+    inputs = Enum.flat_map(paths, &["-protocol_whitelist", "file,pipe", "-i", &1])
 
     outputs =
       Enum.flat_map(0..(count - 1), &["-map", "[o#{&1}]", "-f", "null", "-"]) ++

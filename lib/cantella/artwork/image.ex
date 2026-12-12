@@ -76,7 +76,8 @@ defmodule Cantella.Artwork.Image do
   end
 
   defp dimensions(path) do
-    args = ~w(-v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0)
+    args =
+      ~w(-v error -protocol_whitelist file,pipe -select_streams v:0 -show_entries stream=width,height -of csv=p=0)
 
     with {out, 0} <- System.cmd("ffprobe", args ++ [path], stderr_to_stdout: true),
          [w, h | _] <- out |> String.trim() |> String.split(","),
@@ -92,7 +93,7 @@ defmodule Cantella.Artwork.Image do
   # of neighbours saying whether brightness rises left to right.
   defp dhash(path) do
     args =
-      ~w(-nostdin -v error -i) ++
+      ~w(-nostdin -v error -protocol_whitelist file,pipe -i) ++
         [path, "-vf", "scale=9:8:flags=area,format=gray", "-frames:v", "1", "-f", "rawvideo", "-"]
 
     case System.cmd("ffmpeg", args) do

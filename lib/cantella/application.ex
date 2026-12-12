@@ -17,6 +17,7 @@ defmodule Cantella.Application do
         Cantella.Repo,
         {DNSCluster, query: Application.get_env(:cantella, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: Cantella.PubSub},
+        Cantella.Accounts.LoginThrottle,
         Cantella.Media.Mutagen,
         {Cantella.RateLimit, service: :discogs},
         {Cantella.RateLimit, service: :musicbrainz},
