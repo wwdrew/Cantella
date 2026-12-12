@@ -276,7 +276,9 @@ defmodule Cantella.RipLogs.Verifier do
 
   @doc "Decodes a file to 16-bit PCM with the configured ffmpeg, feeding it to `update`."
   def decode(path, state, update) do
-    args = ~w(-nostdin -v error -i) ++ [path] ++ ~w(-map 0:a:0 -c:a pcm_s16le -f s16le -)
+    args =
+      ~w(-nostdin -v error -protocol_whitelist file,pipe -i) ++
+        [path] ++ ~w(-map 0:a:0 -c:a pcm_s16le -f s16le -)
 
     port =
       Port.open({:spawn_executable, ffmpeg()}, [:binary, :exit_status, args: args])

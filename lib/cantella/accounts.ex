@@ -73,6 +73,26 @@ defmodule Cantella.Accounts do
     end
   end
 
+  @doc """
+  A User changes their own password, giving the current one. Every session
+  they have ends, this one included.
+  """
+  def change_own_password(%Scope{user: %User{id: id}}, current, new) do
+    user = Repo.get!(User, id)
+
+    if User.valid_password?(user, current) do
+      Repo.transact(fn ->
+        with {:ok, user} <-
+               user |> User.password_changeset(%{password: new}) |> Repo.update() do
+          Repo.delete_all(UserToken.by_user_query(user))
+          {:ok, user}
+        end
+      end)
+    else
+      {:error, :wrong_password}
+    end
+  end
+
   @doc "Disables a User and ends their sessions. Their history is kept."
   def disable_user(%Scope{} = scope, %User{} = user) do
     with :ok <- Authorization.authorize(scope, :manage_users) do
