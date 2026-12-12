@@ -33,6 +33,7 @@ defmodule Cantella.Catalogue.MissingTracks do
 
   @edition_sources ~w(musicbrainz discogs)
   @album_sources ~w(musicbrainz_album discogs_master)
+  @pooled [:id, :artist_id, :title, :release_group_id]
 
   @doc "The Release's missing tracks, `[%{disc, number, title}]`, unless accepted."
   def for_release(release_id), do: all([release_id])[release_id] || []
@@ -104,12 +105,16 @@ defmodule Cantella.Catalogue.MissingTracks do
     pools = pools(Map.keys(links) -- boxed)
     held = held(pools |> Map.values() |> List.flatten() |> Enum.uniq())
 
+    # Read once for every Release, not once each.
+    main = MainSource.get()
+    candidates = candidates(links, main)
+
     own =
       for {id, release_links} <- links,
           pool = pools[id],
           tracks = Enum.flat_map(pool || [], &Map.get(held, &1, [])),
           Map.has_key?(held, id),
-          expected = expected(id, release_links),
+          expected = expected(release_links, main, Map.get(candidates, id, [])),
           missing = missing(expected, tracks),
           missing != [],
           into: %{},
@@ -149,26 +154,33 @@ defmodule Cantella.Catalogue.MissingTracks do
   # Each Release with the others that are part of the same album in the same
   # album folder: its other discs, or pieces of one not yet merged.
   defp pools(ids) do
-    mine = Repo.all(from r in Release, where: r.id in ^ids)
+    mine = Repo.all(from r in Release, where: r.id in ^ids, select: map(r, ^@pooled))
     artists = mine |> Enum.map(& &1.artist_id) |> Enum.uniq()
-    others = Repo.all(from r in Release, where: r.artist_id in ^artists)
+
+    others =
+      Repo.all(from r in Release, where: r.artist_id in ^artists, select: map(r, ^@pooled))
+      |> Enum.map(&Map.put(&1, :key, title_key(&1.title)))
+
     folders = folders(Enum.map(others, & &1.id))
+    by_artist = Enum.group_by(others, & &1.artist_id)
 
     for release <- mine, into: %{} do
+      key = title_key(release.title)
+
       pool =
-        for other <- others,
+        for other <- Map.get(by_artist, release.artist_id, []),
             other.id == release.id or
-              (same_release_album?(release, other) and share?(folders, release.id, other.id)),
+              (same_release_album?(release, key, other) and
+                 share?(folders, release.id, other.id)),
             do: other.id
 
       {release.id, pool}
     end
   end
 
-  defp same_release_album?(a, b) do
-    a.artist_id == b.artist_id and
-      ((a.release_group_id != nil and a.release_group_id == b.release_group_id) or
-         title_key(a.title) == title_key(b.title))
+  defp same_release_album?(release, key, other) do
+    (release.release_group_id != nil and release.release_group_id == other.release_group_id) or
+      key == other.key
   end
 
   defp share?(folders, a, b),
@@ -234,33 +246,39 @@ defmodule Cantella.Catalogue.MissingTracks do
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
-  defp expected(release_id, links) do
-    main = MainSource.get()
+  # The candidates seen for the Releases with only an album linked, by
+  # Release: the only ones whose track lists are compared.
+  defp candidates(links, main) do
+    ids = for {id, release_links} <- links, edition(release_links, main) == nil, do: id
 
-    edition =
-      links
-      |> Enum.filter(&(&1.source in @edition_sources and tracks_of(&1) != []))
-      |> Enum.sort_by(&if(&1.source == main, do: 0, else: 1))
+    Repo.all(
+      from c in Candidate,
+        join: s in assoc(c, :search),
+        where: s.release_id in ^ids,
+        select: {s.release_id, {s.source, c.tracklist, c.album, c.title}}
+    )
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
 
-    case edition do
-      [link | _] -> tracks_of(link)
-      [] -> shortest(release_id, Enum.filter(links, &(&1.source in @album_sources)))
+  # The linked edition with a track list, the Main source's first.
+  defp edition(links, main) do
+    links
+    |> Enum.filter(&(&1.source in @edition_sources and tracks_of(&1) != []))
+    |> Enum.min_by(&if(&1.source == main, do: 0, else: 1), fn -> nil end)
+  end
+
+  defp expected(links, main, candidates) do
+    case edition(links, main) do
+      nil -> shortest(Enum.filter(links, &(&1.source in @album_sources)), candidates)
+      link -> tracks_of(link)
     end
   end
 
   defp tracks_of(link), do: get_in(link.details, ["facts", "tracks"]) || []
 
-  defp shortest(_release_id, []), do: []
+  defp shortest([], _candidates), do: []
 
-  defp shortest(release_id, links) do
-    candidates =
-      Repo.all(
-        from c in Candidate,
-          join: s in assoc(c, :search),
-          where: s.release_id == ^release_id,
-          select: {s.source, c.tracklist, c.album, c.title}
-      )
-
+  defp shortest(links, candidates) do
     of_album =
       for link <- links,
           {source, tracks, album, title} <- candidates,
@@ -296,7 +314,8 @@ defmodule Cantella.Catalogue.MissingTracks do
         }
       end)
 
-    held = renumbered(listed, held)
+    listed = Enum.map(listed, &keyed/1)
+    held = Enum.map(renumbered(listed, held), &keyed/1)
 
     passes = [
       &same_recording?/2,
@@ -325,15 +344,15 @@ defmodule Cantella.Catalogue.MissingTracks do
   end
 
   defp by_disc(listed, unmatched, held) do
-    have = MapSet.new(held, &title_key(&1.title))
+    have = MapSet.new(held, & &1.key)
 
     unmatched
-    |> Enum.reject(&filler?(&1.title))
+    |> Enum.reject(&filler?(&1.key))
     |> Enum.group_by(& &1.disc)
     |> Enum.sort()
     |> Enum.flat_map(fn {disc, tracks} ->
       on_disc = Enum.filter(listed, &(&1.disc == disc))
-      known = Enum.count(on_disc, &MapSet.member?(have, title_key(&1.title)))
+      known = Enum.count(on_disc, &MapSet.member?(have, &1.key))
 
       cond do
         length(tracks) < length(on_disc) or length(on_disc) < 2 ->
@@ -366,25 +385,25 @@ defmodule Cantella.Catalogue.MissingTracks do
   defp same_recording?(listed, held),
     do: listed.recording != nil and listed.recording == held.recording
 
-  defp same_title?(listed, held),
-    do: title_key(listed.title) != "" and title_key(listed.title) == title_key(held.title)
+  defp same_title?(listed, held), do: listed.key != "" and listed.key == held.key
 
-  defp nearly_same_title?(listed, held) do
-    a = title_key(listed.title)
-    b = title_key(held.title)
-    String.length(a) > 7 and String.jaro_distance(a, b) >= 0.95
-  end
+  defp nearly_same_title?(listed, held),
+    do: String.length(listed.key) > 7 and String.jaro_distance(listed.key, held.key) >= 0.95
 
   defp same_place?(listed, held),
     do: listed.number == held.number and listed.disc == (held.disc || 1)
 
   defp same_bare_title?(listed, held),
-    do:
-      listed.disc == (held.disc || 1) and bare_key(listed.title) != "" and
-        bare_key(listed.title) == bare_key(held.title)
+    do: listed.disc == (held.disc || 1) and listed.bare != "" and listed.bare == held.bare
 
   # Silence and unnamed hidden tracks aren't worth asking after.
-  defp filler?(title), do: title_key(title) in ["", "untitled", "silence"]
+  defp filler?(key), do: key in ["", "untitled", "silence"]
+
+  @doc false
+  # A track with its title's keys worked out once, as they're compared many
+  # times over.
+  def keyed(%{title: title} = track),
+    do: Map.merge(track, %{key: title_key(title), bare: bare_key(title)})
 
   defp bare_key(nil), do: ""
   defp bare_key(title), do: title_key(String.replace(title, ~r/[\(\[].*$/u, ""))
