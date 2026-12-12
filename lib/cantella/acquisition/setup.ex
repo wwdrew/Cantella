@@ -10,7 +10,7 @@ defmodule Cantella.Acquisition.Setup do
 
   @doc "Prowlarr's URL and API key, or nil when it isn't set up."
   def prowlarr do
-    case {Settings.get("prowlarr_url"), Settings.get("prowlarr_api_key")} do
+    case {Settings.get("prowlarr_url"), prowlarr_key()} do
       {url, key} when is_binary(url) and is_binary(key) -> %{url: url, api_key: key}
       _ -> nil
     end
@@ -45,7 +45,7 @@ defmodule Cantella.Acquisition.Setup do
       url = url |> to_string() |> String.trim() |> String.trim_trailing("/")
 
       key =
-        if api_key in [nil, ""], do: Settings.get("prowlarr_api_key"), else: String.trim(api_key)
+        if api_key in [nil, ""], do: prowlarr_key(), else: String.trim(api_key)
 
       cond do
         not Regex.match?(~r{^https?://[^/\s]+}, url) ->
@@ -59,7 +59,7 @@ defmodule Cantella.Acquisition.Setup do
             {:ok, _version} ->
               newly = not indexers?()
               Settings.put("prowlarr_url", url)
-              Settings.put("prowlarr_api_key", key)
+              Settings.put("prowlarr_api_key", Cantella.Secrets.encrypt(key))
 
               with :ok <- sync_indexers() do
                 # What was Wanted before there was anywhere to search.
@@ -289,4 +289,6 @@ defmodule Cantella.Acquisition.Setup do
     (indexers?() and Repo.exists?(from c in DownloadClient, where: c.enabled)) or
       Soulseek.client() != nil
   end
+
+  defp prowlarr_key, do: Cantella.Secrets.decrypt(Settings.get("prowlarr_api_key"))
 end
