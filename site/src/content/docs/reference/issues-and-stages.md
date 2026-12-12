@@ -139,4 +139,4 @@ stage it still needs work in. It takes minutes on a big library, so it is counte
 
 1. **Overview items**: most Needs attention entries are only tested for a few kinds (rips, wrong library). Missing, unreadable, audio changed, duplicates, copies and scan problems have no individual test.
 2. **Performance** of issue counting for an artist with hundreds of Releases is untested.
-3. **Done is not recorded**: nothing remembers when an album became done, so you can't list "finished this week".
+3. **Finished this week** is worked out from one count to the next (every three hours), so an album fixed and broken again in between doesn't show.

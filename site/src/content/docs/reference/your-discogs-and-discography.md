@@ -51,7 +51,7 @@ Set your Discogs username in **Your settings** and **Your Discogs** shows your *
 | Only new Masters asked on refresh | Yes | ✅ `discogs_checklist_test` |
 | Viewer can't match or refresh | Yes | ✅ `discography_live_test` |
 | Want one/several/all; un-want | Yes | ✅ `discography_live_test` |
-| Wantlist items you could Want in Cantella | Not linked | ❌ |
+| Wantlist items you could Want in Cantella | **Want**, when the artist is in the library | ✅ `your_discogs_live_test` |
 | Folder filter on wantlist | N/A | ❌ |
 
 ## Tests
@@ -60,5 +60,5 @@ Set your Discogs username in **Your settings** and **Your Discogs** shows your *
 
 ## Gaps
 
-- Your Discogs doesn't offer to Want a wantlist item in Cantella.
+- A wantlist item by an artist who isn't in the library can't be Wanted until they're added.
 - It only reads; adding what you rip back to your Discogs collection isn't built.

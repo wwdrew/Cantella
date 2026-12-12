@@ -181,6 +181,12 @@ defmodule Cantella.Catalogue do
     :ok
   end
 
+  @doc "The Artists with these name keys, by key."
+  def artists_by_key(keys) do
+    Repo.all(from a in Cantella.Catalogue.Artist, where: a.name_key in ^Enum.uniq(keys))
+    |> Map.new(&{&1.name_key, &1})
+  end
+
   @doc "Whether any Release of this album is held outside a box set."
   def held_on_its_own?(release_group_id) do
     Repo.exists?(
