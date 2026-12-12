@@ -12,6 +12,6 @@ Validated on 130 real FLAC/MP3/M4A files and on edits by mutagen and TagLib, inc
 ## Consequences
 
 - Each supported format needs its own container splitter, written in Elixir and kept apart from the tag writer.
-- **Ogg Vorbis/Opus** can't use raw audio bytes: growing the comment header renumbers and re-checksums every later page. It needs a packet-level audio hash and re-pagination on restore. This is untested.
+- **Ogg Vorbis/Opus** can't use raw audio bytes: growing the comment header renumbers and re-checksums every later page. It needs a packet-level audio hash and re-pagination on restore. `tag_snapshots_test` checks it for both.
 - Snapshots cost about 50–350 KB per file per version, mostly embedded art. Content-addressing the skeleton parts is the expected mitigation.
 - Parsed tag values are still stored separately for diffs and the UI; they are a view, not the recovery copy.

@@ -35,16 +35,15 @@ defmodule Cantella.RipLogs.Checking do
 
   # Raised when more kinds of log can be read, so every Release's are
   # read again.
-  @reads 2
+  @reads 3
 
   # What a Release's logs are read from: the logs beside its lossless
-  # files, and those files' audio.
+  # files (or in a Logs folder, or above a disc folder), and those files'
+  # audio.
   @doc false
   def listing(files) do
     logs =
-      for dir <- dirs(files), name <- log_names(dir) do
-        path = Path.join(dir, name)
-
+      for {path, _files} <- logs_for(files) do
         case File.stat(path, time: :posix) do
           {:ok, stat} -> [path, stat.size, stat.mtime]
           _ -> [path]
@@ -60,15 +59,66 @@ defmodule Cantella.RipLogs.Checking do
   @doc false
   def dirs(files), do: files |> Enum.map(&Path.dirname(&1.path)) |> Enum.uniq() |> Enum.sort()
 
+  @disc_folder ~r/^(cd|dis[ck])[\s_-]*\d+\b/i
+  @log_folders ~w(log logs)
+  # Nothing bigger than this is a rip log.
+  @log_limit 5_000_000
+
+  # Each file that may be a rip log, with the audio files it could describe:
+  # those of the folders that see it. A log in a disc folder's parent can
+  # describe any of the discs.
   @doc false
-  def log_names(dir) do
-    case File.ls(dir) do
+  def logs_for(files) do
+    files
+    |> Enum.group_by(&Path.dirname(&1.path))
+    |> Enum.flat_map(fn {dir, here} ->
+      above =
+        if Path.basename(dir) =~ @disc_folder, do: [Path.dirname(dir)], else: []
+
+      for folder <- [dir | above], path <- candidates(folder), do: {path, here}
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.map(fn {path, seen} -> {path, Enum.concat(seen)} end)
+    |> Enum.sort_by(&elem(&1, 0))
+  end
+
+  # The .log and .txt files in `folder` and in a Logs folder inside it.
+  defp candidates(folder) do
+    case File.ls(folder) do
       {:ok, names} ->
-        names |> Enum.filter(&(String.downcase(Path.extname(&1)) == ".log")) |> Enum.sort()
+        Enum.flat_map(names, fn name ->
+          path = Path.join(folder, name)
+
+          cond do
+            log_name?(name) ->
+              [path]
+
+            String.downcase(name) in @log_folders ->
+              case File.ls(path) do
+                {:ok, inner} -> for n <- inner, log_name?(n), do: Path.join(path, n)
+                _ -> []
+              end
+
+            true ->
+              []
+          end
+        end)
 
       _ ->
         []
     end
+  end
+
+  # macOS's "._" files are no logs.
+  defp log_name?(name),
+    do:
+      String.downcase(Path.extname(name)) in [".log", ".txt"] and
+        not String.starts_with?(name, "._")
+
+  defp read(path) do
+    with {:ok, %{size: size}} when size <= @log_limit <- File.stat(path),
+         {:ok, bytes} <- File.read(path),
+         do: Parser.parse(bytes)
   end
 
   @doc "Reads one Release's logs now, placing each on the disc it describes."
@@ -77,19 +127,18 @@ defmodule Cantella.RipLogs.Checking do
     now = DateTime.utc_now(:second)
 
     read =
-      for dir <- dirs(files),
-          here = Enum.filter(files, &(Path.dirname(&1.path) == dir)),
-          discs = discs(here),
-          name <- log_names(dir) do
-        path = Path.join(dir, name)
+      for {path, described} <- logs_for(files) do
+        case read(path) do
+          {:ok, sessions} ->
+            discs = discs(described)
 
-        with {:ok, bytes} <- File.read(path),
-             {:ok, sessions} <- Parser.parse(bytes) do
-          for {session, index} <- Enum.with_index(sessions) do
-            session |> Placement.place(discs) |> row(release_id, path, index, now)
-          end
-        else
-          _ -> path
+            for {session, index} <- Enum.with_index(sessions) do
+              session |> Placement.place(discs) |> row(release_id, path, index, now)
+            end
+
+          # A text file that isn't a log is just a text file.
+          _ ->
+            if String.downcase(Path.extname(path)) == ".log", do: path, else: []
         end
       end
 
