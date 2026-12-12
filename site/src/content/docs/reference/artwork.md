@@ -98,6 +98,10 @@ Other pictures and other folder images are **never touched**. You can choose the
 
 `artwork_test`, `artwork_fix_test`, `artwork_sources_test`, `artwork_fallback_test`, `artwork/search_test`, `catalogue/artwork_test`, `cantella_web/live/artwork_live_test`, `artwork_fix_live_test`, `issues_artwork_live_test`.
 
+## Fetching limits
+
+Image addresses come from other services, so Cantella only fetches them over http or https from a public host, redirects included, and stops at 50 MB (`public_fetch_test`).
+
 ## Gaps
 
 1. **`issues_artwork_live_test` "a Release's cover is found, chosen, zoomed and written from its card" fails intermittently** (also on `main`); it is the one known flaky test and hides whether the cover flow itself is stable.
