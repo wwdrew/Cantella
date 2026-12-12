@@ -375,7 +375,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
   def handle_info({:release_groups, :changed}, socket) do
     case Catalogue.get_artist(socket.assigns.current_scope, socket.assigns.artist.id) do
-      {:ok, result} -> {:noreply, socket |> assign(result) |> load_discogs()}
+      {:ok, result} -> {:noreply, socket |> assign(result) |> load_boxes() |> load_discogs()}
       {:error, _} -> {:noreply, socket}
     end
   end
@@ -386,7 +386,11 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     case Catalogue.get_artist(socket.assigns.current_scope, socket.assigns.artist.id) do
       {:ok, result} ->
         {:noreply,
-         socket |> assign(:page_title, result.artist.name) |> assign(result) |> load_discogs()}
+         socket
+         |> assign(:page_title, result.artist.name)
+         |> assign(result)
+         |> load_boxes()
+         |> load_discogs()}
 
       {:error, _} ->
         name = change.details["name"]

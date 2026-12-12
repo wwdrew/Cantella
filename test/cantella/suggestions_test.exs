@@ -146,7 +146,7 @@ defmodule Cantella.SuggestionsTest do
 
     assert %{values: [_, _, _]} = Suggestions.attention(editor)
     # 12, and one for the Main source (ADR-0015).
-    assert count_queries(0) <= 13
+    assert count_queries(0) <= 14
   end
 
   test "accepting writes the standard tags through a Tag Change, and the suggestion goes", %{

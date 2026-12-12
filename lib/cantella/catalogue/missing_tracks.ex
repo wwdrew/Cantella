@@ -92,20 +92,30 @@ defmodule Cantella.Catalogue.MissingTracks do
 
   # Missing tracks by Release, only for those with some.
   defp compare(ids) do
-    links = links(ids)
+    # A matched box speaks for its albums (ADR-0016).
+    matched = MapSet.new(Cantella.BoxSets.matched_release_ids())
+
+    from_box =
+      Cantella.BoxSets.missing_by_release()
+      |> Map.filter(fn {id, _} -> ids == :all or id in ids end)
+
+    links = Map.reject(links(ids), fn {id, _} -> MapSet.member?(matched, id) end)
     boxed = boxed(links)
     pools = pools(Map.keys(links) -- boxed)
     held = held(pools |> Map.values() |> List.flatten() |> Enum.uniq())
 
-    for {id, release_links} <- links,
-        pool = pools[id],
-        tracks = Enum.flat_map(pool || [], &Map.get(held, &1, [])),
-        Map.has_key?(held, id),
-        expected = expected(id, release_links),
-        missing = missing(expected, tracks),
-        missing != [],
-        into: %{},
-        do: {id, missing}
+    own =
+      for {id, release_links} <- links,
+          pool = pools[id],
+          tracks = Enum.flat_map(pool || [], &Map.get(held, &1, [])),
+          Map.has_key?(held, id),
+          expected = expected(id, release_links),
+          missing = missing(expected, tracks),
+          missing != [],
+          into: %{},
+          do: {id, missing}
+
+    Map.merge(own, from_box)
   end
 
   # Releases linked to an edition that a differently titled Release is linked
@@ -379,10 +389,11 @@ defmodule Cantella.Catalogue.MissingTracks do
   defp bare_key(nil), do: ""
   defp bare_key(title), do: title_key(String.replace(title, ~r/[\(\[].*$/u, ""))
 
+  @doc false
   # Without case, accents or punctuation.
-  defp title_key(nil), do: ""
+  def title_key(nil), do: ""
 
-  defp title_key(title),
+  def title_key(title),
     do:
       title
       |> String.normalize(:nfd)

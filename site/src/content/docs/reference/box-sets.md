@@ -13,6 +13,11 @@ A **box set** holds albums with their own names, such as *Oh By The Way*. One lo
 - **Shown once**, on the artist page, the Albums page and **Box sets**. Open it to see what's inside.
 - An album you have **only** in a box counts as owned but isn't in the albums list. One you also have on its own is listed, and both pages point to each other.
 - **Renaming** keeps boxed albums inside the box's folder.
+- **Each album folder is one album**, so discs whose tags name different releases stay together.
+- **Matched once**, on the box's page: pick a release its files already name, or paste a Discogs or MusicBrainz release link. Then:
+  - its albums stop asking to be linked one by one
+  - it's checked for **missing tracks and whole albums**, listed on the box's page
+  - label, catalogue number, barcode, media, country and date are suggested from the box; titles and original dates stay each album's own
 - **Not a box set** ungroups it. Files are never touched.
 
 ## Corner cases
@@ -24,10 +29,11 @@ A **box set** holds albums with their own names, such as *Oh By The Way*. One lo
 | Dismissed or ungrouped | Not suggested again | ✅ `box_sets_test` |
 | Album added to the folder later | Joins the box | ✅ `box_sets_test` |
 | Viewers | Can look, not change | ✅ `box_sets_test` |
+| One album's discs named differently by their IDs | One album | ✅ `box_match_test` |
+| Missing track, or a whole disc | Listed on the box | ✅ `box_match_test` |
 | Two boxes of one product in different folders | Two boxes | ❌ |
 
 ## Gaps
 
-- A box isn't yet matched to Discogs or MusicBrainz as one, so its albums still ask to be linked one by one and it isn't checked for missing albums.
 - Confirming a box doesn't yet offer to write the Grouping and Catalogue number tags.
-- Two discs of one album whose MusicBrainz IDs disagree show as two albums.
+- A disc of the box is taken to be the album holding most of its titles, so an album whose titles all differ from the source's shows as missing.
