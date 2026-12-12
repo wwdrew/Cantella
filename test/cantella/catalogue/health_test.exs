@@ -70,6 +70,23 @@ defmodule Cantella.Catalogue.HealthTest do
     assert report.score == 63
   end
 
+  test "one source is enough to count as linked", %{admin: admin, vulgar: vulgar, spawn: spawn} do
+    for {release, source} <- [{vulgar, "discogs"}, {spawn, "musicbrainz_album"}] do
+      Repo.insert!(%Cantella.ExternalLink{
+        subject_type: "release",
+        subject_id: release.id,
+        source: source,
+        external_id: Ecto.UUID.generate(),
+        status: :linked,
+        origin: :confirmed
+      })
+    end
+
+    {:ok, report} = Health.report(admin)
+
+    assert check(report, "links").failing == MapSet.new()
+  end
+
   test "uncatalogued Releases aren't asked to link", %{admin: admin, spawn: spawn} do
     assert :ok = Uncatalogued.mark(admin, spawn.id, "own_recording")
 
