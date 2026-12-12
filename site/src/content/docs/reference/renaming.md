@@ -24,7 +24,7 @@ $if2(%albumartist%,%artist%)/$if(%albumartist%,%album%/,)$if($gt(%totaldiscs%,1)
 
 giving `Shining/Blackjazz/01 Existential Fear Test.flac`, with a `1-` disc prefix on multi-disc albums and the artist added on compilations.
 
-**Functions**: `if if2 noop num eq ne gt gte lt lte and or not left right len lower upper replace trim firstalphachar`. Any other function is an **error**, never silently dropped.
+**Functions**: `if if2 noop num eq ne gt gte lt lte and or not left right len lower upper replace trim firstalphachar set get rreplace rsearch substr title initials swapprefix delprefix`. Any other function is an **error**, never silently dropped.
 An unknown variable is empty, as in Picard.
 
 **Variables** (named as in Picard): album, albumartist, albumartistsort, artist, artistsort, title, date, originaldate, originalyear, genre, compilation, tracknumber, totaltracks, discnumber, totaldiscs,
@@ -98,7 +98,7 @@ Each file ends `renamed`, `skipped` (with reason) or `failed`.
 | Interrupted rename | Recorded, attention, finishable | ✅ `renaming_test` |
 | Scan waits during a rename | Yes | ✅ `renaming_test` |
 | Rename from the Issues card | Without leaving | ✅ `issues_live_test` |
-| Case-only rename on a case-insensitive filesystem | Not specified | ❌ |
+| Case-only rename | Renamed | ✅ `renaming_test` |
 | Names with emoji, RTL text, combining characters | Not specified | ❌ |
 | Total path length limits (Windows shares, 4096) | Only 255 per component | ❌ |
 | Cross-device rename | Stays put | ❌ |
@@ -113,8 +113,8 @@ Each file ends `renamed`, `skipped` (with reason) or `failed`.
 
 ## Gaps
 
-1. **Case-only renames** on case-insensitive filesystems (macOS, SMB) and **whole-path length** limits aren't handled or tested.
+1. **Whole-path length** limits aren't checked (only 255 bytes per name).
 2. **Exotic Unicode** in names isn't tested.
 3. **Undo after intervening changes** is tested for moved files, not for recreated folders.
-4. **Picard parity**: only the listed functions are supported; commonly used Picard functions missing include `$set`, `$get`, `$rreplace`, `$substr`, `$title`, `$initials`, `$sortname`. Decide how far to go.
+4. **Picard parity**: only the listed functions are supported.
 5. **No rename-everything**: renaming is per Release; there's no library-wide "apply the new pattern to all albums" (by design: files move only on explicit request).

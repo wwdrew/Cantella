@@ -26,7 +26,7 @@ Where you see it:
 
 ### 1. Finding logs
 
-A Release's logs are the `.log` files in the same folders as its lossless files.
+A Release's logs are the `.log` and `.txt` files in the same folders as its lossless files, in a `Logs` or `Log` folder inside them, or above a disc folder (`CD1`, `Disc 2`). A `.txt` that isn't a rip log is ignored.
 The check is by extension only (`.log`, any case). A folder's logs are read again
 when any log or any lossless file changes (size, date, or audio), and not otherwise.
 After a scan, logs are read once the new files have been filed under their albums,
@@ -148,8 +148,9 @@ the log places on the one file. After splitting, it places on the 11 tracks, and
 | Database switched off | Not asked | ✅ `rip_verification_test` "a database switched off isn't asked" |
 | Database unreachable | Retried after a day | ◐ `databases_test` "not answering"; no test of the retry timing |
 | Hidden track (track 0) | Left out of placement | ❌ |
-| Log in a parent or `Logs/` subfolder | Not found (only folders holding lossless files) | ❌ |
-| `.txt` rip log | Not read (extension must be `.log`) | ❌ |
+| Log in a `Logs/` subfolder | Found | ✅ `rip_logs_test` |
+| Log above a disc folder | Found, and placed on its disc | ❌ |
+| `.txt` rip log | Read; other text ignored | ✅ `rip_logs_test` |
 | Release with only lossy files | No logs read | ❌ |
 | dBpoweramp insecure rips | Fixture is a guess (no real log) | ◐ |
 | Several logs for one file | Matching any one is enough | ◐ implied; no direct test |
@@ -172,7 +173,7 @@ the log places on the one file. After splitting, it places on the 11 tracks, and
 
 ## Gaps
 
-1. **Where logs are searched** is narrower than many rippers' layouts (a `Logs/` or `CD1/` subfolder, a `.txt` log).
+1. **Where logs are searched**: the album's own folders, their `Logs` folders and the folder above a disc folder; nowhere deeper.
    Decide whether that's intended, then test it either way.
 2. **EAC re-rip sessions** aren't tested through placement and verification, only through the parser fixture.
 3. **Settings limits** (audit 0–365, concurrency 1–32) have no tests for their edges.

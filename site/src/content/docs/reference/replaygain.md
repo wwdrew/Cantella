@@ -39,7 +39,8 @@ AAC and ALAC with ReplayGain but no **Sound Check** count as missing it (when So
 | Format | Tags |
 |---|---|
 | FLAC, Ogg Vorbis | `REPLAYGAIN_TRACK_GAIN` (`-8.10 dB`), `REPLAYGAIN_TRACK_PEAK`, album equivalents, `REPLAYGAIN_REFERENCE_LOUDNESS` (`-18.00 LUFS`) |
-| MP3 | the same names as `TXXX` frames |
+| MP3, WAV, AIFF | the same names as `TXXX` frames |
+| WavPack | the same names in APEv2 |
 | M4A (AAC, ALAC) | `----:com.apple.iTunes:replaygain_*`, lower case |
 | Opus | `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` (RFC 7845), whole numbers in 1/256 dB against −23 LUFS, no peak |
 
@@ -83,7 +84,7 @@ the Copies' own originals are handled separately. Copies of a lossy format don't
 | Silent track (−∞ LUFS) | Not specified | ❌ |
 | Mixed-resolution album | Not specified | ❌ |
 | Measuring huge files | Not specified | ❌ |
-| WavPack, WAV, AIFF tags | Not covered by the table | ❌ |
+| WavPack, WAV, AIFF tags | Written and read back | ✅ `replay_gain/tags_test` |
 
 ## Tests
 

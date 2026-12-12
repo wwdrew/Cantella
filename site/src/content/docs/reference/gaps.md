@@ -7,17 +7,12 @@ Each area page ends with its own **Gaps**. This page pulls them into one list so
 
 ## 1. Safety promises with no test
 
-- **Ogg byte-exact restore** is recorded as untested in ADR-0001 ([Tags](/Cantella/reference/tags/)).
 - **Cataloguing lock** against creating the same artist twice, and the **concurrent search lock** for Discogs ([Catalogue](/Cantella/reference/catalogue-model/), [Linking](/Cantella/reference/linking/)).
 - **Two Storage Root moves** to one destination ([Library](/Cantella/reference/library-and-scanning/)).
 
 ## 2. Features that aren't built, or are undecided
 
-- **Rip-log search** only looks in the release's own folders; no `Logs/` subfolder or `.txt` ([Rip logs](/Cantella/reference/rip-logs/)).
 - **Formats not read**: `.wma`, `.ape`, `.dsf`/`.dff`; non-FLAC disc images can't be split ([Library](/Cantella/reference/library-and-scanning/), [Splitting](/Cantella/reference/splitting/)).
-- **Naming functions** missing against Picard: `$set`, `$get`, `$rreplace`, `$substr`, `$title`, `$initials`, `$sortname` ([Renaming](/Cantella/reference/renaming/)).
-- **Case-only renames** and long path limits ([Renaming](/Cantella/reference/renaming/)).
-- **ReplayGain** for WavPack, WAV and AIFF ([ReplayGain](/Cantella/reference/replaygain/)).
 - **Login throttling**, single sign-on, self-service password change ([Users](/Cantella/reference/users-and-access/)).
 - **"Done" is not recorded**, so no "finished this week" list ([Issues](/Cantella/reference/issues-and-stages/)).
 - **Your Discogs** can't Want a wantlist item.

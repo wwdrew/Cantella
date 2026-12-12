@@ -36,6 +36,21 @@ defmodule Cantella.Naming.PatternTest do
     assert run("$gt(%d%,9)|$gt(%t%,9)|$lt(%t%,9)|$gte(9,9)|$lte(10,9)", vars) == "1||1|1|"
   end
 
+  test "variables, regular expressions and words, as Picard's" do
+    vars = %{"artist" => "the young gods", "album" => "Second Nature (2023)"}
+    assert run("$set(a,$title(%artist%))%a% | $get(a)", vars) == "The Young Gods | The Young Gods"
+    assert run(~S"$rreplace(%album%,\\s\\\(.*\\\),)", vars) == "Second Nature"
+    assert run(~S"$rsearch(%album%,\\d{4})", vars) == "2023"
+    assert run("$substr(%album%,0,6) $substr(%album%,-6,)", vars) == "Second (2023)"
+    assert run("$initials(%artist%)", vars) == "tyg"
+
+    assert run("$swapprefix(%artist%) / $delprefix(%artist%)", vars) ==
+             "young gods, the / young gods"
+
+    # What one rendering stores, the next doesn't see.
+    assert run("[%a%]", vars) == "[]"
+  end
+
   test "text functions" do
     vars = %{"date" => "2010-01-25", "artist" => "the Beatles"}
     assert run("$left(%date%,4) $right(%date%,2) $len(%date%)", vars) == "2010 25 10"

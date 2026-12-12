@@ -5,7 +5,8 @@ defmodule Cantella.ReplayGain.Tags do
     * Vorbis comments (FLAC, Ogg Vorbis): `REPLAYGAIN_TRACK_GAIN`
       (`-8.10 dB`), `REPLAYGAIN_TRACK_PEAK` (`0.998962`), the album's,
       and `REPLAYGAIN_REFERENCE_LOUDNESS` (`-18.00 LUFS`).
-    * ID3 (MP3): the same names as `TXXX` frames.
+    * ID3 (MP3, WAV, AIFF): the same names as `TXXX` frames.
+    * APEv2 (WavPack): the same names.
     * MP4 (AAC, ALAC): `----:com.apple.iTunes:replaygain_*`, lower case.
     * Opus: `R128_TRACK_GAIN` and `R128_ALBUM_GAIN` (RFC 7845), whole
       numbers in 1/256 dB against −23 LUFS, and no peak.
@@ -82,6 +83,7 @@ defmodule Cantella.ReplayGain.Tags do
   end
 
   # Every spelling a tool might have used, the standard one first.
+  # APEv2 keys match whatever their case, so one spelling covers them.
   defp keys(format, name) do
     upper = "REPLAYGAIN_" <> String.upcase(name)
     lower = "replaygain_" <> name
@@ -90,6 +92,7 @@ defmodule Cantella.ReplayGain.Tags do
       "vorbis" -> [upper]
       "id3" -> ["TXXX:" <> upper, "TXXX:" <> lower]
       "mp4" -> ["----:com.apple.iTunes:" <> lower, "----:com.apple.iTunes:" <> upper]
+      "ape" -> [upper]
     end
   end
 

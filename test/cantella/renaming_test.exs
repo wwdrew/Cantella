@@ -221,6 +221,29 @@ defmodule Cantella.RenamingTest do
     assert Renaming.mismatched(release!(editor, "Blackjazz")) == 0
   end
 
+  test "a name differing only in capitals is renamed", %{
+    admin: admin,
+    editor: editor,
+    root: root
+  } do
+    blackjazz!(root)
+    catalogue!(admin, root)
+    {_plan, _} = rename!(editor, release!(editor, "Blackjazz"))
+
+    name = "Shining/Blackjazz/02 Fisheye.flac"
+    lower = "Shining/Blackjazz/02 fisheye.flac"
+    File.rename!(Path.join(root.path, name), Path.join(root.path, lower))
+
+    Repo.get_by!(AudioFile, relative_path: name)
+    |> Ecto.Changeset.change(relative_path: lower)
+    |> Repo.update!()
+
+    {plan, rename} = rename!(editor, release!(editor, "Blackjazz"))
+    assert [%{to: ^name}] = plan.files
+    assert rename.status == :completed
+    assert "02 Fisheye.flac" in File.ls!(Path.join(root.path, "Shining/Blackjazz"))
+  end
+
   test "never overwrites: a taken name, or two files given the same one, are skipped", %{
     admin: admin,
     editor: editor,
