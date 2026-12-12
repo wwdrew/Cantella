@@ -99,7 +99,8 @@ Each file ends `renamed`, `skipped` (with reason) or `failed`.
 | Scan waits during a rename | Yes | ✅ `renaming_test` |
 | Rename from the Issues card | Without leaving | ✅ `issues_live_test` |
 | Case-only rename | Renamed | ✅ `renaming_test` |
-| Names with emoji, RTL text, combining characters | Not specified | ❌ |
+| Names with emoji, RTL text, combining characters | Kept, cut at 255 bytes | ✅ `hostile_input_test` |
+| Tags naming other folders (`..`, `/`) | Can't leave the Storage Root | ✅ `hostile_input_test` |
 | Total path length limits (Windows shares, 4096) | Only 255 per component | ❌ |
 | Cross-device rename | Stays put | ❌ |
 | Undo after a folder was recreated | Not specified | ❌ |

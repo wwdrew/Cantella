@@ -8,7 +8,6 @@ Each area page ends with its own **Gaps**. This page pulls them into one list so
 ## 1. Safety promises with no test
 
 - **Cataloguing lock** against creating the same artist twice, and the **concurrent search lock** for Discogs ([Catalogue](/Cantella/reference/catalogue-model/), [Linking](/Cantella/reference/linking/)).
-- **Two Storage Root moves** to one destination ([Library](/Cantella/reference/library-and-scanning/)).
 
 ## 2. Features that aren't built, or are undecided
 
@@ -20,7 +19,7 @@ Each area page ends with its own **Gaps**. This page pulls them into one list so
 ## 3. Thin test coverage
 
 - **Needs attention items**: missing, unreadable, audio changed, duplicates, copies, scan problems have no individual tests ([Issues](/Cantella/reference/issues-and-stages/)).
-- **Recycle Bin** has no dedicated test file ([Recycle Bin](/Cantella/reference/recycle-bin/)).
+- **Recycle Bin** folder settings and moves between disks ([Recycle Bin](/Cantella/reference/recycle-bin/)).
 - **Conversion Upkeep**, planner rules, encoded output and cover resizing ([Conversion](/Cantella/reference/conversion/)).
 - **Acquisition timing**: Soulseek back-off, RSS, stall thresholds, the 7-day user exclusion, per-client seeding ([finding](/Cantella/reference/acquisition-finding/), [importing](/Cantella/reference/acquisition-importing/)).
 - **Artwork** image formats, outages, read-only roots, and one flaky test ([Artwork](/Cantella/reference/artwork/)).

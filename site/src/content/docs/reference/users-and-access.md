@@ -44,11 +44,12 @@ Everyone shares one library; a **role** decides who may change it. `Cantella.Aut
 | Users page in the browser | Yes | ✅ `users_live_test` |
 | Five wrong passwords for a username from one address | No more tried for 15 minutes | ✅ `login_safety_test` |
 | Changing your own password (**Your settings**) | Signs you out everywhere | ✅ `login_safety_test` |
+| Every page asks for a login; Viewers can't open pages that change things | Yes | ✅ `route_permissions_test` |
 | Single sign-on / reverse-proxy auth | Not built | ❌ |
 
 ## Tests
 
-`accounts_test`, `authorization_test`, `policies_test`, `admin/users_live_test`.
+`accounts_test`, `authorization_test`, `login_safety_test`, `route_permissions_test`, `policies_test`, `admin/users_live_test`.
 
 ## Gaps
 

@@ -246,19 +246,36 @@ defmodule Cantella.Library.RootMoves do
   end
 
   # Copied beside its place under a name Scans ignore, checked, and only
-  # then renamed into place and recorded.
+  # then put into place and recorded.
   defp move_file(%{file: file, from: source, to: dest}, plan) do
-    part = dest <> ".part"
+    part = "#{dest}.#{System.unique_integer([:positive])}.part"
 
     with :ok <- File.mkdir_p(Path.dirname(dest)),
          :ok <- File.cp(source, part),
          :ok <- verify(source, part),
-         :ok <- File.rename(part, dest) do
+         :ok <- put_in_place(part, dest) do
       record(file, plan)
     else
       {:error, reason} ->
         File.rm(part)
         {:error, reason}
+    end
+  end
+
+  @doc false
+  # Never over a file already there, one that appeared since the plan
+  # included: a hard link fails where a rename would replace.
+  def put_in_place(part, dest) do
+    case File.ln(part, dest) do
+      :ok ->
+        File.rm(part)
+
+      {:error, :eexist} = taken ->
+        taken
+
+      # A disk with no hard links.
+      {:error, _} ->
+        if File.exists?(dest), do: {:error, :eexist}, else: File.rename(part, dest)
     end
   end
 
