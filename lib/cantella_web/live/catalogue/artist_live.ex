@@ -181,10 +181,12 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   @impl true
   def handle_event(event, %{"folder" => folder}, socket)
       when event in ["box-confirm", "box-dismiss"] do
-    {kind, message} =
+    {kind, message, box_page} =
       CantellaWeb.BoxSetComponents.answer(event, socket.assigns.current_scope, folder)
 
-    {:noreply, socket |> put_flash(kind, message) |> load_boxes()}
+    socket = put_flash(socket, kind, message)
+
+    {:noreply, if(box_page, do: push_navigate(socket, to: box_page), else: load_boxes(socket))}
   end
 
   def handle_event("dg-select-mode", _params, socket),

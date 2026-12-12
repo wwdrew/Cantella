@@ -22,7 +22,7 @@ Where you see it: the album's **Edit** page, an album or artist **Revert** page,
 - Each editable field is stored the way Picard does, per format (the **Profile**): FLAC/Ogg as Vorbis comments, MP3/WAV/AIFF as ID3v2.4, M4A as
   MP4 atoms, WavPack as APEv2. For example `album_artist` is `ALBUMARTIST` / `TPE2` / `aART`; several genres are separate Vorbis comments but one
   `; `-joined MP4 value (the preview says when several become one). Clearing a field removes its tag, aliases included.
-- Edition details written: label, catalogue number, barcode, media, country, release type and status, plus MusicBrainz IDs.
+- Edition details written: label, catalogue number, barcode, media, country, release type and status, grouping, plus MusicBrainz IDs.
 - Only standard, traceable data goes in files (ADR-0011). App-specific facts stay in the database.
 
 ### Tag Snapshots

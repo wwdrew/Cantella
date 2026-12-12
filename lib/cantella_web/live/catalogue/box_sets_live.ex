@@ -27,8 +27,10 @@ defmodule CantellaWeb.Catalogue.BoxSetsLive do
   @impl true
   def handle_event(event, %{"folder" => folder}, socket)
       when event in ["box-confirm", "box-dismiss"] do
-    {kind, message} = answer(event, socket.assigns.current_scope, folder)
-    {:noreply, socket |> put_flash(kind, message) |> load()}
+    {kind, message, box_page} = answer(event, socket.assigns.current_scope, folder)
+    socket = put_flash(socket, kind, message)
+
+    {:noreply, if(box_page, do: push_navigate(socket, to: box_page), else: load(socket))}
   end
 
   @impl true

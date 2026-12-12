@@ -140,8 +140,17 @@ defmodule Cantella.BoxSetsTest do
     {:ok, page, _} = live(conn, ~p"/artists/#{artist}")
     assert has_element?(page, "#box-suggestion-0", "Is Oh By The Way a box set?")
 
-    page |> element("#box-suggestion-0 button", "Yes") |> render_click()
+    # Saying yes goes on to the box, to match it and name it in the tags.
+    {:ok, made, html} =
+      page
+      |> element("#box-suggestion-0 button", "Yes")
+      |> render_click()
+      |> follow_redirect(conn)
 
+    assert html =~ "Oh By The Way is now a box set."
+    assert has_element?(made, "#box-tags", "Name the box in the files")
+
+    {:ok, page, _} = live(conn, ~p"/artists/#{artist}")
     refute has_element?(page, "#box-suggestion-0")
     assert has_element?(page, "#artist-box-sets", "Oh By The Way")
     assert has_element?(page, "#artist-box-sets", "Meddle")

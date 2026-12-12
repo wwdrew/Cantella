@@ -12,6 +12,8 @@ defmodule Cantella.BoxMatchTest do
   alias Cantella.{BoxSets, Issues, Library, Repo}
   alias Cantella.Catalogue.{MissingTracks, Release}
 
+  use Oban.Testing, repo: Cantella.Repo
+
   @moduletag :tmp_dir
 
   @box "Pink Floyd/Collections/Oh By The Way (511 2672)"
@@ -162,5 +164,37 @@ defmodule Cantella.BoxMatchTest do
     assert ummagumma.box_set_id
     {:ok, release} = Cantella.Catalogue.get_release(editor, ummagumma.id)
     assert length(release.tracks) == 2
+  end
+
+  test "the box is written into the tags once approved", %{editor: editor, box: box, conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/box-sets/#{box.id}")
+
+    view |> element("#box-preview-tags") |> render_click()
+    assert has_element?(view, "#tag-preview", "3 files will change")
+    assert has_element?(view, "#tag-preview", "Oh By The Way")
+    # Looking writes nothing.
+    refute_enqueued(worker: Cantella.Tagging.TagWriteWorker)
+
+    view |> element("#write-tags") |> render_click()
+    Oban.drain_queue(queue: :tags)
+
+    for release <- box.releases,
+        file <- files(release.id) do
+      values = Cantella.Tagging.tag_values(file)
+      assert values.grouping == "Oh By The Way"
+      assert values.catalog_number == "511 2672"
+      assert values.album == release.title
+    end
+
+    assert {:error, :unchanged} = BoxSets.tag_plan(editor, box)
+    assert has_element?(view, "#box-tags", "Nothing to write")
+  end
+
+  defp files(release_id) do
+    Repo.all(
+      from f in Cantella.Library.AudioFile,
+        join: t in assoc(f, :track),
+        where: t.release_id == ^release_id
+    )
   end
 end

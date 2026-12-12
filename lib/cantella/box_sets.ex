@@ -15,7 +15,7 @@ defmodule Cantella.BoxSets do
 
   alias Cantella.{Authorization, Catalogue, Discogs, MusicBrainz, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.BoxSets.{BoxSet, Dismissal}
+  alias Cantella.BoxSets.{BoxSet, Dismissal, Tags}
   alias Cantella.Catalogue.{MissingTracks, Names, Release, ReleaseDetails, Track}
   alias Cantella.Library.AudioFile
 
@@ -279,6 +279,18 @@ defmodule Cantella.BoxSets do
     if Enum.any?(Repo.all(from b in BoxSet, select: b.folder), &inside?(folder, &1)),
       do: "box:#{folder}|#{album_key}"
   end
+
+  ## Naming the box in the tags
+
+  @doc """
+  What writing the box into its files' tags would change (its name as the
+  Grouping, and its catalogue number), to preview before `write_tags/3`.
+  `{:error, :unchanged}` when every file already says so.
+  """
+  defdelegate tag_plan(scope, box), to: Tags, as: :plan
+
+  @doc "Records an approved plan as one Tag Change and queues writing it."
+  defdelegate write_tags(scope, box, plan), to: Tags, as: :write
 
   ## Matching the box as a whole
 
