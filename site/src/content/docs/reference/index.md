@@ -38,6 +38,7 @@ that it is tested, and where it isn't.
 - [Rip logs and verification](/Cantella/reference/rip-logs/)
 - [Disc images and splitting](/Cantella/reference/splitting/)
 - [Recycle Bin](/Cantella/reference/recycle-bin/)
+- [Integrity, backups and export](/Cantella/reference/safekeeping/)
 - [Renaming and Naming Patterns](/Cantella/reference/renaming/)
 - [Conversion and Copies](/Cantella/reference/conversion/)
 - [ReplayGain](/Cantella/reference/replaygain/)
