@@ -1,5 +1,7 @@
 defmodule Cantella.Library.MisplacedTest do
-  use Cantella.DataCase, async: true
+  # Writes settings or Storage Roots other tests also write: run alone, or the
+  # unique indexes deadlock.
+  use Cantella.DataCase, async: false
 
   alias Cantella.{Library, Repo}
   alias Cantella.Library.{AudioFile, StorageRoot}
