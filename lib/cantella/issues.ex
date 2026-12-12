@@ -25,6 +25,7 @@ defmodule Cantella.Issues do
     disc_image: "disc ripped as one file, which its cue sheet can split into tracks",
     grouping: "other Releases that may be the same album",
     rips: "rip check problems",
+    duplicates: "files holding a track that's already here in the same format and quality",
     unlinked: "not linked to MusicBrainz or Discogs yet",
     link_conflicts: "links that disagree with the tags or the rip log",
     track_tags: "track tags MusicBrainz or Discogs would fill or change",
@@ -40,7 +41,7 @@ defmodule Cantella.Issues do
   # files, grouped and checked; then their tags; then what's built from
   # the tags. A later Stage's issues wait for the earlier ones.
   @stages [
-    shape: [:damaged, :missing_tracks, :disc_image, :grouping, :rips],
+    shape: [:damaged, :missing_tracks, :disc_image, :grouping, :duplicates, :rips],
     tags: [:unlinked, :link_conflicts, :track_tags, :locked_changed, :waiting_tags],
     finishing: [:file_names, :unnameable, :artwork, :replaygain]
   ]
@@ -152,7 +153,8 @@ defmodule Cantella.Issues do
       rips: rips(id),
       link_conflicts: link_conflicts(id),
       unlinked: unlinked(id),
-      grouping: length(Cantella.Suggestions.grouping(release_id: id))
+      grouping: length(Cantella.Suggestions.grouping(release_id: id)),
+      duplicates: length(Cantella.Library.Attention.duplicates_of(id))
     ]
   end
 
