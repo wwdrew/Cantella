@@ -81,8 +81,8 @@ checksum (see Rip logs). The image's old track is removed from the track list. S
 | Line shows cue tracks; needs a Bin | Yes | ✅ `disc_image_live_test` |
 | Untagged image placed by cue | Yes | ✅ `files_outside_catalogue_test` |
 | Log verifies after the split | Yes | ✅ `rip_verification_test` |
-| Proof fails (tracks differ from image) | Tracks removed; nothing recycled | ❌ |
-| Disk full halfway | Not specified | ❌ |
+| Proof fails, or can't be run | Tracks removed; nothing recycled | ✅ `split_safety_test` |
+| Disk full or restart halfway | Half-made tracks stay in a hidden folder, cleared on the next try | ✅ `split_safety_test` |
 | Image is not FLAC (WAV, APE) | Not detected; APE unsupported | ❌ |
 | Several discs' images in one folder | Not specified | ❌ |
 | `INDEX 00` pregap handling | Gap kept with previous track | ◐ gap test covers `INDEX 00`/`01` shape only |
@@ -95,8 +95,7 @@ checksum (see Rip logs). The image's old track is removed from the track list. S
 
 ## Gaps
 
-1. **The proof failing** is the safety guarantee (the image is never recycled unless tracks equal it) and has no test that forces a failure.
-2. **Non-FLAC images** (WAV, APE) and **hidden tracks** aren't split; the first is only detected for FLAC, and there's no plan for APE.
-3. **Cue encodings**: cue sheets in legacy encodings (Latin-1, Shift-JIS) aren't tested.
-4. **Multiple images in one folder** (a box set ripped as image-per-disc) is unspecified.
-5. **Gaps**: a pregap handled as a separate track (prepended) isn't an option.
+1. **Non-FLAC images** (WAV, APE) and **hidden tracks** aren't split; the first is only detected for FLAC, and there's no plan for APE.
+2. **Cue encodings**: cue sheets in legacy encodings (Latin-1, Shift-JIS) aren't tested.
+3. **Multiple images in one folder** (a box set ripped as image-per-disc) is unspecified.
+4. **Gaps**: a pregap handled as a separate track (prepended) isn't an option.

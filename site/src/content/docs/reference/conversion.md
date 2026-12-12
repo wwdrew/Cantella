@@ -92,10 +92,10 @@ A run left running by a restart is queued again at startup. A made Copy is linke
 | FLAC reduce never raises | Per `encoder_args` | ◐ options test |
 | Name taken on disk / in plan | Skipped | ◐ rename tests share logic |
 | Upkeep states (tags, audio, settings, original_gone) | As described | ❌ no direct test of `Upkeep` |
-| Hidden-name write, atomic link, refusing to overwrite | As described | ❌ |
+| Hidden-name write, atomic link, refusing to overwrite | As described | ✅ `conversion_safety_test` |
 | Cover shrinking to the format's embedded size | Yes | ❌ |
 | Free-space shortfall | Shown | ❌ |
-| Restart mid-conversion | Queued again | ❌ |
+| Restart mid-conversion | Queued again | ✅ `conversion_safety_test` |
 | ALAC/Opus/MP3 round trips play | Not tested; ffmpeg flags only | ❌ |
 | Cancelling an in-flight encode | Finishes | ❌ |
 
@@ -106,7 +106,6 @@ A run left running by a restart is queued again at startup. A made Copy is linke
 ## Gaps
 
 1. **Upkeep** (keeping Copies current) has no direct tests, only a Needs attention flow.
-2. **The atomic write** (hidden name then link, never overwriting) and **restart recovery** aren't tested.
-3. **Planner rules** (already in format, lossy copied as-is, free-space shortage) are exercised only through the page.
-4. **Encoded output** isn't checked: nothing verifies the Copy has the right duration, tags and cover beyond what ffmpeg flags are built.
-5. **Cover resizing** isn't tested.
+2. **Planner rules** (already in format, lossy copied as-is, free-space shortage) are exercised only through the page.
+3. **Encoded output** isn't checked: nothing verifies the Copy has the right duration, tags and cover beyond what ffmpeg flags are built.
+4. **Cover resizing** isn't tested.

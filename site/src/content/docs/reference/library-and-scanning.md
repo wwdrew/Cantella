@@ -148,8 +148,8 @@ Track with the **same** type are a **Duplicate**; with different types, **Copies
 | Rescan intervals other than the five offered | Rejected | ✅ `file_history_test` |
 | Scheduled scans start when due | Yes | ✅ `file_history_test` "scheduled rescans" |
 | Interval "never" | No scheduled scans | ◐ implied; no direct test |
-| Scan while a rename is running | Waits | ❌ |
-| Two moves at once to the same destination | Not specified | ❌ |
+| Scan while a rename is running | Waits | ✅ `collision_safety_test` |
+| Two renames aimed at one name | The second is skipped; nothing overwritten | ✅ `collision_safety_test` |
 
 ## Tests
 
@@ -171,7 +171,7 @@ Track with the **same** type are a **Duplicate**; with different types, **Copies
 
 1. **Odd file names**: folder names that aren't valid UTF-8, and file names with unusual characters, have no tests.
 2. **Format coverage** is by example: `.aifc`, `.oga`, upper-case extensions and the `.wvc` exclusion aren't checked.
-3. **Concurrency**: a scan starting while a rename or a move runs, and two moves to one destination, are described in
+3. **Concurrency**: a scan starting while a rename or a move runs, and two Storage Root moves to one destination, are described in
    code comments but not tested.
 4. **"Never rescan"** has no explicit test.
 5. **Supported formats are fixed.** Common ones not read at all: `.wma`, `.ape`, `.dsf`/`.dff`. Decide if those matter.

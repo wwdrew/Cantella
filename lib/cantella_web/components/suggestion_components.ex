@@ -142,14 +142,21 @@ defmodule CantellaWeb.SuggestionComponents do
         </span>
       </summary>
       <p class="mt-2 text-xs text-subtle">
-        The Main source's value is the one suggested. Change the Main source in Settings → Metadata rules.
+        The Main source's value is the one suggested, except where you've locked your own. Change the Main source in Settings → Metadata rules.
       </p>
       <dl class="mt-2 space-y-1">
         <div :for={d <- @differences} id={"#{@id}-#{d.field}"} class="flex flex-wrap gap-x-2">
           <dt class="w-36 shrink-0 capitalize text-subtle">{label(d.field)}</dt>
           <dd>
-            <span class="font-medium">{shown(d.field, d.value)}</span>
-            <span class="text-xs text-faint">({sources(d.sources)})</span>
+            <%= if d.sources == :yours do %>
+              <span class="font-medium">{d.value || "empty"}</span>
+              <span class="badge badge-xs" data-yours>
+                <.icon name="hero-lock-closed" class="size-3" /> your value
+              </span>
+            <% else %>
+              <span class="font-medium">{shown(d.field, d.value)}</span>
+              <span class="text-xs text-faint">({sources(d.sources)})</span>
+            <% end %>
             <span :for={other <- d.others} data-other={Enum.join(other.sources, ",")}>
               <span class="text-faint">· {sources(other.sources)} says</span>
               <span class="font-medium">{shown(d.field, other.value)}</span>

@@ -58,8 +58,16 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     # whose files hold it differently.
     filter =
       Enum.find_value(
-        [missing: params["missing"], mixed: params["mixed"], check: params["check"]],
+        [
+          stage: params["stage"],
+          missing: params["missing"],
+          mixed: params["mixed"],
+          check: params["check"]
+        ],
         fn
+          {:stage, stage} when is_binary(stage) ->
+            if stage in Enum.map(Cantella.Issues.stages(), &Atom.to_string/1), do: {:stage, stage}
+
           {:check, check} when is_binary(check) ->
             if check in ["any", "missing_tracks" | Health.checks()], do: {:check, check}
 
@@ -249,6 +257,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     ~p"/releases?#{params}"
   end
 
+  defp filtered_ids(_scope, :stage, stage), do: {:ok, Cantella.StageCounts.release_ids(stage)}
+
   defp filtered_ids(_scope, :check, "missing_tracks"),
     do: {:ok, Cantella.Catalogue.MissingTracks.release_ids()}
 
@@ -340,6 +350,9 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     """
   end
 
+  defp filter_title({:stage, "shape"}), do: "Releases waiting on their files"
+  defp filter_title({:stage, "tags"}), do: "Releases waiting on their tags"
+  defp filter_title({:stage, "finishing"}), do: "Releases waiting to be finished"
   defp filter_title({:check, "any"}), do: "Releases with something to fix"
   defp filter_title({:check, "tags"}), do: "Releases with incomplete tags"
   defp filter_title({:check, "links"}), do: "Releases not linked to MusicBrainz or Discogs"
