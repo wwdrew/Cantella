@@ -42,8 +42,12 @@ genuinely different dates remain a conflict for you to pick.
 
 - **Accept**: tick a suggestion (or pick a source's value for a conflict) and preview; accepting writes standard tags through a Tag Change, noting the sources in Tag history.
 - **Keep mine**: the Release's value stays and isn't flagged again **while the values stay as they were**. It covers the field for every source.
-- **Fill where sources agree** (**Metadata → Fill**): writes every field on which linked sources agree with each other, whether the files leave it empty or hold something
-  else, as one Tag Change per Release. Conflicts are left for one at a time. Editors only. Fields no longer waiting are skipped.
+- **Fill gaps** (**Metadata → Fill**): accepts in bulk, by kind of tag, where linked sources agree with each other.
+  - **Empty tags** come first, all ticked. Each line says how many albums lack that tag, with a few examples. One button writes the ticked kinds.
+  - **Tags that differ** are opened one kind at a time, album by album, with **nothing ticked**, since writing replaces your value.
+  - **Albums by** narrows either to one artist, to try it on a few albums first.
+  - It runs in the background, one album at a time, so one that fails doesn't stop the rest.
+  - **Undo this run** reverses everything a run wrote, keeping anything you've changed since.
 - **Grouping suggestions**: Releases the sources put in one album (one Discogs Master, one MusicBrainz release group) but that sit in different Release Groups with no Editor's choice
   between them. Accepting groups them; declining keeps them apart.
 
@@ -98,7 +102,9 @@ off. Today there is one: **Fill empty fields where sources agree**. A Policy pro
 | Unnumbered Tracks | By title; else file-name number; never sort order | ✅ `unnumbered_track_suggestions_test` |
 | Locked field | Never suggested or filled | ✅ `suggested_values_live_test` |
 | Gaps ticked, previewed, written | Yes | ✅ `suggested_values_live_test` |
-| Fill agreed (empty or differing) | Yes | ✅ `suggested_values_live_test` |
+| Filling empty tags | Never overwrites a value | ✅ `suggested_values_live_test` |
+| Writing differing tags | Ticked by hand, per album | ✅ `suggested_values_live_test` |
+| Undoing a whole run | Every tag back | ✅ `suggested_values_live_test` |
 | Keep mine and grouping from Needs attention | Yes | ✅ `suggested_values_live_test` |
 | Viewers | See no suggestions | ✅ `suggested_values_live_test` |
 | Main source choice | MusicBrainz unless Discogs picked | ✅ `metadata_rules_live_test` |

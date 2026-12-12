@@ -109,37 +109,50 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
         |> render_click()
         |> follow_redirect(conn, ~p"/metadata/fill")
 
-      label = "#{cd.id}:label"
-      country = "#{cd.id}:country"
-      assert has_element?(page, "#fill-#{cd.id}", "Indie Recordings")
-      assert has_element?(page, ~s(#fill-#{cd.id} input[value="#{label}"][checked]))
-      # Files say SE; both sources say NO — offered as a differ.
-      assert has_element?(page, ~s(#fill-#{cd.id} input[value="#{country}"][checked]))
-      assert has_element?(page, "#fill-#{cd.id}", "SE →")
+      # Empty tags are ticked; ones that differ are apart and never are.
+      assert has_element?(page, "#empty-label", "Indie Recordings")
+      assert has_element?(page, "#empty-label input[checked]")
+      assert has_element?(page, "#differs-country")
+      refute has_element?(page, "#differs-form")
 
-      page |> form("#fill-form", chosen: [label, country]) |> render_change()
-      assert has_element?(page, "#fill-write", "Write to 1 release")
+      page |> element("#differs-country button") |> render_click()
+      # Files say SE; both sources say NO.
+      assert has_element?(page, "#differs-form", "SE")
+      refute has_element?(page, "#differs-form input[type=checkbox][checked]")
 
-      {:ok, _metadata, html} =
-        page
-        |> form("#fill-form", chosen: [label, country])
-        |> render_submit()
-        |> follow_redirect(conn, ~p"/metadata")
-
-      assert html =~ "Writing tags to 1 Release."
-      Oban.drain_queue(queue: :tags)
+      page |> form("#fill-form", fields: ["label"]) |> render_submit()
+      assert render(page) =~ "Writing tags to 2 albums."
+      Oban.drain_queue(queue: :tags, with_recursion: true)
 
       change = Repo.get_by!(Cantella.Tagging.TagChange, release_id: cd.id)
-
-      assert %{"label" => label_sources, "country" => country_sources} =
-               change.details["accepted"]
-
+      assert %{"label" => label_sources} = change.details["accepted"]
       assert "discogs" in label_sources
-      assert "discogs" in country_sources
+      refute change.details["accepted"]["country"]
 
-      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
-      assert has_element?(page, "#edition-label", "Indie Recordings")
-      assert has_element?(page, "#edition-country", "NO")
+      {:ok, after_fill, _html} = live(conn, ~p"/releases/#{cd.id}")
+      assert has_element?(after_fill, "#edition-label", "Indie Recordings")
+      assert has_element?(after_fill, "#edition-country", "SE")
+
+      # The one that differs, ticked by hand.
+      {:ok, page, _html} = live(conn, ~p"/metadata/fill")
+      page |> element("#differs-country button") |> render_click()
+      page |> form("#differs-form", releases: [cd.id]) |> render_change()
+      page |> form("#differs-form", releases: [cd.id]) |> render_submit()
+      Oban.drain_queue(queue: :tags, with_recursion: true)
+
+      {:ok, after_differs, _html} = live(conn, ~p"/releases/#{cd.id}")
+      assert has_element?(after_differs, "#edition-country", "NO")
+
+      # A whole run is undone at once.
+      {:ok, page, _html} = live(conn, ~p"/metadata/fill")
+      [_differs_run, label_run] = Cantella.Suggestions.fill_runs()
+      page |> element("#undo-#{label_run.batch}") |> render_click()
+      Oban.drain_queue(queue: :tags, with_recursion: true)
+
+      assert has_element?(page, "#run-#{label_run.batch}", "Undone")
+      {:ok, after_undo, _html} = live(conn, ~p"/releases/#{cd.id}")
+      refute has_element?(after_undo, "#edition-label", "Indie Recordings")
+      assert has_element?(after_undo, "#edition-country", "NO")
     end
 
     test "a locked field is never suggested or filled", %{conn: conn, cd: cd} do
@@ -152,7 +165,8 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       refute has_element?(page, "#suggested-label")
 
       {:ok, fill, _html} = live(conn, ~p"/metadata/fill")
-      refute has_element?(fill, ~s(input[value="#{cd.id}:label"]))
+      # Only the other copy still asks for a label.
+      assert has_element?(fill, "#empty-label", "1 album")
 
       page |> element("#release-value-label-lock") |> render_click()
       {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
