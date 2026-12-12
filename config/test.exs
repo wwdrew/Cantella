@@ -132,3 +132,5 @@ config :cantella, :acquisition,
 
 # The Activity drawer's finished lines stay until a test removes them.
 config :cantella, CantellaWeb.ActivityLive, linger_ms: 600_000
+
+config :cantella, :setup_token, "test-setup-code"

@@ -40,7 +40,7 @@ cp .env.example .env    # then fill it in
 docker compose up -d    # builds the image, runs migrations, starts on port 4000
 ```
 
-Open `http://<PHX_HOST>:4000` and create the first Admin, then go to Settings → Storage Roots and add each library folder under `/music`.
+Open `http://<PHX_HOST>:4000` and create the first Admin (it asks for the setup code Cantella writes to its log: `docker compose logs app`), then go to Settings → Storage Roots and add each library folder under `/music`.
 
 **Settings** (in `.env`)
 

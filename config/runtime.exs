@@ -4,6 +4,11 @@ if python = System.get_env("CANTELLA_PYTHON") do
   config :cantella, :python, python
 end
 
+# What first-run setup asks for; without it, one is made and logged.
+if setup_token = System.get_env("SETUP_TOKEN") do
+  config :cantella, :setup_token, setup_token
+end
+
 if data_dir = System.get_env("CANTELLA_DATA_DIR") do
   config :cantella, :data_dir, data_dir
 end

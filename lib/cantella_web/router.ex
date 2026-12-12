@@ -10,6 +10,7 @@ defmodule CantellaWeb.Router do
     plug :put_root_layout, html: {CantellaWeb.Layouts, :root}
     plug :protect_from_forgery
     plug :put_secure_browser_headers
+    plug CantellaWeb.CSP
     plug :fetch_current_scope
   end
 
@@ -127,7 +128,10 @@ defmodule CantellaWeb.Router do
     scope "/dev" do
       pipe_through :browser
 
-      live_dashboard "/dashboard", metrics: CantellaWeb.Telemetry
+      live_dashboard "/dashboard",
+        metrics: CantellaWeb.Telemetry,
+        csp_nonce_assign_key: :csp_nonce
+
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
   end

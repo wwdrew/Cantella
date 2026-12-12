@@ -12,6 +12,9 @@ services:
       DATABASE_URL: ${DATABASE_URL:-ecto://cantella:${POSTGRES_PASSWORD:-}@db/cantella}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}
       PHX_HOST: ${PHX_HOST:-localhost}
+      # What first-run setup asks for. Left empty, Cantella writes one to
+      # its log: docker compose logs app
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       # Cantella redirects to https unless told otherwise. Leave this false to
       # open it over plain http, or behind a reverse proxy that doesn't do TLS.
       FORCE_SSL: ${FORCE_SSL:-false}

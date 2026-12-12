@@ -152,7 +152,25 @@ defmodule Cantella.Accounts do
   end
 
   def get_user_by_session_token(token) do
-    Repo.one(UserToken.verify_session_token_query(token))
+    case Repo.one(UserToken.verify_session_token_query(token)) do
+      nil ->
+        nil
+
+      {user, last_used} ->
+        touch_session(token, last_used)
+        user
+    end
+  end
+
+  # Written at most hourly, so a page load doesn't cost a write.
+  defp touch_session(token, last_used) do
+    now = DateTime.utc_now(:second)
+
+    if is_nil(last_used) or DateTime.diff(now, last_used) >= 3600 do
+      token
+      |> UserToken.by_token_and_context_query("session")
+      |> Repo.update_all(set: [last_used_at: now])
+    end
   end
 
   def delete_user_session_token(token) do
