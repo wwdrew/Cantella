@@ -209,6 +209,7 @@ defmodule CantellaWeb.OverviewLive do
           else: []
         ),
       waiting_downloads: Cantella.Acquisition.waiting(),
+      backup: if(Authorization.can?(scope, :manage_settings), do: Cantella.Backup.attention()),
       missing_tracks: length(Cantella.Catalogue.MissingTracks.release_ids()),
       upgrades: Cantella.Acquisition.Upgrades.notices(),
       recycle_waiting: Cantella.Library.RecycleBin.waiting(),
@@ -611,6 +612,15 @@ defmodule CantellaWeb.OverviewLive do
               title={"Upgraded: #{(download.release && download.release.title) || download.target_title}"}
               detail={"Now held better than the #{Cantella.Acquisition.Rules.quality_name(download.upgrade_from)} it was. Keep both, or move the lossy files to the Recycle Bin."}
               navigate={~p"/downloads/#{download.id}"}
+            />
+            <.attention
+              :if={@backup}
+              id="attention-backup"
+              icon="hero-circle-stack"
+              count={1}
+              title="Backups"
+              detail={@backup}
+              navigate={~p"/settings/backups"}
             />
             <.attention
               :if={@recycle_waiting != []}
@@ -1170,6 +1180,7 @@ defmodule CantellaWeb.OverviewLive do
       assigns.rips.count + assigns.rips.mismatches +
       assigns.rips.disagreements + assigns.rips.unread + length(assigns.replaygain.missing) +
       length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
+      if(assigns.backup, do: 1, else: 0) +
       length(assigns.upgrades) + length(assigns.recycle_waiting) + assigns.missing_tracks +
       length(assigns.duplicate_artists)
   end
