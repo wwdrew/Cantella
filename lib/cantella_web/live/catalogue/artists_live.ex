@@ -317,7 +317,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
               <div
                 :for={{entry, i} <- Enum.with_index(entries)}
                 id={"artist-#{entry.artist.id}"}
-                class="animate-rise group/artist relative w-32 sm:w-36"
+                class="animate-rise group/artist relative w-32 focus-within:z-40 hover:z-40 sm:w-36"
                 style={"--i: #{rem(i, 24)}"}
               >
                 <.link
@@ -348,7 +348,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
               <li
                 :for={entry <- entries}
                 id={"artist-#{entry.artist.id}"}
-                class="group/artist flex items-center pr-2 hover:bg-base-200/60"
+                class="group/artist relative flex items-center pr-2 hover:bg-base-200/60 focus-within:z-40"
               >
                 <.link
                   navigate={~p"/artists/#{entry.artist.id}"}
