@@ -31,6 +31,7 @@ defmodule CantellaWeb.Router do
     pipe_through [:browser, :require_authenticated_user]
 
     delete "/logout", SessionController, :delete
+    get "/settings/export", ExportController, :show
     get "/artwork/:hash", ArtworkController, :show
     get "/artwork/original/:hash", ArtworkController, :original
 
