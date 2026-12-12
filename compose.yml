@@ -11,6 +11,9 @@ services:
     environment:
       DATABASE_URL: ${DATABASE_URL:-ecto://cantella:${POSTGRES_PASSWORD:-}@db/cantella}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}
+      # Encrypts stored passwords and API keys; SECRET_KEY_BASE if empty.
+      # Change it and they have to be entered again.
+      CANTELLA_ENCRYPTION_KEY: ${CANTELLA_ENCRYPTION_KEY:-}
       PHX_HOST: ${PHX_HOST:-localhost}
       # What first-run setup asks for. Left empty, Cantella writes one to
       # its log: docker compose logs app
