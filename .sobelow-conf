@@ -1,0 +1,11 @@
+# Cantella's job is moving files about and running ffmpeg, fpcalc and
+# pg_dump, so every File and System call is flagged. They take argument
+# lists (no shell), and hostile names are covered by
+# test/cantella/safety/hostile_input_test.exs.
+[
+  verbose: false,
+  private: true,
+  skip: true,
+  exit: "low",
+  ignore: ["Traversal.FileModule", "CI.System"]
+]

@@ -249,10 +249,13 @@ defmodule Cantella.Acquisition.Clients.Slskd do
           file["batchId"] in batches,
           do: delete_transfer(client, file)
 
-      with dir when is_binary(dir) <- downloads_dir(client) do
+      # Only ever a batch's own folder, which is named by the UUID
+      # Cantella made for it: nothing else is deleted whatever the ref says.
+      with {:ok, batch} <- Ecto.UUID.cast(hd(batches)),
+           dir when is_binary(dir) and dir != "" <- downloads_dir(client) do
         client
         |> Cantella.Acquisition.DownloadClient.local_path(
-          Path.join(dir, destination(client, hd(batches)))
+          Path.join(dir, destination(client, batch))
         )
         |> File.rm_rf()
       end

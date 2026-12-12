@@ -79,6 +79,10 @@ defmodule Cantella.Acquisition.DownloadClient do
       drop_param: :mappings_drop
     )
     |> validate_required([:kind, :name, :url, :category])
+    # It names a folder under the client's downloads.
+    |> validate_format(:category, ~r{\A(?!\.\.?\z)[^/\\]+\z},
+      message: "must be a plain name, without slashes"
+    )
     |> validate_inclusion(:kind, @kinds)
     |> validate_format(:url, ~r{^https?://[^/\s]+},
       message: "must start with http:// or https://"

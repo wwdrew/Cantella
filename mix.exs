@@ -69,7 +69,10 @@ defmodule Cantella.MixProject do
       {:oban, "~> 2.20"},
       # Torznab and Newznab answers from indexers; never expands DTD entities.
       {:saxy, "~> 1.6"},
-      {:bcrypt_elixir, "~> 3.0"}
+      {:bcrypt_elixir, "~> 3.0"},
+      # Run by `mix precommit`, as CI is off.
+      {:sobelow, "~> 0.13", only: [:dev, :test], runtime: false},
+      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false}
     ]
   end
 
@@ -95,7 +98,16 @@ defmodule Cantella.MixProject do
         "esbuild cantella --minify",
         "phx.digest"
       ],
-      precommit: ["compile --warnings-as-errors", "deps.unlock --unused", "format", "test"]
+      precommit: [
+        # First: compiling prunes Hex's tasks from the code path.
+        "hex.audit",
+        "compile --warnings-as-errors",
+        "deps.unlock --unused",
+        "format",
+        "deps.audit",
+        "sobelow --config",
+        "test"
+      ]
     ]
   end
 end
