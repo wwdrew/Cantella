@@ -10,6 +10,8 @@ defmodule Cantella.Catalogue.Placer do
   alias Cantella.Tagging.Pending
 
   @various_artists_mbid "89ad4ac3-39f7-470e-963a-56509c546377"
+  # Edition details that make two Releases of one album.
+  @split_by [:catalog_number, :barcode, :media]
 
   @doc "The key a Release with these fields and album artist is grouped by."
   def grouping_key_for(fields, album_artist), do: grouping_key(fields, album_artist)
@@ -34,6 +36,7 @@ defmodule Cantella.Catalogue.Placer do
       |> TagFields.apply_edits(Pending.edits(file.id))
       |> peel_album_catalog()
       |> peel_folder_catalog(file)
+      |> one_year(file)
       |> in_box(file)
 
   # A disc ripped as one file often has no tags of its own: its cue sheet
@@ -134,6 +137,92 @@ defmodule Cantella.Catalogue.Placer do
       end)
 
     file
+  end
+
+  # A compilation is often tagged with each song's own year. Within one
+  # album folder those are still one album, dated by its latest song, as
+  # long as nothing says they're two: tracks claiming one place, or
+  # differing Edition details.
+  defp one_year(%{album: album, release_mbid: nil} = fields, file) when is_binary(album) do
+    case Map.get(mixed_years(file), album_of(fields)) do
+      nil -> fields
+      found -> Map.merge(fields, found)
+    end
+  end
+
+  defp one_year(fields, _file), do: fields
+
+  defp album_of(fields),
+    do: {Names.key(Names.peel_album(fields.album)), Names.key(fields.album_artist || "")}
+
+  # The albums in `file`'s album folder whose tracks differ in year:
+  # album => the latest year and date, and the files. Cached for the length
+  # of a cataloguing run, when there is one.
+  defp mixed_years(file) do
+    dir = album_folder(file.relative_path)
+    cache_key = {:years, file.storage_root_id, dir}
+
+    case Process.get(:catalogue_folders) do
+      %{^cache_key => found} ->
+        found
+
+      cache ->
+        found =
+          from(f in folder_files(file.storage_root_id, dir),
+            select: {f.id, f.relative_path, f.tags}
+          )
+          |> Repo.all()
+          |> Enum.map(fn {id, path, tags} ->
+            fields =
+              (tags || %{}) |> TagFields.extract() |> TagFields.apply_edits(Pending.edits(id))
+
+            {id, path, fields}
+          end)
+          |> Enum.filter(fn {_id, _path, f} -> f.album && is_nil(f.release_mbid) end)
+          |> Enum.group_by(fn {_id, _path, f} -> album_of(f) end)
+          |> Enum.flat_map(&mixed_year/1)
+          |> Map.new()
+
+        if cache, do: Process.put(:catalogue_folders, Map.put(cache, cache_key, found))
+        found
+    end
+  end
+
+  defp mixed_year({album, files}) do
+    years = files |> Enum.map(fn {_, _, f} -> f.year end) |> Enum.uniq()
+    latest = years |> Enum.reject(&is_nil/1) |> Enum.max(fn -> nil end)
+
+    if length(years) > 1 and latest != nil and one_album?(files) do
+      date =
+        files
+        |> Enum.filter(fn {_, _, f} -> f.year == latest end)
+        |> Enum.map(fn {_, _, f} -> f.date end)
+        |> Enum.max()
+
+      [{album, %{year: latest, date: date, folder_files: Enum.map(files, &elem(&1, 0))}}]
+    else
+      []
+    end
+  end
+
+  defp one_album?(files) do
+    one_edition? =
+      Enum.all?(@split_by, fn field ->
+        files
+        |> Enum.map(fn {_, _, f} -> comparable(Map.get(f, field)) end)
+        |> Enum.reject(&is_nil/1)
+        |> Enum.uniq()
+        |> length() <= 1
+      end)
+
+    one_edition? and
+      files
+      |> Enum.filter(fn {_, _, f} -> f.track_number end)
+      |> Enum.group_by(
+        fn {_, path, f} -> {Path.dirname(path), f.disc_number, f.track_number} end,
+        fn {_, path, f} -> Names.key(track_title(f, %{relative_path: path})) end
+      )
+      |> Enum.all?(fn {_place, titles} -> length(Enum.uniq(titles)) == 1 end)
   end
 
   defp in_box(%{album: album} = fields, file) when is_binary(album) do
@@ -238,7 +327,8 @@ defmodule Cantella.Catalogue.Placer do
       file
       |> album_folder_fields()
       |> Enum.filter(
-        &(Names.key(&1.album) == Names.key(fields.album) and &1.year == fields.year and
+        &(Names.key(&1.album) == Names.key(fields.album) and
+            (is_map_key(fields, :folder_files) or &1.year == fields.year) and
             is_nil(&1.album_artist) and not &1.compilation and is_nil(&1.release_mbid) and
             &1.artist != nil)
       )
@@ -280,13 +370,8 @@ defmodule Cantella.Catalogue.Placer do
 
       cache ->
         fields =
-          Repo.all(
-            from f in AudioFile,
-              where:
-                f.storage_root_id == ^file.storage_root_id and is_nil(f.missing_since) and
-                  fragment("? ~* ?", f.relative_path, ^folder_pattern(dir)),
-              select: f.tags
-          )
+          from(f in folder_files(file.storage_root_id, dir), select: f.tags)
+          |> Repo.all()
           |> Enum.map(&TagFields.extract/1)
 
         if cache, do: Process.put(:catalogue_folders, Map.put(cache, cache_key, fields))
@@ -300,6 +385,13 @@ defmodule Cantella.Catalogue.Placer do
     if dir != "." and Regex.match?(@disc_folder, Path.basename(dir)),
       do: Path.dirname(dir),
       else: dir
+  end
+
+  defp folder_files(storage_root_id, dir) do
+    from f in AudioFile,
+      where:
+        f.storage_root_id == ^storage_root_id and is_nil(f.missing_since) and
+          fragment("? ~* ?", f.relative_path, ^folder_pattern(dir))
   end
 
   # Files directly in `dir`, or in a disc folder inside it.
@@ -374,6 +466,29 @@ defmodule Cantella.Catalogue.Placer do
   # In a box set each album folder is one album, whatever its tags' IDs say
   # (ADR-0016).
   defp grouping_key(%{box_key: key}, _album_artist), do: key
+
+  # An album of mixed years stays on the Release its folder already has,
+  # so a later song doesn't move it to another one.
+  defp grouping_key(%{folder_files: ids} = fields, album_artist) do
+    prefix = "tags:#{album_artist && album_artist.name_key}|#{Names.key(fields.album)}|"
+    own = "#{prefix}#{fields.year}"
+
+    held =
+      Repo.all(
+        from r in Release,
+          join: t in Track,
+          on: t.release_id == r.id,
+          join: f in AudioFile,
+          on: f.track_id == t.id,
+          where: f.id in ^ids and fragment("starts_with(?, ?)", r.grouping_key, ^prefix),
+          group_by: r.grouping_key,
+          order_by: [desc: count(f.id), asc: r.grouping_key],
+          select: r.grouping_key
+      )
+
+    Enum.find(held, &(&1 == own or String.starts_with?(&1, own <> "|ed:"))) ||
+      List.first(held) || edition_key(own, edition(fields))
+  end
 
   defp grouping_key(fields, album_artist) do
     if mbid = fields.release_mbid do
@@ -489,8 +604,6 @@ defmodule Cantella.Catalogue.Placer do
 
   defp clash?(a, b),
     do: Enum.any?(a, fn {slot, titles} -> b[slot] && MapSet.disjoint?(titles, b[slot]) end)
-
-  @split_by [:catalog_number, :barcode, :media]
 
   defp edition(values), do: Map.new(@split_by, &{&1, comparable(Map.get(values, &1))})
 

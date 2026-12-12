@@ -24,6 +24,10 @@ A file's Release is decided by:
 A compilation with no album artist belongs to **Various Artists**. Discs are part of one Release, so a two-disc album is one
 Release with Disc 1 and Disc 2.
 
+**Mixed years in one folder.** A compilation is often tagged with each song's own year, and a deluxe edition's bonus disc with the
+year it was added. In one album folder those are still one Release, dated by the latest year, unless two tracks claim the same disc
+and track number or the catalogue numbers, barcodes or media differ.
+
 **Catalogue numbers stuck in the title.** A title ending in a catalogue-number bracket, such as `Blackjazz (INFECT 10CD)` or a folder
 named `Blackjazz [IOGMAR 016]`, has the number peeled out into the catalogue-number field so each edition is its own Release,
 not several FLAC "copies" of one. Brackets that aren't catalogue numbers, such as `(Live)`, `(2024 Remaster)`, years and small numbers,
@@ -141,6 +145,7 @@ as a single Tag Change an Editor previews and can undo.
 | Editions group by IDs, never title | Yes | ✅ `grouping_test` |
 | Differing edition details | Separate editions; missing never splits | ✅ `grouping_test` |
 | Catalogue numbers in folder names | Editions, not FLAC copies | ✅ `grouping_test` |
+| One folder, a different year on each song | One album, dated by the latest | ✅ `mixed_years_test` |
 | Editing an edition's catalogue number | Keeps its Release | ✅ `grouping_test` |
 | One Master, two release groups | Waits for an Editor | ✅ `grouping_test` |
 | "Not the same album" | Apart until tags followed | ✅ `grouping_test` |
