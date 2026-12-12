@@ -228,6 +228,14 @@ defmodule CantellaWeb.OverviewLive do
 
   @impl true
   def render(assigns) do
+    # Only once the checks are in: the count reads what they found.
+    assigns =
+      assign(
+        assigns,
+        :attention_total,
+        assigns.overview && assigns.checked? && attention_total(assigns)
+      )
+
     ~H"""
     <Layouts.app
       flash={@flash}
@@ -259,545 +267,51 @@ defmodule CantellaWeb.OverviewLive do
 
       <div :if={@overview} class="space-y-6">
         <%!-- One row that scrolls sideways, however many widgets there are. --%>
-        <div id="widgets-row" phx-hook=".WidgetRow" class="group/row relative">
-          <div
-            data-nav
-            class="absolute right-2 top-2 z-10 flex gap-0.5 rounded-full border border-base-300 bg-base-200/90 p-0.5 opacity-0 backdrop-blur transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100"
-          >
-            <button
-              type="button"
-              data-step="-1"
-              class="btn btn-ghost btn-xs btn-circle disabled:bg-transparent disabled:opacity-30"
-              aria-label="Back"
-            >
-              <.icon name="hero-chevron-left" class="size-4" />
-            </button>
-            <button
-              type="button"
-              data-step="1"
-              class="btn btn-ghost btn-xs btn-circle disabled:bg-transparent disabled:opacity-30"
-              aria-label="On"
-            >
-              <.icon name="hero-chevron-right" class="size-4" />
-            </button>
-          </div>
-          <div
-            id="widgets"
-            data-track
-            class="flex snap-x snap-proximity gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            <.widget id="widget-library" icon="hero-musical-note" title="Library" i={0}>
-              <p class="text-4xl font-semibold tabular-nums">
-                <.count_up id="count-albums" value={@catalogue.releases} />
-              </p>
-              <p class="text-sm text-muted">
-                {ngettext("album", "albums", @catalogue.releases)} by
-                <span id="stat-artists">{Format.count(@catalogue.artists)}</span>
-                {ngettext("artist", "artists", @catalogue.artists)}
-              </p>
-              <p class="mt-3 text-xs text-muted">
-                <span id="stat-tracks">{Format.count(@catalogue.tracks)}</span>
-                tracks ·
-                <span id="health-playing-time">{Format.playing_time(@overview.duration_ms)}</span>
-                · <span id="stat-storage">{Format.size(@overview.size)}</span>
-              </p>
-              <ul id="library-activity" class="mt-3 space-y-1 text-xs">
-                <li :if={@latest_scans == []} class="text-muted">
-                  No Storage Roots yet.
-                  <.link
-                    :if={Authorization.can?(@current_scope, :manage_storage_roots)}
-                    navigate={~p"/settings/storage-roots"}
-                    class="link"
-                  >
-                    Add one
-                  </.link>
-                  to start.
-                </li>
-                <li
-                  :for={{root, scan} <- @latest_scans}
-                  id={"latest-scan-#{root.id}"}
-                  data-status={scan && scan.status}
-                  class="flex items-center gap-1.5 text-muted"
-                  title={scan_summary(scan)}
-                >
-                  <.scan_icon scan={scan} />
-                  <span class="truncate">{root.name} · {scan_brief(scan)}</span>
-                </li>
-              </ul>
-            </.widget>
+        <.widgets_row
+          attention_total={@attention_total}
+          added={@added}
+          catalogue={@catalogue}
+          checked?={@checked?}
+          completeness={@completeness}
+          current_scope={@current_scope}
+          health={@health}
+          latest_scans={@latest_scans}
+          overview={@overview}
+        />
 
-            <.widget id="widget-formats" icon="hero-swatch" title="Formats" i={1}>
-              <% families = family_rows(@overview.families) %>
-              <p class="text-4xl font-semibold tabular-nums">
-                <.count_up id="count-files" value={@overview.audio_files} />
-              </p>
-              <p id="health-audio-files" class="text-sm text-muted">
-                files in {ngettext(
-                  "1 Storage Root",
-                  "%{count} Storage Roots",
-                  @overview.storage_roots
-                )}
-              </p>
-              <div class="mt-4 flex h-2.5 overflow-hidden rounded-full bg-base-300">
-                <span
-                  :for={{{key, _label, n}, i} <- Enum.with_index(families)}
-                  :if={n > 0}
-                  class={["animate-grow-x h-full", family_bg(key)]}
-                  style={"width: #{n / max(@overview.audio_files, 1) * 100}%; --i: #{i}"}
-                />
-              </div>
-              <ul class="mt-3 space-y-1 text-xs">
-                <li
-                  :for={{key, label, n} <- families}
-                  :if={n > 0}
-                  id={"family-#{key}"}
-                  class="flex items-center gap-2"
-                >
-                  <span class={["size-2 rounded-full", family_bg(key)]} />
-                  <span class="flex-1 text-subtle">{label}</span>
-                  <span class="tabular-nums text-muted">{Format.count(n)}</span>
-                </li>
-              </ul>
-              <p id="stat-artwork" class="mt-2 text-xs text-faint">
-                Artwork in {@overview.with_artwork} of {Format.count(@overview.audio_files)} files
-              </p>
-            </.widget>
+        <.stage_counts stages={@stages} />
 
-            <.widget id="widget-completeness" icon="hero-chart-pie" title="Completeness" i={2}>
-              <div :if={!@completeness} class="skeleton mx-auto size-28 rounded-full" />
-              <div :if={score = @completeness}>
-                <.ring percent={percent_of(score.owned, score.total)}>
-                  <span class="text-2xl font-semibold tabular-nums">
-                    {percent_of(score.owned, score.total)}%
-                  </span>
-                </.ring>
-                <p class="mt-3 text-center text-xs text-muted">
-                  {Format.count(score.owned)} of {Format.count(score.total)} studio albums by your artists
-                </p>
-                <.link
-                  navigate={~p"/discover?tab=gaps"}
-                  class="mt-1 block text-center text-xs text-primary hover:underline"
-                >
-                  See the gaps →
-                </.link>
-              </div>
-            </.widget>
-
-            <.widget id="widget-health" icon="hero-heart" title="Library health" i={3}>
-              <div :if={!@health} class="skeleton mx-auto size-28 rounded-full" />
-              <div :if={health = @health}>
-                <p :if={is_nil(health.score)} id="health-none" class="text-sm text-muted">
-                  No Releases yet.
-                </p>
-                <div :if={health.score}>
-                  <.ring percent={health.score}>
-                    <span id="health-score" class="text-2xl font-semibold tabular-nums">
-                      {health.score}
-                    </span>
-                  </.ring>
-                  <ul class="mt-3 space-y-1 text-xs">
-                    <li
-                      :for={row <- health.checks}
-                      :if={MapSet.size(row.failing) > 0}
-                      id={"health-#{row.check}"}
-                      class="flex items-center gap-2"
-                    >
-                      <span class="flex-1 text-subtle">{health_check(row.check)}</span>
-                      <.link
-                        navigate={~p"/releases?#{[check: row.check]}"}
-                        class="tabular-nums text-primary hover:underline"
-                      >
-                        {MapSet.size(row.failing)}
-                      </.link>
-                    </li>
-                  </ul>
-                  <p
-                    :if={Enum.all?(health.checks, &(MapSet.size(&1.failing) == 0))}
-                    id="health-all-good"
-                    class="mt-3 text-center text-xs text-muted"
-                  >
-                    Nothing to fix.
-                  </p>
-                  <.link
-                    navigate={~p"/metadata"}
-                    class="mt-2 block text-center text-xs text-primary hover:underline"
-                  >
-                    See the details →
-                  </.link>
-                </div>
-              </div>
-            </.widget>
-
-            <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={4}>
-              <div class="flex h-28 items-end gap-1">
-                <span
-                  :for={{{week, n}, i} <- Enum.with_index(@added)}
-                  class="animate-grow-y flex-1 rounded-t bg-primary/80 hover:bg-primary"
-                  style={"height: #{bar_height(n, @added)}%; --i: #{i}"}
-                  title={"Week of #{Calendar.strftime(week, "%-d %b")}: #{ngettext("1 album", "%{count} albums", n)}"}
-                />
-              </div>
-              <p class="mt-3 text-xs text-muted">
-                {ngettext(
-                  "1 album in 12 weeks",
-                  "%{count} albums in 12 weeks",
-                  Enum.sum_by(@added, &elem(&1, 1))
-                )}
-              </p>
-            </.widget>
-
-            <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={5}>
-              <p :if={!@checked?} id="needs-you-checking" class="text-sm text-muted">
-                <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" /> Checking…
-              </p>
-              <button
-                :if={@checked?}
-                type="button"
-                id="needs-you"
-                phx-click={JS.toggle(to: "#needs-attention", in: "animate-rise", out: "opacity-0")}
-                class="group block w-full text-left"
-              >
-                <p class={[
-                  "text-4xl font-semibold tabular-nums",
-                  attention_total(assigns) > 0 && "text-warning"
-                ]}>
-                  <.count_up id="count-attention" value={attention_total(assigns)} />
-                </p>
-                <p class="text-sm text-muted">
-                  {if attention_total(assigns) == 0,
-                    do: "All clear",
-                    else: ngettext("thing to look at", "things to look at", attention_total(assigns))}
-                </p>
-                <p
-                  :if={attention_total(assigns) > 0}
-                  class="mt-3 text-xs text-primary group-hover:underline"
-                >
-                  Show them →
-                </p>
-              </button>
-            </.widget>
-          </div>
-        </div>
-
-        <section id="stage-counts" class="panel bg-base-200/60">
-          <div class="flex flex-wrap items-center gap-2">
-            <h2 class="font-semibold">What's left, album by album</h2>
-            <span :if={@stages} class="text-xs text-muted">
-              counted {Format.datetime(@stages.at)}
-            </span>
-            <button id="stage-counts-refresh" phx-click="count-stages" class="btn btn-xs ml-auto">
-              {if @stages, do: "Count again", else: "Count now"}
-            </button>
-          </div>
-          <p :if={!@stages} class="mt-2 text-sm text-muted">
-            Not counted yet. Press Count now; it takes a few minutes on a big library.
-          </p>
-          <div :if={@stages} class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <.link
-              :for={{stage, ids} <- ordered_stages(@stages)}
-              id={"stage-#{stage}"}
-              navigate={~p"/releases?#{[stage: stage]}"}
-              class="rounded-box border border-base-300 p-3 hover:border-primary"
-            >
-              <p class="text-2xl font-semibold tabular-nums">{length(ids)}</p>
-              <p class="text-sm">{Cantella.Issues.stage_name(stage)}</p>
-              <p class="text-xs text-muted">{stage_hint(stage)}</p>
-            </.link>
-            <div id="stage-done" class="rounded-box border border-base-300 p-3">
-              <p class="text-2xl font-semibold tabular-nums text-success">{done(@stages)}</p>
-              <p class="text-sm">Done</p>
-              <p class="text-xs text-muted">nothing left to fix</p>
-              <.link
-                :if={@stages.finished != []}
-                id="stage-finished"
-                navigate={~p"/releases?stage=finished"}
-                class="link link-hover text-xs"
-              >
-                {length(@stages.finished)} finished this week
-              </.link>
-            </div>
-          </div>
-          <p :if={@stages} class="mt-2 text-xs text-muted">
-            Each album is counted once, at the first stage it still needs work in. Work from left to right.
-          </p>
-        </section>
-
-        <section :if={@checked?} id="needs-attention" class="panel hidden bg-base-200/60">
-          <div class="mb-2 flex items-center justify-between gap-2">
-            <h2 class="font-semibold">Needs attention</h2>
-            <span
-              :if={attention_total(assigns) > 0}
-              class="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning"
-            >
-              {ngettext("1 item", "%{count} items", attention_total(assigns))}
-            </span>
-          </div>
-          <p :if={attention_total(assigns) == 0} class="text-sm text-muted">
-            Nothing needs your attention.
-          </p>
-          <ul class="divide-y divide-base-300">
-            <.attention
-              :if={@overview.missing > 0}
-              id="attention-missing"
-              icon="hero-question-mark-circle"
-              count={@overview.missing}
-              title="Missing Audio Files"
-              detail="A Scan no longer finds them. Their history is kept."
-              navigate={~p"/library/files?filter=missing"}
-              files={@overview.examples.missing}
-            />
-            <.attention
-              :if={@overview.unreadable > 0}
-              id="attention-unreadable"
-              icon="hero-exclamation-triangle"
-              count={@overview.unreadable}
-              title="Unreadable Audio Files"
-              detail="Their tags or audio details couldn't be read."
-              navigate={~p"/library/files?filter=unreadable"}
-              files={@overview.examples.unreadable}
-            />
-            <.attention
-              :if={@overview.audio_changed > 0}
-              id="attention-audio-changed"
-              icon="hero-arrows-right-left"
-              count={@overview.audio_changed}
-              title="Audio changed"
-              detail="A rescan found different audio at the same path. Check it's what you expect."
-              navigate={~p"/library/files?filter=audio_changed"}
-              files={@overview.examples.audio_changed}
-            />
-            <.attention
-              :if={@overview.damaged_audio > 0}
-              id="attention-damaged-audio"
-              icon="hero-exclamation-triangle"
-              count={@overview.damaged_audio}
-              title="Damaged audio"
-              detail="These no longer pass their integrity check. Put back a good copy from a backup."
-              navigate={~p"/library/files?filter=damaged_audio"}
-              files={@overview.examples.damaged_audio}
-            />
-            <.attention
-              :if={@overview.possible_moves > 0}
-              id="attention-possible-moves"
-              icon="hero-arrow-right-circle"
-              count={@overview.possible_moves}
-              title="Possible moves"
-              detail="New files with the same audio as missing ones. Say which they are, so they keep their history."
-              navigate={~p"/library/files?filter=possible_moves"}
-              files={@overview.examples.possible_moves}
-            />
-            <.attention
-              :if={@overview.duplicates > 0}
-              id="attention-duplicates"
-              icon="hero-document-duplicate"
-              count={@overview.duplicates}
-              title="Duplicates"
-              detail="Tracks held more than once in the same format and quality. Copies in other formats don't count."
-              navigate={~p"/library/files?filter=duplicates"}
-              files={@overview.examples.duplicates}
-            />
-            <.attention
-              :if={@overview.misplaced > 0}
-              id="attention-misplaced"
-              icon="hero-arrows-right-left"
-              count={@overview.misplaced}
-              title="Files in the wrong library"
-              detail={wrong_library_detail(@wrong_roots)}
-              navigate={~p"/library/files?filter=misplaced"}
-              files={@overview.examples.misplaced}
-            />
-            <.attention
-              :if={@overview.not_in_album > 0}
-              id="attention-not-in-album"
-              icon="hero-question-mark-circle"
-              count={@overview.not_in_album}
-              title="Files in no album"
-              detail="They have no album tag, so they aren't on any album page. Give each folder an album tag, or keep a disc image's cue sheet beside it."
-              navigate={~p"/library/files?filter=not_in_album"}
-              files={@overview.examples.not_in_album}
-            />
-            <.tag_conflicts tagging={@tagging} />
-            <.ready_to_write tagging={@tagging} />
-            <.unwritten tagging={@tagging} />
-            <.locked_changed locked={@locked} />
-            <.attention
-              :if={@renames.count > 0}
-              id="attention-interrupted-renames"
-              icon="hero-folder-arrow-down"
-              count={@renames.count}
-              title="Interrupted renames"
-              detail="Cantella stopped part way through renaming. Finish or undo them."
-              navigate={
-                if @renames.count == 1,
-                  do: ~p"/renames/#{hd(@renames.examples).id}",
-                  else: ~p"/renames"
-              }
-            />
-            <.discogs_candidates discogs={@discogs} />
-            <.discogs_editions discogs={@discogs} />
-            <.musicbrainz_editions musicbrainz={@musicbrainz} />
-            <.acoustid_doubtful acoustid={@acoustid} />
-            <.suggested_values suggestions={@suggestions} />
-            <.attention
-              :if={@artwork.count > 0}
-              id="attention-artwork"
-              icon="hero-photo"
-              count={@artwork.count}
-              title="Artwork problems"
-              detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
-              navigate={~p"/releases/artwork"}
-            />
-            <.attention
-              :if={@rips.mismatches > 0}
-              id="attention-rip-mismatches"
-              icon="hero-exclamation-circle"
-              count={@rips.mismatches}
-              title="Audio differs from its rip log"
-              detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
-              navigate={~p"/releases/rips"}
-            />
-            <.attention
-              :for={download <- @upgrades}
-              id={"attention-upgraded-#{download.id}"}
-              icon="hero-arrow-up-circle"
-              count={1}
-              title={"Upgraded: #{(download.release && download.release.title) || download.target_title}"}
-              detail={"Now held better than the #{Cantella.Acquisition.Rules.quality_name(download.upgrade_from)} it was. Keep both, or move the lossy files to the Recycle Bin."}
-              navigate={~p"/downloads/#{download.id}"}
-            />
-            <.attention
-              :if={@backup}
-              id="attention-backup"
-              icon="hero-circle-stack"
-              count={1}
-              title="Backups"
-              detail={@backup}
-              navigate={~p"/settings/backups"}
-            />
-            <.attention
-              :if={@recycle_waiting != []}
-              id="attention-recycle-bin"
-              icon="hero-trash"
-              count={length(@recycle_waiting)}
-              title="Waiting in the Recycle Bin"
-              detail={"#{Enum.map_join(Enum.take(@recycle_waiting, 3), ", ", & &1.title)}: in the Recycle Bin for #{Cantella.Library.RecycleBin.days()} days or more. Empty or dismiss."}
-              navigate={~p"/recycle-bin"}
-            />
-            <.attention
-              :if={@waiting_downloads != []}
-              id="attention-downloads"
-              icon="hero-arrow-down-tray"
-              count={length(@waiting_downloads)}
-              title="Downloads waiting for you"
-              detail={"Not a sure match, so not imported: #{Enum.join(Enum.take(@waiting_downloads, 3), ", ")}."}
-              navigate={~p"/downloads"}
-            />
-            <.attention
-              :if={@replaygain.missing != []}
-              id="attention-replaygain-missing"
-              icon="hero-speaker-wave"
-              count={length(@replaygain.missing)}
-              title="No ReplayGain"
-              detail={"Measured, but their files have none, or only some: #{Enum.map_join(Enum.take(@replaygain.missing, 3), ", ", & &1.title)}."}
-              navigate={~p"/releases/replaygain"}
-            />
-            <.attention
-              :if={@replaygain.outdated != []}
-              id="attention-replaygain-outdated"
-              icon="hero-speaker-wave"
-              count={length(@replaygain.outdated)}
-              title="ReplayGain is out of date"
-              detail={"ReplayGain 1, or more than 1 dB from what was measured: #{Enum.map_join(Enum.take(@replaygain.outdated, 3), ", ", & &1.title)}."}
-              navigate={~p"/releases/replaygain"}
-            />
-            <.attention
-              :if={@rips.disagreements > 0}
-              id="attention-rip-disagreements"
-              icon="hero-exclamation-circle"
-              count={@rips.disagreements}
-              title="No one else's rip agrees"
-              detail={"AccurateRip or CTDB knows the disc, but no submission matches: #{Enum.map_join(@rips.disagreement_examples, ", ", & &1.title)}."}
-              navigate={~p"/releases/rips"}
-            />
-            <.attention
-              :if={@rips.unread > 0}
-              id="attention-rips-unread"
-              icon="hero-document-magnifying-glass"
-              count={@rips.unread}
-              title="Rip logs that can't be read"
-              detail={"Not an EAC, XLD, whipper or dBpoweramp log Cantella knows: #{Enum.map_join(@rips.unread_examples, ", ", & &1.title)}."}
-              navigate={~p"/releases/rips"}
-            />
-            <.attention
-              :if={@box_suggestions > 0}
-              id="attention-box-sets"
-              icon="hero-archive-box"
-              count={@box_suggestions}
-              title="Folders that look like box sets"
-              detail="Say whether each one is, so its albums are kept together."
-              navigate={~p"/box-sets"}
-            />
-            <.attention
-              :if={@missing_tracks > 0}
-              id="attention-missing-tracks"
-              icon="hero-puzzle-piece"
-              count={@missing_tracks}
-              title="Albums with tracks missing"
-              detail="Their edition lists tracks your files don't have. Add them, or say that's all you have."
-              navigate={~p"/releases?check=missing_tracks"}
-            />
-            <.attention
-              :if={@rips.count > 0}
-              id="attention-rips"
-              icon="hero-exclamation-triangle"
-              count={@rips.count}
-              title="Rip problems"
-              detail={"Their rip logs show read errors, Test and Copy disagreeing, or an edited log: #{Enum.map_join(@rips.examples, ", ", & &1.title)}."}
-              navigate={~p"/releases/rips"}
-            />
-            <.attention
-              :if={@copies > 0}
-              id="attention-copies"
-              icon="hero-arrow-path-rounded-square"
-              count={@copies}
-              title="Copies out of date"
-              detail="Their originals' tags, cover or audio changed since they were made."
-              navigate={~p"/conversions/copies"}
-            />
-            <.discogs_conflicts discogs={@discogs} />
-            <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
-            <.grouping grouping={@grouping} />
-            <.duplicate_artists duplicates={@duplicate_artists} />
-            <.discogs_failing discogs={@discogs} />
-            <.musicbrainz_failing musicbrainz={@musicbrainz} />
-            <.acoustid_failing acoustid={@acoustid} />
-            <.lastfm_refused lastfm={@lastfm} />
-            <.tidal_refused tidal={@tidal} />
-            <.apple_music_refused apple_music={@apple_music} />
-            <.attention
-              :if={@overview.no_snapshot > 0}
-              id="attention-no-snapshot"
-              icon="hero-shield-exclamation"
-              count={@overview.no_snapshot}
-              title="No Tag Snapshot"
-              detail="Couldn't be snapshotted, so their tags won't be changed."
-              navigate={~p"/library/files?filter=no_snapshot"}
-              files={@overview.examples.no_snapshot}
-            />
-            <.attention
-              :if={@scan_problems > 0}
-              id="attention-scan-problems"
-              icon="hero-folder-minus"
-              count={@scan_problems}
-              title="Scan Problems"
-              detail="Folders or files a Scan couldn't read or didn't follow."
-              navigate={
-                Authorization.can?(@current_scope, :manage_storage_roots) &&
-                  ~p"/settings/storage-roots"
-              }
-            />
-          </ul>
-        </section>
+        <.needs_attention
+          :if={@checked?}
+          attention_total={@attention_total}
+          acoustid={@acoustid}
+          apple_music={@apple_music}
+          artwork={@artwork}
+          backup={@backup}
+          box_suggestions={@box_suggestions}
+          checked?={@checked?}
+          copies={@copies}
+          current_scope={@current_scope}
+          discogs={@discogs}
+          duplicate_artists={@duplicate_artists}
+          grouping={@grouping}
+          lastfm={@lastfm}
+          locked={@locked}
+          missing_tracks={@missing_tracks}
+          musicbrainz={@musicbrainz}
+          overview={@overview}
+          recycle_waiting={@recycle_waiting}
+          renames={@renames}
+          replaygain={@replaygain}
+          rips={@rips}
+          scan_problems={@scan_problems}
+          suggestions={@suggestions}
+          tagging={@tagging}
+          tidal={@tidal}
+          upgrades={@upgrades}
+          waiting_downloads={@waiting_downloads}
+          wrong_roots={@wrong_roots}
+        />
 
         <.cover_row
           :if={@recent_releases != []}
@@ -837,43 +351,7 @@ defmodule CantellaWeb.OverviewLive do
           </.cover_row>
         <% end %>
 
-        <.cover_row
-          :if={@coming != [] or downloading(@downloads) > 0}
-          id="coming"
-          icon="hero-arrow-down-tray"
-          title="Downloading & wanted"
-          count={length(@coming)}
-          navigate={~p"/wanted"}
-          i={7}
-        >
-          <:meta>
-            <span id="downloads-downloading" class="tabular-nums">{downloading(@downloads)}</span>
-            downloading
-          </:meta>
-          <.link
-            :for={%{wanted: wanted, thumb: thumb, download: download} <- @coming}
-            id={"coming-#{wanted.id}"}
-            navigate={if download, do: ~p"/downloads/#{download.id}", else: ~p"/wanted"}
-            class="group w-40 shrink-0 snap-start"
-          >
-            <div class="relative">
-              <.discography_cover thumb={thumb} title={wanted.title} />
-              <div
-                :if={download}
-                class="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/50"
-              >
-                <span
-                  class="block h-full bg-primary transition-[width]"
-                  style={"width: #{round((download.progress || 0) * 100)}%"}
-                />
-              </div>
-            </div>
-            <p class="mt-2 truncate text-sm font-medium">{wanted.title}</p>
-            <p class="truncate text-xs text-muted">
-              {wanted.artist.name} · {if download, do: "Downloading", else: "Wanted"}
-            </p>
-          </.link>
-        </.cover_row>
+        <.coming_row coming={@coming} downloads={@downloads} />
 
         <%= if (score = @completeness) && score.artists != [] do %>
           <.cover_row
@@ -1255,5 +733,639 @@ defmodule CantellaWeb.OverviewLive do
       length(assigns.upgrades) + length(assigns.recycle_waiting) + assigns.missing_tracks +
       assigns.box_suggestions +
       length(assigns.duplicate_artists)
+  end
+
+  defp widgets_row(assigns) do
+    ~H"""
+    <div id="widgets-row" phx-hook=".WidgetRow" class="group/row relative">
+      <div
+        data-nav
+        class="absolute right-2 top-2 z-10 flex gap-0.5 rounded-full border border-base-300 bg-base-200/90 p-0.5 opacity-0 backdrop-blur transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100"
+      >
+        <button
+          type="button"
+          data-step="-1"
+          class="btn btn-ghost btn-xs btn-circle disabled:bg-transparent disabled:opacity-30"
+          aria-label="Back"
+        >
+          <.icon name="hero-chevron-left" class="size-4" />
+        </button>
+        <button
+          type="button"
+          data-step="1"
+          class="btn btn-ghost btn-xs btn-circle disabled:bg-transparent disabled:opacity-30"
+          aria-label="On"
+        >
+          <.icon name="hero-chevron-right" class="size-4" />
+        </button>
+      </div>
+      <div
+        id="widgets"
+        data-track
+        class="flex snap-x snap-proximity gap-4 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
+        <.library_widget
+          catalogue={@catalogue}
+          current_scope={@current_scope}
+          latest_scans={@latest_scans}
+          overview={@overview}
+        />
+
+        <.formats_widget overview={@overview} />
+
+        <.completeness_widget completeness={@completeness} />
+
+        <.health_widget health={@health} />
+
+        <.added_widget added={@added} />
+
+        <.attention_widget attention_total={@attention_total} checked?={@checked?} />
+      </div>
+    </div>
+    """
+  end
+
+  defp stage_counts(assigns) do
+    ~H"""
+    <section id="stage-counts" class="panel bg-base-200/60">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="font-semibold">What's left, album by album</h2>
+        <span :if={@stages} class="text-xs text-muted">
+          counted {Format.datetime(@stages.at)}
+        </span>
+        <button id="stage-counts-refresh" phx-click="count-stages" class="btn btn-xs ml-auto">
+          {if @stages, do: "Count again", else: "Count now"}
+        </button>
+      </div>
+      <p :if={!@stages} class="mt-2 text-sm text-muted">
+        Not counted yet. Press Count now; it takes a few minutes on a big library.
+      </p>
+      <div :if={@stages} class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <.link
+          :for={{stage, ids} <- ordered_stages(@stages)}
+          id={"stage-#{stage}"}
+          navigate={~p"/releases?#{[stage: stage]}"}
+          class="rounded-box border border-base-300 p-3 hover:border-primary"
+        >
+          <p class="text-2xl font-semibold tabular-nums">{length(ids)}</p>
+          <p class="text-sm">{Cantella.Issues.stage_name(stage)}</p>
+          <p class="text-xs text-muted">{stage_hint(stage)}</p>
+        </.link>
+        <div id="stage-done" class="rounded-box border border-base-300 p-3">
+          <p class="text-2xl font-semibold tabular-nums text-success">{done(@stages)}</p>
+          <p class="text-sm">Done</p>
+          <p class="text-xs text-muted">nothing left to fix</p>
+          <.link
+            :if={@stages.finished != []}
+            id="stage-finished"
+            navigate={~p"/releases?stage=finished"}
+            class="link link-hover text-xs"
+          >
+            {length(@stages.finished)} finished this week
+          </.link>
+        </div>
+      </div>
+      <p :if={@stages} class="mt-2 text-xs text-muted">
+        Each album is counted once, at the first stage it still needs work in. Work from left to right.
+      </p>
+    </section>
+    """
+  end
+
+  defp needs_attention(assigns) do
+    ~H"""
+    <section :if={@checked?} id="needs-attention" class="panel hidden bg-base-200/60">
+      <div class="mb-2 flex items-center justify-between gap-2">
+        <h2 class="font-semibold">Needs attention</h2>
+        <span
+          :if={@attention_total > 0}
+          class="rounded-full bg-warning/15 px-2 py-0.5 text-xs font-medium text-warning"
+        >
+          {ngettext("1 item", "%{count} items", @attention_total)}
+        </span>
+      </div>
+      <p :if={@attention_total == 0} class="text-sm text-muted">
+        Nothing needs your attention.
+      </p>
+      <ul class="divide-y divide-base-300">
+        <.attention
+          :if={@overview.missing > 0}
+          id="attention-missing"
+          icon="hero-question-mark-circle"
+          count={@overview.missing}
+          title="Missing Audio Files"
+          detail="A Scan no longer finds them. Their history is kept."
+          navigate={~p"/library/files?filter=missing"}
+          files={@overview.examples.missing}
+        />
+        <.attention
+          :if={@overview.unreadable > 0}
+          id="attention-unreadable"
+          icon="hero-exclamation-triangle"
+          count={@overview.unreadable}
+          title="Unreadable Audio Files"
+          detail="Their tags or audio details couldn't be read."
+          navigate={~p"/library/files?filter=unreadable"}
+          files={@overview.examples.unreadable}
+        />
+        <.attention
+          :if={@overview.audio_changed > 0}
+          id="attention-audio-changed"
+          icon="hero-arrows-right-left"
+          count={@overview.audio_changed}
+          title="Audio changed"
+          detail="A rescan found different audio at the same path. Check it's what you expect."
+          navigate={~p"/library/files?filter=audio_changed"}
+          files={@overview.examples.audio_changed}
+        />
+        <.attention
+          :if={@overview.damaged_audio > 0}
+          id="attention-damaged-audio"
+          icon="hero-exclamation-triangle"
+          count={@overview.damaged_audio}
+          title="Damaged audio"
+          detail="These no longer pass their integrity check. Put back a good copy from a backup."
+          navigate={~p"/library/files?filter=damaged_audio"}
+          files={@overview.examples.damaged_audio}
+        />
+        <.attention
+          :if={@overview.possible_moves > 0}
+          id="attention-possible-moves"
+          icon="hero-arrow-right-circle"
+          count={@overview.possible_moves}
+          title="Possible moves"
+          detail="New files with the same audio as missing ones. Say which they are, so they keep their history."
+          navigate={~p"/library/files?filter=possible_moves"}
+          files={@overview.examples.possible_moves}
+        />
+        <.attention
+          :if={@overview.duplicates > 0}
+          id="attention-duplicates"
+          icon="hero-document-duplicate"
+          count={@overview.duplicates}
+          title="Duplicates"
+          detail="Tracks held more than once in the same format and quality. Copies in other formats don't count."
+          navigate={~p"/library/files?filter=duplicates"}
+          files={@overview.examples.duplicates}
+        />
+        <.attention
+          :if={@overview.misplaced > 0}
+          id="attention-misplaced"
+          icon="hero-arrows-right-left"
+          count={@overview.misplaced}
+          title="Files in the wrong library"
+          detail={wrong_library_detail(@wrong_roots)}
+          navigate={~p"/library/files?filter=misplaced"}
+          files={@overview.examples.misplaced}
+        />
+        <.attention
+          :if={@overview.not_in_album > 0}
+          id="attention-not-in-album"
+          icon="hero-question-mark-circle"
+          count={@overview.not_in_album}
+          title="Files in no album"
+          detail="They have no album tag, so they aren't on any album page. Give each folder an album tag, or keep a disc image's cue sheet beside it."
+          navigate={~p"/library/files?filter=not_in_album"}
+          files={@overview.examples.not_in_album}
+        />
+        <.tag_conflicts tagging={@tagging} />
+        <.ready_to_write tagging={@tagging} />
+        <.unwritten tagging={@tagging} />
+        <.locked_changed locked={@locked} />
+        <.attention
+          :if={@renames.count > 0}
+          id="attention-interrupted-renames"
+          icon="hero-folder-arrow-down"
+          count={@renames.count}
+          title="Interrupted renames"
+          detail="Cantella stopped part way through renaming. Finish or undo them."
+          navigate={
+            if @renames.count == 1,
+              do: ~p"/renames/#{hd(@renames.examples).id}",
+              else: ~p"/renames"
+          }
+        />
+        <.discogs_candidates discogs={@discogs} />
+        <.discogs_editions discogs={@discogs} />
+        <.musicbrainz_editions musicbrainz={@musicbrainz} />
+        <.acoustid_doubtful acoustid={@acoustid} />
+        <.suggested_values suggestions={@suggestions} />
+        <.attention
+          :if={@artwork.count > 0}
+          id="attention-artwork"
+          icon="hero-photo"
+          count={@artwork.count}
+          title="Artwork problems"
+          detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
+          navigate={~p"/releases/artwork"}
+        />
+        <.attention
+          :if={@rips.mismatches > 0}
+          id="attention-rip-mismatches"
+          icon="hero-exclamation-circle"
+          count={@rips.mismatches}
+          title="Audio differs from its rip log"
+          detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
+          navigate={~p"/releases/rips"}
+        />
+        <.attention
+          :for={download <- @upgrades}
+          id={"attention-upgraded-#{download.id}"}
+          icon="hero-arrow-up-circle"
+          count={1}
+          title={"Upgraded: #{(download.release && download.release.title) || download.target_title}"}
+          detail={"Now held better than the #{Cantella.Acquisition.Rules.quality_name(download.upgrade_from)} it was. Keep both, or move the lossy files to the Recycle Bin."}
+          navigate={~p"/downloads/#{download.id}"}
+        />
+        <.attention
+          :if={@backup}
+          id="attention-backup"
+          icon="hero-circle-stack"
+          count={1}
+          title="Backups"
+          detail={@backup}
+          navigate={~p"/settings/backups"}
+        />
+        <.attention
+          :if={@recycle_waiting != []}
+          id="attention-recycle-bin"
+          icon="hero-trash"
+          count={length(@recycle_waiting)}
+          title="Waiting in the Recycle Bin"
+          detail={"#{Enum.map_join(Enum.take(@recycle_waiting, 3), ", ", & &1.title)}: in the Recycle Bin for #{Cantella.Library.RecycleBin.days()} days or more. Empty or dismiss."}
+          navigate={~p"/recycle-bin"}
+        />
+        <.attention
+          :if={@waiting_downloads != []}
+          id="attention-downloads"
+          icon="hero-arrow-down-tray"
+          count={length(@waiting_downloads)}
+          title="Downloads waiting for you"
+          detail={"Not a sure match, so not imported: #{Enum.join(Enum.take(@waiting_downloads, 3), ", ")}."}
+          navigate={~p"/downloads"}
+        />
+        <.attention
+          :if={@replaygain.missing != []}
+          id="attention-replaygain-missing"
+          icon="hero-speaker-wave"
+          count={length(@replaygain.missing)}
+          title="No ReplayGain"
+          detail={"Measured, but their files have none, or only some: #{Enum.map_join(Enum.take(@replaygain.missing, 3), ", ", & &1.title)}."}
+          navigate={~p"/releases/replaygain"}
+        />
+        <.attention
+          :if={@replaygain.outdated != []}
+          id="attention-replaygain-outdated"
+          icon="hero-speaker-wave"
+          count={length(@replaygain.outdated)}
+          title="ReplayGain is out of date"
+          detail={"ReplayGain 1, or more than 1 dB from what was measured: #{Enum.map_join(Enum.take(@replaygain.outdated, 3), ", ", & &1.title)}."}
+          navigate={~p"/releases/replaygain"}
+        />
+        <.attention
+          :if={@rips.disagreements > 0}
+          id="attention-rip-disagreements"
+          icon="hero-exclamation-circle"
+          count={@rips.disagreements}
+          title="No one else's rip agrees"
+          detail={"AccurateRip or CTDB knows the disc, but no submission matches: #{Enum.map_join(@rips.disagreement_examples, ", ", & &1.title)}."}
+          navigate={~p"/releases/rips"}
+        />
+        <.attention
+          :if={@rips.unread > 0}
+          id="attention-rips-unread"
+          icon="hero-document-magnifying-glass"
+          count={@rips.unread}
+          title="Rip logs that can't be read"
+          detail={"Not an EAC, XLD, whipper or dBpoweramp log Cantella knows: #{Enum.map_join(@rips.unread_examples, ", ", & &1.title)}."}
+          navigate={~p"/releases/rips"}
+        />
+        <.attention
+          :if={@box_suggestions > 0}
+          id="attention-box-sets"
+          icon="hero-archive-box"
+          count={@box_suggestions}
+          title="Folders that look like box sets"
+          detail="Say whether each one is, so its albums are kept together."
+          navigate={~p"/box-sets"}
+        />
+        <.attention
+          :if={@missing_tracks > 0}
+          id="attention-missing-tracks"
+          icon="hero-puzzle-piece"
+          count={@missing_tracks}
+          title="Albums with tracks missing"
+          detail="Their edition lists tracks your files don't have. Add them, or say that's all you have."
+          navigate={~p"/releases?check=missing_tracks"}
+        />
+        <.attention
+          :if={@rips.count > 0}
+          id="attention-rips"
+          icon="hero-exclamation-triangle"
+          count={@rips.count}
+          title="Rip problems"
+          detail={"Their rip logs show read errors, Test and Copy disagreeing, or an edited log: #{Enum.map_join(@rips.examples, ", ", & &1.title)}."}
+          navigate={~p"/releases/rips"}
+        />
+        <.attention
+          :if={@copies > 0}
+          id="attention-copies"
+          icon="hero-arrow-path-rounded-square"
+          count={@copies}
+          title="Copies out of date"
+          detail="Their originals' tags, cover or audio changed since they were made."
+          navigate={~p"/conversions/copies"}
+        />
+        <.discogs_conflicts discogs={@discogs} />
+        <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
+        <.grouping grouping={@grouping} />
+        <.duplicate_artists duplicates={@duplicate_artists} />
+        <.discogs_failing discogs={@discogs} />
+        <.musicbrainz_failing musicbrainz={@musicbrainz} />
+        <.acoustid_failing acoustid={@acoustid} />
+        <.lastfm_refused lastfm={@lastfm} />
+        <.tidal_refused tidal={@tidal} />
+        <.apple_music_refused apple_music={@apple_music} />
+        <.attention
+          :if={@overview.no_snapshot > 0}
+          id="attention-no-snapshot"
+          icon="hero-shield-exclamation"
+          count={@overview.no_snapshot}
+          title="No Tag Snapshot"
+          detail="Couldn't be snapshotted, so their tags won't be changed."
+          navigate={~p"/library/files?filter=no_snapshot"}
+          files={@overview.examples.no_snapshot}
+        />
+        <.attention
+          :if={@scan_problems > 0}
+          id="attention-scan-problems"
+          icon="hero-folder-minus"
+          count={@scan_problems}
+          title="Scan Problems"
+          detail="Folders or files a Scan couldn't read or didn't follow."
+          navigate={
+            Authorization.can?(@current_scope, :manage_storage_roots) &&
+              ~p"/settings/storage-roots"
+          }
+        />
+      </ul>
+    </section>
+    """
+  end
+
+  defp library_widget(assigns) do
+    ~H"""
+    <.widget id="widget-library" icon="hero-musical-note" title="Library" i={0}>
+      <p class="text-4xl font-semibold tabular-nums">
+        <.count_up id="count-albums" value={@catalogue.releases} />
+      </p>
+      <p class="text-sm text-muted">
+        {ngettext("album", "albums", @catalogue.releases)} by
+        <span id="stat-artists">{Format.count(@catalogue.artists)}</span>
+        {ngettext("artist", "artists", @catalogue.artists)}
+      </p>
+      <p class="mt-3 text-xs text-muted">
+        <span id="stat-tracks">{Format.count(@catalogue.tracks)}</span>
+        tracks · <span id="health-playing-time">{Format.playing_time(@overview.duration_ms)}</span>
+        · <span id="stat-storage">{Format.size(@overview.size)}</span>
+      </p>
+      <ul id="library-activity" class="mt-3 space-y-1 text-xs">
+        <li :if={@latest_scans == []} class="text-muted">
+          No Storage Roots yet.
+          <.link
+            :if={Authorization.can?(@current_scope, :manage_storage_roots)}
+            navigate={~p"/settings/storage-roots"}
+            class="link"
+          >
+            Add one
+          </.link>
+          to start.
+        </li>
+        <li
+          :for={{root, scan} <- @latest_scans}
+          id={"latest-scan-#{root.id}"}
+          data-status={scan && scan.status}
+          class="flex items-center gap-1.5 text-muted"
+          title={scan_summary(scan)}
+        >
+          <.scan_icon scan={scan} />
+          <span class="truncate">{root.name} · {scan_brief(scan)}</span>
+        </li>
+      </ul>
+    </.widget>
+    """
+  end
+
+  defp formats_widget(assigns) do
+    ~H"""
+    <.widget id="widget-formats" icon="hero-swatch" title="Formats" i={1}>
+      <% families = family_rows(@overview.families) %>
+      <p class="text-4xl font-semibold tabular-nums">
+        <.count_up id="count-files" value={@overview.audio_files} />
+      </p>
+      <p id="health-audio-files" class="text-sm text-muted">
+        files in {ngettext(
+          "1 Storage Root",
+          "%{count} Storage Roots",
+          @overview.storage_roots
+        )}
+      </p>
+      <div class="mt-4 flex h-2.5 overflow-hidden rounded-full bg-base-300">
+        <span
+          :for={{{key, _label, n}, i} <- Enum.with_index(families)}
+          :if={n > 0}
+          class={["animate-grow-x h-full", family_bg(key)]}
+          style={"width: #{n / max(@overview.audio_files, 1) * 100}%; --i: #{i}"}
+        />
+      </div>
+      <ul class="mt-3 space-y-1 text-xs">
+        <li
+          :for={{key, label, n} <- families}
+          :if={n > 0}
+          id={"family-#{key}"}
+          class="flex items-center gap-2"
+        >
+          <span class={["size-2 rounded-full", family_bg(key)]} />
+          <span class="flex-1 text-subtle">{label}</span>
+          <span class="tabular-nums text-muted">{Format.count(n)}</span>
+        </li>
+      </ul>
+      <p id="stat-artwork" class="mt-2 text-xs text-faint">
+        Artwork in {@overview.with_artwork} of {Format.count(@overview.audio_files)} files
+      </p>
+    </.widget>
+    """
+  end
+
+  defp completeness_widget(assigns) do
+    ~H"""
+    <.widget id="widget-completeness" icon="hero-chart-pie" title="Completeness" i={2}>
+      <div :if={!@completeness} class="skeleton mx-auto size-28 rounded-full" />
+      <div :if={score = @completeness}>
+        <.ring percent={percent_of(score.owned, score.total)}>
+          <span class="text-2xl font-semibold tabular-nums">
+            {percent_of(score.owned, score.total)}%
+          </span>
+        </.ring>
+        <p class="mt-3 text-center text-xs text-muted">
+          {Format.count(score.owned)} of {Format.count(score.total)} studio albums by your artists
+        </p>
+        <.link
+          navigate={~p"/discover?tab=gaps"}
+          class="mt-1 block text-center text-xs text-primary hover:underline"
+        >
+          See the gaps →
+        </.link>
+      </div>
+    </.widget>
+    """
+  end
+
+  defp health_widget(assigns) do
+    ~H"""
+    <.widget id="widget-health" icon="hero-heart" title="Library health" i={3}>
+      <div :if={!@health} class="skeleton mx-auto size-28 rounded-full" />
+      <div :if={health = @health}>
+        <p :if={is_nil(health.score)} id="health-none" class="text-sm text-muted">
+          No Releases yet.
+        </p>
+        <div :if={health.score}>
+          <.ring percent={health.score}>
+            <span id="health-score" class="text-2xl font-semibold tabular-nums">
+              {health.score}
+            </span>
+          </.ring>
+          <ul class="mt-3 space-y-1 text-xs">
+            <li
+              :for={row <- health.checks}
+              :if={MapSet.size(row.failing) > 0}
+              id={"health-#{row.check}"}
+              class="flex items-center gap-2"
+            >
+              <span class="flex-1 text-subtle">{health_check(row.check)}</span>
+              <.link
+                navigate={~p"/releases?#{[check: row.check]}"}
+                class="tabular-nums text-primary hover:underline"
+              >
+                {MapSet.size(row.failing)}
+              </.link>
+            </li>
+          </ul>
+          <p
+            :if={Enum.all?(health.checks, &(MapSet.size(&1.failing) == 0))}
+            id="health-all-good"
+            class="mt-3 text-center text-xs text-muted"
+          >
+            Nothing to fix.
+          </p>
+          <.link
+            navigate={~p"/metadata"}
+            class="mt-2 block text-center text-xs text-primary hover:underline"
+          >
+            See the details →
+          </.link>
+        </div>
+      </div>
+    </.widget>
+    """
+  end
+
+  defp added_widget(assigns) do
+    ~H"""
+    <.widget id="widget-added" icon="hero-calendar-days" title="Added" i={4}>
+      <div class="flex h-28 items-end gap-1">
+        <span
+          :for={{{week, n}, i} <- Enum.with_index(@added)}
+          class="animate-grow-y flex-1 rounded-t bg-primary/80 hover:bg-primary"
+          style={"height: #{bar_height(n, @added)}%; --i: #{i}"}
+          title={"Week of #{Calendar.strftime(week, "%-d %b")}: #{ngettext("1 album", "%{count} albums", n)}"}
+        />
+      </div>
+      <p class="mt-3 text-xs text-muted">
+        {ngettext(
+          "1 album in 12 weeks",
+          "%{count} albums in 12 weeks",
+          Enum.sum_by(@added, &elem(&1, 1))
+        )}
+      </p>
+    </.widget>
+    """
+  end
+
+  defp attention_widget(assigns) do
+    ~H"""
+    <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={5}>
+      <p :if={!@checked?} id="needs-you-checking" class="text-sm text-muted">
+        <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" /> Checking…
+      </p>
+      <button
+        :if={@checked?}
+        type="button"
+        id="needs-you"
+        phx-click={JS.toggle(to: "#needs-attention", in: "animate-rise", out: "opacity-0")}
+        class="group block w-full text-left"
+      >
+        <p class={[
+          "text-4xl font-semibold tabular-nums",
+          @attention_total > 0 && "text-warning"
+        ]}>
+          <.count_up id="count-attention" value={@attention_total} />
+        </p>
+        <p class="text-sm text-muted">
+          {if @attention_total == 0,
+            do: "All clear",
+            else: ngettext("thing to look at", "things to look at", @attention_total)}
+        </p>
+        <p
+          :if={@attention_total > 0}
+          class="mt-3 text-xs text-primary group-hover:underline"
+        >
+          Show them →
+        </p>
+      </button>
+    </.widget>
+    """
+  end
+
+  defp coming_row(assigns) do
+    ~H"""
+    <.cover_row
+      :if={@coming != [] or downloading(@downloads) > 0}
+      id="coming"
+      icon="hero-arrow-down-tray"
+      title="Downloading & wanted"
+      count={length(@coming)}
+      navigate={~p"/wanted"}
+      i={7}
+    >
+      <:meta>
+        <span id="downloads-downloading" class="tabular-nums">{downloading(@downloads)}</span>
+        downloading
+      </:meta>
+      <.link
+        :for={%{wanted: wanted, thumb: thumb, download: download} <- @coming}
+        id={"coming-#{wanted.id}"}
+        navigate={if download, do: ~p"/downloads/#{download.id}", else: ~p"/wanted"}
+        class="group w-40 shrink-0 snap-start"
+      >
+        <div class="relative">
+          <.discography_cover thumb={thumb} title={wanted.title} />
+          <div
+            :if={download}
+            class="absolute inset-x-2 bottom-2 h-1.5 overflow-hidden rounded-full bg-black/50"
+          >
+            <span
+              class="block h-full bg-primary transition-[width]"
+              style={"width: #{round((download.progress || 0) * 100)}%"}
+            />
+          </div>
+        </div>
+        <p class="mt-2 truncate text-sm font-medium">{wanted.title}</p>
+        <p class="truncate text-xs text-muted">
+          {wanted.artist.name} · {if download, do: "Downloading", else: "Wanted"}
+        </p>
+      </.link>
+    </.cover_row>
+    """
   end
 end
