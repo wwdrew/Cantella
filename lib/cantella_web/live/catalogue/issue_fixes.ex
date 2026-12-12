@@ -16,6 +16,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   @kinds [
     :damaged,
     :missing_tracks,
+    :duplicates,
     :disc_image,
     :rips,
     :link_conflicts,
@@ -68,6 +69,11 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
 
   def load(:missing_tracks, _scope, release),
     do: Cantella.Catalogue.MissingTracks.for_release(release.id)
+
+  def load(:duplicates, _scope, release) do
+    for f <- Cantella.Library.Attention.duplicates_of(release.id),
+        do: %{id: f.id, path: f.relative_path}
+  end
 
   def load(:rips, _scope, release) do
     files = Map.new(for t <- release.tracks, f <- t.audio_files, do: {f.id, f.relative_path})
@@ -383,6 +389,20 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
     <.act_button id={"#{@id}-missing-accept"} act="missing-accept" myself={@myself}>
       This is all I have
     </.act_button>
+    """
+  end
+
+  def body(%{kind: :duplicates} = assigns) do
+    ~H"""
+    <ul class="space-y-0.5">
+      <li :for={f <- @detail} id={"#{@id}-duplicate-#{f.id}"}>
+        <.link navigate={~p"/library/files/#{f.id}"} class="font-mono link">{f.path}</.link>
+      </li>
+    </ul>
+    <p>
+      Cantella only points these out. If one is a spare copy, remove it yourself; the next scan
+      notices.
+    </p>
     """
   end
 

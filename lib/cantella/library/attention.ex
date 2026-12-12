@@ -243,6 +243,17 @@ defmodule Cantella.Library.Attention do
     end)
   end
 
+  @doc "A Release's Duplicates: files of a Track held more than once as one type."
+  def duplicates_of(release_id) do
+    Repo.all(
+      from f in filter_audio_files(:duplicates),
+        join: t in Cantella.Catalogue.Track,
+        on: t.id == f.track_id,
+        where: t.release_id == ^release_id,
+        order_by: [t.disc_number, t.track_number, f.relative_path]
+    )
+  end
+
   @doc """
   Files beside a Release's own, in the same folders, that couldn't be read
   (#206): a damaged or cut-short track the album is quietly missing.
