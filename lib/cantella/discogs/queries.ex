@@ -115,6 +115,12 @@ defmodule Cantella.Discogs.Queries do
       join: a in assoc(s, :artist),
       as: :a,
       where: ^filter,
+      # A split credit (#177) isn't one artist to connect: its members are.
+      where:
+        not exists(
+          from p in Cantella.Catalogue.ArtistSplit,
+            where: p.artist_id == parent_as(:s).artist_id and p.status == :split
+        ),
       where:
         not exists(
           from l in ExternalLink,
