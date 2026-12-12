@@ -63,14 +63,13 @@ defmodule CantellaWeb.Settings.ConversionLive do
   end
 
   def handle_event("concurrency", %{"n" => n}, socket) do
-    n = if n in [nil, ""], do: nil, else: String.to_integer(n)
+    # Anything else than a number is 0, which is out of range.
+    n = if n in [nil, ""], do: nil, else: CantellaWeb.Params.int(n) || 0
 
     case Conversion.set_concurrency(socket.assigns.current_scope, n) do
       :ok -> {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
       _ -> {:noreply, put_flash(socket, :error, "Give a number from 1 to 32.")}
     end
-  rescue
-    ArgumentError -> {:noreply, put_flash(socket, :error, "Give a number from 1 to 32.")}
   end
 
   def handle_event("reset", _params, socket) do

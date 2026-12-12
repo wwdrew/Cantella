@@ -168,14 +168,22 @@ defmodule CantellaWeb.Downloads.SearchLive do
   def handle_event("search-again", _params, socket), do: {:noreply, search(socket)}
 
   def handle_event("grab", %{"index" => index}, socket) do
-    %{result: result} = Enum.at(socket.assigns.results, String.to_integer(index))
-    scope = socket.assigns.current_scope
-    target = socket.assigns.target
+    position = CantellaWeb.Params.int(index)
 
-    {:noreply,
-     socket
-     |> assign(:grabbing, index)
-     |> start_async({:grab, index}, fn -> Acquisition.grab(scope, result, target) end)}
+    # The list may have changed since the button was drawn.
+    case position && position >= 0 && Enum.at(socket.assigns.results, position) do
+      %{result: result} ->
+        scope = socket.assigns.current_scope
+        target = socket.assigns.target
+
+        {:noreply,
+         socket
+         |> assign(:grabbing, index)
+         |> start_async({:grab, index}, fn -> Acquisition.grab(scope, result, target) end)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That result has gone; search again.")}
+    end
   end
 
   @impl true

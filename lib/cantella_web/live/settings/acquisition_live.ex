@@ -86,7 +86,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   end
 
   def handle_event("indexer-edit", %{"id" => id}, socket),
-    do: {:noreply, edit_indexer(socket, Acquisition.get_indexer!(id))}
+    do: with_indexer(socket, id, &edit_indexer(socket, &1))
 
   def handle_event("indexer-cancel", _params, socket),
     do: {:noreply, assign(socket, indexer_editing: nil, indexer_form: nil)}
@@ -110,8 +110,10 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   end
 
   def handle_event("indexer-delete", %{"id" => id}, socket) do
-    :ok = Acquisition.delete_indexer(socket.assigns.current_scope, Acquisition.get_indexer!(id))
-    {:noreply, socket |> put_flash(:info, "Indexer removed.") |> load()}
+    with_indexer(socket, id, fn indexer ->
+      :ok = Acquisition.delete_indexer(socket.assigns.current_scope, indexer)
+      socket |> put_flash(:info, "Indexer removed.") |> load()
+    end)
   end
 
   def handle_event("prowlarr-remove", _params, socket) do
@@ -171,7 +173,7 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   end
 
   def handle_event("client-edit", %{"id" => id}, socket),
-    do: {:noreply, edit(socket, Acquisition.get_client!(id))}
+    do: with_client(socket, id, &edit(socket, &1))
 
   def handle_event("client-cancel", _params, socket),
     do: {:noreply, assign(socket, editing: nil, form: nil)}
@@ -202,22 +204,35 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
   end
 
   def handle_event("client-check", %{"id" => id}, socket) do
-    client = Acquisition.get_client!(id)
-
-    {:noreply,
-     socket
-     |> update(:checking, &MapSet.put(&1, id))
-     |> start_async({:check, id}, fn -> Acquisition.check_client(client) end)}
+    with_client(socket, id, fn client ->
+      socket
+      |> update(:checking, &MapSet.put(&1, id))
+      |> start_async({:check, id}, fn -> Acquisition.check_client(client) end)
+    end)
   end
 
   def handle_event("client-delete", %{"id" => id}, socket) do
-    :ok = Acquisition.delete_client(socket.assigns.current_scope, Acquisition.get_client!(id))
-    {:noreply, socket |> put_flash(:info, "Download Client removed.") |> load()}
+    with_client(socket, id, fn client ->
+      :ok = Acquisition.delete_client(socket.assigns.current_scope, client)
+      socket |> put_flash(:info, "Download Client removed.") |> load()
+    end)
   end
 
   @impl true
   def handle_async({:check, id}, _result, socket),
     do: {:noreply, socket |> update(:checking, &MapSet.delete(&1, id)) |> load()}
+
+  # Removed in another tab, or by another Admin, since the page loaded.
+  defp with_indexer(socket, id, fun),
+    do: found(socket, Acquisition.get_indexer(id), "That indexer is already gone.", fun)
+
+  defp with_client(socket, id, fun),
+    do: found(socket, Acquisition.get_client(id), "That Download Client is already gone.", fun)
+
+  defp found(socket, nil, gone, _fun),
+    do: {:noreply, socket |> put_flash(:error, gone) |> load()}
+
+  defp found(_socket, record, _gone, fun), do: {:noreply, fun.(record)}
 
   defp edit_indexer(socket, indexer),
     do:

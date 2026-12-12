@@ -152,6 +152,9 @@ defmodule Cantella.Acquisition.Setup do
 
   def get_indexer!(id), do: Repo.get!(Indexer, id)
 
+  @doc "An indexer, or nil when it's gone or `id` isn't one."
+  def get_indexer(id), do: get_by_id(Indexer, id)
+
   def change_indexer(%Indexer{} = indexer, attrs \\ %{}), do: Indexer.changeset(indexer, attrs)
 
   @doc """
@@ -213,6 +216,9 @@ defmodule Cantella.Acquisition.Setup do
   def list_clients, do: Repo.all(from c in DownloadClient, order_by: [c.priority, c.name])
 
   def get_client!(id), do: Repo.get!(DownloadClient, id)
+
+  @doc "A Download Client, or nil when it's gone or `id` isn't one."
+  def get_client(id), do: get_by_id(DownloadClient, id)
 
   def change_client(client \\ %DownloadClient{}, attrs \\ %{}),
     do: DownloadClient.changeset(client, attrs)
@@ -291,4 +297,11 @@ defmodule Cantella.Acquisition.Setup do
   end
 
   defp prowlarr_key, do: Cantella.Secrets.decrypt(Settings.get("prowlarr_api_key"))
+
+  defp get_by_id(schema, id) do
+    case Ecto.UUID.cast(id) do
+      {:ok, id} -> Repo.get(schema, id)
+      :error -> nil
+    end
+  end
 end
