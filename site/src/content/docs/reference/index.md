@@ -38,3 +38,18 @@ that it is tested, and where it isn't.
 - [Rip logs and verification](/Cantella/reference/rip-logs/)
 - [Disc images and splitting](/Cantella/reference/splitting/)
 - [Recycle Bin](/Cantella/reference/recycle-bin/)
+- [Renaming and Naming Patterns](/Cantella/reference/renaming/)
+- [Conversion and Copies](/Cantella/reference/conversion/)
+- [ReplayGain](/Cantella/reference/replaygain/)
+- [Artwork](/Cantella/reference/artwork/)
+- [Acquisition: Wanted and Download Rules](/Cantella/reference/acquisition-finding/)
+- [Acquisition: import, failures, upgrades](/Cantella/reference/acquisition-importing/)
+- [Discover and Gaps](/Cantella/reference/discover/)
+- [AcoustID](/Cantella/reference/acoustid/)
+- [Your Discogs and the Discography](/Cantella/reference/your-discogs-and-discography/)
+- [Overview, search and smart views](/Cantella/reference/overview-search/)
+- [Activity, jobs and rate limits](/Cantella/reference/activity-and-rate-limits/)
+- [Users, roles and sign-in](/Cantella/reference/users-and-access/)
+- [Gaps: the to-do list](/Cantella/reference/gaps/)
+
+The **Gaps** page gathers every area's gaps into one to-do list, ranked by how much each matters.
