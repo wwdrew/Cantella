@@ -53,6 +53,21 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Feature reference',
+          items: [
+            { label: 'About this reference', slug: 'reference' },
+            { label: 'Library and scanning', slug: 'reference/library-and-scanning' },
+            { label: 'The catalogue', slug: 'reference/catalogue-model' },
+            { label: 'Tags', slug: 'reference/tags' },
+            { label: 'Linking to MusicBrainz and Discogs', slug: 'reference/linking' },
+            { label: 'Suggested values and policies', slug: 'reference/suggested-values' },
+            { label: 'Issues, stages and Needs attention', slug: 'reference/issues-and-stages' },
+            { label: 'Rip logs and verification', slug: 'reference/rip-logs' },
+            { label: 'Disc images and splitting', slug: 'reference/splitting' },
+            { label: 'Recycle Bin', slug: 'reference/recycle-bin' },
+          ],
+        },
+        {
           label: 'Reference',
           items: [
             { label: 'Backups and updates', slug: 'guides/backups-and-updates' },
