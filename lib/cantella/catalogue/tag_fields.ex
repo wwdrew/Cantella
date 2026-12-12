@@ -123,6 +123,14 @@ defmodule Cantella.Catalogue.TagFields do
     ],
     language: ["language", "tlan", "----:com.apple.itunes:language"],
     script: ["script", "txxx:script", "----:com.apple.itunes:script"],
+    grouping: [
+      "grouping",
+      "tit1",
+      "grp1",
+      "txxx:grouping",
+      "©grp",
+      "----:com.apple.itunes:grouping"
+    ],
     discogs_master_id: [
       "discogs_master_release_id",
       "txxx:discogs_master_release_id",
@@ -167,6 +175,7 @@ defmodule Cantella.Catalogue.TagFields do
           release_status: String.t() | nil,
           language: String.t() | nil,
           script: String.t() | nil,
+          grouping: String.t() | nil,
           discogs_master_id: String.t() | nil,
           discogs_release_id: String.t() | nil,
           acoustid_id: String.t() | nil
@@ -211,7 +220,8 @@ defmodule Cantella.Catalogue.TagFields do
       release_type: joined(tags, :release_type),
       release_status: given(get.(:release_status)),
       language: given(get.(:language)),
-      script: given(get.(:script))
+      script: given(get.(:script)),
+      grouping: get.(:grouping)
     }
     |> Map.merge(Map.new(@edition_fields, &{&1, given(get.(&1))}))
     |> Map.put(:discogs_master_id, plain_number([get.(:discogs_master_id)]))
