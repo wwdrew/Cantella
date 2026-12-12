@@ -47,425 +47,25 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
         </:subtitle>
       </.header>
 
-      <div
-        id="roots"
-        phx-update="stream"
-        class="divide-y divide-base-300 rounded-lg border border-base-300"
-      >
-        <div id="roots-empty" class="hidden px-4 py-6 text-sm text-subtle only:block">
-          No Storage Roots yet. Add the folder your music lives in below.
-        </div>
-        <div
-          :for={{id, root} <- @streams.roots}
-          id={id}
-          class="flex flex-wrap items-center gap-3 px-4 py-3"
-        >
-          <div class="min-w-0 flex-1">
-            <%= if @renaming_id == root.id do %>
-              <.form
-                for={to_form(%{"name" => root.name}, as: :root)}
-                id={"rename-#{root.id}"}
-                phx-submit="rename"
-                class="flex items-center gap-2"
-              >
-                <input type="hidden" name="root_id" value={root.id} />
-                <input
-                  type="text"
-                  name="root[name]"
-                  value={root.name}
-                  aria-label="New name"
-                  class="input input-sm"
-                  phx-mounted={JS.focus()}
-                />
-                <button class="btn btn-sm btn-primary">Save</button>
-                <button type="button" phx-click="cancel_rename" class="btn btn-sm btn-ghost">
-                  Cancel
-                </button>
-              </.form>
-            <% else %>
-              <div class="font-medium">{root.name}</div>
-            <% end %>
-            <div class="truncate font-mono text-xs text-subtle">{root.path}</div>
-            <.scan_summary
-              id={"scan-#{root.id}"}
-              root_id={root.id}
-              scan={@scans[root.id]}
-              problems={@problems[root.id]}
-            />
-            <form
-              id={"rescan-#{root.id}"}
-              phx-change="set_rescan"
-              class="mt-1 flex items-center gap-2 text-xs text-subtle"
-            >
-              <input type="hidden" name="root_id" value={root.id} />
-              <label for={"rescan-interval-#{root.id}"}>Rescan</label>
-              <select
-                id={"rescan-interval-#{root.id}"}
-                name="root[rescan_interval]"
-                class="select select-xs w-auto"
-              >
-                {Phoenix.HTML.Form.options_for_select(rescan_options(), root.rescan_interval)}
-              </select>
-            </form>
-            <form
-              id={"holds-#{root.id}"}
-              phx-change="set_holds"
-              class="mt-1 flex items-center gap-2 text-xs text-subtle"
-            >
-              <input type="hidden" name="root_id" value={root.id} />
-              <label for={"holds-select-#{root.id}"}>Holds</label>
-              <select
-                id={"holds-select-#{root.id}"}
-                name="root[holds]"
-                class="select select-xs w-auto"
-              >
-                {Phoenix.HTML.Form.options_for_select(
-                  [
-                    {"Any audio", "any"},
-                    {"Lossless only (FLAC, ALAC)", "lossless"},
-                    {"Lossy only (MP3, AAC, Opus…)", "lossy"}
-                  ],
-                  root.holds
-                )}
-              </select>
-            </form>
-          </div>
-          <.status_badge id={"status-#{root.id}"} check={@checks[root.id]} />
-          <div class="flex gap-1">
-            <.button
-              id={"scan-now-#{root.id}"}
-              phx-click="scan"
-              phx-value-id={root.id}
-              disabled={scanning?(@scans[root.id])}
-              class="btn btn-sm"
-            >
-              Scan now
-            </.button>
-            <.button
-              id={"recheck-#{root.id}"}
-              phx-click="recheck"
-              phx-value-id={root.id}
-              class="btn btn-sm btn-ghost"
-            >
-              Recheck
-            </.button>
-            <.button
-              id={"start-rename-#{root.id}"}
-              phx-click="start_rename"
-              phx-value-id={root.id}
-              class="btn btn-sm btn-ghost"
-            >
-              Rename
-            </.button>
-            <.button
-              id={"remove-#{root.id}"}
-              phx-click="remove"
-              phx-value-id={root.id}
-              data-confirm={"Stop managing \"#{root.name}\"? Files on disk are not touched, and their history is kept: add the folder again to pick up where you left off."}
-              class="btn btn-sm btn-ghost text-error"
-            >
-              Remove
-            </.button>
-          </div>
-        </div>
-      </div>
+      <.root_list
+        streams={@streams}
+        renaming_id={@renaming_id}
+        scans={@scans}
+        problems={@problems}
+        checks={@checks}
+      />
 
-      <section
-        :if={@misplaced != []}
-        id="misplaced"
-        class="space-y-4 rounded-lg border border-warning/50 p-4"
-      >
-        <div>
-          <h2 class="flex items-center gap-2 font-semibold">
-            <.icon name="hero-exclamation-triangle" class="size-5 text-warning" />
-            Files in the wrong Storage Root
-          </h2>
-          <p class="text-sm text-subtle">
-            These roots are set to hold one kind of audio, but have the other in them. Moving a
-            Release copies its files to a root that holds their kind, checks each copy is identical,
-            then puts the originals in the Recycle Bin. Their history is kept. Only audio files
-            move: artwork and logs stay.
-          </p>
-        </div>
+      <.misplaced_files
+        misplaced={@misplaced}
+        selecting={@selecting}
+        selected={@selected}
+        bulk_plan={@bulk_plan}
+        move_plan={@move_plan}
+      />
 
-        <div :for={found <- @misplaced} id={"misplaced-#{found.root.id}"} class="space-y-2">
-          <p class="text-sm font-medium">
-            {found.root.name} holds {found.wanted} only, but has {ngettext(
-              "1 %{kind} file",
-              "%{count} %{kind} files",
-              found.files,
-              kind: other_kind(found.wanted)
-            )}
-            <span class="text-subtle">({CantellaWeb.Format.size(found.size)})</span>
-          </p>
+      <.add_root form={@form} browser={@browser} />
 
-          <p
-            :if={found.destinations == []}
-            id={"no-destination-#{found.root.id}"}
-            class="text-sm text-warning"
-          >
-            No other Storage Root holds {other_kind(found.wanted)} audio, so these can't be moved.
-            Add one, or set an existing root to hold {other_kind(found.wanted)} (or any).
-          </p>
-
-          <p :if={found.not_in_a_release > 0} class="text-xs text-subtle">
-            {ngettext("1 file isn't", "%{count} files aren't", found.not_in_a_release)} in a Release yet, so can't be moved here.
-          </p>
-
-          <div :if={found.destinations != []} class="flex justify-end">
-            <button
-              id={"select-mode-#{found.root.id}"}
-              type="button"
-              phx-click="select_mode"
-              phx-value-root={found.root.id}
-              class="btn btn-xs"
-            >
-              {if found.root.id in @selecting, do: "Done selecting", else: "Select Releases to move"}
-            </button>
-          </div>
-
-          <div
-            :if={found.root.id in @selecting}
-            id={"bulk-#{found.root.id}"}
-            class="rounded-lg border border-base-300"
-          >
-            <% {count, files, size} = selection_stats(found, @selected) %>
-            <label class="flex cursor-pointer items-center gap-3 border-b border-base-300 bg-base-200 px-3 py-2 text-sm">
-              <input
-                type="checkbox"
-                id={"tick-all-#{found.root.id}"}
-                phx-click="tick_all"
-                phx-value-root={found.root.id}
-                checked={count == length(found.releases) and count > 0}
-                class="checkbox checkbox-sm"
-              />
-              <span class="font-medium">Select all</span>
-              <span id={"bulk-stats-#{found.root.id}"} class="text-subtle">
-                {count} of {length(found.releases)} Releases selected · {ngettext(
-                  "1 file",
-                  "%{count} files",
-                  files
-                )} · {CantellaWeb.Format.size(size)}
-              </span>
-            </label>
-            <ul class="divide-y divide-base-300">
-              <li :for={release <- found.releases} id={"bulk-release-#{release.id}"}>
-                <label class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
-                  <input
-                    type="checkbox"
-                    id={"tick-#{release.id}"}
-                    phx-click="tick"
-                    phx-value-id={release.id}
-                    checked={release.id in @selected}
-                    class="checkbox checkbox-sm"
-                  />
-                  <span class="min-w-0 flex-1">
-                    <span class="font-medium">{release.title}</span>
-                    <span :if={release.artist} class="text-subtle">· {release.artist}</span>
-                  </span>
-                  <span class="shrink-0 text-subtle">
-                    {ngettext("1 file", "%{count} files", release.files)} · {CantellaWeb.Format.size(
-                      release.size
-                    )}
-                  </span>
-                </label>
-              </li>
-            </ul>
-            <div class="space-y-2 border-t border-base-300 bg-base-200 px-3 py-2">
-              <form
-                :if={!@bulk_plan}
-                id={"bulk-plan-#{found.root.id}"}
-                phx-submit="bulk_plan"
-                class="flex flex-wrap items-center justify-end gap-2"
-              >
-                <input type="hidden" name="from" value={found.root.id} />
-                <select name="to" aria-label="Move to" class="select select-xs w-auto">
-                  {Phoenix.HTML.Form.options_for_select(
-                    Enum.map(found.destinations, &{&1.name, &1.id}),
-                    nil
-                  )}
-                </select>
-                <button id={"bulk-preview-#{found.root.id}"} class="btn btn-sm" disabled={count == 0}>
-                  Move {count} selected…
-                </button>
-              </form>
-              <div
-                :if={@bulk_plan && @bulk_plan.from.id == found.root.id}
-                id="bulk-confirm-panel"
-                class="space-y-2 text-sm"
-              >
-                <p class="font-medium">
-                  Move {ngettext("1 Release", "%{count} Releases", @bulk_plan.count)} ({ngettext(
-                    "1 file",
-                    "%{count} files",
-                    @bulk_plan.files
-                  )}, {CantellaWeb.Format.size(@bulk_plan.size)}) from {@bulk_plan.from.name} to {@bulk_plan.to.name}?
-                </p>
-                <p class="text-xs text-subtle">
-                  Each file is copied, checked, then the original goes to the Recycle Bin. Anything
-                  that can't move stays where it is. Progress is in Activity.
-                </p>
-                <div class="flex gap-2">
-                  <form id="bulk-confirm" phx-submit="bulk_confirm">
-                    <input type="hidden" name="from" value={@bulk_plan.from.id} />
-                    <input type="hidden" name="to" value={@bulk_plan.to.id} />
-                    <button class="btn btn-sm btn-primary">Move them now</button>
-                  </form>
-                  <button
-                    id="bulk-cancel"
-                    type="button"
-                    phx-click="bulk_cancel"
-                    class="btn btn-sm btn-ghost"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <ul
-            :if={found.root.id not in @selecting}
-            class="divide-y divide-base-300 rounded-lg border border-base-300"
-          >
-            <li
-              :for={release <- found.releases}
-              id={"misplaced-release-#{release.id}"}
-              class="space-y-2 px-3 py-2"
-            >
-              <form
-                id={"plan-move-#{found.root.id}-#{release.id}"}
-                phx-submit="plan_move"
-                class="flex flex-wrap items-center gap-2"
-              >
-                <input type="hidden" name="release_id" value={release.id} />
-                <input type="hidden" name="from" value={found.root.id} />
-                <div class="min-w-0 flex-1 text-sm">
-                  <span class="font-medium">{release.title}</span>
-                  <span :if={release.artist} class="text-subtle">· {release.artist}</span>
-                  <span class="text-subtle">
-                    · {ngettext("1 file", "%{count} files", release.files)} · {CantellaWeb.Format.size(
-                      release.size
-                    )}
-                  </span>
-                </div>
-                <%= if found.destinations != [] do %>
-                  <select name="to" aria-label="Move to" class="select select-xs w-auto">
-                    {Phoenix.HTML.Form.options_for_select(
-                      Enum.map(found.destinations, &{&1.name, &1.id}),
-                      nil
-                    )}
-                  </select>
-                  <button class="btn btn-xs">Preview move</button>
-                <% end %>
-              </form>
-
-              <div
-                :if={
-                  @move_plan && @move_plan.release.id == release.id &&
-                    @move_plan.from.id == found.root.id
-                }
-                id="move-preview"
-                class="space-y-2 rounded-lg bg-base-200 p-3 text-xs"
-              >
-                <p class="font-medium">
-                  {ngettext("1 file", "%{count} files", length(@move_plan.files))} to {@move_plan.to.name}:
-                </p>
-                <ul class="space-y-0.5 font-mono">
-                  <li :for={entry <- @move_plan.files}>{entry.file.relative_path}</li>
-                </ul>
-                <ul :if={@move_plan.skipped != []} id="move-skipped" class="space-y-0.5 text-warning">
-                  <li :for={entry <- @move_plan.skipped}>
-                    <span class="font-mono">{entry.file.relative_path}</span> stays: {entry.reason}
-                  </li>
-                </ul>
-                <div class="flex gap-2">
-                  <form id="confirm-move" phx-submit="confirm_move">
-                    <input type="hidden" name="release_id" value={release.id} />
-                    <input type="hidden" name="from" value={found.root.id} />
-                    <input type="hidden" name="to" value={@move_plan.to.id} />
-                    <button class="btn btn-xs btn-primary" disabled={@move_plan.files == []}>
-                      Move {ngettext("1 file", "%{count} files", length(@move_plan.files))}
-                    </button>
-                  </form>
-                  <button
-                    id="cancel-move"
-                    type="button"
-                    phx-click="cancel_move"
-                    class="btn btn-xs btn-ghost"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <section class="rounded-lg border border-base-300 p-4">
-        <h2 class="mb-3 font-semibold">Add a Storage Root</h2>
-        <.form
-          for={@form}
-          id="new-root-form"
-          phx-change="validate"
-          phx-submit="create"
-          class="grid gap-x-3 sm:grid-cols-[14rem_1fr_auto_auto] sm:items-end"
-        >
-          <.input field={@form[:name]} label="Name" placeholder="Music" autocomplete="off" />
-          <.input
-            field={@form[:path]}
-            label="Path"
-            placeholder="/music"
-            autocomplete="off"
-            class="input w-full font-mono"
-          />
-          <.button type="button" id="browse-path" phx-click="browse" class="btn mb-2">
-            <.icon name="hero-folder-open" class="size-4" /> Browse…
-          </.button>
-          <.button variant="primary" id="create-root" class="btn btn-primary mb-2">Add</.button>
-        </.form>
-
-        <.folder_browser :if={@browser} browser={@browser} />
-      </section>
-
-      <section :if={@removed != []} id="removed-roots" class="rounded-lg border border-base-300 p-4">
-        <h2 class="font-semibold">Removed Storage Roots</h2>
-        <p class="mb-3 text-sm text-subtle">
-          Cantella keeps the history and Tag Snapshots of their files. Add the same folder again to
-          re-attach one, or forget it to delete that history for good.
-        </p>
-        <ul class="divide-y divide-base-300">
-          <li
-            :for={%{root: root, files: files} <- @removed}
-            id={"removed-#{root.id}"}
-            class="flex flex-wrap items-center gap-3 py-3"
-          >
-            <div class="min-w-0 flex-1">
-              <div class="font-medium">{root.name}</div>
-              <div class="truncate font-mono text-xs text-subtle">{root.path}</div>
-              <div class="text-xs text-subtle">
-                {ngettext("1 Audio File", "%{count} Audio Files", files)} with history · removed {Calendar.strftime(
-                  root.detached_at,
-                  "%-d %b %Y"
-                )}
-              </div>
-            </div>
-            <form id={"forget-#{root.id}"} phx-submit="forget" class="flex items-center gap-2">
-              <input type="hidden" name="root_id" value={root.id} />
-              <input
-                type="text"
-                name="name"
-                placeholder={"Type \"#{root.name}\" to confirm"}
-                aria-label={"Type #{root.name} to confirm forgetting it"}
-                autocomplete="off"
-                class="input input-sm w-56"
-              />
-              <button class="btn btn-sm btn-error btn-outline">Forget</button>
-            </form>
-          </li>
-        </ul>
-      </section>
+      <.removed_roots removed={@removed} />
     </Layouts.app>
     """
   end
@@ -1115,5 +715,479 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
     }
 
     for minutes <- StorageRoot.rescan_intervals(), do: {labels[minutes], minutes || ""}
+  end
+
+  attr :streams, :any, required: true
+  attr :renaming_id, :any, required: true
+  attr :scans, :any, required: true
+  attr :problems, :any, required: true
+  attr :checks, :any, required: true
+
+  defp root_list(assigns) do
+    ~H"""
+    <div
+      id="roots"
+      phx-update="stream"
+      class="divide-y divide-base-300 rounded-lg border border-base-300"
+    >
+      <div id="roots-empty" class="hidden px-4 py-6 text-sm text-subtle only:block">
+        No Storage Roots yet. Add the folder your music lives in below.
+      </div>
+      <div
+        :for={{id, root} <- @streams.roots}
+        id={id}
+        class="flex flex-wrap items-center gap-3 px-4 py-3"
+      >
+        <div class="min-w-0 flex-1">
+          <%= if @renaming_id == root.id do %>
+            <.form
+              for={to_form(%{"name" => root.name}, as: :root)}
+              id={"rename-#{root.id}"}
+              phx-submit="rename"
+              class="flex items-center gap-2"
+            >
+              <input type="hidden" name="root_id" value={root.id} />
+              <input
+                type="text"
+                name="root[name]"
+                value={root.name}
+                aria-label="New name"
+                class="input input-sm"
+                phx-mounted={JS.focus()}
+              />
+              <button class="btn btn-sm btn-primary">Save</button>
+              <button type="button" phx-click="cancel_rename" class="btn btn-sm btn-ghost">
+                Cancel
+              </button>
+            </.form>
+          <% else %>
+            <div class="font-medium">{root.name}</div>
+          <% end %>
+          <div class="truncate font-mono text-xs text-subtle">{root.path}</div>
+          <.scan_summary
+            id={"scan-#{root.id}"}
+            root_id={root.id}
+            scan={@scans[root.id]}
+            problems={@problems[root.id]}
+          />
+          <form
+            id={"rescan-#{root.id}"}
+            phx-change="set_rescan"
+            class="mt-1 flex items-center gap-2 text-xs text-subtle"
+          >
+            <input type="hidden" name="root_id" value={root.id} />
+            <label for={"rescan-interval-#{root.id}"}>Rescan</label>
+            <select
+              id={"rescan-interval-#{root.id}"}
+              name="root[rescan_interval]"
+              class="select select-xs w-auto"
+            >
+              {Phoenix.HTML.Form.options_for_select(rescan_options(), root.rescan_interval)}
+            </select>
+          </form>
+          <form
+            id={"holds-#{root.id}"}
+            phx-change="set_holds"
+            class="mt-1 flex items-center gap-2 text-xs text-subtle"
+          >
+            <input type="hidden" name="root_id" value={root.id} />
+            <label for={"holds-select-#{root.id}"}>Holds</label>
+            <select
+              id={"holds-select-#{root.id}"}
+              name="root[holds]"
+              class="select select-xs w-auto"
+            >
+              {Phoenix.HTML.Form.options_for_select(
+                [
+                  {"Any audio", "any"},
+                  {"Lossless only (FLAC, ALAC)", "lossless"},
+                  {"Lossy only (MP3, AAC, Opus…)", "lossy"}
+                ],
+                root.holds
+              )}
+            </select>
+          </form>
+        </div>
+        <.status_badge id={"status-#{root.id}"} check={@checks[root.id]} />
+        <div class="flex gap-1">
+          <.button
+            id={"scan-now-#{root.id}"}
+            phx-click="scan"
+            phx-value-id={root.id}
+            disabled={scanning?(@scans[root.id])}
+            class="btn btn-sm"
+          >
+            Scan now
+          </.button>
+          <.button
+            id={"recheck-#{root.id}"}
+            phx-click="recheck"
+            phx-value-id={root.id}
+            class="btn btn-sm btn-ghost"
+          >
+            Recheck
+          </.button>
+          <.button
+            id={"start-rename-#{root.id}"}
+            phx-click="start_rename"
+            phx-value-id={root.id}
+            class="btn btn-sm btn-ghost"
+          >
+            Rename
+          </.button>
+          <.button
+            id={"remove-#{root.id}"}
+            phx-click="remove"
+            phx-value-id={root.id}
+            data-confirm={"Stop managing \"#{root.name}\"? Files on disk are not touched, and their history is kept: add the folder again to pick up where you left off."}
+            class="btn btn-sm btn-ghost text-error"
+          >
+            Remove
+          </.button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :misplaced, :any, required: true
+  attr :selecting, :any, required: true
+  attr :selected, :any, required: true
+  attr :bulk_plan, :any, required: true
+  attr :move_plan, :any, required: true
+
+  defp misplaced_files(assigns) do
+    ~H"""
+    <section
+      :if={@misplaced != []}
+      id="misplaced"
+      class="space-y-4 rounded-lg border border-warning/50 p-4"
+    >
+      <div>
+        <h2 class="flex items-center gap-2 font-semibold">
+          <.icon name="hero-exclamation-triangle" class="size-5 text-warning" />
+          Files in the wrong Storage Root
+        </h2>
+        <p class="text-sm text-subtle">
+          These roots are set to hold one kind of audio, but have the other in them. Moving a
+          Release copies its files to a root that holds their kind, checks each copy is identical,
+          then puts the originals in the Recycle Bin. Their history is kept. Only audio files
+          move: artwork and logs stay.
+        </p>
+      </div>
+
+      <div :for={found <- @misplaced} id={"misplaced-#{found.root.id}"} class="space-y-2">
+        <p class="text-sm font-medium">
+          {found.root.name} holds {found.wanted} only, but has {ngettext(
+            "1 %{kind} file",
+            "%{count} %{kind} files",
+            found.files,
+            kind: other_kind(found.wanted)
+          )}
+          <span class="text-subtle">({CantellaWeb.Format.size(found.size)})</span>
+        </p>
+
+        <p
+          :if={found.destinations == []}
+          id={"no-destination-#{found.root.id}"}
+          class="text-sm text-warning"
+        >
+          No other Storage Root holds {other_kind(found.wanted)} audio, so these can't be moved.
+          Add one, or set an existing root to hold {other_kind(found.wanted)} (or any).
+        </p>
+
+        <p :if={found.not_in_a_release > 0} class="text-xs text-subtle">
+          {ngettext("1 file isn't", "%{count} files aren't", found.not_in_a_release)} in a Release yet, so can't be moved here.
+        </p>
+
+        <div :if={found.destinations != []} class="flex justify-end">
+          <button
+            id={"select-mode-#{found.root.id}"}
+            type="button"
+            phx-click="select_mode"
+            phx-value-root={found.root.id}
+            class="btn btn-xs"
+          >
+            {if found.root.id in @selecting, do: "Done selecting", else: "Select Releases to move"}
+          </button>
+        </div>
+
+        <.bulk_move found={found} selecting={@selecting} selected={@selected} bulk_plan={@bulk_plan} />
+
+        <.album_moves found={found} selecting={@selecting} move_plan={@move_plan} />
+      </div>
+    </section>
+    """
+  end
+
+  attr :form, :any, required: true
+  attr :browser, :any, required: true
+
+  defp add_root(assigns) do
+    ~H"""
+    <section class="rounded-lg border border-base-300 p-4">
+      <h2 class="mb-3 font-semibold">Add a Storage Root</h2>
+      <.form
+        for={@form}
+        id="new-root-form"
+        phx-change="validate"
+        phx-submit="create"
+        class="grid gap-x-3 sm:grid-cols-[14rem_1fr_auto_auto] sm:items-end"
+      >
+        <.input field={@form[:name]} label="Name" placeholder="Music" autocomplete="off" />
+        <.input
+          field={@form[:path]}
+          label="Path"
+          placeholder="/music"
+          autocomplete="off"
+          class="input w-full font-mono"
+        />
+        <.button type="button" id="browse-path" phx-click="browse" class="btn mb-2">
+          <.icon name="hero-folder-open" class="size-4" /> Browse…
+        </.button>
+        <.button variant="primary" id="create-root" class="btn btn-primary mb-2">Add</.button>
+      </.form>
+
+      <.folder_browser :if={@browser} browser={@browser} />
+    </section>
+    """
+  end
+
+  attr :removed, :any, required: true
+
+  defp removed_roots(assigns) do
+    ~H"""
+    <section :if={@removed != []} id="removed-roots" class="rounded-lg border border-base-300 p-4">
+      <h2 class="font-semibold">Removed Storage Roots</h2>
+      <p class="mb-3 text-sm text-subtle">
+        Cantella keeps the history and Tag Snapshots of their files. Add the same folder again to
+        re-attach one, or forget it to delete that history for good.
+      </p>
+      <ul class="divide-y divide-base-300">
+        <li
+          :for={%{root: root, files: files} <- @removed}
+          id={"removed-#{root.id}"}
+          class="flex flex-wrap items-center gap-3 py-3"
+        >
+          <div class="min-w-0 flex-1">
+            <div class="font-medium">{root.name}</div>
+            <div class="truncate font-mono text-xs text-subtle">{root.path}</div>
+            <div class="text-xs text-subtle">
+              {ngettext("1 Audio File", "%{count} Audio Files", files)} with history · removed {Calendar.strftime(
+                root.detached_at,
+                "%-d %b %Y"
+              )}
+            </div>
+          </div>
+          <form id={"forget-#{root.id}"} phx-submit="forget" class="flex items-center gap-2">
+            <input type="hidden" name="root_id" value={root.id} />
+            <input
+              type="text"
+              name="name"
+              placeholder={"Type \"#{root.name}\" to confirm"}
+              aria-label={"Type #{root.name} to confirm forgetting it"}
+              autocomplete="off"
+              class="input input-sm w-56"
+            />
+            <button class="btn btn-sm btn-error btn-outline">Forget</button>
+          </form>
+        </li>
+      </ul>
+    </section>
+    """
+  end
+
+  attr :found, :any, required: true
+  attr :selecting, :any, required: true
+  attr :selected, :any, required: true
+  attr :bulk_plan, :any, required: true
+
+  defp bulk_move(assigns) do
+    ~H"""
+    <div
+      :if={@found.root.id in @selecting}
+      id={"bulk-#{@found.root.id}"}
+      class="rounded-lg border border-base-300"
+    >
+      <% {count, files, size} = selection_stats(@found, @selected) %>
+      <label class="flex cursor-pointer items-center gap-3 border-b border-base-300 bg-base-200 px-3 py-2 text-sm">
+        <input
+          type="checkbox"
+          id={"tick-all-#{@found.root.id}"}
+          phx-click="tick_all"
+          phx-value-root={@found.root.id}
+          checked={count == length(@found.releases) and count > 0}
+          class="checkbox checkbox-sm"
+        />
+        <span class="font-medium">Select all</span>
+        <span id={"bulk-stats-#{@found.root.id}"} class="text-subtle">
+          {count} of {length(@found.releases)} Releases selected · {ngettext(
+            "1 file",
+            "%{count} files",
+            files
+          )} · {CantellaWeb.Format.size(size)}
+        </span>
+      </label>
+      <ul class="divide-y divide-base-300">
+        <li :for={release <- @found.releases} id={"bulk-release-#{release.id}"}>
+          <label class="flex cursor-pointer items-center gap-3 px-3 py-2 text-sm">
+            <input
+              type="checkbox"
+              id={"tick-#{release.id}"}
+              phx-click="tick"
+              phx-value-id={release.id}
+              checked={release.id in @selected}
+              class="checkbox checkbox-sm"
+            />
+            <span class="min-w-0 flex-1">
+              <span class="font-medium">{release.title}</span>
+              <span :if={release.artist} class="text-subtle">· {release.artist}</span>
+            </span>
+            <span class="shrink-0 text-subtle">
+              {ngettext("1 file", "%{count} files", release.files)} · {CantellaWeb.Format.size(
+                release.size
+              )}
+            </span>
+          </label>
+        </li>
+      </ul>
+      <div class="space-y-2 border-t border-base-300 bg-base-200 px-3 py-2">
+        <form
+          :if={!@bulk_plan}
+          id={"bulk-plan-#{@found.root.id}"}
+          phx-submit="bulk_plan"
+          class="flex flex-wrap items-center justify-end gap-2"
+        >
+          <input type="hidden" name="from" value={@found.root.id} />
+          <select name="to" aria-label="Move to" class="select select-xs w-auto">
+            {Phoenix.HTML.Form.options_for_select(
+              Enum.map(@found.destinations, &{&1.name, &1.id}),
+              nil
+            )}
+          </select>
+          <button id={"bulk-preview-#{@found.root.id}"} class="btn btn-sm" disabled={count == 0}>
+            Move {count} selected…
+          </button>
+        </form>
+        <div
+          :if={@bulk_plan && @bulk_plan.from.id == @found.root.id}
+          id="bulk-confirm-panel"
+          class="space-y-2 text-sm"
+        >
+          <p class="font-medium">
+            Move {ngettext("1 Release", "%{count} Releases", @bulk_plan.count)} ({ngettext(
+              "1 file",
+              "%{count} files",
+              @bulk_plan.files
+            )}, {CantellaWeb.Format.size(@bulk_plan.size)}) from {@bulk_plan.from.name} to {@bulk_plan.to.name}?
+          </p>
+          <p class="text-xs text-subtle">
+            Each file is copied, checked, then the original goes to the Recycle Bin. Anything
+            that can't move stays where it is. Progress is in Activity.
+          </p>
+          <div class="flex gap-2">
+            <form id="bulk-confirm" phx-submit="bulk_confirm">
+              <input type="hidden" name="from" value={@bulk_plan.from.id} />
+              <input type="hidden" name="to" value={@bulk_plan.to.id} />
+              <button class="btn btn-sm btn-primary">Move them now</button>
+            </form>
+            <button
+              id="bulk-cancel"
+              type="button"
+              phx-click="bulk_cancel"
+              class="btn btn-sm btn-ghost"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :found, :any, required: true
+  attr :selecting, :any, required: true
+  attr :move_plan, :any, required: true
+
+  defp album_moves(assigns) do
+    ~H"""
+    <ul
+      :if={@found.root.id not in @selecting}
+      class="divide-y divide-base-300 rounded-lg border border-base-300"
+    >
+      <li
+        :for={release <- @found.releases}
+        id={"misplaced-release-#{release.id}"}
+        class="space-y-2 px-3 py-2"
+      >
+        <form
+          id={"plan-move-#{@found.root.id}-#{release.id}"}
+          phx-submit="plan_move"
+          class="flex flex-wrap items-center gap-2"
+        >
+          <input type="hidden" name="release_id" value={release.id} />
+          <input type="hidden" name="from" value={@found.root.id} />
+          <div class="min-w-0 flex-1 text-sm">
+            <span class="font-medium">{release.title}</span>
+            <span :if={release.artist} class="text-subtle">· {release.artist}</span>
+            <span class="text-subtle">
+              · {ngettext("1 file", "%{count} files", release.files)} · {CantellaWeb.Format.size(
+                release.size
+              )}
+            </span>
+          </div>
+          <%= if @found.destinations != [] do %>
+            <select name="to" aria-label="Move to" class="select select-xs w-auto">
+              {Phoenix.HTML.Form.options_for_select(
+                Enum.map(@found.destinations, &{&1.name, &1.id}),
+                nil
+              )}
+            </select>
+            <button class="btn btn-xs">Preview move</button>
+          <% end %>
+        </form>
+
+        <div
+          :if={
+            @move_plan && @move_plan.release.id == release.id &&
+              @move_plan.from.id == @found.root.id
+          }
+          id="move-preview"
+          class="space-y-2 rounded-lg bg-base-200 p-3 text-xs"
+        >
+          <p class="font-medium">
+            {ngettext("1 file", "%{count} files", length(@move_plan.files))} to {@move_plan.to.name}:
+          </p>
+          <ul class="space-y-0.5 font-mono">
+            <li :for={entry <- @move_plan.files}>{entry.file.relative_path}</li>
+          </ul>
+          <ul :if={@move_plan.skipped != []} id="move-skipped" class="space-y-0.5 text-warning">
+            <li :for={entry <- @move_plan.skipped}>
+              <span class="font-mono">{entry.file.relative_path}</span> stays: {entry.reason}
+            </li>
+          </ul>
+          <div class="flex gap-2">
+            <form id="confirm-move" phx-submit="confirm_move">
+              <input type="hidden" name="release_id" value={release.id} />
+              <input type="hidden" name="from" value={@found.root.id} />
+              <input type="hidden" name="to" value={@move_plan.to.id} />
+              <button class="btn btn-xs btn-primary" disabled={@move_plan.files == []}>
+                Move {ngettext("1 file", "%{count} files", length(@move_plan.files))}
+              </button>
+            </form>
+            <button
+              id="cancel-move"
+              type="button"
+              phx-click="cancel_move"
+              class="btn btn-xs btn-ghost"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </li>
+    </ul>
+    """
   end
 end
