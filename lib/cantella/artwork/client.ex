@@ -56,12 +56,12 @@ defmodule Cantella.Artwork.Client do
       receive_timeout: 30_000
     ]
     |> Keyword.merge(Application.get_env(:cantella, :artwork, [])[:req_options] || [])
-    |> Req.request()
+    |> Cantella.PublicFetch.request()
     |> case do
       {:ok, %Req.Response{status: 200, body: body}} -> {:ok, body}
       {:ok, %Req.Response{status: status}} when status in [400, 404] -> {:error, :not_found}
       {:ok, %Req.Response{}} -> {:error, :unavailable}
-      {:error, _exception} -> {:error, :unavailable}
+      {:error, _reason} -> {:error, :unavailable}
     end
   end
 end
