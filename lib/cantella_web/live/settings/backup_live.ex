@@ -95,6 +95,18 @@ defmodule CantellaWeb.Settings.BackupLive do
 
       <button id="backup-now" phx-click="now" class="btn btn-sm btn-primary mt-4">Back up now</button>
 
+      <section id="export" class="mt-8 space-y-2 text-sm">
+        <h2 class="text-lg font-semibold">Take your data elsewhere</h2>
+        <p class="text-muted">
+          A zip of everything Cantella knows that isn't in your files, as JSON and as
+          spreadsheets. No passwords or API keys. It can't be loaded back in: for that, use a
+          backup.
+        </p>
+        <.link href={~p"/settings/export"} id="export-download" class="btn btn-sm" download>
+          Download export
+        </.link>
+      </section>
+
       <section class="mt-8 space-y-2 text-sm">
         <h2 class="text-lg font-semibold">What's there</h2>
         <p :if={@status.files == []} class="text-muted">No backups in {@status.folder}.</p>
