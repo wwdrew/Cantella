@@ -11,7 +11,8 @@ defmodule Cantella.Naming.Pattern do
   """
 
   @functions ~w(if if2 noop num eq ne gt gte lt lte and or not left right len
-                lower upper replace trim firstalphachar)
+                lower upper replace trim firstalphachar set get rreplace rsearch substr
+                title initials swapprefix delprefix)
   def functions, do: @functions
 
   @typep node_ :: {:text, String.t()} | {:var, String.t()} | {:call, String.t(), [[node_]]}
@@ -87,21 +88,36 @@ defmodule Cantella.Naming.Pattern do
   Evaluates parsed `nodes` with `vars` (name => value). The result still has
   `/` between folders; `Naming.path/3` makes it a safe path.
   """
-  def render(nodes, vars), do: Enum.map_join(nodes, &eval(&1, vars))
+  def render(nodes, vars) do
+    # What `$set` has stored, for this one rendering.
+    outer = Process.put(__MODULE__, %{})
+
+    try do
+      text(nodes, vars)
+    after
+      if outer, do: Process.put(__MODULE__, outer), else: Process.delete(__MODULE__)
+    end
+  end
+
+  defp text(nodes, vars), do: Enum.map_join(nodes, &eval(&1, vars))
 
   defp eval({:text, text}, _vars), do: text
-  defp eval({:var, name}, vars), do: to_string(Map.get(vars, name) || "")
+  defp eval({:var, name}, vars), do: variable(name, vars)
   defp eval({:call, name, args}, vars), do: call(name, args, vars)
 
-  defp arg(args, i, vars), do: args |> Enum.at(i, []) |> render(vars)
-  defp all(args, vars), do: Enum.map(args, &render(&1, vars))
+  defp variable(name, vars) do
+    to_string(Map.get(Process.get(__MODULE__, %{}), name) || Map.get(vars, name) || "")
+  end
+
+  defp arg(args, i, vars), do: args |> Enum.at(i, []) |> text(vars)
+  defp all(args, vars), do: Enum.map(args, &text(&1, vars))
 
   defp call("noop", _args, _vars), do: ""
 
   defp call("if", args, vars),
     do: if(arg(args, 0, vars) != "", do: arg(args, 1, vars), else: arg(args, 2, vars))
 
-  defp call("if2", args, vars), do: Enum.find_value(args, "", &present(render(&1, vars)))
+  defp call("if2", args, vars), do: Enum.find_value(args, "", &present(text(&1, vars)))
 
   defp call("num", args, vars) do
     with {n, ""} <- Integer.parse(String.trim(arg(args, 0, vars))),
@@ -157,6 +173,93 @@ defmodule Cantella.Naming.Pattern do
       first -> if first =~ ~r/^\p{L}$/u, do: String.upcase(first), else: nonalpha
     end
   end
+
+  defp call("set", args, vars) do
+    {name, value} = {arg(args, 0, vars), arg(args, 1, vars)}
+    Process.put(__MODULE__, Map.put(Process.get(__MODULE__, %{}), name, value))
+    ""
+  end
+
+  defp call("get", args, vars), do: variable(arg(args, 0, vars), vars)
+
+  defp call("rreplace", args, vars) do
+    case Regex.compile(arg(args, 1, vars), "u") do
+      {:ok, pattern} -> Regex.replace(pattern, arg(args, 0, vars), arg(args, 2, vars))
+      {:error, _} -> arg(args, 0, vars)
+    end
+  end
+
+  defp call("rsearch", args, vars) do
+    with {:ok, pattern} <- Regex.compile(arg(args, 1, vars), "u"),
+         found when is_list(found) <- Regex.run(pattern, arg(args, 0, vars)) do
+      Enum.at(found, 1) || hd(found)
+    else
+      _ -> ""
+    end
+  end
+
+  # As Picard's: characters from `start` up to `end`, either counted from
+  # the end when negative, and empty for "to the end".
+  defp call("substr", args, vars) do
+    text = arg(args, 0, vars)
+    length = String.length(text)
+
+    position = fn i, default ->
+      case Integer.parse(String.trim(arg(args, i, vars))) do
+        {n, ""} when n < 0 -> max(length + n, 0)
+        {n, ""} -> min(n, length)
+        _ -> default
+      end
+    end
+
+    start = position.(1, 0)
+    String.slice(text, start, max(position.(2, length) - start, 0))
+  end
+
+  defp call("title", args, vars) do
+    Regex.replace(~r/(^|[\s\-\(\[\/])(\p{L})/u, arg(args, 0, vars), fn _, before, letter ->
+      before <> String.upcase(letter)
+    end)
+  end
+
+  defp call("initials", args, vars) do
+    args
+    |> arg(0, vars)
+    |> String.split()
+    |> Enum.map(&String.first/1)
+    |> Enum.filter(&(&1 =~ ~r/^\p{L}$/u))
+    |> Enum.join()
+  end
+
+  defp call("swapprefix", args, vars) do
+    case split_prefix(args, vars) do
+      {nil, text} -> text
+      {prefix, rest} -> "#{rest}, #{prefix}"
+    end
+  end
+
+  defp call("delprefix", args, vars), do: args |> split_prefix(vars) |> elem(1)
+
+  # The leading word split off, when it's one of the prefixes given ("A"
+  # and "The" otherwise).
+  defp split_prefix([first | named], vars) do
+    text = text(first, vars)
+
+    prefixes =
+      case all(named, vars) do
+        [] -> ["A", "The"]
+        given -> given
+      end
+
+    with [prefix, rest] <- String.split(text, " ", parts: 2),
+         true <- Enum.any?(prefixes, &(String.downcase(&1) == String.downcase(prefix))) do
+      {prefix, rest}
+    else
+      _ -> {nil, text}
+    end
+  end
+
+  defp split_prefix([], _vars), do: {nil, ""}
 
   defp compare(args, vars, op) do
     with {a, ""} <- Float.parse(String.trim(arg(args, 0, vars))),

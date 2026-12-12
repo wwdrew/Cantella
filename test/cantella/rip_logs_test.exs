@@ -141,6 +141,21 @@ defmodule Cantella.RipLogsTest do
     assert Path.basename(path) == "notes.log"
   end
 
+  test "logs saved as .txt or in a Logs folder are read; other text is ignored",
+       %{folder: folder, release: release} do
+    File.mkdir_p!(Path.join(folder, "Logs"))
+    File.write!(Path.join(folder, "Logs/disc1.log"), eac_log([10, 12]))
+    File.write!(Path.join(folder, "disc2.txt"), eac_log([11, 13]))
+    File.write!(Path.join(folder, "notes.txt"), "Ripped on my old laptop.\n")
+
+    assert :ok = RipLogs.check(release.id)
+
+    assert [1, 2] ==
+             RipLogs.for_release(release.id) |> Enum.map(& &1.disc_number) |> Enum.sort()
+
+    assert RipLogs.unread() == []
+  end
+
   test "the sweep reads logs when they appear or change, and not otherwise",
        %{folder: folder, release: release} do
     assert :ok = RipLogs.perform(%{"task" => "sweep"})
