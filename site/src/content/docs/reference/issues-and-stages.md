@@ -74,6 +74,14 @@ Each failing check links to the Releases that fail it. Nothing is stored; it rea
 **Metadata** also counts, for each field, which Releases **lack** it and, for fields held in every file, which hold it **differently from file to file** (mixed). It reads tags as they are on disk.
 Track fields count a Release when any Track lacks it. Each count links to the Releases it covers.
 
+### Tracks missing from an album
+
+A **Files** issue when the linked edition lists tracks no present file holds. With only the album linked, the shortest edition Cantella has seen
+decides; with no track list, nothing is said. Tracks are matched by recording, then title, then place, so retitled tracks don't count and a bonus
+track doesn't hide a gap. **This is all I have** (Editors) quiets it until something else goes missing; the album page offers **Undo**. The
+Overview counts these albums and links to them. A DVD or bonus disc you never ripped shows as missing until accepted. Tests: `missing_tracks_test`,
+`missing_tracks_live_test`.
+
 ## Examples
 
 - **Horrorscope after a split.** Files: nothing. Tags: not linked until MusicBrainz is linked; once it is, Discogs stands in or fills, and issues clear. Finishing: file names and ReplayGain.
