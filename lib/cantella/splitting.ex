@@ -451,8 +451,7 @@ defmodule Cantella.Splitting do
   def perform(%Scope{} = scope, %Release{} = release) do
     with {:ok, found} <- detected(release),
          {:ok, preview} <- preview(found),
-         {:ok, tracks} <- split(found.path, preview.plan, preview.dir, found.cue.tags),
-         :ok <- prove(found.path, tracks) do
+         :ok <- split_and_prove(found, preview) do
       {:ok, _batch} =
         RecycleBin.recycle(scope, [found.file],
           title: "#{release.title} (disc image, split)",
@@ -460,27 +459,86 @@ defmodule Cantella.Splitting do
         )
 
       Cantella.Library.queue_scan(found.file.storage_root)
-      {:ok, length(tracks)}
+      {:ok, length(preview.plan)}
     else
       {:error, why} when is_binary(why) -> {:error, why}
       other -> other
     end
   end
 
+  # The tracks are made in a hidden folder, which Scans skip, and come out
+  # only once proved. A split cut short (a restart, a full disk) leaves no
+  # half-written tracks in the album, and can simply be run again.
+  defp split_and_prove(found, preview) do
+    staging = Path.join(preview.dir, ".cantella-split")
+    finals = Enum.map(preview.plan, &Path.join(preview.dir, file_name(&1)))
+    File.rm_rf(staging)
+
+    try do
+      with :ok <- none_exist(Enum.map(finals, &{nil, &1})),
+           {:ok, tracks} <- split(found.path, preview.plan, staging, found.cue.tags),
+           :ok <- prove(found.path, tracks) do
+        move_out(tracks, preview.dir)
+      end
+    after
+      File.rm_rf(staging)
+    end
+  end
+
+  # A hard link fails when the name is taken, so nothing is overwritten.
+  # Disks without hard links get a rename, after looking.
+  defp move_out(tracks, dir) do
+    Enum.reduce_while(tracks, [], fn track, moved ->
+      to = Path.join(dir, Path.basename(track.path))
+
+      case place(track.path, to) do
+        :ok ->
+          {:cont, [to | moved]}
+
+        {:error, reason} ->
+          Enum.each(moved, &File.rm/1)
+
+          {:halt,
+           {:error,
+            "#{Path.basename(to)} couldn't be put in place (#{reason}), so nothing was split"}}
+      end
+    end)
+    |> case do
+      {:error, _} = error -> error
+      _moved -> :ok
+    end
+  end
+
+  defp place(from, to) do
+    case :file.make_link(from, to) do
+      :ok ->
+        :ok
+
+      {:error, :eexist} ->
+        {:error, :eexist}
+
+      {:error, _} ->
+        if File.exists?(to), do: {:error, :eexist}, else: File.rename(from, to)
+    end
+  end
+
   @doc """
   Proves the tracks are the image: their audio, joined in order, hashes
-  the same as the image's. Removes them and says why if not.
+  the same as the image's. Removes them and says why if not, or if it
+  can't be checked.
   """
   def prove(image, tracks) do
-    with {:ok, whole} <- hash(image),
-         {:ok, joined} <- hash_all(Enum.map(tracks, & &1.path)) do
-      if whole == joined do
-        :ok
-      else
-        Enum.each(tracks, &File.rm(&1.path))
-        {:error, "the tracks didn't join back into exactly the image, so they were removed"}
+    result =
+      with {:ok, whole} <- hash(image),
+           {:ok, joined} <- hash_all(Enum.map(tracks, & &1.path)) do
+        if whole == joined,
+          do: :ok,
+          else:
+            {:error, "the tracks didn't join back into exactly the image, so they were removed"}
       end
-    end
+
+    if result != :ok, do: Enum.each(tracks, &File.rm(&1.path))
+    result
   end
 
   defp hash(path), do: hash_all([path])
