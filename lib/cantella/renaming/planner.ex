@@ -252,8 +252,7 @@ defmodule Cantella.Renaming.Planner do
     case File.ls(path) do
       {:ok, names} ->
         names
-        |> Enum.reject(&(String.starts_with?(&1, ".") or &1 in @junk))
-        |> Enum.reject(&AudioFile.format_for/1)
+        |> Enum.reject(&(String.starts_with?(&1, ".") or &1 in @junk or AudioFile.format_for(&1)))
         |> Enum.filter(fn name ->
           full = Path.join(path, name)
           File.regular?(full) or (File.dir?(full) and not has_audio?(full))

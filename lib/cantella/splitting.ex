@@ -171,9 +171,8 @@ defmodule Cantella.Splitting do
          files = for(track <- plan, do: {track, Path.join(dir, file_name(track))}),
          :ok <- none_exist(files),
          :ok <- File.mkdir_p(dir),
-         :ok <- run_ffmpeg(image, files, tags, length(plan)),
-         {:ok, done} <- confirm(files) do
-      {:ok, done}
+         :ok <- run_ffmpeg(image, files, tags, length(plan)) do
+      confirm(files)
     end
   end
 

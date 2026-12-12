@@ -576,7 +576,7 @@ defmodule Cantella.Artwork.Fix do
       if plan.folder == [] do
         {:error, :nothing_to_do}
       else
-        names = plan.extras |> Enum.map(&Path.rootname(&1["name"])) |> Enum.join(", ")
+        names = Enum.map_join(plan.extras, ", ", &Path.rootname(&1["name"]))
 
         Tagging.record_change(scope, plan,
           kind: :artwork,

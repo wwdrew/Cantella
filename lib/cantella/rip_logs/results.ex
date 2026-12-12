@@ -34,7 +34,7 @@ defmodule Cantella.RipLogs.Results do
 
     with key when is_binary(key) <- RipLogs.lookup_key(log),
          %Lookup{} = lookup <- Repo.get(Lookup, key),
-         %{} = track do
+         %{} <- track do
       accuracy(log, track, verification, %{key => lookup})
     else
       _ -> nil

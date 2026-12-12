@@ -142,8 +142,10 @@ defmodule Cantella.Discogs.Collection do
     order = if list == "collection", do: Enum.reverse(@statuses), else: @statuses
 
     rows
-    |> Enum.filter(&(filters[:status] in [nil, &1.status]))
-    |> Enum.filter(&(filters[:folder] in [nil, ""] or filters[:folder] in &1.item.folders))
+    |> Enum.filter(
+      &(filters[:status] in [nil, &1.status] and
+          (filters[:folder] in [nil, ""] or filters[:folder] in &1.item.folders))
+    )
     |> Enum.sort_by(&Enum.find_index(order, fn s -> s == &1.status end))
   end
 
