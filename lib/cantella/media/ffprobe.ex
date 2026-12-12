@@ -14,7 +14,8 @@ defmodule Cantella.Media.FFprobe do
   @spec probe(String.t()) :: {:ok, info} | {:error, String.t()}
   def probe(path) do
     args =
-      ~w(-v error -print_format json -show_format -show_streams -select_streams a:0) ++ [path]
+      ~w(-v error -protocol_whitelist file,pipe -print_format json -show_format -show_streams -select_streams a:0) ++
+        [path]
 
     case System.find_executable("ffprobe") do
       nil -> {:error, "ffprobe not found"}
@@ -30,7 +31,7 @@ defmodule Cantella.Media.FFprobe do
   @spec samples(String.t()) :: non_neg_integer() | nil
   def samples(path) do
     args =
-      ~w(-v error -print_format json -select_streams a:0 -show_entries stream=duration_ts,time_base,sample_rate) ++
+      ~w(-v error -protocol_whitelist file,pipe -print_format json -select_streams a:0 -show_entries stream=duration_ts,time_base,sample_rate) ++
         [path]
 
     with ffprobe when is_binary(ffprobe) <- System.find_executable("ffprobe"),

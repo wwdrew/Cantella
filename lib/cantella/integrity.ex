@@ -123,7 +123,19 @@ defmodule Cantella.Integrity do
       end
 
     {out, status} =
-      System.cmd(ffmpeg(), ["-v", "error", "-nostdin", "-i", path, "-map", "0:a:0"] ++ args,
+      System.cmd(
+        ffmpeg(),
+        [
+          "-v",
+          "error",
+          "-nostdin",
+          "-protocol_whitelist",
+          "file,pipe",
+          "-i",
+          path,
+          "-map",
+          "0:a:0"
+        ] ++ args,
         stderr_to_stdout: true
       )
 

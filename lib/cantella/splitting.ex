@@ -223,7 +223,8 @@ defmodule Cantella.Splitting do
       end
 
     args =
-      ~w(-nostdin -v error -i) ++ [image] ++ ["-filter_complex", graph] ++ Enum.concat(outputs)
+      ~w(-nostdin -v error -protocol_whitelist file,pipe -i) ++
+        [image] ++ ["-filter_complex", graph] ++ Enum.concat(outputs)
 
     case System.cmd(ffmpeg(), args, stderr_to_stdout: true) do
       {_out, 0} ->

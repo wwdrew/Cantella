@@ -53,7 +53,7 @@ defmodule Cantella.Conversion.Converter do
     tag_format = Planner.target_tag_format(format)
 
     args =
-      ~w(-nostdin -v error -y -i) ++
+      ~w(-nostdin -v error -y -protocol_whitelist file,pipe -i) ++
         [source, "-map", "0:a:0", "-map_metadata", "-1"] ++
         Conversion.encoder_args(format, run.settings, run.encoder, %{
           bits: original.bit_depth,

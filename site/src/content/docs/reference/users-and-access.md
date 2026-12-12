@@ -42,8 +42,8 @@ Everyone shares one library; a **role** decides who may change it. `Cantella.Aut
 | Role matrix (Viewer/Editor/Admin) | Yes | ✅ `authorization_test` |
 | Policies start off; propose, never write | Yes | ✅ `policies_test` |
 | Users page in the browser | Yes | ✅ `users_live_test` |
-| Login throttling / lockout after bad passwords | Not built | ❌ |
-| Password change by the user themselves | Only reset is tested | ❌ |
+| Five wrong passwords for a username from one address | No more tried for 15 minutes | ✅ `login_safety_test` |
+| Changing your own password (**Your settings**) | Signs you out everywhere | ✅ `login_safety_test` |
 | Single sign-on / reverse-proxy auth | Not built | ❌ |
 
 ## Tests
@@ -52,6 +52,4 @@ Everyone shares one library; a **role** decides who may change it. `Cantella.Aut
 
 ## Gaps
 
-- No login rate-limit or lockout.
-- Check whether users can change their own password; only an Admin reset is covered by tests.
 - No single sign-on, which matters if you put Cantella behind a proxy that already authenticates.
