@@ -65,6 +65,7 @@ defmodule Cantella.Library.Attention do
     :missing,
     :unreadable,
     :audio_changed,
+    :damaged_audio,
     :no_snapshot,
     :possible_moves,
     :duplicates,
@@ -89,6 +90,14 @@ defmodule Cantella.Library.Attention do
       filter_audio_files(nil),
       [f],
       is_nil(f.missing_since) and not is_nil(f.inspection_error)
+    )
+  end
+
+  defp filter_audio_files(:damaged_audio) do
+    where(
+      filter_audio_files(nil),
+      [f],
+      is_nil(f.missing_since) and not is_nil(f.integrity_problem)
     )
   end
 
@@ -203,6 +212,7 @@ defmodule Cantella.Library.Attention do
       {:ok,
        Map.merge(totals, %{
          missing: Repo.aggregate(filter_audio_files(:missing), :count),
+         damaged_audio: Repo.aggregate(filter_audio_files(:damaged_audio), :count),
          possible_moves: Repo.aggregate(filter_audio_files(:possible_moves), :count),
          duplicates: Repo.aggregate(filter_audio_files(:duplicates), :count),
          misplaced: Repo.aggregate(filter_audio_files(:misplaced), :count),
@@ -277,7 +287,8 @@ defmodule Cantella.Library.Attention do
           d.root == f.storage_root_id and
             d.dir == fragment("regexp_replace(?, '/[^/]*$', '')", f.relative_path),
         where:
-          not is_nil(f.inspection_error) and is_nil(f.missing_since) and is_nil(f.recycled_at),
+          (not is_nil(f.inspection_error) or not is_nil(f.integrity_problem)) and
+            is_nil(f.missing_since) and is_nil(f.recycled_at),
         order_by: f.relative_path
     )
   end

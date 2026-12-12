@@ -95,6 +95,8 @@ defmodule Cantella.RipLogs do
           select: v.release_id
       )
       |> Enum.each(&queue_verify(&1, force: true))
+
+      Cantella.Integrity.check_all(scope)
     end
   end
 

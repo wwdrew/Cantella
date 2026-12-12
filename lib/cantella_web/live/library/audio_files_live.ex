@@ -11,6 +11,7 @@ defmodule CantellaWeb.Library.AudioFilesLive do
     "unreadable" => :unreadable,
     "no_snapshot" => :no_snapshot,
     "audio_changed" => :audio_changed,
+    "damaged_audio" => :damaged_audio,
     "possible_moves" => :possible_moves,
     "duplicates" => :duplicates,
     "misplaced" => :misplaced,
@@ -174,6 +175,14 @@ defmodule CantellaWeb.Library.AudioFilesLive do
       ngettext(
         "1 Audio File whose audio changed",
         "%{count} Audio Files whose audio changed",
+        n
+      )
+
+  defp filter_text(:damaged_audio, n),
+    do:
+      ngettext(
+        "1 Audio File that failed its integrity check",
+        "%{count} Audio Files that failed their integrity check",
         n
       )
 
