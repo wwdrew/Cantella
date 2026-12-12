@@ -103,7 +103,7 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
   end
 
   def handle_event("view-step", %{"by" => by}, %{assigns: %{viewer: %{} = viewer}} = socket) do
-    by = if is_binary(by), do: String.to_integer(by), else: by
+    by = CantellaWeb.Params.int(by) || 0
     count = length(socket.assigns.choices)
     {:noreply, assign(socket, :viewer, %{viewer | index: Integer.mod(viewer.index + by, count)})}
   end

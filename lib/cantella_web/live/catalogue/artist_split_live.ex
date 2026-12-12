@@ -45,10 +45,14 @@ defmodule CantellaWeb.Catalogue.ArtistSplitLive do
   def handle_event("add", _params, socket),
     do: {:noreply, assign(socket, :names, socket.assigns.names ++ [""])}
 
-  def handle_event("remove", %{"i" => i}, socket),
-    do:
-      {:noreply,
-       assign(socket, :names, List.delete_at(socket.assigns.names, String.to_integer(i)))}
+  def handle_event("remove", %{"i" => i}, socket) do
+    names = socket.assigns.names
+
+    case CantellaWeb.Params.int(i) do
+      nil -> {:noreply, socket}
+      i -> {:noreply, assign(socket, :names, List.delete_at(names, i))}
+    end
+  end
 
   def handle_event("split", %{"names" => names}, socket) do
     case Collaborations.split(
@@ -69,7 +73,8 @@ defmodule CantellaWeb.Catalogue.ArtistSplitLive do
 
   # The form's names arrive keyed by position.
   defp ordered(names) when is_map(names),
-    do: names |> Enum.sort_by(fn {i, _} -> String.to_integer(i) end) |> Enum.map(&elem(&1, 1))
+    do:
+      names |> Enum.sort_by(fn {i, _} -> CantellaWeb.Params.int(i) end) |> Enum.map(&elem(&1, 1))
 
   defp ordered(names), do: names
 

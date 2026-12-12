@@ -64,7 +64,8 @@ defmodule CantellaWeb.Catalogue.CopiesLive do
      |> load()}
   end
 
-  def handle_event("convert-again", %{"state" => state} = params, socket) do
+  def handle_event("convert-again", %{"state" => state} = params, socket)
+      when state in ["audio", "settings"] do
     ids = ids(params, socket, String.to_existing_atom(state))
 
     case Upkeep.convert_again(socket.assigns.current_scope, ids) do

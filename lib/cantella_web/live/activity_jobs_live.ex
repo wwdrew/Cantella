@@ -351,7 +351,7 @@ defmodule CantellaWeb.ActivityJobsLive do
     do:
       act(
         socket,
-        Activity.retry_job(socket.assigns.current_scope, String.to_integer(id)),
+        Activity.retry_job(socket.assigns.current_scope, job_id(id)),
         "Retrying it."
       )
 
@@ -359,7 +359,7 @@ defmodule CantellaWeb.ActivityJobsLive do
     do:
       act(
         socket,
-        Activity.run_now(socket.assigns.current_scope, String.to_integer(id)),
+        Activity.run_now(socket.assigns.current_scope, job_id(id)),
         "Running it now."
       )
 
@@ -367,7 +367,7 @@ defmodule CantellaWeb.ActivityJobsLive do
     do:
       act(
         socket,
-        Activity.cancel_job(socket.assigns.current_scope, String.to_integer(id)),
+        Activity.cancel_job(socket.assigns.current_scope, job_id(id)),
         "Cancelled."
       )
 
@@ -390,6 +390,9 @@ defmodule CantellaWeb.ActivityJobsLive do
         act(socket, error, nil)
     end
   end
+
+  # No job has the id 0.
+  defp job_id(id), do: CantellaWeb.Params.int(id) || 0
 
   defp act(socket, :ok, message), do: {:noreply, socket |> put_flash(:info, message) |> load()}
 
