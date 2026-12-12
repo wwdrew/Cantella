@@ -87,4 +87,41 @@ defmodule Cantella.RecycleRestoreTest do
     {:ok, emptied} = RecycleBin.empty(admin, batch)
     assert {:error, :already_emptied} = RecycleBin.restore(admin, emptied)
   end
+
+  test "a second copy of a path is kept beside the first", %{admin: admin, batch: batch} do
+    {:ok, _} = RecycleBin.restore(admin, batch)
+    drain()
+    files = AudioFile |> Repo.all() |> Repo.preload(:storage_root)
+    {:ok, first} = RecycleBin.recycle(admin, files, title: "First")
+    for %{"from" => from} <- first.entries, do: File.write!(from, "newer")
+    {:ok, second} = RecycleBin.recycle(admin, files, title: "Second")
+
+    assert Enum.all?(second.entries, &String.ends_with?(&1["to"], " (2).flac"))
+    assert Enum.all?(first.entries ++ second.entries, &File.exists?(&1["to"]))
+  end
+
+  test "a move cut short lists what did move", %{admin: admin, batch: batch, music: music} do
+    {:ok, _} = RecycleBin.restore(admin, batch)
+    drain()
+
+    files =
+      AudioFile |> Repo.all() |> Repo.preload(:storage_root) |> Enum.sort_by(& &1.relative_path)
+
+    File.rm!(Path.join(music, "Blackjazz/02.flac"))
+
+    assert {:error, message} = RecycleBin.recycle(admin, files, title: "Cut short")
+    assert message =~ "1 of 2 files are in it"
+    assert [%{entries: [%{"from" => from}]} = partial] = Repo.all(RecycleBin)
+
+    assert {:ok, %{restored: 1, failed: []}} = RecycleBin.restore(admin, partial)
+    assert File.exists?(from)
+  end
+
+  test "dismissing keeps the files, and Viewers can't empty", %{admin: admin, batch: batch} do
+    assert {:error, :unauthorized} = RecycleBin.empty(scope_fixture(:viewer), batch)
+    {:ok, dismissed} = RecycleBin.dismiss(admin, batch)
+
+    refute dismissed.emptied_at
+    assert Enum.all?(dismissed.entries, &File.exists?(&1["to"]))
+  end
 end

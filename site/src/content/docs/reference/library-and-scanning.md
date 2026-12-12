@@ -125,8 +125,9 @@ Track with the **same** type are a **Duplicate**; with different types, **Copies
 | Dotfiles / AppleDouble | Skipped | ✅ `scanner_test` |
 | Symlinks | Reported, not followed | ✅ `scanner_test` |
 | Folder name not valid UTF-8 | Skipped with a problem | ❌ |
-| Extensions in capitals; `.aifc`, `.oga` | Recognised | ◐ `ogg_test`, `wav_formats_test` cover some formats; capitals untested |
-| `.wvc` correction file | Ignored | ❌ |
+| Extensions in capitals; `.aifc`, `.oga` | Recognised | ◐ capitals: `hostile_input_test`; `.aifc`, `.oga` untested |
+| `.wvc` correction file | Ignored | ✅ `hostile_input_test` |
+| A file appears at a move's destination while it's copying | Kept; the move is skipped | ✅ `hostile_input_test` |
 | Ogg Vorbis / Opus / WAV / AIFF / WavPack | Scanned, snapshotted, catalogued | ✅ `ogg_test`, `wav_formats_test` |
 | Untagged WAV | Still gets a Recording and audio hash | ✅ `wav_formats_test` |
 | Unreadable file | Error recorded; job succeeds | ✅ `inspection_test` |
@@ -169,9 +170,8 @@ Track with the **same** type are a **Duplicate**; with different types, **Copies
 
 ## Gaps
 
-1. **Odd file names**: folder names that aren't valid UTF-8, and file names with unusual characters, have no tests.
-2. **Format coverage** is by example: `.aifc`, `.oga`, upper-case extensions and the `.wvc` exclusion aren't checked.
-3. **Concurrency**: a scan starting while a rename or a move runs, and two Storage Root moves to one destination, are described in
-   code comments but not tested.
+1. **Odd file names**: folder names that aren't valid UTF-8 have no test.
+2. **Format coverage** is by example: `.aifc` and `.oga` aren't checked.
+3. **Concurrency**: a scan starting while a move runs is described in code comments but not tested.
 4. **"Never rescan"** has no explicit test.
 5. **Supported formats are fixed.** Common ones not read at all: `.wma`, `.ape`, `.dsf`/`.dff`. Decide if those matter.

@@ -40,12 +40,13 @@ Where you see it: **Recycle Bin** (`/recycle-bin`), Needs attention, the Setting
 | Track of a recycled-only file removed with other files present | Yes | ✅ `splitting_flow_test` |
 | Path not absolute / not writable / overlaps a root | Rejected with why | ❌ |
 | Days outside 1–3650 | Rejected | ❌ |
-| Name collision in the Bin | `name (2)` | ❌ |
+| Name collision in the Bin | `name (2)` | ✅ `restore_test` |
 | Cross-filesystem move | Copy then remove | ❌ |
-| Emptying twice | Refused (already emptied) | ❌ |
-| Dismiss | Reminder stops; files stay | ❌ |
-| Viewers see/empty the Bin | Not allowed | ❌ |
+| Emptying twice | Refused (already emptied) | ✅ `restore_test` |
+| Dismiss | Reminder stops; files stay | ✅ `restore_test` |
+| Viewers see/empty the Bin | Not allowed | ✅ `restore_test` |
 | **Restore** puts a batch back where it was | Nothing overwritten; what can't go back stays listed | ✅ `restore_test` |
+| A move fails part way | What did move is listed and can be restored | ✅ `restore_test` |
 | Bin runs out of space | Not specified | ❌ |
 
 ## Tests
@@ -54,5 +55,4 @@ Where you see it: **Recycle Bin** (`/recycle-bin`), Needs attention, the Setting
 
 ## Gaps
 
-There is **no dedicated test file for the Recycle Bin**. Its own rules (location validation, collisions, empty and dismiss, permissions, restoring by hand) are tested only incidentally through the features that fill it.
-**Restore** puts a batch's files back where they were and scans the Storage Root. A file whose old place is taken, or whose Storage Root can't be reached, stays in the bin with the reason shown.
+Setting the Bin's folder (not absolute, not writable, overlapping a root), the range of days, and a move between disks have no tests.

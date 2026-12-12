@@ -452,13 +452,12 @@ defmodule Cantella.Splitting do
   def perform(%Scope{} = scope, %Release{} = release) do
     with {:ok, found} <- detected(release),
          {:ok, preview} <- preview(found),
-         :ok <- split_and_prove(found, preview) do
-      {:ok, _batch} =
-        RecycleBin.recycle(scope, [found.file],
-          title: "#{release.title} (disc image, split)",
-          release_id: release.id
-        )
-
+         :ok <- split_and_prove(found, preview),
+         {:ok, _batch} <-
+           RecycleBin.recycle(scope, [found.file],
+             title: "#{release.title} (disc image, split)",
+             release_id: release.id
+           ) do
       Cantella.Library.queue_scan(found.file.storage_root)
       {:ok, length(preview.plan)}
     else
