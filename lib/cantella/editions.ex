@@ -138,10 +138,8 @@ defmodule Cantella.Editions do
 
           nil ->
             # No edition is sure, but they may all name the same artist.
-            module(search.source).link_agreed_artist(
-              release,
-              Enum.reject(ranked, &(&1.external_id in rejected))
-            )
+            allowed = Enum.reject(ranked, &(&1.external_id in rejected))
+            module(search.source).link_agreed_artist(release, allowed)
 
             wait(search, ranked)
         end

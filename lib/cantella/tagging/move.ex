@@ -217,11 +217,12 @@ defmodule Cantella.Tagging.Move do
 
   defp clash_warning(0), do: []
 
-  defp clash_warning(n),
-    do: [
-      "#{if n == 1, do: "1 track would share a position", else: "#{n} tracks would share positions"} " <>
-        "with different tracks. Set a disc number?"
-    ]
+  defp clash_warning(n) do
+    clashing =
+      if n == 1, do: "1 track would share a position", else: "#{n} tracks would share positions"
+
+    [clashing <> " with different tracks. Set a disc number?"]
+  end
 
   defp copies_notice(0), do: []
   defp copies_notice(1), do: ["1 track matches one already there, so it becomes a Copy"]

@@ -157,7 +157,7 @@ defmodule Cantella.Acquisition.Import.Check do
 
     tags =
       case Cantella.Media.Mutagen.read(path) do
-        {:ok, %{tags: tags}} -> tags || %{}
+        {:ok, %{tags: tags}} -> tags
         {:error, _} -> %{}
       end
 
@@ -179,7 +179,7 @@ defmodule Cantella.Acquisition.Import.Check do
         "disc" => values.disc_number,
         "date" => values.date,
         "original_date" => values.original_date,
-        "genre" => List.first(values.genre || [])
+        "genre" => List.first(values.genre)
       }
     }
     |> Map.merge(identify(path))
@@ -214,28 +214,26 @@ defmodule Cantella.Acquisition.Import.Check do
   # sure match: `{match | nil, problems}`. The release is `forced`, or
   # the best of those their recordings are on.
   def match(download, files, forced \\ nil) do
-    cond do
-      not MusicBrainz.configured?() ->
-        {nil, ["MusicBrainz isn't connected, so the files can't be matched to an edition."]}
+    if MusicBrainz.configured?() do
+      ids = if forced, do: [forced], else: candidates(download, files)
 
-      true ->
-        ids = if forced, do: [forced], else: candidates(download, files)
+      evaluated =
+        for id <- ids,
+            {:ok, release} <- [MusicBrainz.get("/release/#{id}", inc: @release_inc)],
+            do: evaluate(release, files, download)
 
-        evaluated =
-          for id <- ids,
-              {:ok, release} <- [MusicBrainz.get("/release/#{id}", inc: @release_inc)],
-              do: evaluate(release, files, download)
+      case Enum.min_by(evaluated, &{length(&1.problems), -&1.matched}, fn -> nil end) do
+        nil when forced ->
+          {nil, ["MusicBrainz has no release #{forced}."]}
 
-        case Enum.min_by(evaluated, &{length(&1.problems), -&1.matched}, fn -> nil end) do
-          nil when forced ->
-            {nil, ["MusicBrainz has no release #{forced}."]}
+        nil ->
+          {nil, [unidentified(files) || "MusicBrainz has no release these files are on."]}
 
-          nil ->
-            {nil, [unidentified(files) || "MusicBrainz has no release these files are on."]}
-
-          best ->
-            {best.match, best.problems}
-        end
+        best ->
+          {best.match, best.problems}
+      end
+    else
+      {nil, ["MusicBrainz isn't connected, so the files can't be matched to an edition."]}
     end
   end
 

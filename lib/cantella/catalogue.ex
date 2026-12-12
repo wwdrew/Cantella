@@ -77,16 +77,18 @@ defmodule Cantella.Catalogue do
           # a changed catalogue number doesn't look like another edition.
           ids |> Placer.releases_of() |> Placer.gather!(run)
 
-          ids
-          |> Enum.chunk_every(200)
-          |> Enum.reduce(0, fn chunk, done ->
-            Repo.all(from f in AudioFile, where: f.id in ^chunk)
-            |> Enum.each(&Placer.catalogue_file!(&1, run))
+          # The count is only for progress.
+          _done =
+            ids
+            |> Enum.chunk_every(200)
+            |> Enum.reduce(0, fn chunk, done ->
+              Repo.all(from f in AudioFile, where: f.id in ^chunk)
+              |> Enum.each(&Placer.catalogue_file!(&1, run))
 
-            done = done + length(chunk)
-            on_progress.(done, total)
-            done
-          end)
+              done = done + length(chunk)
+              on_progress.(done, total)
+              done
+            end)
 
           Placer.split_shared_ids!(Run.releases(run), run)
           Placer.gather!(Run.releases(run), run)

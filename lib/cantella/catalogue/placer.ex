@@ -775,7 +775,9 @@ defmodule Cantella.Catalogue.Placer do
       length_ms: file.duration_ms
     }
 
-    if mbid = fields.recording_mbid || Cantella.AcoustID.recording_for(file) do
+    mbid = fields.recording_mbid || Cantella.AcoustID.recording_for(file)
+
+    if mbid do
       existing = Repo.one(from r in Recording, where: r.musicbrainz_id == ^mbid)
       upsert!(existing || %Recording{musicbrainz_id: mbid}, changes)
     else
