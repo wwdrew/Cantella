@@ -44,6 +44,29 @@ defmodule Cantella.StageCountsTest do
     assert has_element?(list, "#filtered-releases", "Blackjazz")
   end
 
+  test "an album that stops needing work is listed as finished this week", %{conn: conn} do
+    release = Repo.one!(Cantella.Catalogue.Release)
+    StageCounts.count()
+    assert %{finished: []} = StageCounts.get()
+
+    # As though it had been waiting at the last count and nothing's left now.
+    saved = Cantella.Settings.get("stage_counts")
+    emptied = Map.merge(saved, %{"shape" => [], "tags" => [], "finishing" => []})
+    finished = %{release.id => DateTime.to_iso8601(DateTime.utc_now())}
+    Cantella.Settings.put("stage_counts", Map.put(emptied, "finished", finished))
+
+    assert %{finished: [id]} = StageCounts.get()
+    assert id == release.id
+    {:ok, view, _} = live(conn, ~p"/")
+    assert has_element?(view, "#stage-finished", "1 finished this week")
+    {:ok, list, _} = live(conn, ~p"/releases?stage=finished")
+    assert has_element?(list, "#filtered-releases", "Blackjazz")
+
+    # Needing work again takes it off.
+    StageCounts.count()
+    assert %{finished: []} = StageCounts.get()
+  end
+
   test "only one count waits at a time" do
     :ok = StageCounts.refresh()
     :ok = StageCounts.refresh()

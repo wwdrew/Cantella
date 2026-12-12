@@ -121,6 +121,33 @@ defmodule CantellaWeb.YourDiscogsLiveTest do
       assert has_element?(page, "#your-discogs-4444444", "Not in your library")
       refute has_element?(page, "#your-discogs-folder")
     end
+  end
+
+  describe "as an Editor with somewhere to download from" do
+    setup :log_in_editor
+
+    test "a wantlist item by an artist in the library can be wanted", %{conn: conn, scope: scope} do
+      Cantella.AcquisitionFixtures.stub_acquisition()
+      admin = Cantella.AccountsFixtures.scope_fixture(:admin)
+      Cantella.AcquisitionFixtures.connect_prowlarr(admin)
+      Cantella.AcquisitionFixtures.qbittorrent_fixture()
+
+      :ok = Collection.set_username(scope, "drew")
+      drain()
+
+      {:ok, page, _html} = live(conn, ~p"/your-discogs?list=wantlist")
+      page |> element("#want-4444444") |> render_click()
+
+      assert %{source: "discogs", item_type: "release", item_id: "4444444", title: "Animal"} =
+               Repo.one!(Cantella.Acquisition.Wanted)
+
+      refute has_element?(page, "#want-4444444")
+      assert has_element?(page, "#your-discogs-4444444", "Wanted")
+    end
+  end
+
+  describe "as a Viewer, continued" do
+    setup :log_in_viewer
 
     test "the same edition through a MusicBrainz link", %{conn: conn, scope: scope} do
       one = Repo.get_by!(Release, title: "One One One")

@@ -67,7 +67,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         ],
         fn
           {:stage, stage} when is_binary(stage) ->
-            if stage in Enum.map(Cantella.Issues.stages(), &Atom.to_string/1), do: {:stage, stage}
+            if stage in ["finished" | Enum.map(Cantella.Issues.stages(), &Atom.to_string/1)],
+              do: {:stage, stage}
 
           {:check, check} when is_binary(check) ->
             if check in ["any", "missing_tracks" | Health.checks()], do: {:check, check}
@@ -393,6 +394,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   defp filter_title({:stage, "shape"}), do: "Releases waiting on their files"
   defp filter_title({:stage, "tags"}), do: "Releases waiting on their tags"
   defp filter_title({:stage, "finishing"}), do: "Releases waiting to be finished"
+  defp filter_title({:stage, "finished"}), do: "Releases finished this week"
   defp filter_title({:check, "any"}), do: "Releases with something to fix"
   defp filter_title({:check, "tags"}), do: "Releases with incomplete tags"
   defp filter_title({:check, "links"}), do: "Releases not linked to MusicBrainz or Discogs"

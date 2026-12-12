@@ -6,7 +6,9 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
   """
   use CantellaWeb, :live_view
 
-  alias Cantella.Discogs
+  alias Cantella.{Acquisition, Authorization, Discogs}
+  alias Cantella.Acquisition.Wanting
+  alias Cantella.Catalogue
   alias Cantella.Discogs.Collection
   alias CantellaWeb.Format
 
@@ -15,7 +17,12 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: Discogs.subscribe()
-    {:ok, assign(socket, :page_title, "Your Discogs")}
+
+    can_search =
+      Authorization.can?(socket.assigns.current_scope, :edit_library) and
+        Acquisition.configured?()
+
+    {:ok, assign(socket, page_title: "Your Discogs", can_search: can_search)}
   end
 
   @impl true
@@ -48,18 +55,99 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
     {:noreply, push_patch(socket, to: list_path(socket.assigns, folder: folder))}
   end
 
+  def handle_event("want", %{"item" => id}, %{assigns: %{can_search: true}} = socket) do
+    with %{} = row <- Enum.find(socket.assigns.rows, &(&1.item.discogs_release_id == id)),
+         %{} = artist <- socket.assigns.artists[artist_key(row.item)],
+         {:ok, wanted} <-
+           Wanting.want(socket.assigns.current_scope, want_attrs(row.item, artist)) do
+      {:noreply, socket |> put_flash(:info, "Wanted: searching for #{wanted.title}.") |> load()}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "That couldn't be wanted.")}
+    end
+  end
+
+  # An item with a Master is that album, in this edition; otherwise the
+  # release is all there is to want.
+  defp want_attrs(item, artist) do
+    master = item.master_id not in [nil, "", "0"]
+
+    %{
+      artist_id: artist.id,
+      source: "discogs",
+      item_type: if(master, do: "master", else: "release"),
+      item_id: if(master, do: item.master_id, else: item.discogs_release_id),
+      title: item.title,
+      year: item.year,
+      edition_type: if(master, do: "release"),
+      edition_id: if(master, do: item.discogs_release_id),
+      edition_title: if(master, do: item.formats)
+    }
+  end
+
+  # Discogs numbers artists who share a name, "Shining (2)", and stars
+  # some spellings.
+  defp artist_key(item),
+    do:
+      (item.artist || "")
+      |> String.replace(~r/\s*\(\d+\)$|\*$/, "")
+      |> Catalogue.key()
+
+  attr :item, :map, required: true
+  attr :artist, :any, required: true
+  attr :wanted, :map, required: true
+
+  # Wanting one needs its artist in the library.
+  defp want(assigns) do
+    ~H"""
+    <span :if={!@artist} class="text-faint">
+      Add {@item.artist} to your library to want this.
+    </span>
+    <span :if={@artist && wanted?(@wanted, @artist, @item)} class="badge badge-sm badge-primary">
+      Wanted
+    </span>
+    <button
+      :if={@artist && !wanted?(@wanted, @artist, @item)}
+      id={"want-#{@item.discogs_release_id}"}
+      type="button"
+      phx-click="want"
+      phx-value-item={@item.discogs_release_id}
+      class="btn btn-xs"
+      title="Download it: Cantella searches now and keeps looking"
+    >
+      <.icon name="hero-star" class="size-3" /> Want
+    </button>
+    """
+  end
+
+  defp wanted?(wanted, artist, item) do
+    attrs = want_attrs(item, artist)
+
+    Map.has_key?(
+      wanted[artist.id] || %{},
+      {attrs.item_type, attrs.item_id, attrs.edition_id}
+    )
+  end
+
   defp load(socket) do
     scope = socket.assigns.current_scope
     %{list: list, status: status, folder: folder} = socket.assigns
     account = Collection.account(scope)
 
+    rows =
+      if account,
+        do: Collection.items(scope, list, %{status: status, folder: folder}),
+        else: []
+
+    artists =
+      if list == "wantlist" and socket.assigns.can_search,
+        do: Catalogue.artists_by_key(Enum.map(rows, &artist_key(&1.item))),
+        else: %{}
+
     assign(socket,
       account: account,
-      rows:
-        if(account,
-          do: Collection.items(scope, list, %{status: status, folder: folder}),
-          else: []
-        ),
+      rows: rows,
+      artists: artists,
+      wanted: artists |> Map.values() |> Enum.map(& &1.id) |> Wanting.for_artists(),
       counts: if(account, do: Collection.counts(scope, list), else: %{}),
       folders: if(account && list == "collection", do: Collection.folders(scope), else: [])
     )
@@ -232,6 +320,12 @@ defmodule CantellaWeb.Catalogue.YourDiscogsLive do
                 <span class={["badge badge-sm", badge(row.status)]}>
                   {Collection.status_label(row.item, row.status)}
                 </span>
+                <.want
+                  :if={@list == "wantlist" and @can_search and row.status != :edition}
+                  item={row.item}
+                  artist={@artists[artist_key(row.item)]}
+                  wanted={@wanted}
+                />
                 <.link
                   :for={release <- Enum.take(row.releases, 3)}
                   navigate={~p"/releases/#{release.id}"}
