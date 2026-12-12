@@ -15,7 +15,7 @@ defmodule Cantella.Discogs do
   import Ecto.Query
 
   alias Cantella.{Authorization, ExternalLink, Repo}
-  alias Cantella.Catalogue.{Artist, Release, TagFields, Track}
+  alias Cantella.Catalogue.{Artist, ArtistSplit, ArtistSplitMember, Release, TagFields, Track}
 
   alias Cantella.Discogs.{
     API,
@@ -224,13 +224,26 @@ defmodule Cantella.Discogs do
         1
       )
 
-  # Album artists, but not Various Artists, with no Discogs link or search.
+  # Album artists, and the artists in a split credit (#177), but not
+  # Various Artists nor the split credits themselves, with no Discogs link
+  # or search.
   defp unsearched_artists do
     Repo.all(
       from a in Artist,
         as: :a,
         where: is_nil(a.musicbrainz_id) or a.musicbrainz_id != ^@various_artists_mbid,
-        where: exists(from r in Release, where: r.artist_id == parent_as(:a).id),
+        where:
+          exists(from r in Release, where: r.artist_id == parent_as(:a).id) or
+            exists(
+              from m in ArtistSplitMember,
+                join: s in ArtistSplit,
+                on: s.artist_id == m.split_id and s.status == :split,
+                where: m.member_id == parent_as(:a).id
+            ),
+        where:
+          not exists(
+            from s in ArtistSplit, where: s.artist_id == parent_as(:a).id and s.status == :split
+          ),
         where: not exists(from s in Search, where: s.artist_id == parent_as(:a).id),
         where:
           not exists(
