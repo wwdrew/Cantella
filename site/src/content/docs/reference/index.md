@@ -37,6 +37,7 @@ that it is tested, and where it isn't.
 - [Issues, stages and Needs attention](/Cantella/reference/issues-and-stages/)
 - [Rip logs and verification](/Cantella/reference/rip-logs/)
 - [Disc images and splitting](/Cantella/reference/splitting/)
+- [Box sets](/Cantella/reference/box-sets/)
 - [Recycle Bin](/Cantella/reference/recycle-bin/)
 - [Integrity, backups and export](/Cantella/reference/safekeeping/)
 - [Renaming and Naming Patterns](/Cantella/reference/renaming/)

@@ -101,6 +101,7 @@ defmodule Cantella.Catalogue do
 
     remove_orphans!()
     Grouping.regroup!()
+    Cantella.BoxSets.sync!()
     Artwork.refresh_pending()
     Cantella.Discogs.after_cataloguing()
     Cantella.MusicBrainz.after_cataloguing()
@@ -173,10 +174,19 @@ defmodule Cantella.Catalogue do
 
       remove_orphans!()
       Grouping.regroup!()
+      Cantella.BoxSets.sync!()
       Artwork.refresh_pending()
     end
 
     :ok
+  end
+
+  @doc "Whether any Release of this album is held outside a box set."
+  def held_on_its_own?(release_group_id) do
+    Repo.exists?(
+      from r in Release,
+        where: r.release_group_id == ^release_group_id and is_nil(r.box_set_id)
+    )
   end
 
   @doc """

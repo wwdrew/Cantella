@@ -64,6 +64,7 @@ export default defineConfig({
             { label: 'Issues, stages and Needs attention', slug: 'reference/issues-and-stages' },
             { label: 'Rip logs and verification', slug: 'reference/rip-logs' },
             { label: 'Disc images and splitting', slug: 'reference/splitting' },
+            { label: 'Box sets', slug: 'reference/box-sets' },
             { label: 'Recycle Bin', slug: 'reference/recycle-bin' },
             { label: 'Integrity, backups and export', slug: 'reference/safekeeping' },
             { label: 'Renaming and Naming Patterns', slug: 'reference/renaming' },
