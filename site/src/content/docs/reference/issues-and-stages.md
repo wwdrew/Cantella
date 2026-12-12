@@ -74,10 +74,16 @@ Each failing check links to the Releases that fail it. Nothing is stored; it rea
 **Metadata** also counts, for each field, which Releases **lack** it and, for fields held in every file, which hold it **differently from file to file** (mixed). It reads tags as they are on disk.
 Track fields count a Release when any Track lacks it. Each count links to the Releases it covers.
 
+### Duplicates
+
+Files holding a track already there in the same format and quality are a **Files** issue on the album. It only points them out; other formats of
+a track aren't duplicates. Test: `duplicate_issues_test`.
+
 ### Tracks missing from an album
 
 A **Files** issue when the linked edition lists tracks no present file holds. With only the album linked, the shortest edition Cantella has seen
-decides; with no track list, nothing is said. Tracks are matched by recording, then title, then place, so retitled tracks don't count and a bonus
+decides. Releases that are parts of one album in one album folder are counted together; an edition shared by differently titled Releases (a box
+set) says nothing; a whole disc not held is one line, unless its songs are all held anyway; with no track list, nothing is said. Tracks are matched by recording, then title, then place, so retitled tracks don't count and a bonus
 track doesn't hide a gap. **This is all I have** (Editors) quiets it until something else goes missing; the album page offers **Undo**. The
 Overview counts these albums and links to them. A DVD or bonus disc you never ripped shows as missing until accepted. Tests: `missing_tracks_test`,
 `missing_tracks_live_test`.
@@ -126,9 +132,7 @@ Overview counts these albums and links to them. A DVD or bonus disc you never ri
 
 ## Gaps
 
-1. **The health score disagrees with "done".** The health score's *links* check still wants a link to **both** MusicBrainz and Discogs (the rule before ADR-0015), but an album with one source linked
-   raises no issue. So an album can be "done" and still lower the health score. Decide which is right, then align and test them.
-2. **Library-wide stage counts** (how many albums are stuck in Files, Tags or Finishing) aren't built; the Overview only totals problems.
-3. **Overview items**: most Needs attention entries are only tested for a few kinds (rips, wrong library). Missing, unreadable, audio changed, duplicates, copies and scan problems have no individual test.
-4. **Performance** of issue counting for an artist with hundreds of Releases is untested.
-5. **Done is not recorded**: nothing remembers when an album became done, so you can't list "finished this week".
+1. **Library-wide stage counts** (how many albums are stuck in Files, Tags or Finishing) aren't built; the Overview only totals problems.
+2. **Overview items**: most Needs attention entries are only tested for a few kinds (rips, wrong library). Missing, unreadable, audio changed, duplicates, copies and scan problems have no individual test.
+3. **Performance** of issue counting for an artist with hundreds of Releases is untested.
+4. **Done is not recorded**: nothing remembers when an album became done, so you can't list "finished this week".
