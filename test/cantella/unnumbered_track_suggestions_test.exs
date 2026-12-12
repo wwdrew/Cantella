@@ -1,5 +1,7 @@
 defmodule Cantella.UnnumberedTrackSuggestionsTest do
-  use Cantella.DataCase, async: true
+  # Writes settings or Storage Roots other tests also write: run alone, or the
+  # unique indexes deadlock.
+  use Cantella.DataCase, async: false
 
   alias Cantella.{ExternalLink, Repo, Suggestions}
   alias Cantella.Catalogue.{Recording, Release, Track}

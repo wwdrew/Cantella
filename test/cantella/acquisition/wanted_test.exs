@@ -1,5 +1,7 @@
 defmodule Cantella.Acquisition.WantedTest do
-  use Cantella.DataCase, async: true
+  # Writes settings or Storage Roots other tests also write: run alone, or the
+  # unique indexes deadlock.
+  use Cantella.DataCase, async: false
   use Oban.Testing, repo: Cantella.Repo
 
   import Cantella.AcquisitionFixtures
