@@ -483,6 +483,16 @@ defmodule CantellaWeb.Layouts do
           Metadata rules
         </.nav_item>
         <.nav_item
+          :if={can?(@current_scope, :manage_settings)}
+          label="Backups"
+          id="nav-backups"
+          icon="hero-circle-stack"
+          navigate={~p"/settings/backups"}
+          active={@view == CantellaWeb.Settings.BackupLive}
+        >
+          Backups
+        </.nav_item>
+        <.nav_item
           :if={can?(@current_scope, :manage_users)}
           label="Users"
           id="nav-users"
