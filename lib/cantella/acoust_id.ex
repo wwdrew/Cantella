@@ -381,10 +381,15 @@ defmodule Cantella.AcoustID do
     )
   end
 
-  @doc "What AcoustID identified, by audio hash: `hash => %Fingerprint{}`."
+  @doc "The IDs AcoustID identified, by audio hash: `hash => %{recording_mbid, acoustid_id}`."
   def identified(hashes) do
-    Repo.all(from p in Fingerprint, where: p.audio_hash in ^hashes and p.outcome == :identified)
-    |> Map.new(&{&1.audio_hash, &1})
+    # Only these: the fingerprints themselves are large.
+    Repo.all(
+      from p in Fingerprint,
+        where: p.audio_hash in ^hashes and p.outcome == :identified,
+        select: {p.audio_hash, map(p, [:recording_mbid, :acoustid_id])}
+    )
+    |> Map.new()
   end
 
   @doc """
