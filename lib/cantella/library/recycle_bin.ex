@@ -115,34 +115,61 @@ defmodule Cantella.Library.RecycleBin do
            path() || {:error, "Set a Recycle Bin in Settings → Storage Roots first."} do
       now = DateTime.utc_now()
 
-      entries =
-        for file <- files do
+      {entries, failed} =
+        Enum.reduce_while(files, {[], nil}, fn file, {entries, nil} ->
           from = Path.join(file.storage_root.path, file.relative_path)
           to = free(Path.join([bin, file.storage_root.name, file.relative_path]))
-          :ok = move(from, to)
 
-          file
-          |> Ecto.Changeset.change(
-            recycled_at: now,
-            missing_since: DateTime.truncate(now, :second)
-          )
-          |> Repo.update!()
+          case try_move(from, to) do
+            :ok ->
+              file
+              |> Ecto.Changeset.change(
+                recycled_at: now,
+                missing_since: DateTime.truncate(now, :second)
+              )
+              |> Repo.update!()
 
-          %{"audio_file_id" => file.id, "from" => from, "to" => to, "size" => file.size}
+              entry = %{
+                "audio_file_id" => file.id,
+                "from" => from,
+                "to" => to,
+                "size" => file.size
+              }
+
+              {:cont, {[entry | entries], nil}}
+
+            {:error, reason} ->
+              {:halt, {entries, {from, reason}}}
+          end
+        end)
+
+      # What did move is listed even when a later file didn't, so it can
+      # still be restored.
+      batch =
+        if entries != [] do
+          entries = Enum.reverse(entries)
+
+          Repo.insert!(%__MODULE__{
+            title: Keyword.fetch!(opts, :title),
+            release_id: opts[:release_id],
+            download_id: opts[:download_id],
+            entries: entries,
+            size: entries |> Enum.map(&(&1["size"] || 0)) |> Enum.sum(),
+            recycled_by_id: scope.user.id
+          })
         end
 
-      batch =
-        Repo.insert!(%__MODULE__{
-          title: Keyword.fetch!(opts, :title),
-          release_id: opts[:release_id],
-          download_id: opts[:download_id],
-          entries: entries,
-          size: entries |> Enum.map(&(&1["size"] || 0)) |> Enum.sum(),
-          recycled_by_id: scope.user.id
-        })
-
       Cantella.Catalogue.resume()
-      {:ok, batch}
+
+      case failed do
+        nil ->
+          {:ok, batch}
+
+        {path, reason} ->
+          {:error,
+           "#{path} couldn't be moved to the Recycle Bin (#{:file.format_error(reason)}). " <>
+             "#{length(entries)} of #{length(files)} files are in it and can be restored."}
+      end
     end
   end
 
@@ -156,25 +183,18 @@ defmodule Cantella.Library.RecycleBin do
     if File.exists?(candidate), do: free(path, n + 1), else: candidate
   end
 
-  defp move(from, to) do
-    case try_move(from, to) do
-      :ok ->
-        :ok
-
-      {:error, reason} ->
-        raise File.RenameError,
-          reason: reason,
-          action: "move to the Recycle Bin",
-          source: from,
-          destination: to
-    end
-  end
-
   defp try_move(from, to) do
     with :ok <- File.mkdir_p(Path.dirname(to)) do
       case File.rename(from, to) do
         {:error, :exdev} ->
-          with :ok <- File.cp(from, to), do: File.rm(from)
+          case File.cp(from, to) do
+            :ok ->
+              File.rm(from)
+
+            error ->
+              File.rm(to)
+              error
+          end
 
         result ->
           result
