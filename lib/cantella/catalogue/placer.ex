@@ -5,7 +5,7 @@ defmodule Cantella.Catalogue.Placer do
   import Ecto.Query
 
   alias Cantella.Repo
-  alias Cantella.Catalogue.{Artist, ArtistMerge, Names, Recording, Release, TagFields, Track}
+  alias Cantella.Catalogue.{Artist, ArtistMerge, Names, Recording, Release, Run, TagFields, Track}
   alias Cantella.Library.{AudioFile, FileType}
   alias Cantella.Tagging.Pending
 
@@ -27,16 +27,15 @@ defmodule Cantella.Catalogue.Placer do
   # Catalogue numbers stuck in the album title or album folder name are
   # peeled into the catalogue-number field so each edition is its own
   # Release — not three FLAC "copies" of one.
-  defp effective_fields(file),
+  defp effective_fields(file, run),
     do:
-      file.tags
-      |> Kernel.||(%{})
+      (file.tags || %{})
       |> with_cue(file)
       |> TagFields.extract()
       |> TagFields.apply_edits(Pending.edits(file.id))
       |> peel_album_catalog()
       |> peel_folder_catalog(file)
-      |> one_year(file)
+      |> one_year(file, run)
       |> in_box(file)
 
   # A disc ripped as one file often has no tags of its own: its cue sheet
@@ -115,14 +114,14 @@ defmodule Cantella.Catalogue.Placer do
   end
 
   @doc "Places one Audio File in the catalogue from its tags."
-  def catalogue_file!(%AudioFile{} = file) do
-    fields = effective_fields(file)
+  def catalogue_file!(%AudioFile{} = file, run \\ nil) do
+    fields = effective_fields(file, run)
 
     {:ok, file} =
       Repo.transact(fn ->
         lock_catalogue!()
         artist = fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
-        {track, recording} = place(file, fields, artist)
+        {track, recording} = place(file, fields, artist, run)
 
         file =
           file
@@ -143,49 +142,37 @@ defmodule Cantella.Catalogue.Placer do
   # album folder those are still one album, dated by its latest song, as
   # long as nothing says they're two: tracks claiming one place, or
   # differing Edition details.
-  defp one_year(%{album: album, release_mbid: nil} = fields, file) when is_binary(album) do
-    case Map.get(mixed_years(file), album_of(fields)) do
+  defp one_year(%{album: album, release_mbid: nil} = fields, file, run) when is_binary(album) do
+    case Map.get(mixed_years(file, run), album_of(fields)) do
       nil -> fields
       found -> Map.merge(fields, found)
     end
   end
 
-  defp one_year(fields, _file), do: fields
+  defp one_year(fields, _file, _run), do: fields
 
   defp album_of(fields),
     do: {Names.key(Names.peel_album(fields.album)), Names.key(fields.album_artist || "")}
 
   # The albums in `file`'s album folder whose tracks differ in year:
-  # album => the latest year and date, and the files. Cached for the length
-  # of a cataloguing run, when there is one.
-  defp mixed_years(file) do
+  # album => the latest year and date, and the files.
+  defp mixed_years(file, run) do
     dir = album_folder(file.relative_path)
-    cache_key = {:years, file.storage_root_id, dir}
 
-    case Process.get(:catalogue_folders) do
-      %{^cache_key => found} ->
-        found
-
-      cache ->
-        found =
-          from(f in folder_files(file.storage_root_id, dir),
-            select: {f.id, f.relative_path, f.tags}
-          )
-          |> Repo.all()
-          |> Enum.map(fn {id, path, tags} ->
-            fields =
-              (tags || %{}) |> TagFields.extract() |> TagFields.apply_edits(Pending.edits(id))
-
-            {id, path, fields}
-          end)
-          |> Enum.filter(fn {_id, _path, f} -> f.album && is_nil(f.release_mbid) end)
-          |> Enum.group_by(fn {_id, _path, f} -> album_of(f) end)
-          |> Enum.flat_map(&mixed_year/1)
-          |> Map.new()
-
-        if cache, do: Process.put(:catalogue_folders, Map.put(cache, cache_key, found))
-        found
-    end
+    Run.memo(run, {:years, file.storage_root_id, dir}, fn ->
+      from(f in folder_files(file.storage_root_id, dir),
+        select: {f.id, f.relative_path, f.tags}
+      )
+      |> Repo.all()
+      |> Enum.map(fn {id, path, tags} ->
+        fields = (tags || %{}) |> TagFields.extract() |> TagFields.apply_edits(Pending.edits(id))
+        {id, path, fields}
+      end)
+      |> Enum.filter(fn {_id, _path, f} -> f.album && is_nil(f.release_mbid) end)
+      |> Enum.group_by(fn {_id, _path, f} -> album_of(f) end)
+      |> Enum.flat_map(&mixed_year/1)
+      |> Map.new()
+    end)
   end
 
   defp mixed_year({album, files}) do
@@ -235,18 +222,18 @@ defmodule Cantella.Catalogue.Placer do
   defp in_box(fields, _file), do: fields
 
   # Files without an album tag get a Recording but no Track or Release.
-  defp place(file, %{album: nil} = fields, artist) do
+  defp place(file, %{album: nil} = fields, artist, _run) do
     recording = recording!(fields, artist, file, own_recording(file))
     {nil, recording}
   end
 
-  defp place(file, fields, artist) do
-    album_artist = album_artist!(file, fields, artist)
+  defp place(file, fields, artist, run) do
+    album_artist = album_artist!(file, fields, artist, run)
 
     case better_copy_track(file, fields, album_artist) do
       # A better Copy of this Track decides its values; this file joins it.
       %Track{} = track -> {track, Repo.get!(Recording, track.recording_id)}
-      nil -> place_values(file, fields, artist, album_artist)
+      nil -> place_values(file, fields, artist, album_artist, run)
     end
   end
 
@@ -272,11 +259,10 @@ defmodule Cantella.Catalogue.Placer do
     type_a != type_b and hd(FileType.sort([{type_b, b.bitrate}, {type_a, a.bitrate}])) == type_a
   end
 
-  defp place_values(file, fields, artist, album_artist) do
+  defp place_values(file, fields, artist, album_artist, run) do
     release = release!(fields, album_artist)
 
-    if touched = Process.get(:catalogue_releases),
-      do: Process.put(:catalogue_releases, MapSet.put(touched, release.id))
+    Run.touch(run, release.id)
 
     {existing, attrs} = track_position(release, fields, artist, file)
 
@@ -299,7 +285,7 @@ defmodule Cantella.Catalogue.Placer do
 
   ## Artists
 
-  defp album_artist!(file, fields, artist) do
+  defp album_artist!(file, fields, artist, run) do
     cond do
       various?(fields.album_artist) or (fields.compilation and is_nil(fields.album_artist)) ->
         various_artists!()
@@ -311,7 +297,7 @@ defmodule Cantella.Catalogue.Placer do
         artist
 
       true ->
-        folder_artist!(file, fields) || artist
+        folder_artist!(file, fields, run) || artist
     end
   end
 
@@ -322,10 +308,10 @@ defmodule Cantella.Catalogue.Placer do
   # one) with the same album and year. Ties go to the earlier track. With
   # no such artist it's by Various Artists. So one "feat." track doesn't
   # split an album, and FLAC and MP3 folders of it still group together.
-  defp folder_artist!(file, fields) do
+  defp folder_artist!(file, fields, run) do
     credits =
       file
-      |> album_folder_fields()
+      |> album_folder_fields(run)
       |> Enum.filter(
         &(Names.key(&1.album) == Names.key(fields.album) and
             (is_map_key(fields, :folder_files) or &1.year == fields.year) and
@@ -359,24 +345,14 @@ defmodule Cantella.Catalogue.Placer do
   @disc_folder ~r/^(cd|dis[ck])\s*\d+\b/i
 
   # The tag fields of the present Audio Files in `file`'s album folder.
-  # Cached for the length of a cataloguing run, when there is one.
-  defp album_folder_fields(file) do
+  defp album_folder_fields(file, run) do
     dir = album_folder(file.relative_path)
-    cache_key = {file.storage_root_id, dir}
 
-    case Process.get(:catalogue_folders) do
-      %{^cache_key => fields} ->
-        fields
-
-      cache ->
-        fields =
-          from(f in folder_files(file.storage_root_id, dir), select: f.tags)
-          |> Repo.all()
-          |> Enum.map(&TagFields.extract/1)
-
-        if cache, do: Process.put(:catalogue_folders, Map.put(cache, cache_key, fields))
-        fields
-    end
+    Run.memo(run, {:fields, file.storage_root_id, dir}, fn ->
+      from(f in folder_files(file.storage_root_id, dir), select: f.tags)
+      |> Repo.all()
+      |> Enum.map(&TagFields.extract/1)
+    end)
   end
 
   defp album_folder(relative_path) do
@@ -514,15 +490,15 @@ defmodule Cantella.Catalogue.Placer do
   keeps the Release; each other one that clashes gets its own. Albums that
   never clash, like discs with their own names, stay together.
   """
-  def split_shared_ids!(release_ids) do
+  def split_shared_ids!(release_ids, run \\ nil) do
     from(r in Release,
       where: r.id in ^MapSet.to_list(release_ids) and like(r.grouping_key, "mb:%")
     )
     |> Repo.all()
-    |> Enum.each(&split_shared_id!/1)
+    |> Enum.each(&split_shared_id!(&1, run))
   end
 
-  defp split_shared_id!(%Release{grouping_key: "mb:" <> mbid} = release) do
+  defp split_shared_id!(%Release{grouping_key: "mb:" <> mbid} = release, run) do
     files =
       Repo.all(
         from f in AudioFile,
@@ -531,7 +507,7 @@ defmodule Cantella.Catalogue.Placer do
           where: t.release_id == ^release.id and is_nil(f.missing_since),
           order_by: f.relative_path
       )
-      |> Enum.map(&{&1, effective_fields(&1)})
+      |> Enum.map(&{&1, effective_fields(&1, run)})
       |> Enum.filter(fn {_file, fields} -> fields.release_mbid == mbid and fields.album end)
 
     albums = Enum.group_by(files, fn {_file, fields} -> Names.key(fields.album) end)
@@ -566,7 +542,7 @@ defmodule Cantella.Catalogue.Placer do
           Enum.split_with(files, fn {_file, fields} -> Names.key(fields.album) in leaving end)
 
         Enum.each(gone ++ staying, fn {file, _fields} ->
-          catalogue_file!(Repo.reload!(file))
+          catalogue_file!(Repo.reload!(file), run)
         end)
     end
   end
@@ -706,7 +682,7 @@ defmodule Cantella.Catalogue.Placer do
   # Each Release's Edition details and grouping IDs as most of its present
   # files give them, waiting edits included.
   @doc false
-  def gather!(release_ids) do
+  def gather!(release_ids, run \\ nil) do
     tags =
       Repo.all(
         from f in AudioFile,
@@ -715,7 +691,7 @@ defmodule Cantella.Catalogue.Placer do
           where: t.release_id in ^MapSet.to_list(release_ids) and is_nil(f.missing_since),
           select: {t.release_id, f}
       )
-      |> Enum.group_by(&elem(&1, 0), &effective_fields(elem(&1, 1)))
+      |> Enum.group_by(&elem(&1, 0), &effective_fields(elem(&1, 1), run))
 
     for {id, fields} <- tags do
       values =
@@ -808,9 +784,10 @@ defmodule Cantella.Catalogue.Placer do
   end
 
   @doc false
-  def rekey!(_release, []), do: :ok
+  def rekey!(release, files, run \\ nil)
+  def rekey!(_release, [], _run), do: :ok
 
-  def rekey!(release, files) do
+  def rekey!(release, files, run) do
     {:ok, _} =
       Repo.transact(fn ->
         lock_catalogue!()
@@ -818,14 +795,14 @@ defmodule Cantella.Catalogue.Placer do
         keys =
           files
           |> Enum.map(fn file ->
-            fields = effective_fields(file)
+            fields = effective_fields(file, run)
 
             if fields.album do
               artist =
                 fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
 
               Map.get(fields, :box_key) || own_split_key(release, fields) ||
-                grouping_key(fields, album_artist!(file, fields, artist))
+                grouping_key(fields, album_artist!(file, fields, artist, run))
             end
           end)
           |> Enum.uniq()

@@ -57,7 +57,7 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
   end
 
   def handle_event("write", _params, %{assigns: %{plan: %{} = plan}} = socket) do
-    case Fix.apply(socket.assigns.current_scope, plan.release.id, plan.pick) do
+    case Fix.start(socket.assigns.current_scope, plan.release.id, plan.pick) do
       {:ok, _change} ->
         {:noreply,
          socket
@@ -72,7 +72,7 @@ defmodule CantellaWeb.Catalogue.ArtworkFixLive do
   def handle_event("write-all", _params, socket) do
     written =
       Enum.count(socket.assigns.plans, fn plan ->
-        match?({:ok, _}, Fix.apply(socket.assigns.current_scope, plan.release.id))
+        match?({:ok, _}, Fix.start(socket.assigns.current_scope, plan.release.id))
       end)
 
     {:noreply,
