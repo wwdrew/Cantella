@@ -48,6 +48,8 @@ config :cantella, Oban,
     {Oban.Plugins.Cron,
      crontab: [
        {"*/5 * * * *", Cantella.Library.RescanScheduler},
+       # What's left to do, for the Overview.
+       {"17 */3 * * *", Cantella.StageCounts.Worker},
        # Discographies over a week old.
        {"17 * * * *", Cantella.Discogs.Worker,
         args: %{"task" => "refresh_due"}, queue: :discogs_refresh},

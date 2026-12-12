@@ -123,16 +123,20 @@ Overview counts these albums and links to them. A DVD or bonus disc you never ri
 | Completeness counts missing and mixed | Yes | ✅ `metadata_live_test` |
 | Stage with no issues skipped as "current" | Yes | ◐ `issues_test` stage test |
 | Overview "Needs attention" every item | Each listed | ◐ some items tested (rips, wrong library), many not |
-| Health "links" uses both sources | Disagrees with ADR-0015 | ❌ see Gaps |
+| Health "links" passes with one source | Yes | ✅ `health_test` |
 | Issue counts for very large artists (hundreds of Releases) | Slow? | ❌ |
 
 ## Tests
 
 `issues_test`, `cantella_web/live/issues_live_test`, `issues_fixes_live_test`, `issues_artwork_live_test`, `overview_live_test`, `metadata_live_test`, `catalogue/health_test`, `catalogue/completeness_test`.
 
+## Counting what's left
+
+The Overview shows how many albums wait at **Files**, **Tags** and **Finishing**, and how many are done. Each album counts once, at the first
+stage it still needs work in. It takes minutes on a big library, so it is counted in the background every three hours and on **Count again**.
+
 ## Gaps
 
-1. **Library-wide stage counts** (how many albums are stuck in Files, Tags or Finishing) aren't built; the Overview only totals problems.
-2. **Overview items**: most Needs attention entries are only tested for a few kinds (rips, wrong library). Missing, unreadable, audio changed, duplicates, copies and scan problems have no individual test.
-3. **Performance** of issue counting for an artist with hundreds of Releases is untested.
-4. **Done is not recorded**: nothing remembers when an album became done, so you can't list "finished this week".
+1. **Overview items**: most Needs attention entries are only tested for a few kinds (rips, wrong library). Missing, unreadable, audio changed, duplicates, copies and scan problems have no individual test.
+2. **Performance** of issue counting for an artist with hundreds of Releases is untested.
+3. **Done is not recorded**: nothing remembers when an album became done, so you can't list "finished this week".

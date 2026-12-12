@@ -41,13 +41,12 @@ Three ways Cantella guards your library: it **re-checks** that files are still s
 | Old backups pruned, others' files kept | Yes | ✅ `backup_test` |
 | `pg_dump` fails | No partial file; needs attention | ✅ `backup_test` |
 | Folder not writable or not absolute | Refused | ✅ `backup_test` |
-| Real `pg_dump` against Postgres | Only on a running instance | ❌ |
-| Restoring a backup | Not tested | ❌ |
+| Real `pg_dump` and restore | Restored into a spare database, row counts matched | ✅ by hand, 12 December 2026 |
 | Export holds no passwords or keys | Yes | ✅ `export_controller_test` |
 | Only Admins export | Yes | ✅ `export_controller_test` |
 
 ## Gaps
 
-- No automated restore test. Try restoring one of your own backups once.
+- No automated restore test; a real backup was restored by hand once.
 - Integrity on 24-bit FLAC and on large libraries hasn't been exercised in tests.
 - The export of a very large library is built in one request and may take a while.
