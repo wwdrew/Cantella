@@ -39,10 +39,12 @@ own Download Rules instead of the library's.
 
 ### Linking an artist to Discogs
 
-Cantella never links an artist from a name search alone. It finds
-**Candidates** and waits for you. **Artists → Link to Discogs** lists every
-artist with Candidates, so you can choose the right one (or *None of these*)
-one after another without leaving the page.
+Cantella links an artist by itself when your albums show who they are, for
+example through a release ID in the files or an identified edition. It never
+links one from a name search alone. When a name is all it has, it finds
+**Candidates** and waits for you. An Editor can press **Match N artists to
+Discogs** on the Artists page, then open each artist in turn and choose **Yes,
+this is them** or **None of these are right**.
 
 ### Renaming an artist everywhere
 
