@@ -44,7 +44,7 @@ defmodule CantellaWeb.OverviewLiveTest do
 
       assert Enum.count(LazyHTML.query(page, "#stat-tracks")) == 1
       assert Enum.count(LazyHTML.query(page, "#needs-you-checking")) == 1
-      assert Enum.count(LazyHTML.query(page, "#needs-attention")) == 0
+      assert Enum.empty?(LazyHTML.query(page, "#needs-attention"))
     end
 
     test "has no health score before there are Releases", %{conn: conn} do

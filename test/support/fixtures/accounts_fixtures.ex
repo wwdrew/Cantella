@@ -1,4 +1,6 @@
 defmodule Cantella.AccountsFixtures do
+  @moduledoc false
+
   alias Cantella.Repo
   alias Cantella.Accounts.{Scope, User}
 

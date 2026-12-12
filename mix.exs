@@ -11,7 +11,8 @@ defmodule Cantella.MixProject do
       aliases: aliases(),
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
-      listeners: [Phoenix.CodeReloader]
+      listeners: [Phoenix.CodeReloader],
+      dialyzer: [plt_add_apps: [:mix, :ex_unit], ignore_warnings: ".dialyzer_ignore.exs"]
     ]
   end
 
@@ -72,7 +73,9 @@ defmodule Cantella.MixProject do
       {:bcrypt_elixir, "~> 3.0"},
       # Run by `mix precommit`, as CI is off.
       {:sobelow, "~> 0.13", only: [:dev, :test], runtime: false},
-      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false}
+      {:mix_audit, "~> 2.1", only: [:dev, :test], runtime: false},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
     ]
   end
 
@@ -106,6 +109,8 @@ defmodule Cantella.MixProject do
         "format",
         "deps.audit",
         "sobelow --config",
+        "credo --strict",
+        "dialyzer --format short",
         "test"
       ]
     ]

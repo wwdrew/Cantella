@@ -260,7 +260,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   def act("tracks-preview", %{"which" => which}, scope, release, detail)
       when which in ["gaps", "differs"] do
     changes = if which == "gaps", do: detail.gaps, else: detail.differs
-    wanted = changes |> Enum.map(& &1.key) |> Enum.join(",") |> Suggestions.parse_wanted()
+    wanted = changes |> Enum.map_join(",", & &1.key) |> Suggestions.parse_wanted()
 
     with {:ok, editor} <- Tagging.editor(scope, release.id),
          tracks when tracks != %{} <- Suggestions.track_edits(editor.release, wanted),

@@ -196,41 +196,43 @@ defmodule Cantella.Library.Scans do
 
     total = length(files)
 
-    files
-    |> Enum.map(fn file ->
-      Map.merge(file, %{
-        id: Ecto.UUID.generate(),
-        storage_root_id: root_id,
-        last_seen_at: seen_at,
-        missing_since: nil,
-        first_seen_at: seen_at,
-        inserted_at: now,
-        updated_at: now
-      })
-    end)
-    |> Enum.chunk_every(1000)
-    |> Enum.reduce(0, fn rows, done ->
-      paths = Enum.map(rows, & &1.relative_path)
+    # Saved in batches; the count is only for progress.
+    _done =
+      files
+      |> Enum.map(fn file ->
+        Map.merge(file, %{
+          id: Ecto.UUID.generate(),
+          storage_root_id: root_id,
+          last_seen_at: seen_at,
+          missing_since: nil,
+          first_seen_at: seen_at,
+          inserted_at: now,
+          updated_at: now
+        })
+      end)
+      |> Enum.chunk_every(1000)
+      |> Enum.reduce(0, fn rows, done ->
+        paths = Enum.map(rows, & &1.relative_path)
 
-      found =
-        Repo.all(
-          from f in AudioFile,
-            where:
-              f.storage_root_id == ^root_id and f.relative_path in ^paths and
-                not is_nil(f.missing_since),
-            select: {f.id, f.relative_path}
+        found =
+          Repo.all(
+            from f in AudioFile,
+              where:
+                f.storage_root_id == ^root_id and f.relative_path in ^paths and
+                  not is_nil(f.missing_since),
+              select: {f.id, f.relative_path}
+          )
+
+        Repo.insert_all(AudioFile, rows,
+          on_conflict: upsert_seen_file(),
+          conflict_target: [:storage_root_id, :relative_path]
         )
 
-      Repo.insert_all(AudioFile, rows,
-        on_conflict: upsert_seen_file(),
-        conflict_target: [:storage_root_id, :relative_path]
-      )
-
-      FileHistory.add_versions(:found, found)
-      done = done + length(rows)
-      on_progress.(done, total)
-      done
-    end)
+        FileHistory.add_versions(:found, found)
+        done = done + length(rows)
+        on_progress.(done, total)
+        done
+      end)
 
     problems
     |> Enum.map(&%{id: Ecto.UUID.generate(), scan_id: scan.id, path: &1.path, reason: &1.reason})

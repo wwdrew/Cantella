@@ -59,8 +59,9 @@ defmodule Cantella.Conversion.Tags do
     if source_format == "vorbis" and target_format == "vorbis" do
       set =
         tags
-        |> Enum.reject(fn {key, _} -> String.downcase(key) in @ignored end)
-        |> Enum.reject(fn {key, _} -> not lossless and replaygain?(key) end)
+        |> Enum.reject(fn {key, _} ->
+          String.downcase(key) in @ignored or (not lossless and replaygain?(key))
+        end)
         |> Map.new()
 
       %{set: set, delete: []}
@@ -99,22 +100,19 @@ defmodule Cantella.Conversion.Tags do
     tags = original.tags || %{}
     source_format = Profile.tag_format(original.format)
 
-    cond do
-      source_format == "vorbis" and target_format == "vorbis" ->
-        if lossless, do: [], else: tags |> Map.keys() |> Enum.filter(&replaygain?/1)
-
-      true ->
-        tags
-        |> Map.keys()
-        |> Enum.reject(&(String.downcase(&1) in @ignored))
-        |> Enum.reject(
-          &(covered?(&1) or
-              (source_format == "mp4" and target_format == "mp4" and
-                 String.starts_with?(&1, "----:")))
-        )
-        |> Kernel.++(if lossless, do: [], else: tags |> Map.keys() |> Enum.filter(&replaygain?/1))
-        |> Kernel.++(unreadable(original, source_format))
-        |> Enum.uniq()
+    if source_format == "vorbis" and target_format == "vorbis" do
+      if lossless, do: [], else: tags |> Map.keys() |> Enum.filter(&replaygain?/1)
+    else
+      tags
+      |> Map.keys()
+      |> Enum.reject(
+        &(String.downcase(&1) in @ignored or covered?(&1) or
+            (source_format == "mp4" and target_format == "mp4" and
+               String.starts_with?(&1, "----:")))
+      )
+      |> Kernel.++(if lossless, do: [], else: tags |> Map.keys() |> Enum.filter(&replaygain?/1))
+      |> Kernel.++(unreadable(original, source_format))
+      |> Enum.uniq()
     end
   end
 
