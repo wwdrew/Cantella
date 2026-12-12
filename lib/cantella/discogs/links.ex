@@ -139,12 +139,26 @@ defmodule Cantella.Discogs.Links do
 
   def name_key(name) do
     name
-    |> String.replace(~r/\s*\(\d+\)\s*$/, "")
+    |> without_disambiguation()
     |> Catalogue.key()
-    # "Day...This" must not become "daythis" — dots between words are spaces.
-    |> String.replace(~r/(?:\.{2,}|…)/u, " ")
+    |> dots_as_spaces()
     |> String.replace(~r/[^\p{L}\p{N}\s]/u, "")
     |> Catalogue.key()
+  end
+
+  # Both of these look before running their pattern: few names have either,
+  # and checklists compare tens of thousands of titles at a time.
+  defp without_disambiguation(name) do
+    if String.contains?(name, "("),
+      do: String.replace(name, ~r/\s*\(\d+\)\s*$/, ""),
+      else: name
+  end
+
+  # "Day...This" must not become "daythis": dots between words are spaces.
+  defp dots_as_spaces(name) do
+    if String.contains?(name, ["..", "…"]),
+      do: String.replace(name, ~r/(?:\.{2,}|…)/u, " "),
+      else: name
   end
 
   defp queue_name(link_id) do

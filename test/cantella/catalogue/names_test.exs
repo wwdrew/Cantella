@@ -35,4 +35,55 @@ defmodule Cantella.Catalogue.NamesTest do
     assert Names.peel_catalog("Wish (4509-91190-2)") == {"Wish", "4509-91190-2"}
     assert Names.peel_catalog("One Word (MDCP-4044)") == {"One Word", "MDCP-4044"}
   end
+
+  # What `key/1` has always meant, spelled out.
+  defp expected(text),
+    do: text |> String.normalize(:nfc) |> String.downcase() |> String.split() |> Enum.join(" ")
+
+  test "key is lower case with single spaces" do
+    assert Names.key("Ritual de lo Habitual") == "ritual de lo habitual"
+    assert Names.key("  Two   Spaces ") == "two spaces"
+    assert Names.key("Tab\tand\nnewline") == "tab and newline"
+    assert Names.key("") == ""
+    assert Names.key(nil) == ""
+  end
+
+  test "composed and decomposed accents compare equal" do
+    assert Names.key("Bjo\u0308rk") == Names.key("Björk")
+    assert Names.key("BJÖRK") == "björk"
+  end
+
+  test "the shortcut for plain text answers as the full comparison does" do
+    pieces = [
+      "a",
+      "Z",
+      "1",
+      " ",
+      "  ",
+      "\t",
+      "\n",
+      ".",
+      "(",
+      "é",
+      "e\u0301",
+      "İ",
+      "\u00A0",
+      <<0x1F>>
+    ]
+
+    :rand.seed(:exsss, {1, 2, 3})
+
+    for _ <- 1..5_000 do
+      text = Enum.map_join(1..:rand.uniform(8), fn _ -> Enum.random(pieces) end)
+      assert Names.key(text) == expected(text), inspect(text)
+    end
+  end
+
+  test "Discogs names compare without their number or punctuation" do
+    assert Cantella.Discogs.name_key("Shining (2)") == "shining"
+    assert Cantella.Discogs.name_key("Day...This") == "day this"
+    assert Cantella.Discogs.name_key("Day… This") == "day this"
+    assert Cantella.Discogs.name_key("Guns N' Roses") == "guns n roses"
+    assert Cantella.Discogs.name_key("Revolver (Live)") == "revolver live"
+  end
 end

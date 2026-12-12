@@ -373,15 +373,27 @@ defmodule Cantella.Discogs.Checklist do
       matches:
         Repo.all(from m in Match, where: m.release_id in ^release_ids)
         |> Map.new(&{&1.release_id, &1}),
-      links:
-        Repo.all(
-          from l in ExternalLink,
-            where: l.subject_type == "release" and l.status == :linked,
-            where: l.source in ["discogs", "musicbrainz"] and l.subject_id in ^release_ids
-        )
-        |> Enum.group_by(& &1.subject_id),
+      links: release_links(release_ids),
       refreshing: refreshing()
     }
+  end
+
+  # Release id => its links, only the fields matching reads: whole links
+  # carry what was learned about them, far more than the matching needs.
+  defp release_links(release_ids) do
+    Repo.all(
+      from l in ExternalLink,
+        where: l.subject_type == "release" and l.status == :linked,
+        where: l.source in ["discogs", "musicbrainz"] and l.subject_id in ^release_ids,
+        select: %{
+          subject_id: l.subject_id,
+          source: l.source,
+          external_id: l.external_id,
+          master_id: l.details["master_id"],
+          release_group_mbid: l.details["facts"]["release_group_mbid"]
+        }
+    )
+    |> Enum.group_by(& &1.subject_id)
   end
 
   defp build(data, artist_id, discogs, musicbrainz) do
@@ -482,7 +494,9 @@ defmodule Cantella.Discogs.Checklist do
       Repo.all(
         from g in ReleaseGroup,
           where: g.artist_id in ^artist_ids and g.listed == true,
-          order_by: [asc_nulls_last: g.year, asc: g.title]
+          order_by: [asc_nulls_last: g.year, asc: g.title, asc: g.id],
+          select:
+            map(g, [:id, :artist_id, :title, :year, :kind, :thumb, :official, :first_seen_at])
       )
 
     ids = Enum.map(groups, & &1.id)
@@ -491,7 +505,16 @@ defmodule Cantella.Discogs.Checklist do
       Repo.all(
         from l in ExternalLink,
           where: l.subject_type == "release_group" and l.subject_id in ^ids,
-          where: l.status == :linked
+          where: l.status == :linked,
+          order_by: [l.source, l.external_id],
+          select: %{
+            subject_id: l.subject_id,
+            source: l.source,
+            external_id: l.external_id,
+            name: l.name,
+            resource: l.details["resource"],
+            main_release_id: l.details["main_release_id"]
+          }
       )
       |> Enum.group_by(& &1.subject_id)
 
@@ -533,19 +556,17 @@ defmodule Cantella.Discogs.Checklist do
     end
   end
 
-  defp link_key(%ExternalLink{source: "musicbrainz", external_id: id}),
-    do: {"release-group", id}
+  defp link_key(%{source: "musicbrainz", external_id: id}), do: {"release-group", id}
 
-  defp link_key(%ExternalLink{details: %{"resource" => resource}, external_id: id})
-       when resource in ["master", "release"],
-       do: {resource, id}
+  defp link_key(%{resource: resource, external_id: id}) when resource in ["master", "release"],
+    do: {resource, id}
 
-  defp link_key(%ExternalLink{external_id: id}), do: {"release", id}
+  defp link_key(%{external_id: id}), do: {"release", id}
 
   defp primary_item(rg, links) do
     discogs = Enum.filter(links, &(&1.source == "discogs"))
-    master = Enum.find(discogs, &(&1.details["resource"] == "master"))
-    release = Enum.find(discogs, &(&1.details["resource"] == "release")) || List.first(discogs)
+    master = Enum.find(discogs, &(&1.resource == "master"))
+    release = Enum.find(discogs, &(&1.resource == "release")) || List.first(discogs)
     mb = Enum.find(links, &(&1.source == "musicbrainz"))
 
     cond do
@@ -556,7 +577,7 @@ defmodule Cantella.Discogs.Checklist do
           title: rg.title,
           year: rg.year,
           thumb: rg.thumb,
-          main_release_id: master.details["main_release_id"],
+          main_release_id: master.main_release_id,
           kind: rg.kind,
           official: rg.official,
           inserted_at: rg.first_seen_at
@@ -757,14 +778,7 @@ defmodule Cantella.Discogs.Checklist do
   defp owners(merged, releases, matches, links) do
     by_key = for m <- merged, k <- m.keys, into: %{}, do: {k, key(m.item)}
 
-    by_title =
-      for m <- merged,
-          title_key <- m.titles |> Enum.map(&Discogs.name_key/1) |> Enum.uniq(),
-          reduce: %{} do
-        acc -> Map.update(acc, title_key, [key(m.item)], &[key(m.item) | &1])
-      end
-
-    owned =
+    linked =
       Enum.map(releases, fn release ->
         owner =
           case matches[release.id] do
@@ -772,13 +786,26 @@ defmodule Cantella.Discogs.Checklist do
             %Match{item_type: type, discogs_id: id} -> by_key[{type, id}]
             nil -> nil
           end ||
-            Enum.find_value(links[release.id] || [], &linked_item(by_key, &1)) ||
-            case by_title[Discogs.name_key(release.title)] do
-              [only] -> only
-              _ -> nil
-            end
+            Enum.find_value(links[release.id] || [], &linked_item(by_key, &1))
 
         {owner, release}
+      end)
+
+    # Normalising every listed title is most of the work, so it's done only
+    # when some Release is left to match by its title.
+    by_title =
+      if Enum.any?(linked, &match?({nil, _}, &1)), do: by_title(merged), else: %{}
+
+    owned =
+      Enum.map(linked, fn
+        {nil, release} ->
+          case by_title[Discogs.name_key(release.title)] do
+            [only] -> {only, release}
+            _ -> {nil, release}
+          end
+
+        found ->
+          found
       end)
 
     # An edition with no owner of its own takes its Release Group's.
@@ -797,11 +824,20 @@ defmodule Cantella.Discogs.Checklist do
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
   end
 
-  defp linked_item(by_key, %ExternalLink{source: "musicbrainz"} = link),
-    do: by_key[{"release-group", get_in(link.details, ["facts", "release_group_mbid"])}]
+  # Title key => the entries of that title.
+  defp by_title(merged) do
+    for m <- merged,
+        title_key <- m.titles |> Enum.map(&Discogs.name_key/1) |> Enum.uniq(),
+        reduce: %{} do
+      acc -> Map.update(acc, title_key, [key(m.item)], &[key(m.item) | &1])
+    end
+  end
+
+  defp linked_item(by_key, %{source: "musicbrainz"} = link),
+    do: by_key[{"release-group", link.release_group_mbid}]
 
   defp linked_item(by_key, link) do
-    case link.details["master_id"] do
+    case link.master_id do
       master when master not in [nil, 0] -> by_key[{"master", "#{master}"}]
       _ -> nil
     end || by_key[{"release", link.external_id}]

@@ -6,6 +6,22 @@ defmodule Cantella.Catalogue.Names do
   def key(nil), do: ""
 
   def key(text) do
+    if plain?(text), do: String.downcase(text, :ascii), else: full_key(text)
+  end
+
+  # Most names are printable ASCII with single spaces between words, already
+  # as `full_key/1` would leave them but for their case. Checking is far
+  # cheaper than doing the Unicode work, over tens of thousands of titles.
+  defp plain?(<<?\s, _::binary>>), do: false
+  defp plain?(text), do: plain_rest?(text)
+
+  defp plain_rest?(<<>>), do: true
+  defp plain_rest?(<<?\s>>), do: false
+  defp plain_rest?(<<?\s, ?\s, _::binary>>), do: false
+  defp plain_rest?(<<c, rest::binary>>) when c in 0x20..0x7E, do: plain_rest?(rest)
+  defp plain_rest?(_), do: false
+
+  defp full_key(text) do
     text
     |> String.normalize(:nfc)
     |> String.downcase()
