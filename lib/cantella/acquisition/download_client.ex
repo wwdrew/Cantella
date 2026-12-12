@@ -19,8 +19,8 @@ defmodule Cantella.Acquisition.DownloadClient do
     field :name, :string
     field :url, :string
     field :username, :string
-    field :password, :string, redact: true
-    field :api_key, :string, redact: true
+    field :password, Cantella.Encrypted, redact: true
+    field :api_key, Cantella.Encrypted, redact: true
     field :category, :string, default: "cantella"
     field :priority, :integer, default: 1
     field :enabled, :boolean, default: true

@@ -41,6 +41,7 @@ Everyone shares one library; a **role** decides who may change it. `Cantella.Aut
 | Setup without the code in the log | Refused | ✅ `user_auth_test` |
 | Session unused for 14 days, or 30 days old | Ended | ✅ `security_headers_test` |
 | Scripts other than Cantella's own | Blocked by the Content-Security-Policy | ✅ `security_headers_test` |
+| Stored passwords and API keys | Encrypted; the database keeps only a hash of each session | ✅ `secrets_test` |
 | Disable ends sessions, blocks login | Yes | ✅ `accounts_test` |
 | Role matrix (Viewer/Editor/Admin) | Yes | ✅ `authorization_test` |
 | Policies start off; propose, never write | Yes | ✅ `policies_test` |

@@ -21,11 +21,12 @@ defmodule Cantella.Accounts.UserToken do
 
   @doc """
   Builds a session token. The raw token goes in the signed session cookie; the
-  database copy lets us revoke it (logout, disabling a User).
+  database keeps only its hash, which lets us revoke it (logout, disabling a
+  User) without holding anything that logs in.
   """
   def build_session_token(user) do
     token = :crypto.strong_rand_bytes(@rand_size)
-    {token, %__MODULE__{token: token, context: "session", user_id: user.id}}
+    {token, %__MODULE__{token: hash(token), context: "session", user_id: user.id}}
   end
 
   @doc """
@@ -41,8 +42,11 @@ defmodule Cantella.Accounts.UserToken do
   end
 
   def by_token_and_context_query(token, context) do
-    from __MODULE__, where: [token: ^token, context: ^context]
+    hashed = hash(token)
+    from __MODULE__, where: [token: ^hashed, context: ^context]
   end
+
+  defp hash(token), do: :crypto.hash(:sha256, token)
 
   def by_user_query(user) do
     from __MODULE__, where: [user_id: ^user.id]

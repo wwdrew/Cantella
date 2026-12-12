@@ -16,7 +16,7 @@ defmodule Cantella.Acquisition.Indexer do
     field :kind, :string, default: "prowlarr"
     field :url, :string
     field :api_path, :string, default: "/api"
-    field :api_key, :string, redact: true
+    field :api_key, Cantella.Encrypted, redact: true
     field :name, :string
     field :protocol, :string
     field :priority, :integer, default: 25

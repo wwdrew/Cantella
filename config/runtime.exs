@@ -4,6 +4,12 @@ if python = System.get_env("CANTELLA_PYTHON") do
   config :cantella, :python, python
 end
 
+# What stored passwords and API keys are encrypted with; without it,
+# SECRET_KEY_BASE is used.
+if encryption_key = System.get_env("CANTELLA_ENCRYPTION_KEY") do
+  if encryption_key != "", do: config(:cantella, :encryption_key, encryption_key)
+end
+
 # What first-run setup asks for; without it, one is made and logged.
 if setup_token = System.get_env("SETUP_TOKEN") do
   config :cantella, :setup_token, setup_token
