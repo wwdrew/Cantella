@@ -132,7 +132,7 @@ defmodule Cantella.ArtworkSourcesTest do
     assert Path.basename(cover) == "cover.png"
     assert [%{fields: %{front_cover: {nil, "Front cover 1000×1000"}}}, _] = plan.files
 
-    {:ok, _} = Fix.apply(editor, release("HWP").id)
+    {:ok, _} = Fix.start(editor, release("HWP").id)
     drain()
 
     # The folder image is the edition's, exactly as it came.
@@ -161,7 +161,7 @@ defmodule Cantella.ArtworkSourcesTest do
     assert Path.basename(new) == "Cover.png"
     assert [%{fields: %{front_cover: {nil, "Front cover 1000×1000"}}}, _] = plan.files
 
-    {:ok, _} = Fix.apply(editor, release("Blackjazz CD").id, choice.sha256)
+    {:ok, _} = Fix.start(editor, release("Blackjazz CD").id, choice.sha256)
     drain()
     assert %Image{width: 1200} = Image.measure(File.read!(new))
     refute row("Blackjazz CD")

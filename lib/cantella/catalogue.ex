@@ -32,6 +32,7 @@ defmodule Cantella.Catalogue do
     Placer,
     Recording,
     Release,
+    Run,
     Track
   }
 
@@ -69,35 +70,30 @@ defmodule Cantella.Catalogue do
     total = length(ids)
     on_progress.(0, total)
 
-    Process.put(:catalogue_folders, %{})
-    Process.put(:catalogue_releases, MapSet.new())
+    touched =
+      Run.with_run(fn run ->
+        Cantella.Tagging.Pending.preloaded(fn ->
+          # Their Releases first take the files' current Edition details, so
+          # a changed catalogue number doesn't look like another edition.
+          ids |> Placer.releases_of() |> Placer.gather!(run)
 
-    try do
-      Cantella.Tagging.Pending.preloaded(fn ->
-        # Their Releases first take the files' current Edition details, so
-        # a changed catalogue number doesn't look like another edition.
-        ids |> Placer.releases_of() |> Placer.gather!()
+          ids
+          |> Enum.chunk_every(200)
+          |> Enum.reduce(0, fn chunk, done ->
+            Repo.all(from f in AudioFile, where: f.id in ^chunk)
+            |> Enum.each(&Placer.catalogue_file!(&1, run))
 
-        ids
-        |> Enum.chunk_every(200)
-        |> Enum.reduce(0, fn chunk, done ->
-          Repo.all(from f in AudioFile, where: f.id in ^chunk)
-          |> Enum.each(&Placer.catalogue_file!/1)
+            done = done + length(chunk)
+            on_progress.(done, total)
+            done
+          end)
 
-          done = done + length(chunk)
-          on_progress.(done, total)
-          done
+          Placer.split_shared_ids!(Run.releases(run), run)
+          Placer.gather!(Run.releases(run), run)
         end)
 
-        Placer.split_shared_ids!(Process.get(:catalogue_releases))
-        Placer.gather!(Process.get(:catalogue_releases))
+        Run.releases(run)
       end)
-
-      Process.put(:catalogue_touched, Process.get(:catalogue_releases))
-    after
-      Process.delete(:catalogue_folders)
-      Process.delete(:catalogue_releases)
-    end
 
     remove_orphans!()
     Grouping.regroup!()
@@ -106,7 +102,7 @@ defmodule Cantella.Catalogue do
     Cantella.Discogs.after_cataloguing()
     Cantella.MusicBrainz.after_cataloguing()
     Cantella.AcoustID.after_cataloguing()
-    Cantella.Editions.look_again_changed(Process.delete(:catalogue_touched) || [])
+    Cantella.Editions.look_again_changed(touched)
     Cantella.ReplayGain.queue_sweep()
     # Again now the files have their Releases: read straight after a scan,
     # a disc just split has no Release yet and its logs looked gone.
@@ -156,21 +152,17 @@ defmodule Cantella.Catalogue do
             order_by: f.relative_path
         )
 
-      Process.put(:catalogue_folders, %{})
-      Process.put(:catalogue_releases, MapSet.new([release.id]))
+      Run.with_run(fn run ->
+        Run.touch(run, release.id)
 
-      try do
         Cantella.Tagging.Pending.preloaded(fn ->
-          Placer.gather!(MapSet.new([release.id]))
-          Placer.rekey!(release, files)
-          Enum.each(files, &Placer.catalogue_file!/1)
-          Placer.split_shared_ids!(Process.get(:catalogue_releases))
-          Placer.gather!(Process.get(:catalogue_releases))
+          Placer.gather!(MapSet.new([release.id]), run)
+          Placer.rekey!(release, files, run)
+          Enum.each(files, &Placer.catalogue_file!(&1, run))
+          Placer.split_shared_ids!(Run.releases(run), run)
+          Placer.gather!(Run.releases(run), run)
         end)
-      after
-        Process.delete(:catalogue_folders)
-        Process.delete(:catalogue_releases)
-      end
+      end)
 
       remove_orphans!()
       Grouping.regroup!()

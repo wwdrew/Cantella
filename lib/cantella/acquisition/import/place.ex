@@ -108,10 +108,7 @@ defmodule Cantella.Acquisition.Import.Place do
         {:error,
          "Not every file has a track on the edition, so it can't be imported with it. Import it as it is instead."}
 
-      error =
-          Enum.find_value(files, fn {_file, result} ->
-            match?({:error, _}, result) && elem(result, 1)
-          end) ->
+      error = first_error(files) ->
         {:error, error <> "."}
 
       true ->
@@ -196,6 +193,14 @@ defmodule Cantella.Acquisition.Import.Place do
     vars(release, track, file, tags)
   end
 
+  # Why the first file that can't be named can't, or nil.
+  defp first_error(files) do
+    Enum.find_value(files, fn
+      {_file, {:error, why}} -> why
+      _ -> nil
+    end)
+  end
+
   defp vars(release, track, file, values) do
     audio_file = %AudioFile{
       relative_path: Path.basename(file["path"]),
@@ -207,20 +212,13 @@ defmodule Cantella.Acquisition.Import.Place do
       tags: %{}
     }
 
-    # Nothing is waiting to be written to a file not in the library yet.
-    Process.put(:pending_edits, %{})
-
-    try do
-      release
-      |> Naming.variables(track, audio_file)
-      |> Map.merge(%{
-        "originaldate" => values["original_date"],
-        "originalyear" => values["original_date"] && String.slice(values["original_date"], 0, 4),
-        "genre" => values["genre"]
-      })
-    after
-      Process.delete(:pending_edits)
-    end
+    release
+    |> Naming.variables(track, audio_file)
+    |> Map.merge(%{
+      "originaldate" => values["original_date"],
+      "originalyear" => values["original_date"] && String.slice(values["original_date"], 0, 4),
+      "genre" => values["genre"]
+    })
   end
 
   # Torrents are copied, so they keep seeding; Usenet and Soulseek
@@ -427,7 +425,7 @@ defmodule Cantella.Acquisition.Import.Place do
   defp cover(scope, release_id) do
     Cantella.Artwork.check(release_id)
     Cantella.Artwork.Sources.refresh(release_id)
-    Cantella.Artwork.Fix.apply(scope, release_id)
+    Cantella.Artwork.Fix.start(scope, release_id)
   rescue
     exception -> best_effort_failed("cover", release_id, exception, __STACKTRACE__)
   end

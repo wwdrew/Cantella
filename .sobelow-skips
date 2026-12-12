@@ -1,7 +1,6 @@
 Config.CSP: Missing Content-Security-Policy,lib/cantella_web/router.ex:12,3469E0C
 Crypto.WeakHash: Weak or Inappropriate Hash,lib/cantella/acquisition/torrent.ex:29,7FB557
 Crypto.WeakHash: Weak or Inappropriate Hash,lib/cantella/rip_logs/databases.ex:99,6E3FF59
-DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/acquisition/import/state.ex:20,3BA1DCF
 DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/rate_limit/lanes.ex:48,3D27EC8
 DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/rate_limit/lanes.ex:56,482863B
 DOS.ModuleConcat: Atom Creation in Dynamic Module Names,lib/cantella/rate_limit.ex:83,525464E

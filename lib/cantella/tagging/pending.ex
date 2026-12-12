@@ -14,10 +14,12 @@ defmodule Cantella.Tagging.Pending do
   @waiting [:pending, :unwritten, :conflict]
 
   @doc "The waiting edits for an Audio File, oldest first, merged: field => value."
+  def edits(nil), do: %{}
+
   def edits(file_id) do
     case Process.get(:pending_edits) do
       %{} = cached -> Map.get(cached, file_id, %{})
-      nil -> file_id |> List.wrap() |> edits_by_file() |> Map.get(file_id, %{})
+      nil -> [file_id] |> edits_by_file() |> Map.get(file_id, %{})
     end
   end
 

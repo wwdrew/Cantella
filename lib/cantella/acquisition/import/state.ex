@@ -17,10 +17,14 @@ defmodule Cantella.Acquisition.Import.State do
     own = artist_id && Repo.get(Cantella.Acquisition.ArtistSetting, artist_id)
     fits = &(holds?(&1, kind) and writable?(&1))
 
-    [own && Map.get(own, :"#{kind}_root_id"), Settings.get("import_#{kind}_root_id")]
-    |> Enum.find_value(fn id -> id && Enum.find(roots, &(&1.id == id and fits.(&1))) end)
-    |> Kernel.||(Enum.find(roots, fits))
+    chosen = [own && Map.get(own, root_field(kind)), Settings.get("import_#{kind}_root_id")]
+
+    Enum.find_value(chosen, fn id -> id && Enum.find(roots, &(&1.id == id and fits.(&1))) end) ||
+      Enum.find(roots, fits)
   end
+
+  defp root_field("lossless"), do: :lossless_root_id
+  defp root_field("lossy"), do: :lossy_root_id
 
   @doc false
   def holds?(%StorageRoot{holds: "any"}, _kind), do: true

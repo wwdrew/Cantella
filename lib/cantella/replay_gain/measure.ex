@@ -60,12 +60,8 @@ defmodule Cantella.ReplayGain.Measure do
         end
 
       {output, _} ->
-        {:error,
-         output
-         |> String.trim()
-         |> String.split("\n")
-         |> List.last()
-         |> Kernel.||("ffmpeg failed")}
+        lines = output |> String.trim() |> String.split("\n", trim: true)
+        {:error, List.last(lines, "ffmpeg failed")}
     end
   end
 

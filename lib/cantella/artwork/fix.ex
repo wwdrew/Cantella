@@ -590,7 +590,7 @@ defmodule Cantella.Artwork.Fix do
   end
 
   @doc "Records an approved fix as an Artwork Change and queues writing it."
-  def apply(%Scope{} = scope, release_id, pick \\ nil) do
+  def start(%Scope{} = scope, release_id, pick \\ nil) do
     with {:ok, plan} <- plan(scope, release_id, pick) do
       cond do
         plan.needs_pick ->
