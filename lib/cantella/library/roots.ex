@@ -283,7 +283,7 @@ defmodule Cantella.Library.Roots do
     end
   end
 
-  defp data_dir, do: Path.expand(Application.fetch_env!(:cantella, :data_dir))
+  defp data_dir, do: Path.expand(Cantella.DataDir.root())
 
   defp nested?(path, dir), do: path == dir or String.starts_with?(path, dir <> "/")
 end

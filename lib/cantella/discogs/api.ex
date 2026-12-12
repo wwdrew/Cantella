@@ -8,15 +8,6 @@ defmodule Cantella.Discogs.API do
   @doc false
   def get(path, params \\ [], opts \\ []), do: request(path, params, opts)
 
-  # Same source as Connection.token/0: DISCOGS_TOKEN via Application env.
-  # (Not Settings — that key is never written.)
-  defp token do
-    case Application.get_env(:cantella, :discogs_token) do
-      token when is_binary(token) and token != "" -> token
-      _ -> nil
-    end
-  end
-
   # A refusal is retried at most every five minutes, without asking Discogs
   # in between.
   defp request(path, params, opts) do
@@ -31,7 +22,7 @@ defmodule Cantella.Discogs.API do
       Cantella.RequestCache.fetch(
         {:discogs, path, Enum.sort(params), opts[:private] == true},
         fn ->
-          result = Client.get(token(), path, params, opts)
+          result = Client.get(Cantella.Discogs.Connection.token(), path, params, opts)
           record(result)
           result
         end

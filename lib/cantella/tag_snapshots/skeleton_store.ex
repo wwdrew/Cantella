@@ -73,7 +73,7 @@ defmodule Cantella.TagSnapshots.SkeletonStore do
   end
 
   @doc "The directory holding all skeletons."
-  def root, do: Path.join(Application.fetch_env!(:cantella, :data_dir), "skeletons")
+  def root, do: Cantella.DataDir.path("skeletons")
 
   defp encode(entries) do
     body =

@@ -21,7 +21,7 @@ defmodule Cantella.Backup do
   @doc "Where backups go."
   def folder, do: Settings.get("backup_folder") || default_folder()
 
-  def default_folder, do: Path.join(Application.fetch_env!(:cantella, :data_dir), "backups")
+  def default_folder, do: Cantella.DataDir.path("backups")
 
   @doc "How many backups are kept."
   def keep, do: Settings.get("backup_keep", @default_keep)

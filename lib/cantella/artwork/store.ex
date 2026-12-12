@@ -27,13 +27,7 @@ defmodule Cantella.Artwork.Store do
   def path(sha) when is_binary(sha) do
     <<prefix::binary-2, _::binary>> = sha
 
-    Path.join([
-      Application.fetch_env!(:cantella, :data_dir),
-      "artwork",
-      "originals",
-      prefix,
-      sha
-    ])
+    Cantella.DataDir.path(["artwork", "originals", prefix, sha])
   end
 
   @doc "A kept image's bytes."

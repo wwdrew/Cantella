@@ -45,7 +45,7 @@ defmodule Cantella.Library.RecycleBin do
 
   defp default_path do
     if Application.get_env(:cantella, :recycle_bin_default, true),
-      do: Path.join(Application.fetch_env!(:cantella, :data_dir), "recycle-bin")
+      do: Cantella.DataDir.path("recycle-bin")
   end
 
   @doc "Days before what's in it is listed in Needs attention."

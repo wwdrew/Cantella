@@ -40,7 +40,7 @@ defmodule Cantella.Catalogue.Artwork do
   @doc "Where the stored image for `hash` lives."
   def path(hash) when is_binary(hash) do
     <<prefix::binary-2, _::binary>> = hash
-    Path.join([Application.fetch_env!(:cantella, :data_dir), "artwork", prefix, hash <> ".jpg"])
+    Cantella.DataDir.path(["artwork", prefix, hash <> ".jpg"])
   end
 
   @doc "Stores an image, returning its hash, or nil if it can't be read as an image."
