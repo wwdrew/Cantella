@@ -46,7 +46,7 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
   end
 
   @impl true
-  def handle_event("style", %{"style" => style}, socket) do
+  def handle_event("style", %{"style" => style}, socket) when style in ["title", "as_is"] do
     :ok = Casing.set_style(socket.assigns.current_scope, String.to_existing_atom(style))
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end

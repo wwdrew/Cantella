@@ -34,6 +34,7 @@ defmodule Cantella.Acquisition do
   ## Indexers added directly (#125)
 
   defdelegate get_indexer!(id), to: Setup
+  defdelegate get_indexer(id), to: Setup
   defdelegate change_indexer(indexer), to: Setup
   defdelegate change_indexer(indexer, attrs), to: Setup
   defdelegate save_indexer(scope, indexer, attrs), to: Setup
@@ -43,6 +44,7 @@ defmodule Cantella.Acquisition do
 
   defdelegate list_clients(), to: Setup
   defdelegate get_client!(id), to: Setup
+  defdelegate get_client(id), to: Setup
   defdelegate change_client(), to: Setup
   defdelegate change_client(client), to: Setup
   defdelegate change_client(client, attrs), to: Setup
