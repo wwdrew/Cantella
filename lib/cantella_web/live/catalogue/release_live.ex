@@ -1041,254 +1041,59 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         />
       </div>
 
-      <div id="release-panel-metadata" class={["space-y-4", @tab != :metadata && "hidden"]}>
-        <%= if @can_edit do %>
-          <.grouping_suggestion
-            :for={pair <- @grouping_suggestions}
-            id={"grouping-suggestion-#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"}
-            pair={pair}
-          />
-          <.suggested_values
-            :if={
-              (@suggestions != [] or @track_suggestions != []) and inline(@next_steps) != :suggestions
-            }
-            id="suggested"
-            release={@release}
-            suggestions={@suggestions}
-            tracks={@track_suggestions}
-          />
-        <% end %>
-        <.release_values
-          :if={@release.tracks != []}
-          rows={@value_rows}
-          release={@release}
-          can_edit={@can_edit}
-        />
-        <.edition_details release={@release} />
-        <.release_grouping
-          release={@release}
-          editions={@editions}
-          choices={@same_album_choices}
-          disagreements={@disagreements}
-          can_edit={@can_edit}
-        />
-        <.empty
-          :if={
-            @release.tracks == [] and @suggestions == [] and @track_suggestions == [] and
-              @grouping_suggestions == [] and @editions == [] and @disagreements == [] and
-              not (@can_edit and @same_album_choices != [])
-          }
-          id="release-metadata-empty"
-        >
-          No metadata to show yet.
-        </.empty>
-      </div>
+      <.metadata_panel
+        can_edit={@can_edit}
+        disagreements={@disagreements}
+        editions={@editions}
+        grouping_suggestions={@grouping_suggestions}
+        next_steps={@next_steps}
+        release={@release}
+        same_album_choices={@same_album_choices}
+        suggestions={@suggestions}
+        tab={@tab}
+        track_suggestions={@track_suggestions}
+        value_rows={@value_rows}
+      />
 
-      <div id="release-panel-sources" class={["space-y-4", @tab != :sources && "hidden"]}>
-        <.uncatalogued
-          release={@release}
-          hint={@uncatalogued_hint}
-          editing={@uncatalogued_editing}
-          can_edit={@can_edit}
-        />
-        <.discogs_conflict
-          :if={@discogs_conflict}
-          conflict={@discogs_conflict}
-          current={@discogs_link}
-          can_edit={@can_edit}
-        />
-        <.discogs_link :if={@discogs_link} link={@discogs_link} can_edit={@can_edit} />
-        <.discogs_master_link
-          :if={@discogs_master && !@discogs_link}
-          link={@discogs_master}
-          release_id={@release.id}
-          can_edit={@can_edit}
-        />
-        <p
-          :if={!@discogs_link && @discogs_unlinked}
-          id="discogs-unlinked-note"
-          class="text-sm text-muted"
-        >
-          <.icon name="hero-link-slash" class="size-4" />
-          Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
-        </p>
-        <.musicbrainz_conflict
-          :if={@musicbrainz_conflict}
-          conflict={@musicbrainz_conflict}
-          current={@musicbrainz_link}
-          can_edit={@can_edit}
-        />
-        <.musicbrainz_link
-          :if={@musicbrainz_link}
-          link={@musicbrainz_link}
-          can_edit={@can_edit}
-          ask
-        />
-        <.unlink_ask :if={@unlinking} unlinking={@unlinking} />
-        <.musicbrainz_album_link
-          :if={@musicbrainz_album && !@musicbrainz_link}
-          link={@musicbrainz_album}
-          release_id={@release.id}
-          can_edit={@can_edit}
-        />
-        <.sources_differ :if={@differences != []} id="sources-differ" differences={@differences} />
-        <.artwork_status
-          :if={
-            @artwork &&
-              (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept or
-                 @artwork.check.extras != [])
-          }
-          id="release-artwork"
-          row={@artwork}
-          title={false}
-          can_edit={@can_edit}
-        />
-        <details
-          :if={
-            !@discogs_link and @discogs_configured and @can_edit and
-              (@discogs_master || @musicbrainz_album)
-          }
-          id="discogs-edition-details"
-          class="panel"
-        >
-          <summary class="cursor-pointer text-sm font-medium">
-            Know the exact edition (pressing)? Choose it on Discogs
-          </summary>
-          <div class="mt-3">
-            <.edition_picker
-              id="discogs-edition"
-              source="discogs"
-              release={@release}
-              search={@edition_search}
-            />
-          </div>
-        </details>
-        <.edition_picker
-          :if={
-            !@discogs_link and @discogs_configured and @can_edit and !@discogs_master and
-              !@musicbrainz_album
-          }
-          id="discogs-edition"
-          source="discogs"
-          release={@release}
-          search={@edition_search}
-        />
-        <.album_choice
-          :if={@album_choices != [] and @can_edit and inline(@next_steps) != :album}
-          id="sources-album-choice"
-          choices={@album_choices}
-          release_id={@release.id}
-        />
-        <%!-- The album is what matters; the edition is for those who know it. --%>
-        <details
-          :if={
-            !@musicbrainz_link and @musicbrainz_configured and @can_edit and
-              ((@album_choices != [] or @musicbrainz_album) || @discogs_master)
-          }
-          id="musicbrainz-edition-details"
-          class="panel"
-        >
-          <summary class="cursor-pointer text-sm font-medium">
-            Know the exact edition (pressing)? Choose it on MusicBrainz
-          </summary>
-          <div class="mt-3">
-            <.edition_picker
-              id="musicbrainz-edition"
-              source="musicbrainz"
-              release={@release}
-              search={@musicbrainz_search}
-            />
-          </div>
-        </details>
-        <.edition_picker
-          :if={
-            !@musicbrainz_link and @musicbrainz_configured and @can_edit and
-              @album_choices == [] and !@musicbrainz_album and !@discogs_master
-          }
-          id="musicbrainz-edition"
-          source="musicbrainz"
-          release={@release}
-          search={@musicbrainz_search}
-        />
-        <.empty
-          :if={
-            !@discogs_link and !@discogs_master and !@musicbrainz_link and !@musicbrainz_album and
-              !@discogs_conflict and
-              !@musicbrainz_conflict and
-              !@uncatalogued_hint and !@release.uncatalogued_kind and !@uncatalogued_editing and
-              is_nil(@artwork)
-          }
-          id="release-sources-empty"
-        >
-          Not linked to Discogs or MusicBrainz yet.
-        </.empty>
-      </div>
+      <.sources_panel
+        album_choices={@album_choices}
+        artwork={@artwork}
+        can_edit={@can_edit}
+        differences={@differences}
+        discogs_configured={@discogs_configured}
+        discogs_conflict={@discogs_conflict}
+        discogs_link={@discogs_link}
+        discogs_master={@discogs_master}
+        discogs_unlinked={@discogs_unlinked}
+        edition_search={@edition_search}
+        musicbrainz_album={@musicbrainz_album}
+        musicbrainz_configured={@musicbrainz_configured}
+        musicbrainz_conflict={@musicbrainz_conflict}
+        musicbrainz_link={@musicbrainz_link}
+        musicbrainz_search={@musicbrainz_search}
+        next_steps={@next_steps}
+        release={@release}
+        tab={@tab}
+        uncatalogued_editing={@uncatalogued_editing}
+        uncatalogued_hint={@uncatalogued_hint}
+        unlinking={@unlinking}
+      />
 
-      <div id="release-panel-files" class={["space-y-4", @tab != :files && "hidden"]}>
-        <.change_status :if={@change} change={@change} />
-        <.rename_status :if={@rename} rename={@rename} />
-        <.unwritten_changes
-          :if={inline(@next_steps) != :unwritten}
-          id="unwritten-changes"
-          unwritten={@unwritten}
-          can_edit={@can_edit}
-        />
-
-        <p :if={@mismatched > 0} id="naming-note" class="text-sm text-muted">
-          <.icon name="hero-document-text" class="size-4" />
-          {ngettext(
-            "1 file name doesn't match your Naming Pattern",
-            "%{count} file names don't match your Naming Pattern",
-            @mismatched
-          )}
-          <.link :if={@can_edit} patch={~p"/releases/#{@release.id}?panel=rename"} class="link">
-            · Rename files…
-          </.link>
-        </p>
-
-        <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
-          <li
-            :for={copy <- @copies}
-            data-format={copy.type.format}
-            class={[
-              "rounded-box border px-3 py-1.5 text-xs",
-              if(copy.tracks < length(@release.tracks),
-                do: "border-warning/50 bg-warning/5",
-                else: "border-base-300"
-              )
-            ]}
-          >
-            <span class="font-semibold">{Format.file_type(copy.type)}</span>
-            <span class="text-subtle">
-              · {copy.tracks} of {length(@release.tracks)} tracks
-            </span>
-            <span class="font-mono text-muted" title={Enum.join(copy.folders, "\n")}>
-              · {hd(copy.folders)}<span :if={length(copy.folders) > 1}>
-                +{length(copy.folders) - 1}
-              </span>
-            </span>
-          </li>
-        </ul>
-
-        <.replaygain :if={@replaygain != []} sets={@replaygain} can_edit={@can_edit} />
-
-        <.rip_summary
-          :if={@rip_logs != []}
-          logs={@rip_logs}
-          verifications={@rip_verifications}
-          lookups={@rip_lookups}
-          can_edit={@can_edit}
-        />
-        <.empty
-          :if={
-            is_nil(@change) and is_nil(@rename) and @unwritten == [] and @mismatched == 0 and
-              @copies == [] and @replaygain == [] and @rip_logs == []
-          }
-          id="release-files-empty"
-        >
-          No file notes for this Release.
-        </.empty>
-      </div>
+      <.files_panel
+        can_edit={@can_edit}
+        change={@change}
+        copies={@copies}
+        mismatched={@mismatched}
+        next_steps={@next_steps}
+        release={@release}
+        rename={@rename}
+        replaygain={@replaygain}
+        rip_logs={@rip_logs}
+        rip_lookups={@rip_lookups}
+        rip_verifications={@rip_verifications}
+        tab={@tab}
+        unwritten={@unwritten}
+      />
     </Layouts.app>
     """
   end
@@ -1711,6 +1516,267 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         >see that copy</.link>.
       </span>
     </p>
+    """
+  end
+
+  defp files_panel(assigns) do
+    ~H"""
+    <div id="release-panel-files" class={["space-y-4", @tab != :files && "hidden"]}>
+      <.change_status :if={@change} change={@change} />
+      <.rename_status :if={@rename} rename={@rename} />
+      <.unwritten_changes
+        :if={inline(@next_steps) != :unwritten}
+        id="unwritten-changes"
+        unwritten={@unwritten}
+        can_edit={@can_edit}
+      />
+
+      <p :if={@mismatched > 0} id="naming-note" class="text-sm text-muted">
+        <.icon name="hero-document-text" class="size-4" />
+        {ngettext(
+          "1 file name doesn't match your Naming Pattern",
+          "%{count} file names don't match your Naming Pattern",
+          @mismatched
+        )}
+        <.link :if={@can_edit} patch={~p"/releases/#{@release.id}?panel=rename"} class="link">
+          · Rename files…
+        </.link>
+      </p>
+
+      <ul :if={length(@copies) > 1} id="copies" class="flex flex-wrap gap-2" aria-label="Copies">
+        <li
+          :for={copy <- @copies}
+          data-format={copy.type.format}
+          class={[
+            "rounded-box border px-3 py-1.5 text-xs",
+            if(copy.tracks < length(@release.tracks),
+              do: "border-warning/50 bg-warning/5",
+              else: "border-base-300"
+            )
+          ]}
+        >
+          <span class="font-semibold">{Format.file_type(copy.type)}</span>
+          <span class="text-subtle">
+            · {copy.tracks} of {length(@release.tracks)} tracks
+          </span>
+          <span class="font-mono text-muted" title={Enum.join(copy.folders, "\n")}>
+            · {hd(copy.folders)}<span :if={length(copy.folders) > 1}>
+              +{length(copy.folders) - 1}
+            </span>
+          </span>
+        </li>
+      </ul>
+
+      <.replaygain :if={@replaygain != []} sets={@replaygain} can_edit={@can_edit} />
+
+      <.rip_summary
+        :if={@rip_logs != []}
+        logs={@rip_logs}
+        verifications={@rip_verifications}
+        lookups={@rip_lookups}
+        can_edit={@can_edit}
+      />
+      <.empty
+        :if={
+          is_nil(@change) and is_nil(@rename) and @unwritten == [] and @mismatched == 0 and
+            @copies == [] and @replaygain == [] and @rip_logs == []
+        }
+        id="release-files-empty"
+      >
+        No file notes for this Release.
+      </.empty>
+    </div>
+    """
+  end
+
+  defp sources_panel(assigns) do
+    ~H"""
+    <div id="release-panel-sources" class={["space-y-4", @tab != :sources && "hidden"]}>
+      <.uncatalogued
+        release={@release}
+        hint={@uncatalogued_hint}
+        editing={@uncatalogued_editing}
+        can_edit={@can_edit}
+      />
+      <.discogs_conflict
+        :if={@discogs_conflict}
+        conflict={@discogs_conflict}
+        current={@discogs_link}
+        can_edit={@can_edit}
+      />
+      <.discogs_link :if={@discogs_link} link={@discogs_link} can_edit={@can_edit} />
+      <.discogs_master_link
+        :if={@discogs_master && !@discogs_link}
+        link={@discogs_master}
+        release_id={@release.id}
+        can_edit={@can_edit}
+      />
+      <p
+        :if={!@discogs_link && @discogs_unlinked}
+        id="discogs-unlinked-note"
+        class="text-sm text-muted"
+      >
+        <.icon name="hero-link-slash" class="size-4" />
+        Your tags say Discogs release {@discogs_unlinked.external_id}; you unlinked it.
+      </p>
+      <.musicbrainz_conflict
+        :if={@musicbrainz_conflict}
+        conflict={@musicbrainz_conflict}
+        current={@musicbrainz_link}
+        can_edit={@can_edit}
+      />
+      <.musicbrainz_link
+        :if={@musicbrainz_link}
+        link={@musicbrainz_link}
+        can_edit={@can_edit}
+        ask
+      />
+      <.unlink_ask :if={@unlinking} unlinking={@unlinking} />
+      <.musicbrainz_album_link
+        :if={@musicbrainz_album && !@musicbrainz_link}
+        link={@musicbrainz_album}
+        release_id={@release.id}
+        can_edit={@can_edit}
+      />
+      <.sources_differ :if={@differences != []} id="sources-differ" differences={@differences} />
+      <.artwork_status
+        :if={
+          @artwork &&
+            (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept or
+               @artwork.check.extras != [])
+        }
+        id="release-artwork"
+        row={@artwork}
+        title={false}
+        can_edit={@can_edit}
+      />
+      <details
+        :if={
+          !@discogs_link and @discogs_configured and @can_edit and
+            (@discogs_master || @musicbrainz_album)
+        }
+        id="discogs-edition-details"
+        class="panel"
+      >
+        <summary class="cursor-pointer text-sm font-medium">
+          Know the exact edition (pressing)? Choose it on Discogs
+        </summary>
+        <div class="mt-3">
+          <.edition_picker
+            id="discogs-edition"
+            source="discogs"
+            release={@release}
+            search={@edition_search}
+          />
+        </div>
+      </details>
+      <.edition_picker
+        :if={
+          !@discogs_link and @discogs_configured and @can_edit and !@discogs_master and
+            !@musicbrainz_album
+        }
+        id="discogs-edition"
+        source="discogs"
+        release={@release}
+        search={@edition_search}
+      />
+      <.album_choice
+        :if={@album_choices != [] and @can_edit and inline(@next_steps) != :album}
+        id="sources-album-choice"
+        choices={@album_choices}
+        release_id={@release.id}
+      />
+      <%!-- The album is what matters; the edition is for those who know it. --%>
+      <details
+        :if={
+          !@musicbrainz_link and @musicbrainz_configured and @can_edit and
+            ((@album_choices != [] or @musicbrainz_album) || @discogs_master)
+        }
+        id="musicbrainz-edition-details"
+        class="panel"
+      >
+        <summary class="cursor-pointer text-sm font-medium">
+          Know the exact edition (pressing)? Choose it on MusicBrainz
+        </summary>
+        <div class="mt-3">
+          <.edition_picker
+            id="musicbrainz-edition"
+            source="musicbrainz"
+            release={@release}
+            search={@musicbrainz_search}
+          />
+        </div>
+      </details>
+      <.edition_picker
+        :if={
+          !@musicbrainz_link and @musicbrainz_configured and @can_edit and
+            @album_choices == [] and !@musicbrainz_album and !@discogs_master
+        }
+        id="musicbrainz-edition"
+        source="musicbrainz"
+        release={@release}
+        search={@musicbrainz_search}
+      />
+      <.empty
+        :if={
+          !@discogs_link and !@discogs_master and !@musicbrainz_link and !@musicbrainz_album and
+            !@discogs_conflict and
+            !@musicbrainz_conflict and
+            !@uncatalogued_hint and !@release.uncatalogued_kind and !@uncatalogued_editing and
+            is_nil(@artwork)
+        }
+        id="release-sources-empty"
+      >
+        Not linked to Discogs or MusicBrainz yet.
+      </.empty>
+    </div>
+    """
+  end
+
+  defp metadata_panel(assigns) do
+    ~H"""
+    <div id="release-panel-metadata" class={["space-y-4", @tab != :metadata && "hidden"]}>
+      <%= if @can_edit do %>
+        <.grouping_suggestion
+          :for={pair <- @grouping_suggestions}
+          id={"grouping-suggestion-#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"}
+          pair={pair}
+        />
+        <.suggested_values
+          :if={
+            (@suggestions != [] or @track_suggestions != []) and inline(@next_steps) != :suggestions
+          }
+          id="suggested"
+          release={@release}
+          suggestions={@suggestions}
+          tracks={@track_suggestions}
+        />
+      <% end %>
+      <.release_values
+        :if={@release.tracks != []}
+        rows={@value_rows}
+        release={@release}
+        can_edit={@can_edit}
+      />
+      <.edition_details release={@release} />
+      <.release_grouping
+        release={@release}
+        editions={@editions}
+        choices={@same_album_choices}
+        disagreements={@disagreements}
+        can_edit={@can_edit}
+      />
+      <.empty
+        :if={
+          @release.tracks == [] and @suggestions == [] and @track_suggestions == [] and
+            @grouping_suggestions == [] and @editions == [] and @disagreements == [] and
+            not (@can_edit and @same_album_choices != [])
+        }
+        id="release-metadata-empty"
+      >
+        No metadata to show yet.
+      </.empty>
+    </div>
     """
   end
 end
