@@ -8,6 +8,12 @@ defmodule Cantella.Catalogue.MissingTracks do
   Cantella has seen, so a track is only said to be missing when even that
   one has more. With no list to compare against, nothing is said.
 
+  Releases that are parts of one album in the same album folder are
+  counted together. A
+  disc with nothing held is one line, unless its songs are all held anyway
+  (the DVD or SACD copy of a CD). An edition shared by differently titled
+  Releases is a box set, and nothing is said.
+
   An Editor can accept a gap ("This is all I have"); it stays quiet until
   something else goes missing.
   """
@@ -87,16 +93,97 @@ defmodule Cantella.Catalogue.MissingTracks do
   # Missing tracks by Release, only for those with some.
   defp compare(ids) do
     links = links(ids)
-    held = held(Map.keys(links))
+    boxed = boxed(links)
+    pools = pools(Map.keys(links) -- boxed)
+    held = held(pools |> Map.values() |> List.flatten() |> Enum.uniq())
 
     for {id, release_links} <- links,
-        tracks = held[id],
-        tracks != nil,
+        pool = pools[id],
+        tracks = Enum.flat_map(pool || [], &Map.get(held, &1, [])),
+        Map.has_key?(held, id),
         expected = expected(id, release_links),
         missing = missing(expected, tracks),
         missing != [],
         into: %{},
         do: {id, missing}
+  end
+
+  # Releases linked to an edition that a differently titled Release is linked
+  # to as well: discs of a box set, each only part of what's listed.
+  defp boxed(links) do
+    ids =
+      for {_, release_links} <- links,
+          l <- release_links,
+          l.source in @edition_sources,
+          uniq: true,
+          do: l.external_id
+
+    Repo.all(
+      from l in ExternalLink,
+        join: r in Release,
+        on: r.id == l.subject_id,
+        where:
+          l.subject_type == "release" and l.status == :linked and
+            l.source in @edition_sources and l.external_id in ^ids,
+        select: {l.external_id, r.id, r.title}
+    )
+    |> Enum.group_by(&elem(&1, 0))
+    |> Enum.flat_map(fn {_, shared} ->
+      if shared |> Enum.map(&title_key(elem(&1, 2))) |> Enum.uniq() |> length() > 1,
+        do: Enum.map(shared, &elem(&1, 1)),
+        else: []
+    end)
+    |> Enum.uniq()
+  end
+
+  # Each Release with the others that are part of the same album in the same
+  # album folder: its other discs, or pieces of one not yet merged.
+  defp pools(ids) do
+    mine = Repo.all(from r in Release, where: r.id in ^ids)
+    artists = mine |> Enum.map(& &1.artist_id) |> Enum.uniq()
+    others = Repo.all(from r in Release, where: r.artist_id in ^artists)
+    folders = folders(Enum.map(others, & &1.id))
+
+    for release <- mine, into: %{} do
+      pool =
+        for other <- others,
+            other.id == release.id or
+              (same_release_album?(release, other) and share?(folders, release.id, other.id)),
+            do: other.id
+
+      {release.id, pool}
+    end
+  end
+
+  defp same_release_album?(a, b) do
+    a.artist_id == b.artist_id and
+      ((a.release_group_id != nil and a.release_group_id == b.release_group_id) or
+         title_key(a.title) == title_key(b.title))
+  end
+
+  defp share?(folders, a, b),
+    do: not MapSet.disjoint?(folders[a] || MapSet.new(), folders[b] || MapSet.new())
+
+  # The album folders each Release's files are in: a "CD2" or "Disc 2"
+  # folder counts as its parent.
+  defp folders(ids) do
+    Repo.all(
+      from t in Track,
+        join: f in AudioFile,
+        on: f.track_id == t.id and is_nil(f.missing_since) and is_nil(f.recycled_at),
+        where: t.release_id in ^ids,
+        select: {t.release_id, f.storage_root_id, f.relative_path}
+    )
+    |> Enum.group_by(&elem(&1, 0), fn {_, root, path} -> {root, album_folder(path)} end)
+    |> Map.new(fn {id, folders} -> {id, MapSet.new(folders)} end)
+  end
+
+  defp album_folder(path) do
+    folder = Path.dirname(path)
+
+    if Regex.match?(~r/^(cd|dis[ck]) ?\d+\b/i, Path.basename(folder)),
+      do: Path.dirname(folder),
+      else: folder
   end
 
   defp links(ids) do
@@ -184,9 +271,10 @@ defmodule Cantella.Catalogue.MissingTracks do
   defp same_album?(_, _, _, _), do: false
 
   # Each held track accounts for one listed track: by recording, then by
-  # title, then by place. A file with no track number that matched nothing
-  # could be any of them, so enough of those and nothing is said. A file
-  # numbered outside the list is a bonus track and excuses nothing.
+  # title, a nearly identical title, place, and last by title without what's
+  # in brackets. A file with no track number that matched nothing could be
+  # any of them, so enough of those and nothing is said. A file numbered
+  # outside the list is a bonus track and excuses nothing.
   defp missing(expected, held) do
     listed =
       Enum.map(expected, fn t ->
@@ -198,17 +286,62 @@ defmodule Cantella.Catalogue.MissingTracks do
         }
       end)
 
+    held = renumbered(listed, held)
+
+    passes = [
+      &same_recording?/2,
+      &same_title?/2,
+      &nearly_same_title?/2,
+      &same_place?/2,
+      &same_bare_title?/2
+    ]
+
     {unmatched, extra} =
-      Enum.reduce([&same_recording?/2, &same_title?/2, &same_place?/2], {listed, held}, &pair/2)
+      (Enum.map(passes, &own_disc/1) ++ passes) |> Enum.reduce({listed, held}, &take/2)
 
     cond do
       whole_disc?(listed, held) -> []
       length(unmatched) <= Enum.count(extra, &is_nil(&1.number)) -> []
-      true -> Enum.map(unmatched, &Map.take(&1, [:disc, :number, :title]))
+      true -> by_disc(listed, unmatched, held)
     end
   end
 
-  defp pair(same?, {listed, held}) do
+  # A one-disc list, held as the files' disc 2, is still that disc.
+  defp renumbered(listed, held) do
+    case {Enum.uniq(Enum.map(listed, & &1.disc)), Enum.uniq(Enum.map(held, &(&1.disc || 1)))} do
+      {[disc], [_]} -> Enum.map(held, &%{&1 | disc: disc})
+      _ -> held
+    end
+  end
+
+  defp by_disc(listed, unmatched, held) do
+    have = MapSet.new(held, &title_key(&1.title))
+
+    unmatched
+    |> Enum.reject(&filler?(&1.title))
+    |> Enum.group_by(& &1.disc)
+    |> Enum.sort()
+    |> Enum.flat_map(fn {disc, tracks} ->
+      on_disc = Enum.filter(listed, &(&1.disc == disc))
+      known = Enum.count(on_disc, &MapSet.member?(have, title_key(&1.title)))
+
+      cond do
+        length(tracks) < length(on_disc) or length(on_disc) < 2 ->
+          Enum.map(tracks, &Map.take(&1, [:disc, :number, :title]))
+
+        known >= length(on_disc) * 0.8 ->
+          []
+
+        true ->
+          [%{disc: disc, number: nil, title: "All #{length(on_disc)} tracks of disc #{disc}"}]
+      end
+    end)
+  end
+
+  defp own_disc(same?),
+    do: fn listed, held -> listed.disc == (held.disc || 1) and same?.(listed, held) end
+
+  defp take(same?, {listed, held}) do
     {unmatched, held} =
       Enum.reduce(listed, {[], held}, fn track, {unmatched, held} ->
         case Enum.find_index(held, &same?.(track, &1)) do
@@ -226,13 +359,35 @@ defmodule Cantella.Catalogue.MissingTracks do
   defp same_title?(listed, held),
     do: title_key(listed.title) != "" and title_key(listed.title) == title_key(held.title)
 
+  defp nearly_same_title?(listed, held) do
+    a = title_key(listed.title)
+    b = title_key(held.title)
+    String.length(a) > 7 and String.jaro_distance(a, b) >= 0.95
+  end
+
   defp same_place?(listed, held),
     do: listed.number == held.number and listed.disc == (held.disc || 1)
 
+  defp same_bare_title?(listed, held),
+    do:
+      listed.disc == (held.disc || 1) and bare_key(listed.title) != "" and
+        bare_key(listed.title) == bare_key(held.title)
+
+  # Silence and unnamed hidden tracks aren't worth asking after.
+  defp filler?(title), do: title_key(title) in ["", "untitled", "silence"]
+
+  defp bare_key(nil), do: ""
+  defp bare_key(title), do: title_key(String.replace(title, ~r/[\(\[].*$/u, ""))
+
+  # Without case, accents or punctuation.
   defp title_key(nil), do: ""
 
   defp title_key(title),
-    do: title |> Catalogue.key() |> String.replace(~r/[^\p{L}\p{N}]/u, "")
+    do:
+      title
+      |> String.normalize(:nfd)
+      |> Catalogue.key()
+      |> String.replace(~r/[^\p{L}\p{N}]/u, "")
 
   defp whole_disc?(listed, [%{duration_ms: ms}]),
     do: length(listed) > 1 and is_integer(ms) and ms > @whole_disc_ms

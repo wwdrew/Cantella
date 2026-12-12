@@ -373,7 +373,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
     ~H"""
     <ul class="space-y-0.5 font-mono">
       <li :for={t <- @detail}>
-        {if t.disc > 1, do: "#{t.disc}-"}{t.number} · {t.title}
+        <span :if={t.number}>{if t.disc > 1, do: "#{t.disc}-"}{t.number} · </span>{t.title}
       </li>
     </ul>
     <p>
