@@ -61,7 +61,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         [missing: params["missing"], mixed: params["mixed"], check: params["check"]],
         fn
           {:check, check} when is_binary(check) ->
-            if check in ["any" | Health.checks()], do: {:check, check}
+            if check in ["any", "missing_tracks" | Health.checks()], do: {:check, check}
 
           {which, field} when is_binary(field) and which in [:missing, :mixed] ->
             if field in Completeness.field_names(), do: {which, field}
@@ -249,6 +249,9 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     ~p"/releases?#{params}"
   end
 
+  defp filtered_ids(_scope, :check, "missing_tracks"),
+    do: {:ok, Cantella.Catalogue.MissingTracks.release_ids()}
+
   defp filtered_ids(scope, :check, check), do: Health.release_ids(scope, check)
   defp filtered_ids(scope, which, field), do: Completeness.release_ids(scope, which, field)
 
@@ -342,6 +345,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   defp filter_title({:check, "links"}), do: "Releases not linked to MusicBrainz or Discogs"
   defp filter_title({:check, "artwork"}), do: "Releases with art problems"
   defp filter_title({:check, "replaygain"}), do: "Releases with ReplayGain missing or out of date"
+  defp filter_title({:check, "missing_tracks"}), do: "Releases with tracks missing"
   defp filter_title({:check, "rips"}), do: "Releases with files that differ from their rip log"
 
   defp filter_title({:missing, "musicbrainz"}), do: "Releases with no MusicBrainz release"
