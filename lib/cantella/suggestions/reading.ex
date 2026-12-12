@@ -126,9 +126,37 @@ defmodule Cantella.Suggestions.Reading do
     query
     |> Repo.all()
     |> Enum.group_by(& &1.subject_id)
+    |> from_boxes(ids)
     |> Map.new(fn {id, links} ->
       {id,
        links |> without_album_when_edition() |> Enum.sort_by(&MainSource.rank(&1.source, main))}
+    end)
+  end
+
+  # In a matched box, the box's release gives each album its edition details
+  # in place of any edition of its own; the album's own links still describe
+  # the album (ADR-0016).
+  defp from_boxes(links, ids) do
+    query =
+      from r in Release,
+        join: b in Cantella.BoxSets.BoxSet,
+        on: b.id == r.box_set_id,
+        where: not is_nil(b.external_id),
+        select: {r.id, b}
+
+    query = if ids == :all, do: query, else: where(query, [r], r.id in ^ids)
+
+    Enum.reduce(Repo.all(query), links, fn {id, box}, links ->
+      edition = %ExternalLink{
+        source: box.source,
+        subject_id: id,
+        details: %{
+          "facts" => Map.take(box.facts, ~w(label catalog_number barcode media country date))
+        }
+      }
+
+      own = Enum.reject(Map.get(links, id, []), &(&1.source in ["discogs", "musicbrainz"]))
+      Map.put(links, id, [edition | own])
     end)
   end
 

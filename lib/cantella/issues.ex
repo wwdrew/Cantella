@@ -179,6 +179,13 @@ defmodule Cantella.Issues do
     )
   end
 
+  defp boxed_and_matched?(id) do
+    case Repo.get(Release, id) do
+      nil -> false
+      release -> Cantella.BoxSets.matched?(release)
+    end
+  end
+
   # 1 when no connected source has the Release at all: one source is
   # enough, since it fills the tags and the other only fills gaps
   # (ADR-0015). An edition or an album link counts; a conflict is settled
@@ -192,6 +199,6 @@ defmodule Cantella.Issues do
         Cantella.MusicBrainz.conflict("release", id) ||
         Cantella.MusicBrainz.Albums.linked(id) || Cantella.Discogs.Masters.linked(id)
 
-    if configured? and !linked?, do: 1, else: 0
+    if configured? and !linked? and not boxed_and_matched?(id), do: 1, else: 0
   end
 end

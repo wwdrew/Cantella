@@ -11,6 +11,11 @@ defmodule Cantella.BoxSets.BoxSet do
     field :catalog_number, :string
     # Where its albums live, relative to a Storage Root.
     field :folder, :string
+    # The release it's matched to, "discogs" or "musicbrainz", and what
+    # that says of it, its track list included.
+    field :source, :string
+    field :external_id, :string
+    field :facts, :map
 
     has_many :releases, Cantella.Catalogue.Release
     timestamps(type: :utc_datetime)

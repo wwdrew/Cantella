@@ -14,19 +14,10 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
 
     case BoxSets.get(scope, id) do
       {:ok, box} ->
-        {:ok, %{entries: releases}} =
-          Catalogue.list_releases(scope,
-            ids: Enum.map(box.releases, & &1.id),
-            per_page: 500
-          )
-
         {:ok,
-         assign(socket,
-           page_title: box.name,
-           box: box,
-           releases: releases,
-           can_edit: Authorization.can?(scope, :edit_library)
-         )}
+         socket
+         |> assign(can_edit: Authorization.can?(scope, :edit_library))
+         |> load(box)}
 
       {:error, _} ->
         {:ok,
@@ -36,7 +27,29 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
     end
   end
 
+  defp load(socket, box) do
+    {:ok, %{entries: releases}} =
+      Catalogue.list_releases(socket.assigns.current_scope,
+        ids: Enum.map(box.releases, & &1.id),
+        per_page: 500
+      )
+
+    assign(socket,
+      page_title: box.name,
+      box: box,
+      releases: releases,
+      offers: if(box.external_id, do: [], else: BoxSets.offers(box)),
+      missing: BoxSets.missing(box)
+    )
+  end
+
   @impl true
+  def handle_event("link", %{"url" => url}, socket),
+    do: matched(socket, &BoxSets.link(&1, &2, url), "Matched.")
+
+  def handle_event("unlink", _params, socket),
+    do: matched(socket, &BoxSets.unlink/2, "No longer matched.")
+
   def handle_event("remove", _params, socket) do
     case BoxSets.remove(socket.assigns.current_scope, socket.assigns.box) do
       :ok ->
@@ -49,6 +62,29 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
         {:noreply, put_flash(socket, :error, "That couldn't be done.")}
     end
   end
+
+  defp matched(socket, change, done) do
+    scope = socket.assigns.current_scope
+
+    case change.(scope, socket.assigns.box) do
+      :ok ->
+        {:ok, box} = BoxSets.get(scope, socket.assigns.box.id)
+        {:noreply, socket |> put_flash(:info, done) |> load(box)}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, put_flash(socket, :error, message)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
+
+  defp source_url(%{source: "discogs", id: id}), do: "https://www.discogs.com/release/#{id}"
+  defp source_url(%{source: "musicbrainz", id: id}), do: "https://musicbrainz.org/release/#{id}"
+
+  defp source_name(source), do: Cantella.Editions.source_name(source)
+
+  defp title_of(releases, id), do: Enum.find_value(releases, &(&1.id == id && &1.title))
 
   @impl true
   def render(assigns) do
@@ -75,6 +111,73 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
         </:actions>
       </.header>
       <p class="mb-4 truncate font-mono text-xs text-faint">{@box.folder}</p>
+
+      <section id="box-match" class="panel mb-4 space-y-2 text-sm">
+        <%= if @box.external_id do %>
+          <div class="flex flex-wrap items-center gap-2">
+            <span>
+              Matched to
+              <.link
+                href={source_url(%{source: @box.source, id: @box.external_id})}
+                target="_blank"
+                class="link"
+              >
+                {@box.facts["album"]} on {source_name(@box.source)}
+              </.link>
+            </span>
+            <span class="text-muted">
+              {Enum.map_join(~w(label catalog_number date), " · ", &(@box.facts[&1] || "—"))}
+            </span>
+            <button :if={@can_edit} id="box-unlink" phx-click="unlink" class="btn btn-xs btn-ghost">
+              Unmatch
+            </button>
+          </div>
+        <% else %>
+          <p class="font-semibold">Which release is this box?</p>
+          <p class="text-muted">
+            Match it once, as a whole. Its albums stop asking to be linked one by one, and Cantella
+            checks it for missing albums and tracks.
+          </p>
+          <div :for={{offer, i} <- Enum.with_index(@offers)} class="flex flex-wrap items-center gap-2">
+            <.link href={source_url(offer)} target="_blank" class="link">
+              The {source_name(offer.source)} release {ngettext(
+                "1 album's files name",
+                "%{count} albums' files name",
+                offer.albums
+              )}
+            </.link>
+            <button
+              :if={@can_edit}
+              id={"box-offer-#{i}"}
+              phx-click="link"
+              phx-value-url={source_url(offer)}
+              class="btn btn-xs btn-primary"
+            >
+              That's the box
+            </button>
+          </div>
+          <form :if={@can_edit} id="box-link" phx-submit="link" class="join">
+            <input
+              type="url"
+              name="url"
+              required
+              placeholder="Paste the box's Discogs or MusicBrainz release link"
+              class="input input-sm join-item w-96"
+              autocomplete="off"
+            />
+            <button class="btn btn-sm join-item">Match</button>
+          </form>
+        <% end %>
+      </section>
+
+      <section :if={@missing != []} id="box-missing" class="alert alert-warning mb-4 block text-sm">
+        <p class="font-semibold">Missing from this box</p>
+        <ul class="mt-1 list-disc pl-5">
+          <li :for={m <- @missing}>
+            <span :if={m.release_id}>{title_of(@releases, m.release_id)}: </span>{m.title}
+          </li>
+        </ul>
+      </section>
       <.cover_grid id="box-albums">
         <.release_card :for={release <- @releases} release={release} />
       </.cover_grid>
