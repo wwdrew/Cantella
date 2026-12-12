@@ -22,7 +22,7 @@ defmodule Cantella.Suggestions do
   """
 
   alias Cantella.Editions
-  alias Cantella.Suggestions.{Accept, Fill, Reading}
+  alias Cantella.Suggestions.{Accept, Bulk, Fill, Reading}
 
   @fields [
     :album,
@@ -68,7 +68,11 @@ defmodule Cantella.Suggestions do
 
   defdelegate fillable(scope), to: Fill
   defdelegate gaps(waiting), to: Fill
+  defdelegate gaps(waiting, kinds), to: Fill
   defdelegate fill(scope, wanted), to: Fill
+  defdelegate start_fill(scope, wanted, kinds), to: Bulk, as: :start
+  defdelegate undo_fill(scope, batch), to: Bulk, as: :undo
+  defdelegate fill_runs(), to: Bulk, as: :runs
 
   defdelegate edits(release, wanted), to: Accept
   defdelegate accepted(release, wanted), to: Accept
