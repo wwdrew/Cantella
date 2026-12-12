@@ -1,0 +1,21 @@
+Config.CSP: Missing Content-Security-Policy,lib/cantella_web/router.ex:12,3469E0C
+Crypto.WeakHash: Weak or Inappropriate Hash,lib/cantella/acquisition/torrent.ex:29,7FB557
+Crypto.WeakHash: Weak or Inappropriate Hash,lib/cantella/rip_logs/databases.ex:99,6E3FF59
+DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/acquisition/import/state.ex:20,3BA1DCF
+DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/rate_limit/lanes.ex:48,3D27EC8
+DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/rate_limit/lanes.ex:56,482863B
+DOS.ModuleConcat: Atom Creation in Dynamic Module Names,lib/cantella/rate_limit.ex:83,525464E
+DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/box_sets.ex:346,7682D19
+DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/catalogue/local_catalog_numbers.ex:80,586732F
+DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/naming/pattern.ex:186,4AF432E
+DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/naming/pattern.ex:193,43CAF01
+DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/title_case.ex:52,61E98F8
+SQL.Query: SQL injection,lib/cantella/catalogue/artist_merge.ex:51,26C0A54
+SQL.Query: SQL injection,lib/cantella/catalogue/artist_merge.ex:58,3DF1501
+SQL.Query: SQL injection,lib/cantella/export.ex:157,441697B
+SQL.Stream: SQL injection,lib/cantella/export.ex:135,16D398B
+SQL.Stream: SQL injection,lib/cantella/export.ex:150,2225285
+Traversal.SendFile: Directory Traversal in `send_file`,lib/cantella_web/controllers/artwork_controller.ex:14,AC32CF
+Traversal.SendFile: Directory Traversal in `send_file`,lib/cantella_web/controllers/artwork_controller.ex:33,4110C7E
+Traversal.SendFile: Directory Traversal in `send_file`,lib/cantella_web/controllers/export_controller.ex:12,2E58A4E
+XSS.ContentType: XSS in `put_resp_content_type`,lib/cantella_web/controllers/artwork_controller.ex:31,7B3CCB2
