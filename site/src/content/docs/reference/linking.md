@@ -21,8 +21,8 @@ There are four kinds of release link, in order of precision:
 An **album** link is made when the edition can't be told; it stands aside once an edition is linked. Which of MusicBrainz and Discogs leads is the
 **main source** (see Suggested values).
 
-Where you see it: **Albums → Needs linking** pages (`/releases/musicbrainz`, `/releases/discogs`), an album's links section, **Artists →
-Discogs** (`/artists/discogs`), and Needs attention.
+Where you see it: **Albums → Needs linking** pages (`/releases/musicbrainz`, `/releases/discogs`), an album's links section, the **Match N artists to
+Discogs** button on Artists (`/artists/discogs`), and Needs attention.
 
 ## How it works
 
