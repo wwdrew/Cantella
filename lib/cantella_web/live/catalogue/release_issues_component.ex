@@ -735,6 +735,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   defp problem_body(%{kind: kind, can_edit: false} = assigns)
        when kind in [
+              :missing_tracks,
               :disc_image,
               :file_names,
               :replaygain,

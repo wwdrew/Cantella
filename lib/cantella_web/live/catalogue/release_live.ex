@@ -55,7 +55,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
          |> assign(:page_title, release.title)
          |> assign(:tab, :tracks)
          |> load(release)
-         |> assign(:issues, nil)}
+         |> assign(:issues, nil)
+         |> assign(:accepted_missing, Cantella.Catalogue.MissingTracks.accepted(release.id))}
 
       {:error, _} ->
         {:ok,
@@ -125,6 +126,9 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   # The same list as the Artist and album pages, for this Release alone.
   defp load_issues(socket) do
+    accepted = Cantella.Catalogue.MissingTracks.accepted(socket.assigns.release.id)
+    socket = assign(socket, :accepted_missing, accepted)
+
     if connected?(socket) do
       scope = socket.assigns.current_scope
       id = socket.assigns.release.id
@@ -380,6 +384,16 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   def handle_event("unlock-all", _params, socket),
     do: lock_event(socket, &Locks.unlock(&1, socket.assigns.release.id, :all))
+
+  def handle_event("missing-unaccept", _params, socket) do
+    case Cantella.Catalogue.MissingTracks.unaccept(
+           socket.assigns.current_scope,
+           socket.assigns.release.id
+         ) do
+      :ok -> {:noreply, load_issues(socket)}
+      _ -> {:noreply, put_flash(socket, :error, "Only Editors can do this.")}
+    end
+  end
 
   def handle_event("keep-lock", %{"lock" => id}, socket),
     do: lock_event(socket, &Locks.keep_new(&1, id))
@@ -945,6 +959,27 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         scope={@current_scope}
         release_ids={[@release.id]}
       />
+
+      <p
+        :if={@accepted_missing != []}
+        id="accepted-missing"
+        class="flex flex-wrap items-center gap-2 text-sm text-muted"
+      >
+        {ngettext(
+          "1 track of this edition isn't here, and you've said that's all you have.",
+          "%{count} tracks of this edition aren't here, and you've said that's all you have.",
+          length(@accepted_missing)
+        )}
+        <button
+          :if={@can_edit}
+          type="button"
+          id="missing-unaccept"
+          phx-click="missing-unaccept"
+          class="link"
+        >
+          Undo
+        </button>
+      </p>
 
       <.next_steps
         steps={@next_steps}

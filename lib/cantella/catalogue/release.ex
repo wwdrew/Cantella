@@ -35,6 +35,9 @@ defmodule Cantella.Catalogue.Release do
     # Storage Root's or the library's.
     field :naming_pattern, :string
 
+    # Missing tracks an Editor said are all they have (Catalogue.MissingTracks).
+    field :accepted_missing, {:array, :string}, default: []
+
     # An Uncatalogued Release (Cantella.Catalogue.Uncatalogued).
     field :uncatalogued_kind, :string
     field :uncatalogued_note, :string
