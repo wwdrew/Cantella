@@ -173,6 +173,7 @@ defmodule Cantella.BoxSetsTest do
     box = Repo.one!(Cantella.BoxSets.BoxSet)
     {:ok, one, _} = live(conn, ~p"/box-sets/#{box.id}")
     assert has_element?(one, "#box-albums", "Meddle")
+    assert has_element?(one, ~s(a[href="/artists/#{artist}"]), "Pink Floyd")
 
     {:ok, _, html} =
       one |> element("#box-remove") |> render_click() |> follow_redirect(conn, ~p"/box-sets")
