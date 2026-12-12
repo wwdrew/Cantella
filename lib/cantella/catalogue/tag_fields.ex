@@ -184,7 +184,7 @@ defmodule Cantella.Catalogue.TagFields do
   @doc "The catalogue fields in `tags`. Missing or unparseable values are nil."
   @spec extract(map()) :: t
   def extract(tags) do
-    tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+    tags = lower_keys(tags)
     get = fn field -> first(tags, Map.fetch!(@keys, field)) end
 
     {track, track_of} = number_pair(get.(:track))
@@ -225,7 +225,7 @@ defmodule Cantella.Catalogue.TagFields do
     }
     |> Map.merge(Map.new(@edition_fields, &{&1, given(get.(&1))}))
     |> Map.put(:discogs_master_id, plain_number([get.(:discogs_master_id)]))
-    |> Map.put(:discogs_release_id, discogs_release_id(tags))
+    |> Map.put(:discogs_release_id, discogs_id(tags))
     |> Map.put(:acoustid_id, mbid(get.(:acoustid_id)))
   end
 
@@ -235,9 +235,12 @@ defmodule Cantella.Catalogue.TagFields do
   # Placeholders such as "[None]" or "N/A" mean the tag says nothing.
   defp given(nil), do: nil
 
-  defp given(value) do
+  # The first byte rules out almost every value without running the pattern.
+  defp given(<<first, _::binary>> = value) when first in ~c"[nNuU-" do
     if Regex.match?(~r/^\[?\s*(none|n\/?a|unknown|-+)\s*\]?$/i, value), do: nil, else: value
   end
+
+  defp given(value), do: value
 
   # Every genre from the first key that has any. A "; "-joined value (how
   # MP4 holds several) counts as several.
@@ -279,9 +282,13 @@ defmodule Cantella.Catalogue.TagFields do
   Notes_Discogs, doesn't count.
   """
   @spec discogs_release_id(map()) :: String.t() | nil
-  def discogs_release_id(tags) do
-    tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+  def discogs_release_id(tags), do: tags |> lower_keys() |> discogs_id()
 
+  # Every name looked up is ASCII (or has no capitals), so the faster
+  # ASCII-only lowercasing finds them all.
+  defp lower_keys(tags), do: Map.new(tags, fn {k, v} -> {String.downcase(k, :ascii), v} end)
+
+  defp discogs_id(tags) do
     with nil <- Enum.find_value(@discogs_id_keys, &plain_number(tags[&1])) do
       Enum.find_value(tags, fn {key, values} ->
         if url_key?(key), do: Enum.find_value(List.wrap(values), &discogs_release_link/1)
@@ -296,8 +303,16 @@ defmodule Cantella.Catalogue.TagFields do
 
   defp plain_number(_), do: nil
 
-  defp url_key?(key),
-    do: String.contains?(key, "url") or Regex.match?(~r/^w[a-z0-9]{3}(:|$)/, key)
+  # An ID3 URL frame (WOAR, WXXX:…), or a tag with URL in its name.
+  defp url_key?(<<?w, a, b, c, rest::binary>> = key) do
+    (frame_char?(a) and frame_char?(b) and frame_char?(c) and frame_end?(rest)) or
+      String.contains?(key, "url")
+  end
+
+  defp url_key?(key), do: String.contains?(key, "url")
+
+  defp frame_char?(c), do: c in ?a..?z or c in ?0..?9
+  defp frame_end?(rest), do: rest == "" or match?(":" <> _, rest)
 
   defp discogs_release_link(value) when is_binary(value) do
     case Regex.run(~r{discogs\.com/(?:[^/\s]+/)*release/(\d+)}, value) do
@@ -360,12 +375,14 @@ defmodule Cantella.Catalogue.TagFields do
   # "2006.12.14" and "2006/12/14" become "2006-12-14"; anything else is kept.
   defp date(nil), do: nil
 
-  defp date(value) do
-    case Regex.run(~r/^(\d{4})[.\/-](\d{2})[.\/-](\d{2})/, value) do
-      [_, y, m, d] -> "#{y}-#{m}-#{d}"
-      nil -> value
-    end
+  defp date(<<y1, y2, y3, y4, s1, m1, m2, s2, d1, d2, _::binary>>)
+       when y1 in ?0..?9 and y2 in ?0..?9 and y3 in ?0..?9 and y4 in ?0..?9 and
+              s1 in ~c"./-" and m1 in ?0..?9 and m2 in ?0..?9 and s2 in ~c"./-" and
+              d1 in ?0..?9 and d2 in ?0..?9 do
+    <<y1, y2, y3, y4, ?-, m1, m2, ?-, d1, d2>>
   end
+
+  defp date(value), do: value
 
   defp year(nil), do: nil
 
@@ -380,10 +397,12 @@ defmodule Cantella.Catalogue.TagFields do
 
   defp mbid(nil), do: nil
 
-  defp mbid(value) do
-    value = String.downcase(value)
+  defp mbid(value) when byte_size(value) == 36 do
+    value = String.downcase(value, :ascii)
     if Regex.match?(@uuid, value), do: value
   end
+
+  defp mbid(_), do: nil
 
   # CC-XXX-YY-NNNNN without hyphens; other tools leave dashes in.
   defp isrc(nil), do: nil
