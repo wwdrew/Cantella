@@ -35,6 +35,9 @@ defmodule Cantella.Catalogue.Release do
     # Storage Root's or the library's.
     field :naming_pattern, :string
 
+    # The box set it's part of (Cantella.BoxSets).
+    belongs_to :box_set, Cantella.BoxSets.BoxSet
+
     # Missing tracks an Editor said are all they have (Catalogue.MissingTracks).
     field :accepted_missing, {:array, :string}, default: []
 

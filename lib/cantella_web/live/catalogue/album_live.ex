@@ -198,7 +198,7 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
       </div>
 
       <div id="album-editions" class="mt-6 space-y-2">
-        <div :for={release <- @releases} class="flex items-center gap-3">
+        <div :for={release <- Enum.reject(@releases, & &1.box_set_id)} class="flex items-center gap-3">
           <input
             :if={@can_edit and length(@releases) > 1}
             type="checkbox"
@@ -230,6 +230,22 @@ defmodule CantellaWeb.Catalogue.AlbumLive do
           </.link>
         </div>
       </div>
+
+      <section
+        :if={(boxed = Cantella.BoxSets.holding_album(@group.id)) != []}
+        id="album-box-sets"
+        class="mt-6 space-y-1 text-sm"
+      >
+        <h2 class="font-semibold">
+          {if Enum.all?(@releases, & &1.box_set_id),
+            do: "You have this only in a box set",
+            else: "Also in a box set"}
+        </h2>
+        <p :for={{box, release_id} <- boxed}>
+          <.link navigate={~p"/box-sets/#{box.id}"} class="link">{box.name}</.link>
+          · <.link navigate={~p"/releases/#{release_id}"} class="link">its copy of the album</.link>
+        </p>
+      </section>
 
       <div class="mt-10">
         <.live_component

@@ -78,6 +78,8 @@ defmodule CantellaWeb.Router do
       live "/releases/artwork/fix", Catalogue.ArtworkFixLive
       live "/releases/convert", Catalogue.ReleaseConvertLive
       live "/albums/:id", Catalogue.AlbumLive
+      live "/box-sets", Catalogue.BoxSetsLive
+      live "/box-sets/:id", Catalogue.BoxSetLive
       live "/releases/:id/artwork", Catalogue.ArtworkFixLive
       live "/releases/:id", Catalogue.ReleaseLive
       live "/releases/:id/edit", Catalogue.ReleaseEditLive

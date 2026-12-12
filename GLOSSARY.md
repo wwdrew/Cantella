@@ -18,6 +18,10 @@ _Avoid_: Album (when meaning a specific edition)
 What tells one Release apart from other editions: label, catalogue number, barcode, media and country, such as Indie Recordings INDIE045CD for the Blackjazz CD. Kept in the files' standard tags. Outside sources can confirm them but never replace them.
 _Avoid_: Pressing info, release info
 
+**Box set**:
+One boxed product holding several albums with their own names, such as Oh By The Way (511 2672). Its albums stay separate Releases, and it is its folder: everything inside belongs to it. One long title over several discs is a Release, not a box set.
+_Avoid_: Box, collection, compilation
+
 **Release Group**:
 An album, EP or single across all of its editions, such as Blackjazz whatever the label, country or format. Each Release belongs to one Release Group. A Release Group may be listed in the Discography with none of its Releases held.
 _Avoid_: Master, album (when meaning a specific edition)

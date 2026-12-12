@@ -219,6 +219,7 @@ defmodule CantellaWeb.OverviewLive do
       waiting_downloads: Cantella.Acquisition.waiting(),
       backup: if(Authorization.can?(scope, :manage_settings), do: Cantella.Backup.attention()),
       missing_tracks: length(Cantella.Catalogue.MissingTracks.release_ids()),
+      box_suggestions: length(Cantella.BoxSets.suggestions()),
       upgrades: Cantella.Acquisition.Upgrades.notices(),
       recycle_waiting: Cantella.Library.RecycleBin.waiting(),
       wrong_roots: wrong_roots
@@ -718,6 +719,15 @@ defmodule CantellaWeb.OverviewLive do
               title="Rip logs that can't be read"
               detail={"Not an EAC, XLD, whipper or dBpoweramp log Cantella knows: #{Enum.map_join(@rips.unread_examples, ", ", & &1.title)}."}
               navigate={~p"/releases/rips"}
+            />
+            <.attention
+              :if={@box_suggestions > 0}
+              id="attention-box-sets"
+              icon="hero-archive-box"
+              count={@box_suggestions}
+              title="Folders that look like box sets"
+              detail="Say whether each one is, so its albums are kept together."
+              navigate={~p"/box-sets"}
             />
             <.attention
               :if={@missing_tracks > 0}
@@ -1235,6 +1245,7 @@ defmodule CantellaWeb.OverviewLive do
       length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
       if(assigns.backup, do: 1, else: 0) +
       length(assigns.upgrades) + length(assigns.recycle_waiting) + assigns.missing_tracks +
+      assigns.box_suggestions +
       length(assigns.duplicate_artists)
   end
 end
