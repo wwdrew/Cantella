@@ -75,19 +75,22 @@ defmodule CantellaWeb.BoxSetComponents do
     """
   end
 
-  @doc "Handles the suggestion buttons; returns the flash to show."
+  @doc """
+  Handles the suggestion buttons: the flash to show, and the new box's page
+  to go on to, where it's matched and named in the tags.
+  """
   def answer("box-confirm", scope, folder) do
     case BoxSets.confirm(scope, folder) do
-      {:ok, box} -> {:info, "#{box.name} is now a box set."}
-      {:error, message} when is_binary(message) -> {:error, message}
-      {:error, _} -> {:error, "That couldn't be done."}
+      {:ok, box} -> {:info, "#{box.name} is now a box set.", ~p"/box-sets/#{box.id}"}
+      {:error, message} when is_binary(message) -> {:error, message, nil}
+      {:error, _} -> {:error, "That couldn't be done.", nil}
     end
   end
 
   def answer("box-dismiss", scope, folder) do
     case BoxSets.dismiss(scope, folder) do
-      :ok -> {:info, "It won't be suggested again."}
-      {:error, _} -> {:error, "That couldn't be done."}
+      :ok -> {:info, "It won't be suggested again.", nil}
+      {:error, _} -> {:error, "That couldn't be done.", nil}
     end
   end
 end

@@ -3,6 +3,7 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
   use CantellaWeb, :live_view
 
   import CantellaWeb.CatalogueComponents
+  import CantellaWeb.TaggingComponents, only: [tag_preview: 1]
 
   alias Cantella.{Authorization, BoxSets, Catalogue}
 
@@ -39,9 +40,20 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
       box: box,
       releases: releases,
       offers: if(box.external_id, do: [], else: BoxSets.offers(box)),
-      missing: BoxSets.missing(box)
+      missing: BoxSets.missing(box),
+      tag_plan: tag_plan(socket, box),
+      previewing: false
     )
   end
+
+  defp tag_plan(%{assigns: %{can_edit: true, current_scope: scope}}, box) do
+    case BoxSets.tag_plan(scope, box) do
+      {:ok, plan} -> plan
+      {:error, _} -> nil
+    end
+  end
+
+  defp tag_plan(_socket, _box), do: nil
 
   @impl true
   def handle_event("link", %{"url" => url}, socket),
@@ -49,6 +61,29 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
 
   def handle_event("unlink", _params, socket),
     do: matched(socket, &BoxSets.unlink/2, "No longer matched.")
+
+  def handle_event("preview-tags", _params, socket),
+    do: {:noreply, assign(socket, previewing: true)}
+
+  def handle_event("back", _params, socket), do: {:noreply, assign(socket, previewing: false)}
+
+  def handle_event("write", _params, %{assigns: %{tag_plan: %{} = plan}} = socket) do
+    %{current_scope: scope, box: box} = socket.assigns
+
+    case BoxSets.write_tags(scope, box, plan) do
+      {:ok, _change} ->
+        message =
+          case length(plan.files) do
+            0 -> "Kept: those files can't be written yet."
+            n -> ngettext("Writing 1 file.", "Writing %{count} files.", n)
+          end
+
+        {:noreply, socket |> put_flash(:info, message) |> load(box)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
 
   def handle_event("remove", _params, socket) do
     case BoxSets.remove(socket.assigns.current_scope, socket.assigns.box) do
@@ -76,6 +111,16 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
 
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
+
+  defp named(box) do
+    case BoxSets.Tags.values(box) do
+      %{grouping: name, catalog_number: number} ->
+        "the Grouping “#{name}” and the catalogue number #{number}"
+
+      %{grouping: name} ->
+        "the Grouping “#{name}”"
     end
   end
 
@@ -167,6 +212,26 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
             />
             <button class="btn btn-sm join-item">Match</button>
           </form>
+        <% end %>
+      </section>
+
+      <section :if={@can_edit} id="box-tags" class="panel mb-4 space-y-2 text-sm">
+        <p class="font-semibold">Name the box in the files</p>
+        <%= cond do %>
+          <% @tag_plan == nil -> %>
+            <p class="text-muted">
+              Nothing to write: the files already give {named(@box)}.
+            </p>
+          <% @previewing -> %>
+            <.tag_preview plan={@tag_plan} />
+          <% true -> %>
+            <p class="text-muted">
+              Write {named(@box)} into the tags, so other players and apps see these albums belong
+              together. Album titles and disc numbers stay as they are.
+            </p>
+            <button id="box-preview-tags" phx-click="preview-tags" class="btn btn-sm btn-primary">
+              See what would change
+            </button>
         <% end %>
       </section>
 

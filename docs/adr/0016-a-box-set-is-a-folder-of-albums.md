@@ -9,7 +9,7 @@ A **Box set** holds Releases, which stay separate. It covers products whose disc
 - **One entry.** A box is one item that opens to show its albums. An album held only in a box counts as owned but isn't listed among the albums; its page says it's part of the box. A copy owned on its own is listed, and its page says the album is also boxed.
 - **Renaming keeps boxed albums inside the box's folder.**
 - **Matched once.** A box is linked to one Discogs or MusicBrainz release as a whole, and checked for missing albums and tracks against it. Within a box, each album folder is one album.
-- **Written to tags only when approved.** Confirming a box offers to write the standard Grouping and Catalogue number tags; the confirmed box wins over conflicting tags. (To build.) This is a little wider than ADR-0011: a box's name is a real fact about the product, not something Cantella made up.
+- **Written to tags only when approved.** Confirming a box offers to write the standard Grouping and Catalogue number tags; the confirmed box wins over conflicting tags. This is a little wider than ADR-0011: a box's name is a real fact about the product, not something Cantella made up.
 
 ## Considered
 

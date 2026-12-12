@@ -18,7 +18,8 @@ defmodule Cantella.Tagging.Fields do
                     :release_type,
                     :release_status,
                     :language,
-                    :script
+                    :script,
+                    :grouping
                   ] ++ TagFields.edition_fields()
   @track_fields [:title, :artist, :artist_sort, :composer, :discsubtitle, :isrc, :track, :disc]
   # The release-level MusicBrainz IDs: not edited by hand, but a move
@@ -53,6 +54,7 @@ defmodule Cantella.Tagging.Fields do
     release_status: "release status",
     language: "language",
     script: "script",
+    grouping: "grouping",
     title: "track title",
     artist: "track artist",
     artist_sort: "artist sort",
@@ -117,6 +119,7 @@ defmodule Cantella.Tagging.Fields do
       release_status: f.release_status,
       language: f.language,
       script: f.script,
+      grouping: f.grouping,
       title: f.title,
       artist: f.artist,
       artist_sort: f.artist_sort,

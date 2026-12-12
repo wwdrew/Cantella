@@ -18,7 +18,8 @@ A **box set** holds albums with their own names, such as *Oh By The Way*. One lo
   - its albums stop asking to be linked one by one
   - it's checked for **missing tracks and whole albums**, listed on the box's page
   - label, catalogue number, barcode, media, country and date are suggested from the box; titles and original dates stay each album's own
-- **Not a box set** ungroups it. Files are never touched.
+- **Named in the files, when you approve it.** Saying yes to a box takes you to its page. **See what would change** previews writing the box's name as the **Grouping** tag, and its catalogue number. Nothing is written until you press **Write tags**; album titles and disc numbers stay, and each change can be undone like any other.
+- **Not a box set** ungroups it. Files keep the tags they have.
 
 ## Corner cases
 
@@ -31,9 +32,9 @@ A **box set** holds albums with their own names, such as *Oh By The Way*. One lo
 | Viewers | Can look, not change | ✅ `box_sets_test` |
 | One album's discs named differently by their IDs | One album | ✅ `box_match_test` |
 | Missing track, or a whole disc | Listed on the box | ✅ `box_match_test` |
+| Writing the box into the tags | Previewed first; titles unchanged | ✅ `box_match_test` |
 | Two boxes of one product in different folders | Two boxes | ❌ |
 
 ## Gaps
 
-- Confirming a box doesn't yet offer to write the Grouping and Catalogue number tags.
 - A disc of the box is taken to be the album holding most of its titles, so an album whose titles all differ from the source's shows as missing.
