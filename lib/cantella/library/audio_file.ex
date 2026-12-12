@@ -47,6 +47,9 @@ defmodule Cantella.Library.AudioFile do
     # tag edits; the file hash doesn't. Set with the baseline Tag Snapshot.
     field :file_hash, :binary
     field :audio_hash, :binary
+    # Cantella.Integrity: when it was last checked, and what was wrong.
+    field :integrity_checked_at, :utc_datetime
+    field :integrity_problem, :string
     # Why no Tag Snapshot could be taken. Tags are never written without one.
     field :snapshot_error, :string
     # Set when a rescan finds different audio at this path, until reviewed.

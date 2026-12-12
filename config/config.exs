@@ -38,6 +38,7 @@ config :cantella, Oban,
     conversion: 2,
     rip_logs: 1,
     rip_verify: 1,
+    integrity: 1,
     replaygain: 1,
     acquisition: 2
   ],
@@ -55,6 +56,8 @@ config :cantella, Oban,
        {"27 * * * *", Cantella.RipLogs.Worker, args: %{"task" => "sweep"}},
        # Rips checked again once they're older than the audit's interval.
        {"53 3 * * *", Cantella.RipLogs.Worker, args: %{"task" => "audit"}},
+       # Files with no rip log, checked again for rot (#210).
+       {"11 4 * * *", Cantella.Integrity.Worker},
        {"7 * * * *", Cantella.ReplayGain.Worker, args: %{"task" => "sweep"}},
        # Standing Policies propose Tag Changes; never write by themselves.
        {"13 * * * *", Cantella.Policies.Worker},

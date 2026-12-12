@@ -196,6 +196,8 @@ defmodule Cantella.Library do
       technical
       |> Map.merge(tag_values)
       |> Map.merge(%{
+        integrity_checked_at: nil,
+        integrity_problem: nil,
         catalogued_at: nil,
         inspected_at: DateTime.utc_now(:second),
         inspection_error: if(errors == [], do: nil, else: Enum.join(errors, "; "))
@@ -254,6 +256,8 @@ defmodule Cantella.Library do
       |> Map.merge(tag_values)
       |> Map.merge(hashes)
       |> Map.merge(%{
+        integrity_checked_at: nil,
+        integrity_problem: nil,
         catalogued_at: nil,
         inspected_at: DateTime.utc_now(:second),
         inspection_error: if(errors == [], do: nil, else: Enum.join(errors, "; "))

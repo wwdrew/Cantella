@@ -514,6 +514,16 @@ defmodule CantellaWeb.OverviewLive do
               files={@overview.examples.audio_changed}
             />
             <.attention
+              :if={@overview.damaged_audio > 0}
+              id="attention-damaged-audio"
+              icon="hero-exclamation-triangle"
+              count={@overview.damaged_audio}
+              title="Damaged audio"
+              detail="These no longer pass their integrity check. Put back a good copy from a backup."
+              navigate={~p"/library/files?filter=damaged_audio"}
+              files={@overview.examples.damaged_audio}
+            />
+            <.attention
               :if={@overview.possible_moves > 0}
               id="attention-possible-moves"
               icon="hero-arrow-right-circle"
@@ -1142,7 +1152,8 @@ defmodule CantellaWeb.OverviewLive do
     d = assigns.discogs
     mb = assigns.musicbrainz
 
-    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.possible_moves + o.duplicates +
+    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.damaged_audio +
+      o.possible_moves + o.duplicates +
       o.misplaced + o.not_in_album +
       t.unwritten.count + t.ready.count + t.conflicts.count + assigns.locked.count +
       assigns.renames.count +
