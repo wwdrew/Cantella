@@ -61,7 +61,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
       files:
         for(
           f <- Cantella.Library.Attention.damaged_beside(release.id),
-          do: %{id: f.id, path: f.relative_path, why: f.inspection_error}
+          do: %{id: f.id, path: f.relative_path, why: f.inspection_error || f.integrity_problem}
         ),
       logged: RipLogs.for_release(release.id) != []
     }
