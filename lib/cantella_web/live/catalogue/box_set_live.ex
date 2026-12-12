@@ -114,6 +114,14 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
     end
   end
 
+  defp artists(box) do
+    box.releases
+    |> Enum.map(& &1.artist)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq_by(& &1.id)
+    |> Enum.sort_by(&String.downcase(&1.name))
+  end
+
   defp named(box) do
     case BoxSets.Tags.values(box) do
       %{grouping: name, catalog_number: number} ->
@@ -138,14 +146,26 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
       <.header eyebrow="Box set" icon="hero-archive-box">
         {@box.name}
         <:meta>
-          {if @box.catalog_number, do: "#{@box.catalog_number} · "}{ngettext(
-            "1 album",
-            "%{count} albums",
-            length(@releases)
-          )}
+          <.link
+            :for={artist <- artists(@box)}
+            navigate={~p"/artists/#{artist.id}"}
+            class="link link-hover"
+            data-artist={artist.id}
+          >
+            {artist.name}
+          </.link>
+          <span>
+            {if @box.catalog_number, do: "· #{@box.catalog_number}"} · {ngettext(
+              "1 album",
+              "%{count} albums",
+              length(@releases)
+            )}
+          </span>
         </:meta>
-        <:actions :if={@can_edit}>
+        <:actions>
+          <.link navigate={~p"/box-sets"} class="btn btn-sm btn-ghost">All box sets</.link>
           <button
+            :if={@can_edit}
             id="box-remove"
             phx-click="remove"
             data-confirm="Ungroup this box set? The albums and files stay as they are."
