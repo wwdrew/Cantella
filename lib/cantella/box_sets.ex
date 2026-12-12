@@ -384,16 +384,22 @@ defmodule Cantella.BoxSets do
   `release_id`.
   """
   def missing(%BoxSet{facts: %{"tracks" => listed}} = box) do
-    held = held(box.id)
+    held = box.id |> held() |> Enum.map(&MissingTracks.keyed/1)
 
     listed
     |> Enum.map(
-      &%{disc: &1["disc"] || 1, number: &1["number"], title: &1["title"], release_id: nil}
+      &MissingTracks.keyed(%{
+        disc: &1["disc"] || 1,
+        number: &1["number"],
+        title: &1["title"],
+        release_id: nil
+      })
     )
     |> Enum.group_by(& &1.disc)
     |> Enum.sort()
     |> Enum.flat_map_reduce(held, &missing_on_disc/2)
     |> elem(0)
+    |> Enum.map(&Map.take(&1, [:disc, :number, :title, :release_id]))
   end
 
   def missing(_box), do: []
@@ -452,17 +458,13 @@ defmodule Cantella.BoxSets do
     end
   end
 
-  defp same?(listed, held) do
-    a = MissingTracks.title_key(listed.title)
-    b = MissingTracks.title_key(held.title)
+  defp same?(%{key: ""}, _held), do: false
 
-    a != "" and
-      (a == b or (String.length(a) > 7 and String.jaro_distance(a, b) >= 0.95) or
-         bare(listed.title) == bare(held.title))
-  end
-
-  defp bare(title),
-    do: MissingTracks.title_key(String.replace(title || "", ~r/[\(\[].*$/u, ""))
+  defp same?(listed, held),
+    do:
+      listed.key == held.key or
+        (String.length(listed.key) > 7 and String.jaro_distance(listed.key, held.key) >= 0.95) or
+        listed.bare == held.bare
 
   defp held(box_id) do
     Repo.all(
