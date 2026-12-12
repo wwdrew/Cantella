@@ -132,7 +132,7 @@ defmodule Cantella.Catalogue.Browse do
       releases =
         Repo.all(
           from r in Release,
-            where: r.release_group_id in ^ids,
+            where: r.release_group_id in ^ids and is_nil(r.box_set_id),
             order_by: [asc_nulls_last: r.year, asc: r.title],
             preload: :artist
         )
@@ -229,7 +229,9 @@ defmodule Cantella.Catalogue.Browse do
         on: t.release_id == r.id,
         join: f in AudioFile,
         on: f.track_id == t.id,
-        where: r.release_group_id == parent_as(:group).id and is_nil(f.missing_since)
+        where:
+          r.release_group_id == parent_as(:group).id and is_nil(f.missing_since) and
+            is_nil(r.box_set_id)
 
     files = if root, do: where(files, [_r, _t, f], f.storage_root_id == ^root), else: files
     files = if family, do: where(files, [_r, _t, f], ^family_condition(family)), else: files

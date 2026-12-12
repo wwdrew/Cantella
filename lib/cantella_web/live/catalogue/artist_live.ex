@@ -15,6 +15,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   alias Cantella.{Authorization, Catalogue, Discogs}
   alias Cantella.Acquisition.{ArtistSetting, Rules, Wanting}
 
+  import CantellaWeb.BoxSetComponents
+
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
   @impl true
@@ -42,6 +44,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          |> assign(:tab, :albums)
          |> assign(selecting: false, selected: MapSet.new())
          |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
+         |> load_boxes()
          |> load_discogs()
          |> load_acquisition()
          |> load_related()
@@ -53,6 +56,23 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          |> put_flash(:error, "That Artist isn't in the catalogue.")
          |> push_navigate(to: ~p"/artists")}
     end
+  end
+
+  # Boxed albums are shown inside their box, not among the albums.
+  defp load_boxes(socket) do
+    id = socket.assigns.artist.id
+    boxes = Cantella.BoxSets.for_artist(id)
+
+    suggestions =
+      Enum.filter(Cantella.BoxSets.suggestions(), &(&1.artist_id == id))
+
+    {:ok, result} = Catalogue.get_artist(socket.assigns.current_scope, id)
+
+    assign(socket,
+      boxes: boxes,
+      box_suggestions: suggestions,
+      releases: Enum.reject(result.releases, & &1.box_set_id)
+    )
   end
 
   @tabs [
@@ -159,6 +179,14 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   end
 
   @impl true
+  def handle_event(event, %{"folder" => folder}, socket)
+      when event in ["box-confirm", "box-dismiss"] do
+    {kind, message} =
+      CantellaWeb.BoxSetComponents.answer(event, socket.assigns.current_scope, folder)
+
+    {:noreply, socket |> put_flash(kind, message) |> load_boxes()}
+  end
+
   def handle_event("dg-select-mode", _params, socket),
     do: {:noreply, assign(socket, selecting: !socket.assigns.selecting, selected: MapSet.new())}
 
@@ -567,7 +595,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
       <%!-- Every tab is rendered, the others hidden, so switching is instant. --%>
       <div id="artist-albums" class={["space-y-8", @tab != :albums && "hidden"]}>
-        <.empty :if={@releases == [] and @appears_on == []} id="artist-albums-empty">
+        <.box_suggestions suggestions={@box_suggestions} can_edit={@can_edit} />
+        <.empty :if={@releases == [] and @appears_on == [] and @boxes == []} id="artist-albums-empty">
           Nothing of theirs is in the library yet.
           <.link :if={@checklist} patch={~p"/artists/#{@artist.id}?tab=discography"} class="link">
             See their Discography
@@ -580,6 +609,11 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
             show_artist={false}
           />
         </.cover_grid>
+
+        <section :if={@boxes != []} id="artist-box-sets" class="space-y-2">
+          <h2 class="font-semibold">Box sets</h2>
+          <.box_set :for={box <- @boxes} box={box} />
+        </section>
 
         <section :if={@appears_on != []} class="space-y-3">
           <h2 class="font-semibold">Appears on</h2>

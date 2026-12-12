@@ -88,6 +88,7 @@ defmodule Cantella.Renaming.Planner do
   # is nil, with a `reason`, when the pattern gives it no name).
   defp targets(release, one_off) do
     files = for track <- release.tracks, file <- track.audio_files, do: {track, file}
+    box = release.box_set_id && Repo.get(Cantella.BoxSets.BoxSet, release.box_set_id)
     release = Naming.prepare(release)
     roots = files |> Enum.map(&elem(&1, 1).storage_root_id) |> Enum.uniq() |> roots()
 
@@ -100,6 +101,9 @@ defmodule Cantella.Renaming.Planner do
          {to, reason} =
            case Naming.path(patterns[root.id], vars, Path.extname(file.relative_path)) do
              {:ok, to} ->
+               # A boxed album stays inside its box's folder.
+               to = if box, do: Cantella.BoxSets.within(box, release.title, to), else: to
+
                if is_nil(track.track_number) and numbered_name?(file),
                  do: {nil, @loses_number},
                  else: {to, nil}

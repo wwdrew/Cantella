@@ -8,6 +8,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.BoxSetComponents
   import CantellaWeb.CatalogueComponents
 
   alias Cantella.{Catalogue, Library, SmartViews}
@@ -134,6 +135,21 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       {:noreply,
        assign(socket, selecting: !socket.assigns.selecting, selected: MapSet.new(), merge: nil)}
 
+  def handle_event("box-create", %{"name" => name}, socket) do
+    ids = MapSet.to_list(socket.assigns.selected)
+
+    case Cantella.BoxSets.create(socket.assigns.current_scope, name, ids) do
+      {:ok, box} ->
+        {:noreply, push_navigate(socket, to: ~p"/box-sets/#{box.id}")}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, put_flash(socket, :error, message)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
+
   def handle_event("merge-preview", _params, socket) do
     case ReleaseMerge.plan_many(
            socket.assigns.current_scope,
@@ -236,7 +252,31 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         Keyword.put(socket.assigns.opts, :limit, socket.assigns.limit)
       )
 
-    assign(socket, entries: result.entries, total: result.total, letters: result.letters)
+    assign(socket,
+      entries: result.entries,
+      total: result.total,
+      letters: result.letters,
+      boxes: matching_boxes(socket.assigns),
+      box_suggestions: length(Cantella.BoxSets.suggestions())
+    )
+  end
+
+  # Boxes show whole; a search matches the box, its artist or an album in it.
+  defp matching_boxes(%{opts: opts, current_scope: scope}) do
+    if opts[:family] || opts[:root] do
+      []
+    else
+      {:ok, boxes} = Cantella.BoxSets.list(scope)
+      wanted = String.downcase(opts[:q] || "")
+
+      Enum.filter(boxes, fn box ->
+        wanted == "" or
+          Enum.any?(
+            [box.name | Enum.flat_map(box.releases, &[&1.title, &1.artist && &1.artist.name])],
+            &(&1 && String.contains?(String.downcase(&1), wanted))
+          )
+      end)
+    end
   end
 
   # This page's address with some options changed, dropping the defaults.
@@ -426,6 +466,22 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
           >
             Merge {MapSet.size(@selected)} Releases into one…
           </button>
+          <form
+            :if={@selecting and MapSet.size(@selected) > 1}
+            id="box-create"
+            phx-submit="box-create"
+            class="join"
+          >
+            <input
+              type="text"
+              name="name"
+              required
+              placeholder="Box set name"
+              class="input input-sm join-item w-40"
+              autocomplete="off"
+            />
+            <button class="btn btn-sm join-item">Make a box set</button>
+          </form>
         </:actions>
       </.header>
 
@@ -598,6 +654,22 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
           </div>
         </div>
       </div>
+
+      <p :if={@box_suggestions > 0} id="albums-box-suggestions" class="alert text-sm">
+        <.icon name="hero-archive-box" class="size-5" />
+        {ngettext(
+          "1 folder looks like a box set.",
+          "%{count} folders look like box sets.",
+          @box_suggestions
+        )}
+        <.link navigate={~p"/box-sets"} class="btn btn-xs btn-primary">Look at them</.link>
+      </p>
+      <section :if={@boxes != []} id="albums-box-sets" class="space-y-2">
+        <h2 class="font-semibold">
+          <.link navigate={~p"/box-sets"} class="link-hover">Box sets</.link>
+        </h2>
+        <.box_set :for={box <- @boxes} box={box} />
+      </section>
 
       <.empty :if={@total == 0 and !filtering?(@opts)} id="releases-empty">
         No albums yet. They're built from your files' tags after each Scan.

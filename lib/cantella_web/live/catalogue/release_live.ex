@@ -908,6 +908,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         </:badges>
       </.release_header>
 
+      <.box_notice release={@release} />
+
       <.live_component
         :if={@panel && @panel.kind == :edit}
         module={CantellaWeb.Catalogue.ReleaseEditorComponent}
@@ -1678,4 +1680,37 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp count_if(_ok, 0), do: nil
   defp count_if(true, n) when n > 0, do: n
   defp count_if(false, _n), do: nil
+
+  attr :release, :any, required: true
+
+  # Whether this copy is boxed, or the album is also held in a box.
+  defp box_notice(assigns) do
+    holding = Cantella.BoxSets.holding_album(assigns.release.release_group_id)
+    {own, others} = Enum.split_with(holding, fn {_, id} -> id == assigns.release.id end)
+
+    alone? =
+      own != [] and
+        not Cantella.Catalogue.held_on_its_own?(assigns.release.release_group_id)
+
+    assigns = assign(assigns, own: own, others: others, alone?: alone?)
+
+    ~H"""
+    <p :for={{box, _} <- @own} id="release-in-box" class="alert text-sm">
+      <.icon name="hero-archive-box" class="size-5" />
+      <span>
+        Part of the box set <.link navigate={~p"/box-sets/#{box.id}"} class="link">{box.name}</.link>. {if @alone?,
+          do: "You don't have it on its own."}
+      </span>
+    </p>
+    <p :for={{box, id} <- @others} id={"release-also-boxed-#{box.id}"} class="alert text-sm">
+      <.icon name="hero-archive-box" class="size-5" />
+      <span>
+        Also in the box set <.link navigate={~p"/box-sets/#{box.id}"} class="link">{box.name}</.link>: <.link
+          navigate={~p"/releases/#{id}"}
+          class="link"
+        >see that copy</.link>.
+      </span>
+    </p>
+    """
+  end
 end
