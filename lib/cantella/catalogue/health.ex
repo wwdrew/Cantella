@@ -6,8 +6,9 @@ defmodule Cantella.Catalogue.Health do
 
     * `"tags"`: every Track has a title, artist and number, and the Release
       has a date, genre and album artist (Completeness)
-    * `"links"`: linked to a MusicBrainz and a Discogs release (uncatalogued
-      Releases have none to link to, so the check skips them)
+    * `"links"`: linked to MusicBrainz or Discogs, the edition or the album:
+      one source is enough (ADR-0015). Uncatalogued Releases have none to
+      link to, so the check skips them
     * `"artwork"`: no art problems (Artwork), once checked and not kept
     * `"replaygain"`: ReplayGain written and current, unless it's switched off
     * `"rips"`: no file differs from its rip log, for Releases with rip logs
@@ -18,7 +19,7 @@ defmodule Cantella.Catalogue.Health do
 
   import Ecto.Query
 
-  alias Cantella.{Artwork, Authorization, ReplayGain, Repo}
+  alias Cantella.{Artwork, Authorization, ExternalLink, ReplayGain, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Completeness, Release}
   alias Cantella.Library.AudioFile
@@ -106,11 +107,22 @@ defmodule Cantella.Catalogue.Health do
         do: id
   end
 
+  # Missing from every source, and not linked as an album either.
   defp links_failing(%{fields: fields}) do
-    for %{group: :link, missing: missing} <- fields,
-        id <- missing,
-        into: MapSet.new(),
-        do: id
+    albums =
+      Repo.all(
+        from l in ExternalLink,
+          where:
+            l.subject_type == "release" and l.status == :linked and
+              l.source in ["musicbrainz_album", "discogs_master"],
+          select: l.subject_id
+      )
+      |> MapSet.new()
+
+    case for %{group: :link, missing: missing} <- fields, do: missing do
+      [] -> MapSet.new()
+      missing -> missing |> Enum.reduce(&MapSet.intersection/2) |> MapSet.difference(albums)
+    end
   end
 
   defp artwork_failing do
