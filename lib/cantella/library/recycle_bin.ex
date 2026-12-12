@@ -4,7 +4,7 @@ defmodule Cantella.Library.RecycleBin do
   every Storage Root so Scans never read it. Files are moved there, never
   deleted, keeping their path in their Storage Root under the root's
   name; Cantella then treats them as gone from the library, not missing.
-  It's never emptied by itself: after `days/0` (30 by default) Needs
+  A batch can be Restored until it's Emptied. It's never emptied by itself: after `days/0` (30 by default) Needs
   attention lists what's been waiting, to Empty (deleted for good) or
   Dismiss.
   """
@@ -248,6 +248,96 @@ defmodule Cantella.Library.RecycleBin do
         where: is_nil(b.emptied_at) and is_nil(b.dismissed_at) and b.inserted_at < ^since,
         order_by: b.inserted_at
     )
+  end
+
+  @doc """
+  Puts a batch's files back where they were, then scans their Storage
+  Roots. Nothing is overwritten: a file whose old place is taken, or that
+  is no longer in the bin, stays listed. Returns how many went back and
+  why the rest didn't, as `%{restored: n, failed: [{path, why}]}`.
+  """
+  def restore(%Scope{} = scope, %__MODULE__{emptied_at: nil} = batch) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      roots = Repo.all(from r in StorageRoot, where: is_nil(r.detached_at))
+
+      {restored, failed} =
+        Enum.reduce(batch.entries, {[], []}, fn entry, {restored, failed} ->
+          root = Enum.find(roots, &within?(entry["from"], Path.expand(&1.path)))
+
+          case put_back(entry, root) do
+            :ok ->
+              {[{entry, root} | restored], failed}
+
+            {:error, why} ->
+              {restored, [{entry, why} | failed]}
+          end
+        end)
+
+      keep_listed(batch, failed |> Enum.reverse() |> Enum.map(&elem(&1, 0)))
+
+      Cantella.Catalogue.resume()
+
+      for root <- restored |> Enum.map(&elem(&1, 1)) |> Enum.uniq_by(& &1.id),
+          do: Cantella.Library.queue_scan(root)
+
+      {:ok,
+       %{
+         restored: length(restored),
+         failed: failed |> Enum.reverse() |> Enum.map(fn {e, why} -> {e["from"], why} end)
+       }}
+    end
+  end
+
+  def restore(%Scope{}, %__MODULE__{}), do: {:error, :already_emptied}
+
+  # A missing root folder is likely an unplugged disk: making it again
+  # would put the files somewhere else.
+  defp put_back(_entry, nil), do: {:error, "its Storage Root has been removed"}
+
+  defp put_back(%{"from" => from, "to" => to} = entry, root) do
+    cond do
+      not File.dir?(root.path) -> {:error, "#{root.name} can't be reached"}
+      not File.exists?(to) -> {:error, "it's no longer in the Recycle Bin"}
+      File.exists?(from) -> {:error, "something else is at its old place"}
+      true -> move_back(entry)
+    end
+  end
+
+  defp move_back(%{"from" => from, "to" => to} = entry) do
+    case try_move(to, from) do
+      :ok ->
+        back_in_library(entry["audio_file_id"], from)
+
+      {:error, reason} ->
+        {:error, "it couldn't be moved (#{:file.format_error(reason)})"}
+    end
+  end
+
+  defp back_in_library(nil, _from), do: :ok
+
+  defp back_in_library(id, from) do
+    with %AudioFile{} = file <- Repo.get(AudioFile, id) |> Repo.preload(:storage_root),
+         ^from <- Path.join(file.storage_root.path, file.relative_path) do
+      file
+      |> Ecto.Changeset.change(recycled_at: nil, missing_since: nil, catalogued_at: nil)
+      |> Repo.update!()
+
+      :ok
+    else
+      # Catalogued somewhere else since: the scan reads this one as new.
+      _ -> :ok
+    end
+  end
+
+  defp keep_listed(batch, []), do: Repo.delete!(batch)
+
+  defp keep_listed(batch, entries) do
+    batch
+    |> Ecto.Changeset.change(
+      entries: entries,
+      size: entries |> Enum.map(&(&1["size"] || 0)) |> Enum.sum()
+    )
+    |> Repo.update!()
   end
 
   @doc "Deletes a batch's files for good."

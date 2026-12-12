@@ -56,8 +56,32 @@ defmodule CantellaWeb.RecycleBinLive do
   def handle_event("empty", %{"id" => id}, socket),
     do: on_batch(socket, id, &RecycleBin.empty/2, "Deleted for good.")
 
+  def handle_event("restore", %{"id" => id}, socket) do
+    scope = socket.assigns.current_scope
+
+    flash =
+      with %{} = batch <- RecycleBin.get(id),
+           {:ok, result} <- RecycleBin.restore(scope, batch) do
+        restored(result)
+      else
+        nil -> {:error, "That batch is already gone."}
+        {:error, :already_emptied} -> {:error, "That batch was already emptied."}
+        {:error, :unauthorized} -> {:error, "You can't change the Recycle Bin."}
+      end
+
+    {:noreply, socket |> put_flash(elem(flash, 0), elem(flash, 1)) |> load()}
+  end
+
   def handle_event("dismiss", %{"id" => id}, socket),
     do: on_batch(socket, id, &RecycleBin.dismiss/2, "Dismissed; the files stay.")
+
+  defp restored(%{restored: n, failed: []}),
+    do: {:info, ngettext("1 file put back.", "%{count} files put back.", n)}
+
+  defp restored(%{restored: n, failed: [{path, why} | rest]}) do
+    others = if rest == [], do: "", else: ", and #{length(rest)} more"
+    {:error, "#{n} put back. #{Path.basename(path)} stayed: #{why}#{others}."}
+  end
 
   # The batch may be gone, or emptied from another tab, by the time it's clicked.
   defp on_batch(socket, id, fun, done) do
@@ -87,7 +111,7 @@ defmodule CantellaWeb.RecycleBinLive do
         Recycle Bin
         <:subtitle>
           Files Cantella removes go here, keeping their place in their Storage Root. Nothing here is
-          deleted until you empty it.
+          deleted until you empty it, and Restore puts it back.
         </:subtitle>
       </.header>
 
@@ -154,6 +178,14 @@ defmodule CantellaWeb.RecycleBinLive do
               )}
             </span>
             <div :if={@can_edit} class="ml-auto flex gap-1">
+              <button
+                id={"restore-#{batch.id}"}
+                phx-click="restore"
+                phx-value-id={batch.id}
+                class="btn btn-xs"
+              >
+                Restore
+              </button>
               <button
                 phx-click="empty"
                 phx-value-id={batch.id}
