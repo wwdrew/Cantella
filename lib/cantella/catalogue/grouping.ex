@@ -122,8 +122,22 @@ defmodule Cantella.Catalogue.Grouping do
           distinct_editions?(a, b),
           do: edge
 
-    Enum.map(by_mbid ++ by_master ++ split ++ peeled ++ reissues, fn {a, b} -> {a.id, b.id} end)
+    # A boxed copy is the same album as one of its title held on its own,
+    # whatever the box's edition says (ADR-0016).
+    boxed =
+      for {key, members} <- Enum.group_by(releases, &peeled_album/1),
+          key != nil,
+          {a, b} = edge <- pairs(members),
+          boxed?(a) or boxed?(b),
+          not differ?(a.release_group_mbid, b.release_group_mbid),
+          do: edge
+
+    edges = by_mbid ++ by_master ++ split ++ peeled ++ reissues ++ boxed
+    Enum.map(edges, fn {a, b} -> {a.id, b.id} end)
   end
+
+  defp boxed?(%{grouping_key: "box:" <> _}), do: true
+  defp boxed?(_release), do: false
 
   defp split_from(%{grouping_key: "tags:" <> _ = key}), do: key |> String.split("|ed:") |> hd()
   defp split_from(_release), do: nil

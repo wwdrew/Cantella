@@ -34,6 +34,7 @@ defmodule Cantella.Catalogue.Placer do
       |> TagFields.apply_edits(Pending.edits(file.id))
       |> peel_album_catalog()
       |> peel_folder_catalog(file)
+      |> in_box(file)
 
   # A disc ripped as one file often has no tags of its own: its cue sheet
   # holds the album, performer, date and genre (#206). Those place it, so
@@ -134,6 +135,15 @@ defmodule Cantella.Catalogue.Placer do
 
     file
   end
+
+  defp in_box(%{album: album} = fields, file) when is_binary(album) do
+    case Cantella.BoxSets.key_for(file.relative_path, Names.key(album)) do
+      nil -> fields
+      key -> Map.put(fields, :box_key, key)
+    end
+  end
+
+  defp in_box(fields, _file), do: fields
 
   # Files without an album tag get a Recording but no Track or Release.
   defp place(file, %{album: nil} = fields, artist) do
@@ -361,6 +371,10 @@ defmodule Cantella.Catalogue.Placer do
   # barcode or media): then each edition is its own Release, keyed
   # "…|ed:…". A missing value never differs, so a file that says nothing
   # about its edition joins the plain Release, or the only edition there is.
+  # In a box set each album folder is one album, whatever its tags' IDs say
+  # (ADR-0016).
+  defp grouping_key(%{box_key: key}, _album_artist), do: key
+
   defp grouping_key(fields, album_artist) do
     if mbid = fields.release_mbid do
       own = fields.album && album_key(mbid, fields.album)
@@ -697,7 +711,7 @@ defmodule Cantella.Catalogue.Placer do
               artist =
                 fields.artist && artist!(fields.artist, fields.artist_mbid, fields.artist_sort)
 
-              own_split_key(release, fields) ||
+              Map.get(fields, :box_key) || own_split_key(release, fields) ||
                 grouping_key(fields, album_artist!(file, fields, artist))
             end
           end)

@@ -13,7 +13,7 @@ Each area page ends with its own **Gaps**. This page pulls them into one list so
 
 ## 2. Features that aren't built, or are undecided
 
-- **Box sets**: matching one as a whole, and writing its tags ([Box sets](/Cantella/reference/box-sets/)).
+- **Box sets**: writing its Grouping and Catalogue number tags ([Box sets](/Cantella/reference/box-sets/)).
 - **Rip-log search** only looks in the release's own folders; no `Logs/` subfolder or `.txt` ([Rip logs](/Cantella/reference/rip-logs/)).
 - **Formats not read**: `.wma`, `.ape`, `.dsf`/`.dff`; non-FLAC disc images can't be split ([Library](/Cantella/reference/library-and-scanning/), [Splitting](/Cantella/reference/splitting/)).
 - **Naming functions** missing against Picard: `$set`, `$get`, `$rreplace`, `$substr`, `$title`, `$initials`, `$sortname` ([Renaming](/Cantella/reference/renaming/)).

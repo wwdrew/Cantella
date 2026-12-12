@@ -13,10 +13,10 @@ defmodule Cantella.BoxSets do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Repo}
+  alias Cantella.{Authorization, Catalogue, Discogs, MusicBrainz, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.BoxSets.{BoxSet, Dismissal}
-  alias Cantella.Catalogue.{Names, Release, Track}
+  alias Cantella.Catalogue.{MissingTracks, Names, Release, ReleaseDetails, Track}
   alias Cantella.Library.AudioFile
 
   @disc_folder ~r/^(cd|disc|disk)\s*[-_ ]?\d+/i
@@ -247,6 +247,7 @@ defmodule Cantella.BoxSets do
         )
 
         Repo.delete_all(from d in Dismissal, where: d.folder == ^box.folder)
+        recatalogue(release_ids)
         broadcast()
         {:ok, box}
 
@@ -258,11 +259,229 @@ defmodule Cantella.BoxSets do
   @doc "Ungroups a box; its albums stay, and its folder isn't suggested again."
   def remove(%Scope{} = scope, %BoxSet{} = box) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
+      ids = Repo.all(from r in Release, where: r.box_set_id == ^box.id, select: r.id)
       Repo.delete!(%BoxSet{id: box.id})
       :ok = dismiss(scope, box.folder)
+      recatalogue(ids)
       broadcast()
       :ok
     end
+  end
+
+  # Being boxed changes what counts as one album, so look again.
+  defp recatalogue(release_ids), do: Enum.each(release_ids, &Catalogue.recatalogue_release!/1)
+
+  @doc false
+  # What a boxed file's Release is grouped by, or nil outside any box.
+  def key_for(relative_path, album_key) do
+    folder = album_folder(relative_path)
+
+    if Enum.any?(Repo.all(from b in BoxSet, select: b.folder), &inside?(folder, &1)),
+      do: "box:#{folder}|#{album_key}"
+  end
+
+  ## Matching the box as a whole
+
+  @doc """
+  The releases its albums' own tags name, most common first, as
+  `[%{source, id, albums}]`: likely to be the box's.
+  """
+  def offers(%BoxSet{} = box) do
+    for {source, field} <- [{"musicbrainz", :musicbrainz_id}, {"discogs", :discogs_release_id}],
+        {id, albums} <- box.releases |> Enum.map(&Map.get(&1, field)) |> Enum.frequencies(),
+        id != nil do
+      %{source: source, id: id, albums: albums}
+    end
+    |> Enum.sort_by(&(-&1.albums))
+  end
+
+  @doc "Matches the box to the Discogs or MusicBrainz release at a pasted link."
+  def link(%Scope{} = scope, %BoxSet{} = box, url) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, source, id} <- parse(url),
+         {:ok, facts} <- fetch(source, id) do
+      box
+      |> Ecto.Changeset.change(source: source, external_id: id, facts: facts)
+      |> Repo.update!()
+
+      linked_changed()
+      :ok
+    end
+  end
+
+  def unlink(%Scope{} = scope, %BoxSet{} = box) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      box |> Ecto.Changeset.change(source: nil, external_id: nil, facts: nil) |> Repo.update!()
+      linked_changed()
+      :ok
+    end
+  end
+
+  defp linked_changed do
+    Discogs.broadcast()
+    MusicBrainz.broadcast()
+  end
+
+  @uuid "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+
+  defp parse(url) do
+    url = String.trim(url || "")
+
+    cond do
+      match = Regex.run(~r/discogs\.com\/(?:[a-z]{2}\/)?release\/(\d+)/i, url) ->
+        {:ok, "discogs", Enum.at(match, 1)}
+
+      match = Regex.run(Regex.compile!("musicbrainz\\.org/release/(#{@uuid})", "i"), url) ->
+        {:ok, "musicbrainz", match |> Enum.at(1) |> String.downcase()}
+
+      true ->
+        {:error, "Paste a Discogs or MusicBrainz release link."}
+    end
+  end
+
+  defp fetch("discogs", id),
+    do: facts_of(ReleaseDetails.discogs(id), &Cantella.Discogs.Facts.facts/1, "Discogs")
+
+  defp fetch("musicbrainz", id),
+    do:
+      facts_of(
+        ReleaseDetails.musicbrainz(id),
+        &Cantella.MusicBrainz.Facts.facts/1,
+        "MusicBrainz"
+      )
+
+  defp facts_of({:ok, release}, facts, name) do
+    case facts.(release) do
+      %{"tracks" => [_ | _]} = found -> {:ok, found}
+      _ -> {:error, "#{name} lists no tracks for that release."}
+    end
+  end
+
+  defp facts_of({:error, :not_configured}, _, name), do: {:error, "#{name} isn't connected."}
+  defp facts_of({:error, _}, _, name), do: {:error, "#{name} couldn't give that release."}
+
+  @doc "Whether this Release's box is matched, so the box speaks for it."
+  def matched?(%Release{box_set_id: nil}), do: false
+
+  def matched?(%Release{box_set_id: id}),
+    do: Repo.exists?(from b in BoxSet, where: b.id == ^id and not is_nil(b.external_id))
+
+  @doc """
+  What the box's track list has that its albums don't: `[%{disc, number,
+  title, release_id}]`. A whole album that's missing is one entry with no
+  `release_id`.
+  """
+  def missing(%BoxSet{facts: %{"tracks" => listed}} = box) do
+    held = held(box.id)
+
+    listed
+    |> Enum.map(
+      &%{disc: &1["disc"] || 1, number: &1["number"], title: &1["title"], release_id: nil}
+    )
+    |> Enum.group_by(& &1.disc)
+    |> Enum.sort()
+    |> Enum.flat_map_reduce(held, &missing_on_disc/2)
+    |> elem(0)
+  end
+
+  def missing(_box), do: []
+
+  # A disc is the album holding most of its titles. Each held track answers
+  # for one listed track, its own album's first.
+  defp missing_on_disc({disc, tracks}, held) do
+    album =
+      held
+      |> Enum.group_by(& &1.release_id)
+      |> Enum.map(fn {id, theirs} ->
+        {id, Enum.count(tracks, fn t -> Enum.any?(theirs, &same?(t, &1)) end)}
+      end)
+      |> Enum.max_by(&elem(&1, 1), fn -> {nil, 0} end)
+      |> case do
+        {_, 0} -> nil
+        {id, _} -> id
+      end
+
+    {own, others} = Enum.split_with(held, &(&1.release_id == album))
+
+    {unmatched, left} =
+      Enum.reduce(tracks, {[], own ++ others}, fn track, {unmatched, left} ->
+        case Enum.find_index(left, &same?(track, &1)) do
+          nil -> {[%{track | release_id: album} | unmatched], left}
+          at -> {unmatched, List.delete_at(left, at)}
+        end
+      end)
+
+    {report(disc, tracks, Enum.reverse(unmatched), held), left}
+  end
+
+  # A disc with nothing held is one line, unless its songs are all held
+  # anyway (the DVD copy of a CD).
+  defp report(disc, tracks, unmatched, held) do
+    known = Enum.count(tracks, fn t -> Enum.any?(held, &same?(t, &1)) end)
+
+    cond do
+      length(unmatched) < length(tracks) or length(tracks) < 2 ->
+        unmatched
+
+      known >= length(tracks) * 0.8 ->
+        []
+
+      true ->
+        names = tracks |> Enum.take(3) |> Enum.map_join(", ", & &1.title)
+
+        [
+          %{
+            disc: disc,
+            number: nil,
+            title: "All #{length(tracks)} tracks of disc #{disc} (#{names}…)",
+            release_id: nil
+          }
+        ]
+    end
+  end
+
+  defp same?(listed, held) do
+    a = MissingTracks.title_key(listed.title)
+    b = MissingTracks.title_key(held.title)
+
+    a != "" and
+      (a == b or (String.length(a) > 7 and String.jaro_distance(a, b) >= 0.95) or
+         bare(listed.title) == bare(held.title))
+  end
+
+  defp bare(title),
+    do: MissingTracks.title_key(String.replace(title || "", ~r/[\(\[].*$/u, ""))
+
+  defp held(box_id) do
+    Repo.all(
+      from r in Release,
+        join: t in Track,
+        on: t.release_id == r.id,
+        join: f in AudioFile,
+        on: f.track_id == t.id and is_nil(f.missing_since) and is_nil(f.recycled_at),
+        where: r.box_set_id == ^box_id,
+        distinct: t.id,
+        select: %{release_id: r.id, title: t.title}
+    )
+  end
+
+  @doc "Every matched box's missing tracks, by Release, for the albums in them."
+  def missing_by_release do
+    Repo.all(from b in BoxSet, where: not is_nil(b.external_id))
+    |> Enum.flat_map(&missing/1)
+    |> Enum.reject(&is_nil(&1.release_id))
+    |> Enum.group_by(& &1.release_id, &Map.delete(&1, :release_id))
+  end
+
+  @doc "Releases whose box is matched."
+  def matched_release_ids do
+    Repo.all(
+      from r in Release,
+        join: b in BoxSet,
+        on: b.id == r.box_set_id,
+        where: not is_nil(b.external_id),
+        select: r.id
+    )
   end
 
   @doc """

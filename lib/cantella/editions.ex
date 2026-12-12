@@ -57,6 +57,8 @@ defmodule Cantella.Editions do
         from r in Release,
           as: :r,
           where: r.id not in ^skip,
+          # A matched box speaks for its albums (ADR-0016).
+          where: r.id not in ^Cantella.BoxSets.matched_release_ids(),
           # Uncatalogued Releases are never matched to an edition (#48).
           where: is_nil(r.uncatalogued_kind),
           where:
