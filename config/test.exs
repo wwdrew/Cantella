@@ -134,3 +134,6 @@ config :cantella, :acquisition,
 config :cantella, CantellaWeb.ActivityLive, linger_ms: 600_000
 
 config :cantella, :setup_token, "test-setup-code"
+
+# Image hosts in tests are made up: they all resolve to a public address.
+config :cantella, :resolver, &Cantella.TestResolver.getaddrs/2
