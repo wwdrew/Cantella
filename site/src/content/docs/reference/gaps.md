@@ -7,7 +7,6 @@ Each area page ends with its own **Gaps**. This page pulls them into one list so
 
 ## 1. Behaviour that contradicts a decision
 
-- **Health score vs "done"** ([Issues](/Cantella/reference/issues-and-stages/)): the health score's *links* check wants both MusicBrainz and Discogs, but ADR-0015 says one source is enough. An album can be done and still lower the score.
 - **Locked fields as "your value"** ([Suggested values](/Cantella/reference/suggested-values/)): in ADR-0015, not built.
 - **Library-wide stage counts** on the Overview: in ADR-0015, not built.
 

@@ -37,7 +37,7 @@ The **Overview** is the home page: how much you hold, what needs doing, and what
 | Views private to owner | Right | ✅ `smart_views_test` |
 | View name validation | Right | ✅ `smart_views_test` |
 | Search: grouped results | Works | ◐ no dedicated test file; check live tests |
-| Health score "links" check wants both MusicBrainz and Discogs | **Contradicts ADR-0015** (one source is enough) | ❌ |
+| Health score "links" check: one source is enough | Yes | ✅ `health_test` |
 | Library-wide stage counts on Overview | Not built | ❌ |
 
 ## Tests
@@ -46,6 +46,5 @@ The **Overview** is the home page: how much you hold, what needs doing, and what
 
 ## Gaps
 
-- The health score still counts "linked to both sources", against ADR-0015.
 - Library-wide stage counts are not shown on the Overview.
 - Global search has no direct test of its grouping or ordering.
