@@ -209,6 +209,7 @@ defmodule CantellaWeb.OverviewLive do
           else: []
         ),
       waiting_downloads: Cantella.Acquisition.waiting(),
+      missing_tracks: length(Cantella.Catalogue.MissingTracks.release_ids()),
       upgrades: Cantella.Acquisition.Upgrades.notices(),
       recycle_waiting: Cantella.Library.RecycleBin.waiting(),
       wrong_roots: wrong_roots
@@ -654,6 +655,15 @@ defmodule CantellaWeb.OverviewLive do
               title="Rip logs that can't be read"
               detail={"Not an EAC, XLD, whipper or dBpoweramp log Cantella knows: #{Enum.map_join(@rips.unread_examples, ", ", & &1.title)}."}
               navigate={~p"/releases/rips"}
+            />
+            <.attention
+              :if={@missing_tracks > 0}
+              id="attention-missing-tracks"
+              icon="hero-puzzle-piece"
+              count={@missing_tracks}
+              title="Albums with tracks missing"
+              detail="Their edition lists tracks your files don't have. Add them, or say that's all you have."
+              navigate={~p"/releases?check=missing_tracks"}
             />
             <.attention
               :if={@rips.count > 0}
@@ -1149,7 +1159,7 @@ defmodule CantellaWeb.OverviewLive do
       assigns.rips.count + assigns.rips.mismatches +
       assigns.rips.disagreements + assigns.rips.unread + length(assigns.replaygain.missing) +
       length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
-      length(assigns.upgrades) + length(assigns.recycle_waiting) +
+      length(assigns.upgrades) + length(assigns.recycle_waiting) + assigns.missing_tracks +
       length(assigns.duplicate_artists)
   end
 end

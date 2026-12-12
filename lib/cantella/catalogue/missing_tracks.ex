@@ -1,0 +1,241 @@
+defmodule Cantella.Catalogue.MissingTracks do
+  @moduledoc """
+  Whether an album is all there (#209): the tracks its edition lists that
+  no present file holds.
+
+  The track list is the linked edition's, the Main source's first. With
+  only an album linked it's the shortest one among the album's editions
+  Cantella has seen, so a track is only said to be missing when even that
+  one has more. With no list to compare against, nothing is said.
+
+  An Editor can accept a gap ("This is all I have"); it stays quiet until
+  something else goes missing.
+  """
+
+  import Ecto.Query
+
+  alias Cantella.{Authorization, Catalogue, ExternalLink, Repo}
+  alias Cantella.Accounts.Scope
+  alias Cantella.Catalogue.{Recording, Release, Track}
+  alias Cantella.Editions.Candidate
+  alias Cantella.Library.AudioFile
+  alias Cantella.Suggestions.MainSource
+
+  # One file this long, on an album listing more tracks, is the whole disc
+  # in one file, not a lone track.
+  @whole_disc_ms 15 * 60 * 1000
+
+  @edition_sources ~w(musicbrainz discogs)
+  @album_sources ~w(musicbrainz_album discogs_master)
+
+  @doc "The Release's missing tracks, `[%{disc, number, title}]`, unless accepted."
+  def for_release(release_id), do: all([release_id])[release_id] || []
+
+  @doc "The IDs of the Releases with tracks missing."
+  def release_ids, do: Map.keys(all(:all))
+
+  @doc "The tracks an Editor has accepted as missing that are still missing."
+  def accepted(release_id) do
+    case Repo.get(Release, release_id) do
+      %Release{accepted_missing: [_ | _] = accepted} ->
+        missing = compare([release_id])[release_id] || []
+        Enum.filter(missing, &(key(&1) in accepted))
+
+      _ ->
+        []
+    end
+  end
+
+  @doc "\"This is all I have\": accepts what's missing now."
+  def accept(%Scope{} = scope, release_id),
+    do: set_accepted(scope, release_id, fn -> compare([release_id])[release_id] || [] end)
+
+  @doc "Takes the acceptance back."
+  def unaccept(%Scope{} = scope, release_id),
+    do: set_accepted(scope, release_id, fn -> [] end)
+
+  defp set_accepted(scope, release_id, tracks) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.update_all(from(r in Release, where: r.id == ^release_id),
+        set: [accepted_missing: Enum.map(tracks.(), &key/1)]
+      )
+
+      :ok
+    end
+  end
+
+  defp key(%{disc: disc, number: number, title: title}), do: "#{disc}.#{number} #{title}"
+
+  # Missing tracks by Release, without those accepted.
+  defp all(ids) do
+    found = compare(ids)
+
+    accepted =
+      Repo.all(
+        from r in Release,
+          where: r.id in ^Map.keys(found),
+          select: {r.id, r.accepted_missing}
+      )
+      |> Map.new()
+
+    for {id, missing} <- found,
+        Enum.any?(missing, &(key(&1) not in Map.get(accepted, id, []))),
+        into: %{},
+        do: {id, missing}
+  end
+
+  # Missing tracks by Release, only for those with some.
+  defp compare(ids) do
+    links = links(ids)
+    held = held(Map.keys(links))
+
+    for {id, release_links} <- links,
+        tracks = held[id],
+        tracks != nil,
+        expected = expected(id, release_links),
+        missing = missing(expected, tracks),
+        missing != [],
+        into: %{},
+        do: {id, missing}
+  end
+
+  defp links(ids) do
+    query =
+      from l in ExternalLink,
+        join: r in Release,
+        on: r.id == l.subject_id,
+        where:
+          l.subject_type == "release" and l.status == :linked and
+            l.source in ^(@edition_sources ++ @album_sources) and is_nil(r.uncatalogued_kind)
+
+    query = if ids == :all, do: query, else: where(query, [l], l.subject_id in ^ids)
+
+    query |> Repo.all() |> Enum.group_by(& &1.subject_id)
+  end
+
+  # The Tracks with a present file, by Release.
+  defp held(ids) do
+    Repo.all(
+      from t in Track,
+        join: f in AudioFile,
+        on: f.track_id == t.id and is_nil(f.missing_since) and is_nil(f.recycled_at),
+        left_join: r in Recording,
+        on: r.id == t.recording_id,
+        where: t.release_id in ^ids,
+        distinct: t.id,
+        order_by: [t.id, f.relative_path],
+        select:
+          {t.release_id,
+           %{
+             disc: t.disc_number,
+             number: t.track_number,
+             title: t.title,
+             recording: r.musicbrainz_id,
+             duration_ms: f.duration_ms
+           }}
+    )
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+  end
+
+  defp expected(release_id, links) do
+    main = MainSource.get()
+
+    edition =
+      links
+      |> Enum.filter(&(&1.source in @edition_sources and tracks_of(&1) != []))
+      |> Enum.sort_by(&if(&1.source == main, do: 0, else: 1))
+
+    case edition do
+      [link | _] -> tracks_of(link)
+      [] -> shortest(release_id, Enum.filter(links, &(&1.source in @album_sources)))
+    end
+  end
+
+  defp tracks_of(link), do: get_in(link.details, ["facts", "tracks"]) || []
+
+  defp shortest(_release_id, []), do: []
+
+  defp shortest(release_id, links) do
+    candidates =
+      Repo.all(
+        from c in Candidate,
+          join: s in assoc(c, :search),
+          where: s.release_id == ^release_id,
+          select: {s.source, c.tracklist, c.album, c.title}
+      )
+
+    of_album =
+      for link <- links,
+          {source, tracks, album, title} <- candidates,
+          same_album?(link, source, album, title),
+          do: tracks
+
+    (Enum.map(links, &tracks_of/1) ++ of_album)
+    |> Enum.reject(&(&1 in [nil, []]))
+    |> Enum.min_by(&length/1, fn -> [] end)
+  end
+
+  defp same_album?(%{source: "musicbrainz_album", external_id: id}, "musicbrainz", album, _),
+    do: album["release_group_mbid"] == id
+
+  defp same_album?(%{source: "discogs_master", name: name}, "discogs", _, title),
+    do: title_key(title) == title_key(name)
+
+  defp same_album?(_, _, _, _), do: false
+
+  # Each held track accounts for one listed track: by recording, then by
+  # title, then by place. A file with no track number that matched nothing
+  # could be any of them, so enough of those and nothing is said. A file
+  # numbered outside the list is a bonus track and excuses nothing.
+  defp missing(expected, held) do
+    listed =
+      Enum.map(expected, fn t ->
+        %{
+          disc: t["disc"] || 1,
+          number: t["number"],
+          title: t["title"],
+          recording: t["recording_mbid"]
+        }
+      end)
+
+    {unmatched, extra} =
+      Enum.reduce([&same_recording?/2, &same_title?/2, &same_place?/2], {listed, held}, &pair/2)
+
+    cond do
+      whole_disc?(listed, held) -> []
+      length(unmatched) <= Enum.count(extra, &is_nil(&1.number)) -> []
+      true -> Enum.map(unmatched, &Map.take(&1, [:disc, :number, :title]))
+    end
+  end
+
+  defp pair(same?, {listed, held}) do
+    {unmatched, held} =
+      Enum.reduce(listed, {[], held}, fn track, {unmatched, held} ->
+        case Enum.find_index(held, &same?.(track, &1)) do
+          nil -> {[track | unmatched], held}
+          at -> {unmatched, List.delete_at(held, at)}
+        end
+      end)
+
+    {Enum.reverse(unmatched), held}
+  end
+
+  defp same_recording?(listed, held),
+    do: listed.recording != nil and listed.recording == held.recording
+
+  defp same_title?(listed, held),
+    do: title_key(listed.title) != "" and title_key(listed.title) == title_key(held.title)
+
+  defp same_place?(listed, held),
+    do: listed.number == held.number and listed.disc == (held.disc || 1)
+
+  defp title_key(nil), do: ""
+
+  defp title_key(title),
+    do: title |> Catalogue.key() |> String.replace(~r/[^\p{L}\p{N}]/u, "")
+
+  defp whole_disc?(listed, [%{duration_ms: ms}]),
+    do: length(listed) > 1 and is_integer(ms) and ms > @whole_disc_ms
+
+  defp whole_disc?(_, _), do: false
+end

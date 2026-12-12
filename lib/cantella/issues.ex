@@ -21,6 +21,7 @@ defmodule Cantella.Issues do
   # Order shown, stage by stage, and how each is put.
   @kinds [
     damaged: "files in its folder that can't be read: damaged or cut short",
+    missing_tracks: "tracks its edition lists that aren't in your files",
     disc_image: "disc ripped as one file, which its cue sheet can split into tracks",
     grouping: "other Releases that may be the same album",
     rips: "rip check problems",
@@ -39,7 +40,7 @@ defmodule Cantella.Issues do
   # files, grouped and checked; then their tags; then what's built from
   # the tags. A later Stage's issues wait for the earlier ones.
   @stages [
-    shape: [:damaged, :disc_image, :grouping, :rips],
+    shape: [:damaged, :missing_tracks, :disc_image, :grouping, :rips],
     tags: [:unlinked, :link_conflicts, :track_tags, :locked_changed, :waiting_tags],
     finishing: [:file_names, :unnameable, :artwork, :replaygain]
   ]
@@ -135,6 +136,7 @@ defmodule Cantella.Issues do
 
     [
       damaged: length(Cantella.Library.Attention.damaged_beside(id)),
+      missing_tracks: length(Cantella.Catalogue.MissingTracks.for_release(id)),
       disc_image: if(Cantella.Splitting.for_release(release) == :none, do: 0, else: 1),
       waiting_tags: length(Cantella.Tagging.unwritten(release_id: id)),
       locked_changed:

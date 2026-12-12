@@ -15,6 +15,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
 
   @kinds [
     :damaged,
+    :missing_tracks,
     :disc_image,
     :rips,
     :link_conflicts,
@@ -29,6 +30,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
 
   @doc "Which kind's line an action belongs to."
   def kind_of("split-" <> _), do: :disc_image
+  def kind_of("missing-" <> _), do: :missing_tracks
   def kind_of("rips-" <> _), do: :rips
   def kind_of("link-" <> _), do: :link_conflicts
   def kind_of("edition-" <> _), do: :unlinked
@@ -63,6 +65,9 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
       logged: RipLogs.for_release(release.id) != []
     }
   end
+
+  def load(:missing_tracks, _scope, release),
+    do: Cantella.Catalogue.MissingTracks.for_release(release.id)
 
   def load(:rips, _scope, release) do
     files = Map.new(for t <- release.tracks, f <- t.audio_files, do: {f.id, f.relative_path})
@@ -151,6 +156,12 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   """
   def act("split-go", _params, scope, release, _detail),
     do: started(:disc_image, Cantella.Splitting.start(scope, release), "It couldn't be started.")
+
+  def act("missing-accept", _params, scope, release, _detail) do
+    result = Cantella.Catalogue.MissingTracks.accept(scope, release.id)
+    send(self(), :issues_changed)
+    started(:missing_tracks, result, "That didn't work.")
+  end
 
   def act("rips-verify", _params, scope, release, _detail),
     do: started(:rips, RipLogs.verify_now(scope, release.id), "Couldn't check them.")
@@ -355,6 +366,23 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
         do: " (its rip log is here, so the new rip is checked against it)",
         else: ""}. The next scan reads it.
     </p>
+    """
+  end
+
+  def body(%{kind: :missing_tracks} = assigns) do
+    ~H"""
+    <ul class="space-y-0.5 font-mono">
+      <li :for={t <- @detail}>
+        {if t.disc > 1, do: "#{t.disc}-"}{t.number} · {t.title}
+      </li>
+    </ul>
+    <p>
+      Add the files and they're picked up by the next scan. If this is all you have, say so and
+      Cantella stops asking until something else goes missing.
+    </p>
+    <.act_button id={"#{@id}-missing-accept"} act="missing-accept" myself={@myself}>
+      This is all I have
+    </.act_button>
     """
   end
 
