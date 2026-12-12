@@ -256,367 +256,30 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         </:subtitle>
       </.header>
 
-      <section id="prowlarr" class="space-y-3 panel">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="font-semibold">Prowlarr</h2>
-          <.prowlarr_status prowlarr={@prowlarr} status={@prowlarr_status} />
-        </div>
+      <.prowlarr_section
+        prowlarr={@prowlarr}
+        prowlarr_status={@prowlarr_status}
+        prowlarr_form={@prowlarr_form}
+      />
 
-        <.form
-          for={@prowlarr_form}
-          id="prowlarr-form"
-          phx-submit="prowlarr-save"
-          class="flex flex-wrap items-end gap-2"
-        >
-          <.input
-            field={@prowlarr_form[:url]}
-            label="Address"
-            placeholder="http://prowlarr:9696"
-            class="input input-sm w-72"
-          />
-          <.input
-            type="password"
-            name="prowlarr[api_key]"
-            id="prowlarr_api_key"
-            value=""
-            label="API key"
-            placeholder={
-              if @prowlarr, do: "Saved: leave blank to keep it", else: "From Settings → General"
-            }
-            autocomplete="off"
-            class="input input-sm w-72"
-          />
-          <button class="btn btn-sm btn-primary mb-2">
-            {if @prowlarr, do: "Save", else: "Connect"}
-          </button>
-          <button
-            :if={@prowlarr}
-            type="button"
-            id="prowlarr-sync"
-            phx-click="prowlarr-sync"
-            class="btn btn-sm btn-ghost mb-2"
-          >
-            Read indexers again
-          </button>
-          <button
-            :if={@prowlarr}
-            type="button"
-            id="prowlarr-remove"
-            phx-click="prowlarr-remove"
-            data-confirm="Disconnect Prowlarr? Nothing can be searched for until it's connected again."
-            class="btn btn-sm btn-ghost text-error mb-2"
-          >
-            Disconnect
-          </button>
-        </.form>
-      </section>
+      <.indexers_section
+        indexer_editing={@indexer_editing}
+        indexers={@indexers}
+        now={@now}
+        indexer_form={@indexer_form}
+      />
 
-      <section id="indexers-section" class="mt-6 space-y-3 panel">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="font-semibold">Indexers</h2>
-          <div :if={!@indexer_editing} class="ml-auto flex gap-1">
-            <button
-              :for={kind <- ~w(torznab newznab)}
-              id={"indexer-new-#{kind}"}
-              phx-click="indexer-new"
-              phx-value-kind={kind}
-              class="btn btn-sm"
-            >
-              <.icon name="hero-plus" class="size-4" /> {Indexer.kind_name(kind)}
-            </button>
-          </div>
-        </div>
-        <p :if={@indexers == [] and !@indexer_editing} class="text-sm text-muted">
-          None yet. Connect Prowlarr above to search its indexers, or add a Torznab or Newznab
-          indexer directly, as in Lidarr.
-        </p>
+      <.clients_section
+        editing={@editing}
+        clients={@clients}
+        form={@form}
+        checking={@checking}
+        soulseek_automatic={@soulseek_automatic}
+      />
 
-        <div :if={@indexers != []} id="indexers" class="overflow-x-auto">
-          <table class="table table-sm">
-            <thead>
-              <tr>
-                <th>Indexer</th>
-                <th>From</th>
-                <th>Kind</th>
-                <th>Searches by</th>
-                <th>Priority</th>
-                <th>Health</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                :for={indexer <- @indexers}
-                id={"indexer-#{indexer.prowlarr_id || indexer.id}"}
-                class={(!indexer.enabled or !Indexer.music?(indexer)) && "text-faint"}
-              >
-                <td class="font-medium">{indexer.name}</td>
-                <td>{Indexer.kind_name(indexer.kind)}</td>
-                <td>{if indexer.protocol == "torrent", do: "Torrents", else: "Usenet"}</td>
-                <td>{if indexer.music_search, do: "Artist and album", else: "Words"}</td>
-                <td class="tabular-nums">{indexer.priority}</td>
-                <td class="indexer-health">
-                  <.indexer_health indexer={indexer} now={@now} />
-                </td>
-                <td class="text-right whitespace-nowrap">
-                  <%= if Indexer.direct?(indexer) do %>
-                    <button
-                      phx-click="indexer-edit"
-                      phx-value-id={indexer.id}
-                      class="btn btn-xs btn-ghost"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      phx-click="indexer-delete"
-                      phx-value-id={indexer.id}
-                      data-confirm={"Remove #{indexer.name}?"}
-                      class="btn btn-xs btn-ghost text-error"
-                    >
-                      Remove
-                    </button>
-                  <% end %>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+      <.failures_panel failures={@failures} />
 
-        <.form
-          :if={@indexer_editing}
-          for={@indexer_form}
-          id="indexer-form"
-          phx-submit="indexer-save"
-          class="space-y-2 rounded-box bg-base-200 p-4"
-        >
-          <h3 class="font-medium">
-            {if @indexer_editing.id,
-              do: "Edit #{@indexer_editing.name}",
-              else: "Add a #{Indexer.kind_name(@indexer_editing.kind)} indexer"}
-          </h3>
-          <input type="hidden" name="indexer[kind]" value={@indexer_editing.kind} />
-          <div class="grid gap-x-4 sm:grid-cols-2">
-            <.input field={@indexer_form[:name]} label="Name" />
-            <.input
-              field={@indexer_form[:url]}
-              label="Address"
-              placeholder="https://indexer.example"
-            />
-            <.input field={@indexer_form[:api_path]} label="API path" />
-            <.input
-              field={@indexer_form[:api_key]}
-              type="password"
-              value=""
-              label="API key"
-              placeholder={if @indexer_editing.api_key, do: "Saved: leave blank to keep it"}
-              autocomplete="off"
-            />
-            <.input
-              field={@indexer_form[:priority]}
-              type="number"
-              min="1"
-              max="50"
-              label="Priority (1 is preferred)"
-            />
-          </div>
-          <.input field={@indexer_form[:enabled]} type="checkbox" label="Search it" />
-          <div class="flex gap-2">
-            <button class="btn btn-sm btn-primary">Save</button>
-            <button type="button" phx-click="indexer-cancel" class="btn btn-sm btn-ghost">
-              Cancel
-            </button>
-          </div>
-        </.form>
-      </section>
-
-      <section id="download-clients" class="mt-6 space-y-3 panel">
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="font-semibold">Download Clients</h2>
-          <div :if={!@editing} class="ml-auto flex gap-1">
-            <button
-              :for={kind <- DownloadClient.kinds()}
-              id={"client-new-#{kind}"}
-              phx-click="client-new"
-              phx-value-kind={kind}
-              class="btn btn-sm"
-            >
-              <.icon name="hero-plus" class="size-4" /> {DownloadClient.kind_name(kind)}
-            </button>
-          </div>
-        </div>
-        <p :if={@clients == [] and !@editing} class="text-sm text-muted">
-          None yet. Add the one you use for torrents, Usenet, or both.
-        </p>
-
-        <ul :if={@clients != []} class="divide-y divide-base-300">
-          <li
-            :for={client <- @clients}
-            id={"client-#{client.id}"}
-            data-healthy={client.checked_at && client.problems == []}
-            class="py-3"
-          >
-            <.client_form
-              :if={@editing && @editing.id == client.id}
-              form={@form}
-              client={@editing}
-            />
-            <div :if={!(@editing && @editing.id == client.id)} class="space-y-1">
-              <div class="flex flex-wrap items-center gap-2">
-                <span class="font-medium">{client.name}</span>
-                <span class="badge badge-ghost badge-sm">
-                  {DownloadClient.kind_name(client.kind)}
-                </span>
-                <span :if={!client.enabled} class="badge badge-sm">Off</span>
-                <span class="font-mono text-xs text-muted">{client.url}</span>
-                <span class="text-xs text-muted">category “{client.category}”</span>
-                <div class="ml-auto flex gap-1">
-                  <button
-                    id={"client-check-#{client.id}"}
-                    phx-click="client-check"
-                    phx-value-id={client.id}
-                    disabled={MapSet.member?(@checking, client.id)}
-                    class="btn btn-xs btn-ghost"
-                  >
-                    Check
-                  </button>
-                  <button
-                    id={"client-edit-#{client.id}"}
-                    phx-click="client-edit"
-                    phx-value-id={client.id}
-                    class="btn btn-xs btn-ghost"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    id={"client-delete-#{client.id}"}
-                    phx-click="client-delete"
-                    phx-value-id={client.id}
-                    data-confirm={"Remove #{client.name}? Its downloads stay in it, but Cantella stops watching them."}
-                    class="btn btn-xs btn-ghost text-error"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
-              <p :if={client.checked_at && client.problems == []} class="text-sm">
-                <.icon name="hero-check-circle" class="size-4 text-success" />
-                Connected{if client.version, do: ", version #{client.version}"} · checked {Format.datetime(
-                  client.checked_at
-                )}
-              </p>
-              <p
-                :for={problem <- client.problems}
-                class="client-problem flex items-start gap-1 text-sm text-warning"
-              >
-                <.icon name="hero-exclamation-triangle" class="mt-0.5 size-4 shrink-0" /> {problem}
-              </p>
-              <p :for={mapping <- client.path_mappings} class="font-mono text-xs text-muted">
-                {mapping.remote} → {mapping.local}
-              </p>
-            </div>
-          </li>
-        </ul>
-
-        <label
-          :if={Enum.any?(@clients, &(&1.kind == "slskd"))}
-          class="flex items-center gap-2 text-sm"
-        >
-          <input
-            type="checkbox"
-            id="soulseek-automatic"
-            class="toggle toggle-sm"
-            checked={@soulseek_automatic}
-            phx-click="soulseek-automatic"
-            phx-value-on={to_string(!@soulseek_automatic)}
-          /> Search Soulseek for Wanted albums too, not only in Manual search
-        </label>
-
-        <.client_form :if={@editing && !@editing.id} form={@form} client={@editing} />
-      </section>
-
-      <.panel id="failures" title="When downloads fail" class="mt-6 space-y-3">
-        <p class="text-sm text-muted">
-          A download that fails goes on the Blocklist and out of its client, and if it's Wanted, the
-          next-best result is tried. Soulseek files that fail are asked for again up to 3 times
-          first. 0 means never.
-        </p>
-        <.form
-          for={%{}}
-          id="failures-form"
-          phx-submit="failures"
-          class="grid gap-2 text-sm sm:grid-cols-2"
-        >
-          <label
-            :for={
-              {key, text, unit} <- [
-                {"torrent_stall_hours", "A torrent with no progress for", "hours"},
-                {"soulseek_queue_hours", "Soulseek: still in a user's queue after", "hours"},
-                {"soulseek_idle_hours", "Soulseek: nothing arriving for", "hours"},
-                {"soulseek_user_days", "Soulseek: leave out a user who failed for", "days"}
-              ]
-            }
-            class="flex items-center gap-2"
-          >
-            {text}
-            <input
-              type="number"
-              name={key}
-              id={"failures-#{key}"}
-              value={@failures[key]}
-              min="0"
-              max="720"
-              class="input input-sm w-20"
-            />
-            {unit}
-          </label>
-          <div><button class="btn btn-sm">Save</button></div>
-        </.form>
-      </.panel>
-
-      <.panel id="import" title="Importing" class="mt-6 space-y-3">
-        <p class="text-sm text-muted">
-          What happens to a finished download
-          <.info>
-            It's checked against what it was grabbed for. A sure match is copied (torrents, which
-            keep seeding) or moved (Usenet, Soulseek) into the library for its kind of audio, named
-            by its Naming Pattern, tagged from MusicBrainz, and given its cover and ReplayGain.
-            Anything else waits for you under Downloads. The downloaded files themselves are never
-            changed. What each Storage Root holds is set on the Storage Roots page.
-          </.info>
-        </p>
-        <form
-          :for={
-            {kind, label} <- [
-              {"lossless", "Lossless (FLAC, ALAC) into"},
-              {"lossy", "Lossy (MP3, AAC, Opus…) into"}
-            ]
-          }
-          id={"import-#{kind}-form"}
-          phx-change="import-root"
-          class="flex items-center gap-2 text-sm"
-        >
-          <input type="hidden" name="kind" value={kind} />
-          <label for={"import-#{kind}"}>{label}</label>
-          <select id={"import-#{kind}"} name="root" class="select select-sm w-auto">
-            <option :if={!@import_roots[kind]} value="">No Storage Root takes it</option>
-            {Phoenix.HTML.Form.options_for_select(
-              for(root <- @roots, Import.holds?(root, kind), do: {root.name, root.id}),
-              @import_roots[kind] && @import_roots[kind].id
-            )}
-          </select>
-        </form>
-        <label class="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            id="import-remove"
-            class="toggle toggle-sm"
-            checked={@remove_when_done}
-            phx-click="import-remove"
-            phx-value-on={to_string(!@remove_when_done)}
-          /> Take downloads out of their client once imported: Usenet straight away, torrents once
-          they've reached the client's seeding goal and it has stopped them
-        </label>
-      </.panel>
+      <.import_panel import_roots={@import_roots} roots={@roots} remove_when_done={@remove_when_done} />
     </Layouts.app>
     """
   end
@@ -793,6 +456,409 @@ defmodule CantellaWeb.Settings.AcquisitionLive do
         <button type="button" phx-click="client-cancel" class="btn btn-sm btn-ghost">Cancel</button>
       </div>
     </.form>
+    """
+  end
+
+  attr :prowlarr, :any, required: true
+  attr :prowlarr_status, :any, required: true
+  attr :prowlarr_form, :any, required: true
+
+  defp prowlarr_section(assigns) do
+    ~H"""
+    <section id="prowlarr" class="space-y-3 panel">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="font-semibold">Prowlarr</h2>
+        <.prowlarr_status prowlarr={@prowlarr} status={@prowlarr_status} />
+      </div>
+
+      <.form
+        for={@prowlarr_form}
+        id="prowlarr-form"
+        phx-submit="prowlarr-save"
+        class="flex flex-wrap items-end gap-2"
+      >
+        <.input
+          field={@prowlarr_form[:url]}
+          label="Address"
+          placeholder="http://prowlarr:9696"
+          class="input input-sm w-72"
+        />
+        <.input
+          type="password"
+          name="prowlarr[api_key]"
+          id="prowlarr_api_key"
+          value=""
+          label="API key"
+          placeholder={
+            if @prowlarr, do: "Saved: leave blank to keep it", else: "From Settings → General"
+          }
+          autocomplete="off"
+          class="input input-sm w-72"
+        />
+        <button class="btn btn-sm btn-primary mb-2">
+          {if @prowlarr, do: "Save", else: "Connect"}
+        </button>
+        <button
+          :if={@prowlarr}
+          type="button"
+          id="prowlarr-sync"
+          phx-click="prowlarr-sync"
+          class="btn btn-sm btn-ghost mb-2"
+        >
+          Read indexers again
+        </button>
+        <button
+          :if={@prowlarr}
+          type="button"
+          id="prowlarr-remove"
+          phx-click="prowlarr-remove"
+          data-confirm="Disconnect Prowlarr? Nothing can be searched for until it's connected again."
+          class="btn btn-sm btn-ghost text-error mb-2"
+        >
+          Disconnect
+        </button>
+      </.form>
+    </section>
+    """
+  end
+
+  attr :indexer_editing, :any, required: true
+  attr :indexers, :any, required: true
+  attr :now, :any, required: true
+  attr :indexer_form, :any, required: true
+
+  defp indexers_section(assigns) do
+    ~H"""
+    <section id="indexers-section" class="mt-6 space-y-3 panel">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="font-semibold">Indexers</h2>
+        <div :if={!@indexer_editing} class="ml-auto flex gap-1">
+          <button
+            :for={kind <- ~w(torznab newznab)}
+            id={"indexer-new-#{kind}"}
+            phx-click="indexer-new"
+            phx-value-kind={kind}
+            class="btn btn-sm"
+          >
+            <.icon name="hero-plus" class="size-4" /> {Indexer.kind_name(kind)}
+          </button>
+        </div>
+      </div>
+      <p :if={@indexers == [] and !@indexer_editing} class="text-sm text-muted">
+        None yet. Connect Prowlarr above to search its indexers, or add a Torznab or Newznab
+        indexer directly, as in Lidarr.
+      </p>
+
+      <div :if={@indexers != []} id="indexers" class="overflow-x-auto">
+        <table class="table table-sm">
+          <thead>
+            <tr>
+              <th>Indexer</th>
+              <th>From</th>
+              <th>Kind</th>
+              <th>Searches by</th>
+              <th>Priority</th>
+              <th>Health</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              :for={indexer <- @indexers}
+              id={"indexer-#{indexer.prowlarr_id || indexer.id}"}
+              class={(!indexer.enabled or !Indexer.music?(indexer)) && "text-faint"}
+            >
+              <td class="font-medium">{indexer.name}</td>
+              <td>{Indexer.kind_name(indexer.kind)}</td>
+              <td>{if indexer.protocol == "torrent", do: "Torrents", else: "Usenet"}</td>
+              <td>{if indexer.music_search, do: "Artist and album", else: "Words"}</td>
+              <td class="tabular-nums">{indexer.priority}</td>
+              <td class="indexer-health">
+                <.indexer_health indexer={indexer} now={@now} />
+              </td>
+              <td class="text-right whitespace-nowrap">
+                <%= if Indexer.direct?(indexer) do %>
+                  <button
+                    phx-click="indexer-edit"
+                    phx-value-id={indexer.id}
+                    class="btn btn-xs btn-ghost"
+                  >
+                    Edit
+                  </button>
+                  <button
+                    phx-click="indexer-delete"
+                    phx-value-id={indexer.id}
+                    data-confirm={"Remove #{indexer.name}?"}
+                    class="btn btn-xs btn-ghost text-error"
+                  >
+                    Remove
+                  </button>
+                <% end %>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <.form
+        :if={@indexer_editing}
+        for={@indexer_form}
+        id="indexer-form"
+        phx-submit="indexer-save"
+        class="space-y-2 rounded-box bg-base-200 p-4"
+      >
+        <h3 class="font-medium">
+          {if @indexer_editing.id,
+            do: "Edit #{@indexer_editing.name}",
+            else: "Add a #{Indexer.kind_name(@indexer_editing.kind)} indexer"}
+        </h3>
+        <input type="hidden" name="indexer[kind]" value={@indexer_editing.kind} />
+        <div class="grid gap-x-4 sm:grid-cols-2">
+          <.input field={@indexer_form[:name]} label="Name" />
+          <.input
+            field={@indexer_form[:url]}
+            label="Address"
+            placeholder="https://indexer.example"
+          />
+          <.input field={@indexer_form[:api_path]} label="API path" />
+          <.input
+            field={@indexer_form[:api_key]}
+            type="password"
+            value=""
+            label="API key"
+            placeholder={if @indexer_editing.api_key, do: "Saved: leave blank to keep it"}
+            autocomplete="off"
+          />
+          <.input
+            field={@indexer_form[:priority]}
+            type="number"
+            min="1"
+            max="50"
+            label="Priority (1 is preferred)"
+          />
+        </div>
+        <.input field={@indexer_form[:enabled]} type="checkbox" label="Search it" />
+        <div class="flex gap-2">
+          <button class="btn btn-sm btn-primary">Save</button>
+          <button type="button" phx-click="indexer-cancel" class="btn btn-sm btn-ghost">
+            Cancel
+          </button>
+        </div>
+      </.form>
+    </section>
+    """
+  end
+
+  attr :editing, :any, required: true
+  attr :clients, :any, required: true
+  attr :form, :any, required: true
+  attr :checking, :any, required: true
+  attr :soulseek_automatic, :any, required: true
+
+  defp clients_section(assigns) do
+    ~H"""
+    <section id="download-clients" class="mt-6 space-y-3 panel">
+      <div class="flex flex-wrap items-center gap-2">
+        <h2 class="font-semibold">Download Clients</h2>
+        <div :if={!@editing} class="ml-auto flex gap-1">
+          <button
+            :for={kind <- DownloadClient.kinds()}
+            id={"client-new-#{kind}"}
+            phx-click="client-new"
+            phx-value-kind={kind}
+            class="btn btn-sm"
+          >
+            <.icon name="hero-plus" class="size-4" /> {DownloadClient.kind_name(kind)}
+          </button>
+        </div>
+      </div>
+      <p :if={@clients == [] and !@editing} class="text-sm text-muted">
+        None yet. Add the one you use for torrents, Usenet, or both.
+      </p>
+
+      <ul :if={@clients != []} class="divide-y divide-base-300">
+        <li
+          :for={client <- @clients}
+          id={"client-#{client.id}"}
+          data-healthy={client.checked_at && client.problems == []}
+          class="py-3"
+        >
+          <.client_form
+            :if={@editing && @editing.id == client.id}
+            form={@form}
+            client={@editing}
+          />
+          <div :if={!(@editing && @editing.id == client.id)} class="space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-medium">{client.name}</span>
+              <span class="badge badge-ghost badge-sm">
+                {DownloadClient.kind_name(client.kind)}
+              </span>
+              <span :if={!client.enabled} class="badge badge-sm">Off</span>
+              <span class="font-mono text-xs text-muted">{client.url}</span>
+              <span class="text-xs text-muted">category “{client.category}”</span>
+              <div class="ml-auto flex gap-1">
+                <button
+                  id={"client-check-#{client.id}"}
+                  phx-click="client-check"
+                  phx-value-id={client.id}
+                  disabled={MapSet.member?(@checking, client.id)}
+                  class="btn btn-xs btn-ghost"
+                >
+                  Check
+                </button>
+                <button
+                  id={"client-edit-#{client.id}"}
+                  phx-click="client-edit"
+                  phx-value-id={client.id}
+                  class="btn btn-xs btn-ghost"
+                >
+                  Edit
+                </button>
+                <button
+                  id={"client-delete-#{client.id}"}
+                  phx-click="client-delete"
+                  phx-value-id={client.id}
+                  data-confirm={"Remove #{client.name}? Its downloads stay in it, but Cantella stops watching them."}
+                  class="btn btn-xs btn-ghost text-error"
+                >
+                  Remove
+                </button>
+              </div>
+            </div>
+            <p :if={client.checked_at && client.problems == []} class="text-sm">
+              <.icon name="hero-check-circle" class="size-4 text-success" />
+              Connected{if client.version, do: ", version #{client.version}"} · checked {Format.datetime(
+                client.checked_at
+              )}
+            </p>
+            <p
+              :for={problem <- client.problems}
+              class="client-problem flex items-start gap-1 text-sm text-warning"
+            >
+              <.icon name="hero-exclamation-triangle" class="mt-0.5 size-4 shrink-0" /> {problem}
+            </p>
+            <p :for={mapping <- client.path_mappings} class="font-mono text-xs text-muted">
+              {mapping.remote} → {mapping.local}
+            </p>
+          </div>
+        </li>
+      </ul>
+
+      <label
+        :if={Enum.any?(@clients, &(&1.kind == "slskd"))}
+        class="flex items-center gap-2 text-sm"
+      >
+        <input
+          type="checkbox"
+          id="soulseek-automatic"
+          class="toggle toggle-sm"
+          checked={@soulseek_automatic}
+          phx-click="soulseek-automatic"
+          phx-value-on={to_string(!@soulseek_automatic)}
+        /> Search Soulseek for Wanted albums too, not only in Manual search
+      </label>
+
+      <.client_form :if={@editing && !@editing.id} form={@form} client={@editing} />
+    </section>
+    """
+  end
+
+  attr :failures, :any, required: true
+
+  defp failures_panel(assigns) do
+    ~H"""
+    <.panel id="failures" title="When downloads fail" class="mt-6 space-y-3">
+      <p class="text-sm text-muted">
+        A download that fails goes on the Blocklist and out of its client, and if it's Wanted, the
+        next-best result is tried. Soulseek files that fail are asked for again up to 3 times
+        first. 0 means never.
+      </p>
+      <.form
+        for={%{}}
+        id="failures-form"
+        phx-submit="failures"
+        class="grid gap-2 text-sm sm:grid-cols-2"
+      >
+        <label
+          :for={
+            {key, text, unit} <- [
+              {"torrent_stall_hours", "A torrent with no progress for", "hours"},
+              {"soulseek_queue_hours", "Soulseek: still in a user's queue after", "hours"},
+              {"soulseek_idle_hours", "Soulseek: nothing arriving for", "hours"},
+              {"soulseek_user_days", "Soulseek: leave out a user who failed for", "days"}
+            ]
+          }
+          class="flex items-center gap-2"
+        >
+          {text}
+          <input
+            type="number"
+            name={key}
+            id={"failures-#{key}"}
+            value={@failures[key]}
+            min="0"
+            max="720"
+            class="input input-sm w-20"
+          />
+          {unit}
+        </label>
+        <div><button class="btn btn-sm">Save</button></div>
+      </.form>
+    </.panel>
+    """
+  end
+
+  attr :import_roots, :any, required: true
+  attr :roots, :any, required: true
+  attr :remove_when_done, :any, required: true
+
+  defp import_panel(assigns) do
+    ~H"""
+    <.panel id="import" title="Importing" class="mt-6 space-y-3">
+      <p class="text-sm text-muted">
+        What happens to a finished download
+        <.info>
+          It's checked against what it was grabbed for. A sure match is copied (torrents, which
+          keep seeding) or moved (Usenet, Soulseek) into the library for its kind of audio, named
+          by its Naming Pattern, tagged from MusicBrainz, and given its cover and ReplayGain.
+          Anything else waits for you under Downloads. The downloaded files themselves are never
+          changed. What each Storage Root holds is set on the Storage Roots page.
+        </.info>
+      </p>
+      <form
+        :for={
+          {kind, label} <- [
+            {"lossless", "Lossless (FLAC, ALAC) into"},
+            {"lossy", "Lossy (MP3, AAC, Opus…) into"}
+          ]
+        }
+        id={"import-#{kind}-form"}
+        phx-change="import-root"
+        class="flex items-center gap-2 text-sm"
+      >
+        <input type="hidden" name="kind" value={kind} />
+        <label for={"import-#{kind}"}>{label}</label>
+        <select id={"import-#{kind}"} name="root" class="select select-sm w-auto">
+          <option :if={!@import_roots[kind]} value="">No Storage Root takes it</option>
+          {Phoenix.HTML.Form.options_for_select(
+            for(root <- @roots, Import.holds?(root, kind), do: {root.name, root.id}),
+            @import_roots[kind] && @import_roots[kind].id
+          )}
+        </select>
+      </form>
+      <label class="flex items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          id="import-remove"
+          class="toggle toggle-sm"
+          checked={@remove_when_done}
+          phx-click="import-remove"
+          phx-value-on={to_string(!@remove_when_done)}
+        /> Take downloads out of their client once imported: Usenet straight away, torrents once
+        they've reached the client's seeding goal and it has stopped them
+      </label>
+    </.panel>
     """
   end
 end

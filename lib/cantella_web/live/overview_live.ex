@@ -848,265 +848,40 @@ defmodule CantellaWeb.OverviewLive do
         Nothing needs your attention.
       </p>
       <ul class="divide-y divide-base-300">
-        <.attention
-          :if={@overview.missing > 0}
-          id="attention-missing"
-          icon="hero-question-mark-circle"
-          count={@overview.missing}
-          title="Missing Audio Files"
-          detail="A Scan no longer finds them. Their history is kept."
-          navigate={~p"/library/files?filter=missing"}
-          files={@overview.examples.missing}
+        <.file_attention overview={@overview} wrong_roots={@wrong_roots} />
+        <.tagging_attention
+          tagging={@tagging}
+          locked={@locked}
+          renames={@renames}
+          discogs={@discogs}
+          musicbrainz={@musicbrainz}
+          acoustid={@acoustid}
+          suggestions={@suggestions}
         />
-        <.attention
-          :if={@overview.unreadable > 0}
-          id="attention-unreadable"
-          icon="hero-exclamation-triangle"
-          count={@overview.unreadable}
-          title="Unreadable Audio Files"
-          detail="Their tags or audio details couldn't be read."
-          navigate={~p"/library/files?filter=unreadable"}
-          files={@overview.examples.unreadable}
+        <.upkeep_attention
+          artwork={@artwork}
+          rips={@rips}
+          upgrades={@upgrades}
+          backup={@backup}
+          recycle_waiting={@recycle_waiting}
+          waiting_downloads={@waiting_downloads}
+          replaygain={@replaygain}
+          box_suggestions={@box_suggestions}
+          missing_tracks={@missing_tracks}
+          copies={@copies}
         />
-        <.attention
-          :if={@overview.audio_changed > 0}
-          id="attention-audio-changed"
-          icon="hero-arrows-right-left"
-          count={@overview.audio_changed}
-          title="Audio changed"
-          detail="A rescan found different audio at the same path. Check it's what you expect."
-          navigate={~p"/library/files?filter=audio_changed"}
-          files={@overview.examples.audio_changed}
-        />
-        <.attention
-          :if={@overview.damaged_audio > 0}
-          id="attention-damaged-audio"
-          icon="hero-exclamation-triangle"
-          count={@overview.damaged_audio}
-          title="Damaged audio"
-          detail="These no longer pass their integrity check. Put back a good copy from a backup."
-          navigate={~p"/library/files?filter=damaged_audio"}
-          files={@overview.examples.damaged_audio}
-        />
-        <.attention
-          :if={@overview.possible_moves > 0}
-          id="attention-possible-moves"
-          icon="hero-arrow-right-circle"
-          count={@overview.possible_moves}
-          title="Possible moves"
-          detail="New files with the same audio as missing ones. Say which they are, so they keep their history."
-          navigate={~p"/library/files?filter=possible_moves"}
-          files={@overview.examples.possible_moves}
-        />
-        <.attention
-          :if={@overview.duplicates > 0}
-          id="attention-duplicates"
-          icon="hero-document-duplicate"
-          count={@overview.duplicates}
-          title="Duplicates"
-          detail="Tracks held more than once in the same format and quality. Copies in other formats don't count."
-          navigate={~p"/library/files?filter=duplicates"}
-          files={@overview.examples.duplicates}
-        />
-        <.attention
-          :if={@overview.misplaced > 0}
-          id="attention-misplaced"
-          icon="hero-arrows-right-left"
-          count={@overview.misplaced}
-          title="Files in the wrong library"
-          detail={wrong_library_detail(@wrong_roots)}
-          navigate={~p"/library/files?filter=misplaced"}
-          files={@overview.examples.misplaced}
-        />
-        <.attention
-          :if={@overview.not_in_album > 0}
-          id="attention-not-in-album"
-          icon="hero-question-mark-circle"
-          count={@overview.not_in_album}
-          title="Files in no album"
-          detail="They have no album tag, so they aren't on any album page. Give each folder an album tag, or keep a disc image's cue sheet beside it."
-          navigate={~p"/library/files?filter=not_in_album"}
-          files={@overview.examples.not_in_album}
-        />
-        <.tag_conflicts tagging={@tagging} />
-        <.ready_to_write tagging={@tagging} />
-        <.unwritten tagging={@tagging} />
-        <.locked_changed locked={@locked} />
-        <.attention
-          :if={@renames.count > 0}
-          id="attention-interrupted-renames"
-          icon="hero-folder-arrow-down"
-          count={@renames.count}
-          title="Interrupted renames"
-          detail="Cantella stopped part way through renaming. Finish or undo them."
-          navigate={
-            if @renames.count == 1,
-              do: ~p"/renames/#{hd(@renames.examples).id}",
-              else: ~p"/renames"
-          }
-        />
-        <.discogs_candidates discogs={@discogs} />
-        <.discogs_editions discogs={@discogs} />
-        <.musicbrainz_editions musicbrainz={@musicbrainz} />
-        <.acoustid_doubtful acoustid={@acoustid} />
-        <.suggested_values suggestions={@suggestions} />
-        <.attention
-          :if={@artwork.count > 0}
-          id="attention-artwork"
-          icon="hero-photo"
-          count={@artwork.count}
-          title="Artwork problems"
-          detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
-          navigate={~p"/releases/artwork"}
-        />
-        <.attention
-          :if={@rips.mismatches > 0}
-          id="attention-rip-mismatches"
-          icon="hero-exclamation-circle"
-          count={@rips.mismatches}
-          title="Audio differs from its rip log"
-          detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
-          navigate={~p"/releases/rips"}
-        />
-        <.attention
-          :for={download <- @upgrades}
-          id={"attention-upgraded-#{download.id}"}
-          icon="hero-arrow-up-circle"
-          count={1}
-          title={"Upgraded: #{(download.release && download.release.title) || download.target_title}"}
-          detail={"Now held better than the #{Cantella.Acquisition.Rules.quality_name(download.upgrade_from)} it was. Keep both, or move the lossy files to the Recycle Bin."}
-          navigate={~p"/downloads/#{download.id}"}
-        />
-        <.attention
-          :if={@backup}
-          id="attention-backup"
-          icon="hero-circle-stack"
-          count={1}
-          title="Backups"
-          detail={@backup}
-          navigate={~p"/settings/backups"}
-        />
-        <.attention
-          :if={@recycle_waiting != []}
-          id="attention-recycle-bin"
-          icon="hero-trash"
-          count={length(@recycle_waiting)}
-          title="Waiting in the Recycle Bin"
-          detail={"#{Enum.map_join(Enum.take(@recycle_waiting, 3), ", ", & &1.title)}: in the Recycle Bin for #{Cantella.Library.RecycleBin.days()} days or more. Empty or dismiss."}
-          navigate={~p"/recycle-bin"}
-        />
-        <.attention
-          :if={@waiting_downloads != []}
-          id="attention-downloads"
-          icon="hero-arrow-down-tray"
-          count={length(@waiting_downloads)}
-          title="Downloads waiting for you"
-          detail={"Not a sure match, so not imported: #{Enum.join(Enum.take(@waiting_downloads, 3), ", ")}."}
-          navigate={~p"/downloads"}
-        />
-        <.attention
-          :if={@replaygain.missing != []}
-          id="attention-replaygain-missing"
-          icon="hero-speaker-wave"
-          count={length(@replaygain.missing)}
-          title="No ReplayGain"
-          detail={"Measured, but their files have none, or only some: #{Enum.map_join(Enum.take(@replaygain.missing, 3), ", ", & &1.title)}."}
-          navigate={~p"/releases/replaygain"}
-        />
-        <.attention
-          :if={@replaygain.outdated != []}
-          id="attention-replaygain-outdated"
-          icon="hero-speaker-wave"
-          count={length(@replaygain.outdated)}
-          title="ReplayGain is out of date"
-          detail={"ReplayGain 1, or more than 1 dB from what was measured: #{Enum.map_join(Enum.take(@replaygain.outdated, 3), ", ", & &1.title)}."}
-          navigate={~p"/releases/replaygain"}
-        />
-        <.attention
-          :if={@rips.disagreements > 0}
-          id="attention-rip-disagreements"
-          icon="hero-exclamation-circle"
-          count={@rips.disagreements}
-          title="No one else's rip agrees"
-          detail={"AccurateRip or CTDB knows the disc, but no submission matches: #{Enum.map_join(@rips.disagreement_examples, ", ", & &1.title)}."}
-          navigate={~p"/releases/rips"}
-        />
-        <.attention
-          :if={@rips.unread > 0}
-          id="attention-rips-unread"
-          icon="hero-document-magnifying-glass"
-          count={@rips.unread}
-          title="Rip logs that can't be read"
-          detail={"Not an EAC, XLD, whipper or dBpoweramp log Cantella knows: #{Enum.map_join(@rips.unread_examples, ", ", & &1.title)}."}
-          navigate={~p"/releases/rips"}
-        />
-        <.attention
-          :if={@box_suggestions > 0}
-          id="attention-box-sets"
-          icon="hero-archive-box"
-          count={@box_suggestions}
-          title="Folders that look like box sets"
-          detail="Say whether each one is, so its albums are kept together."
-          navigate={~p"/box-sets"}
-        />
-        <.attention
-          :if={@missing_tracks > 0}
-          id="attention-missing-tracks"
-          icon="hero-puzzle-piece"
-          count={@missing_tracks}
-          title="Albums with tracks missing"
-          detail="Their edition lists tracks your files don't have. Add them, or say that's all you have."
-          navigate={~p"/releases?check=missing_tracks"}
-        />
-        <.attention
-          :if={@rips.count > 0}
-          id="attention-rips"
-          icon="hero-exclamation-triangle"
-          count={@rips.count}
-          title="Rip problems"
-          detail={"Their rip logs show read errors, Test and Copy disagreeing, or an edited log: #{Enum.map_join(@rips.examples, ", ", & &1.title)}."}
-          navigate={~p"/releases/rips"}
-        />
-        <.attention
-          :if={@copies > 0}
-          id="attention-copies"
-          icon="hero-arrow-path-rounded-square"
-          count={@copies}
-          title="Copies out of date"
-          detail="Their originals' tags, cover or audio changed since they were made."
-          navigate={~p"/conversions/copies"}
-        />
-        <.discogs_conflicts discogs={@discogs} />
-        <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
-        <.grouping grouping={@grouping} />
-        <.duplicate_artists duplicates={@duplicate_artists} />
-        <.discogs_failing discogs={@discogs} />
-        <.musicbrainz_failing musicbrainz={@musicbrainz} />
-        <.acoustid_failing acoustid={@acoustid} />
-        <.lastfm_refused lastfm={@lastfm} />
-        <.tidal_refused tidal={@tidal} />
-        <.apple_music_refused apple_music={@apple_music} />
-        <.attention
-          :if={@overview.no_snapshot > 0}
-          id="attention-no-snapshot"
-          icon="hero-shield-exclamation"
-          count={@overview.no_snapshot}
-          title="No Tag Snapshot"
-          detail="Couldn't be snapshotted, so their tags won't be changed."
-          navigate={~p"/library/files?filter=no_snapshot"}
-          files={@overview.examples.no_snapshot}
-        />
-        <.attention
-          :if={@scan_problems > 0}
-          id="attention-scan-problems"
-          icon="hero-folder-minus"
-          count={@scan_problems}
-          title="Scan Problems"
-          detail="Folders or files a Scan couldn't read or didn't follow."
-          navigate={
-            Authorization.can?(@current_scope, :manage_storage_roots) &&
-              ~p"/settings/storage-roots"
-          }
+        <.source_attention
+          discogs={@discogs}
+          musicbrainz={@musicbrainz}
+          grouping={@grouping}
+          duplicate_artists={@duplicate_artists}
+          acoustid={@acoustid}
+          lastfm={@lastfm}
+          tidal={@tidal}
+          apple_music={@apple_music}
+          overview={@overview}
+          scan_problems={@scan_problems}
+          current_scope={@current_scope}
         />
       </ul>
     </section>
@@ -1366,6 +1141,320 @@ defmodule CantellaWeb.OverviewLive do
         </p>
       </.link>
     </.cover_row>
+    """
+  end
+
+  attr :overview, :any, required: true
+  attr :wrong_roots, :any, required: true
+
+  defp file_attention(assigns) do
+    ~H"""
+    <.attention
+      :if={@overview.missing > 0}
+      id="attention-missing"
+      icon="hero-question-mark-circle"
+      count={@overview.missing}
+      title="Missing Audio Files"
+      detail="A Scan no longer finds them. Their history is kept."
+      navigate={~p"/library/files?filter=missing"}
+      files={@overview.examples.missing}
+    />
+    <.attention
+      :if={@overview.unreadable > 0}
+      id="attention-unreadable"
+      icon="hero-exclamation-triangle"
+      count={@overview.unreadable}
+      title="Unreadable Audio Files"
+      detail="Their tags or audio details couldn't be read."
+      navigate={~p"/library/files?filter=unreadable"}
+      files={@overview.examples.unreadable}
+    />
+    <.attention
+      :if={@overview.audio_changed > 0}
+      id="attention-audio-changed"
+      icon="hero-arrows-right-left"
+      count={@overview.audio_changed}
+      title="Audio changed"
+      detail="A rescan found different audio at the same path. Check it's what you expect."
+      navigate={~p"/library/files?filter=audio_changed"}
+      files={@overview.examples.audio_changed}
+    />
+    <.attention
+      :if={@overview.damaged_audio > 0}
+      id="attention-damaged-audio"
+      icon="hero-exclamation-triangle"
+      count={@overview.damaged_audio}
+      title="Damaged audio"
+      detail="These no longer pass their integrity check. Put back a good copy from a backup."
+      navigate={~p"/library/files?filter=damaged_audio"}
+      files={@overview.examples.damaged_audio}
+    />
+    <.attention
+      :if={@overview.possible_moves > 0}
+      id="attention-possible-moves"
+      icon="hero-arrow-right-circle"
+      count={@overview.possible_moves}
+      title="Possible moves"
+      detail="New files with the same audio as missing ones. Say which they are, so they keep their history."
+      navigate={~p"/library/files?filter=possible_moves"}
+      files={@overview.examples.possible_moves}
+    />
+    <.attention
+      :if={@overview.duplicates > 0}
+      id="attention-duplicates"
+      icon="hero-document-duplicate"
+      count={@overview.duplicates}
+      title="Duplicates"
+      detail="Tracks held more than once in the same format and quality. Copies in other formats don't count."
+      navigate={~p"/library/files?filter=duplicates"}
+      files={@overview.examples.duplicates}
+    />
+    <.attention
+      :if={@overview.misplaced > 0}
+      id="attention-misplaced"
+      icon="hero-arrows-right-left"
+      count={@overview.misplaced}
+      title="Files in the wrong library"
+      detail={wrong_library_detail(@wrong_roots)}
+      navigate={~p"/library/files?filter=misplaced"}
+      files={@overview.examples.misplaced}
+    />
+    <.attention
+      :if={@overview.not_in_album > 0}
+      id="attention-not-in-album"
+      icon="hero-question-mark-circle"
+      count={@overview.not_in_album}
+      title="Files in no album"
+      detail="They have no album tag, so they aren't on any album page. Give each folder an album tag, or keep a disc image's cue sheet beside it."
+      navigate={~p"/library/files?filter=not_in_album"}
+      files={@overview.examples.not_in_album}
+    />
+    """
+  end
+
+  attr :tagging, :any, required: true
+  attr :locked, :any, required: true
+  attr :renames, :any, required: true
+  attr :discogs, :any, required: true
+  attr :musicbrainz, :any, required: true
+  attr :acoustid, :any, required: true
+  attr :suggestions, :any, required: true
+
+  defp tagging_attention(assigns) do
+    ~H"""
+    <.tag_conflicts tagging={@tagging} />
+    <.ready_to_write tagging={@tagging} />
+    <.unwritten tagging={@tagging} />
+    <.locked_changed locked={@locked} />
+    <.attention
+      :if={@renames.count > 0}
+      id="attention-interrupted-renames"
+      icon="hero-folder-arrow-down"
+      count={@renames.count}
+      title="Interrupted renames"
+      detail="Cantella stopped part way through renaming. Finish or undo them."
+      navigate={
+        if @renames.count == 1,
+          do: ~p"/renames/#{hd(@renames.examples).id}",
+          else: ~p"/renames"
+      }
+    />
+    <.discogs_candidates discogs={@discogs} />
+    <.discogs_editions discogs={@discogs} />
+    <.musicbrainz_editions musicbrainz={@musicbrainz} />
+    <.acoustid_doubtful acoustid={@acoustid} />
+    <.suggested_values suggestions={@suggestions} />
+    """
+  end
+
+  attr :artwork, :any, required: true
+  attr :rips, :any, required: true
+  attr :upgrades, :any, required: true
+  attr :backup, :any, required: true
+  attr :recycle_waiting, :any, required: true
+  attr :waiting_downloads, :any, required: true
+  attr :replaygain, :any, required: true
+  attr :box_suggestions, :any, required: true
+  attr :missing_tracks, :any, required: true
+  attr :copies, :any, required: true
+
+  defp upkeep_attention(assigns) do
+    ~H"""
+    <.attention
+      :if={@artwork.count > 0}
+      id="attention-artwork"
+      icon="hero-photo"
+      count={@artwork.count}
+      title="Artwork problems"
+      detail={"Covers missing, in only one place, or disagreeing: #{Enum.map_join(@artwork.examples, ", ", & &1.release.title)}."}
+      navigate={~p"/releases/artwork"}
+    />
+    <.attention
+      :if={@rips.mismatches > 0}
+      id="attention-rip-mismatches"
+      icon="hero-exclamation-circle"
+      count={@rips.mismatches}
+      title="Audio differs from its rip log"
+      detail={"Not what came off the disc any more: #{Enum.map_join(@rips.mismatch_examples, ", ", & &1.title)}."}
+      navigate={~p"/releases/rips"}
+    />
+    <.attention
+      :for={download <- @upgrades}
+      id={"attention-upgraded-#{download.id}"}
+      icon="hero-arrow-up-circle"
+      count={1}
+      title={"Upgraded: #{(download.release && download.release.title) || download.target_title}"}
+      detail={"Now held better than the #{Cantella.Acquisition.Rules.quality_name(download.upgrade_from)} it was. Keep both, or move the lossy files to the Recycle Bin."}
+      navigate={~p"/downloads/#{download.id}"}
+    />
+    <.attention
+      :if={@backup}
+      id="attention-backup"
+      icon="hero-circle-stack"
+      count={1}
+      title="Backups"
+      detail={@backup}
+      navigate={~p"/settings/backups"}
+    />
+    <.attention
+      :if={@recycle_waiting != []}
+      id="attention-recycle-bin"
+      icon="hero-trash"
+      count={length(@recycle_waiting)}
+      title="Waiting in the Recycle Bin"
+      detail={"#{Enum.map_join(Enum.take(@recycle_waiting, 3), ", ", & &1.title)}: in the Recycle Bin for #{Cantella.Library.RecycleBin.days()} days or more. Empty or dismiss."}
+      navigate={~p"/recycle-bin"}
+    />
+    <.attention
+      :if={@waiting_downloads != []}
+      id="attention-downloads"
+      icon="hero-arrow-down-tray"
+      count={length(@waiting_downloads)}
+      title="Downloads waiting for you"
+      detail={"Not a sure match, so not imported: #{Enum.join(Enum.take(@waiting_downloads, 3), ", ")}."}
+      navigate={~p"/downloads"}
+    />
+    <.attention
+      :if={@replaygain.missing != []}
+      id="attention-replaygain-missing"
+      icon="hero-speaker-wave"
+      count={length(@replaygain.missing)}
+      title="No ReplayGain"
+      detail={"Measured, but their files have none, or only some: #{Enum.map_join(Enum.take(@replaygain.missing, 3), ", ", & &1.title)}."}
+      navigate={~p"/releases/replaygain"}
+    />
+    <.attention
+      :if={@replaygain.outdated != []}
+      id="attention-replaygain-outdated"
+      icon="hero-speaker-wave"
+      count={length(@replaygain.outdated)}
+      title="ReplayGain is out of date"
+      detail={"ReplayGain 1, or more than 1 dB from what was measured: #{Enum.map_join(Enum.take(@replaygain.outdated, 3), ", ", & &1.title)}."}
+      navigate={~p"/releases/replaygain"}
+    />
+    <.attention
+      :if={@rips.disagreements > 0}
+      id="attention-rip-disagreements"
+      icon="hero-exclamation-circle"
+      count={@rips.disagreements}
+      title="No one else's rip agrees"
+      detail={"AccurateRip or CTDB knows the disc, but no submission matches: #{Enum.map_join(@rips.disagreement_examples, ", ", & &1.title)}."}
+      navigate={~p"/releases/rips"}
+    />
+    <.attention
+      :if={@rips.unread > 0}
+      id="attention-rips-unread"
+      icon="hero-document-magnifying-glass"
+      count={@rips.unread}
+      title="Rip logs that can't be read"
+      detail={"Not an EAC, XLD, whipper or dBpoweramp log Cantella knows: #{Enum.map_join(@rips.unread_examples, ", ", & &1.title)}."}
+      navigate={~p"/releases/rips"}
+    />
+    <.attention
+      :if={@box_suggestions > 0}
+      id="attention-box-sets"
+      icon="hero-archive-box"
+      count={@box_suggestions}
+      title="Folders that look like box sets"
+      detail="Say whether each one is, so its albums are kept together."
+      navigate={~p"/box-sets"}
+    />
+    <.attention
+      :if={@missing_tracks > 0}
+      id="attention-missing-tracks"
+      icon="hero-puzzle-piece"
+      count={@missing_tracks}
+      title="Albums with tracks missing"
+      detail="Their edition lists tracks your files don't have. Add them, or say that's all you have."
+      navigate={~p"/releases?check=missing_tracks"}
+    />
+    <.attention
+      :if={@rips.count > 0}
+      id="attention-rips"
+      icon="hero-exclamation-triangle"
+      count={@rips.count}
+      title="Rip problems"
+      detail={"Their rip logs show read errors, Test and Copy disagreeing, or an edited log: #{Enum.map_join(@rips.examples, ", ", & &1.title)}."}
+      navigate={~p"/releases/rips"}
+    />
+    <.attention
+      :if={@copies > 0}
+      id="attention-copies"
+      icon="hero-arrow-path-rounded-square"
+      count={@copies}
+      title="Copies out of date"
+      detail="Their originals' tags, cover or audio changed since they were made."
+      navigate={~p"/conversions/copies"}
+    />
+    """
+  end
+
+  attr :discogs, :any, required: true
+  attr :musicbrainz, :any, required: true
+  attr :grouping, :any, required: true
+  attr :duplicate_artists, :any, required: true
+  attr :acoustid, :any, required: true
+  attr :lastfm, :any, required: true
+  attr :tidal, :any, required: true
+  attr :apple_music, :any, required: true
+  attr :overview, :any, required: true
+  attr :scan_problems, :any, required: true
+  attr :current_scope, :any, required: true
+
+  defp source_attention(assigns) do
+    ~H"""
+    <.discogs_conflicts discogs={@discogs} />
+    <.musicbrainz_conflicts musicbrainz={@musicbrainz} />
+    <.grouping grouping={@grouping} />
+    <.duplicate_artists duplicates={@duplicate_artists} />
+    <.discogs_failing discogs={@discogs} />
+    <.musicbrainz_failing musicbrainz={@musicbrainz} />
+    <.acoustid_failing acoustid={@acoustid} />
+    <.lastfm_refused lastfm={@lastfm} />
+    <.tidal_refused tidal={@tidal} />
+    <.apple_music_refused apple_music={@apple_music} />
+    <.attention
+      :if={@overview.no_snapshot > 0}
+      id="attention-no-snapshot"
+      icon="hero-shield-exclamation"
+      count={@overview.no_snapshot}
+      title="No Tag Snapshot"
+      detail="Couldn't be snapshotted, so their tags won't be changed."
+      navigate={~p"/library/files?filter=no_snapshot"}
+      files={@overview.examples.no_snapshot}
+    />
+    <.attention
+      :if={@scan_problems > 0}
+      id="attention-scan-problems"
+      icon="hero-folder-minus"
+      count={@scan_problems}
+      title="Scan Problems"
+      detail="Folders or files a Scan couldn't read or didn't follow."
+      navigate={
+        Authorization.can?(@current_scope, :manage_storage_roots) &&
+          ~p"/settings/storage-roots"
+      }
+    />
     """
   end
 end

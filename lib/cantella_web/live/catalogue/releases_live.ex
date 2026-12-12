@@ -443,300 +443,42 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <.header eyebrow="Browse" icon="hero-rectangle-stack">
-        Albums
-        <:meta>
-          {ngettext("1 album", "%{count} albums", @total)}
-          <span :if={@totals.size > 0}>
-            · {Format.size(@totals.size)} · {Format.playing_time(@totals.duration_ms)}
-          </span>
-        </:meta>
-        <:actions :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}>
-          <.link
-            :if={@selecting and MapSet.size(@selected) > 0}
-            id="releases-convert"
-            navigate={~p"/releases/convert?#{[ids: Enum.join(@selected, ",")]}"}
-            class="btn btn-sm btn-primary"
-          >
-            Convert {ngettext("1 Release", "%{count} Releases", MapSet.size(@selected))}…
-          </.link>
-          <button
-            :if={@selecting and MapSet.size(@selected) > 1}
-            id="releases-merge"
-            phx-click="merge-preview"
-            class="btn btn-sm"
-          >
-            Merge {MapSet.size(@selected)} Releases into one…
-          </button>
-          <form
-            :if={@selecting and MapSet.size(@selected) > 1}
-            id="box-create"
-            phx-submit="box-create"
-            class="join"
-          >
-            <input
-              type="text"
-              name="name"
-              required
-              placeholder="Box set name"
-              class="input input-sm join-item w-40"
-              autocomplete="off"
-            />
-            <button class="btn btn-sm join-item">Make a box set</button>
-          </form>
-        </:actions>
-      </.header>
+      <.albums_header
+        total={@total}
+        totals={@totals}
+        current_scope={@current_scope}
+        selecting={@selecting}
+        selected={@selected}
+      />
 
-      <div :if={@merge} id="merge-preview" class="alert mb-3 text-sm">
-        <.icon name="hero-arrows-pointing-in" class="size-5" />
-        <div class="space-y-2">
-          <p>
-            They become one release, “{@merge.keep.title}”. Their files are retagged with
-            its MusicBrainz album ID:
-          </p>
-          <ul class="list-disc pl-5">
-            <li :for={m <- @merge.merges}>
-              {m.files} {if m.files == 1, do: "file", else: "files"} of “{m.drop.title}”
-            </li>
-          </ul>
-          <p class="text-muted">You can undo it from the tag changes.</p>
-          <div class="flex gap-2">
-            <button id="merge-confirm" phx-click="merge-confirm" class="btn btn-sm btn-primary">
-              Merge and write the tags
-            </button>
-            <button phx-click="merge-cancel" class="btn btn-sm btn-ghost">Cancel</button>
-          </div>
-        </div>
-      </div>
+      <.merge_preview merge={@merge} />
 
-      <div
-        id="albums-toolbar"
-        class="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-base-300 bg-base-200/85 p-2 shadow-lg backdrop-blur"
-      >
-        <form id="albums-search" phx-change="search" phx-submit="search" class="min-w-56 flex-1">
-          <label class="input input-sm w-full border-base-300 bg-base-100/60">
-            <.icon name="hero-magnifying-glass" class="size-4 opacity-60" />
-            <input
-              type="search"
-              name="q"
-              value={@opts[:q]}
-              placeholder="Search albums and artists"
-              phx-debounce="250"
-              class="grow"
-              autocomplete="off"
-            />
-          </label>
-        </form>
+      <.albums_toolbar
+        opts={@opts}
+        sorts={@sorts}
+        view={@view}
+        family_names={@family_names}
+        families={@families}
+        roots={@roots}
+        views={@views}
+        current_params={current_params(assigns)}
+        view_error={@view_error}
+        current_scope={@current_scope}
+        total={@total}
+        selecting={@selecting}
+      />
 
-        <div class="dropdown dropdown-end">
-          <div tabindex="0" role="button" id="albums-sort" class="btn btn-sm btn-ghost gap-1">
-            <.icon name="hero-arrows-up-down" class="size-4" /> {@sorts[@opts[:sort]]}
-            <.icon name="hero-chevron-down-mini" class="size-4" />
-          </div>
-          <ul
-            tabindex="0"
-            class="dropdown-content menu z-30 mt-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
-          >
-            <li :for={{sort, label} <- @sorts}>
-              <.link
-                id={"albums-sort-#{sort}"}
-                patch={albums_path(@opts, @view, sort: sort)}
-                class={@opts[:sort] == sort && "menu-active"}
-              >
-                {label}
-              </.link>
-            </li>
-          </ul>
-        </div>
-        <.link
-          id="albums-dir"
-          patch={albums_path(@opts, @view, dir: flip(@opts[:dir]))}
-          class="btn btn-sm btn-ghost btn-square"
-          title={if @opts[:dir] == :asc, do: "Ascending", else: "Descending"}
-        >
-          <.icon
-            name={if @opts[:dir] == :asc, do: "hero-arrow-up", else: "hero-arrow-down"}
-            class="size-4"
-          />
-        </.link>
+      <.box_sets_found box_suggestions={@box_suggestions} boxes={@boxes} />
 
-        <div class="hidden h-6 w-px bg-base-300 sm:block" />
-
-        <span class="hidden text-xs font-semibold uppercase tracking-wider text-faint md:inline">
-          Format
-        </span>
-        <.link
-          :for={{family, label} <- @family_names}
-          :if={@families[family] > 0}
-          id={"albums-family-#{family}"}
-          patch={
-            albums_path(@opts, @view, family: if(@opts[:family] == family, do: nil, else: family))
-          }
-          aria-pressed={to_string(@opts[:family] == family)}
-          title={if @opts[:family] == family, do: "Showing only #{label}: click to show all"}
-          class={
-            [
-              "btn btn-xs gap-1.5 rounded-full transition",
-              cond do
-                @opts[:family] == family -> "btn-active ring-1 ring-base-content/30"
-                # Another is on: these step back, still a click away.
-                @opts[:family] -> "btn-ghost opacity-40 hover:opacity-100"
-                true -> "btn-ghost"
-              end
-            ]
-          }
-        >
-          <span class={["size-2 rounded-full", family_bg(family)]} /> {label}
-          <span class="tabular-nums text-muted">{compact(@families[family])}</span>
-          <%!-- Room for the × on every chip, so turning one on moves nothing. --%>
-          <.icon
-            name="hero-x-mark-mini"
-            class={["-mr-1 size-3.5", @opts[:family] != family && "invisible"]}
-          />
-        </.link>
-
-        <div :if={length(@roots) > 1} class="dropdown dropdown-end">
-          <div tabindex="0" role="button" id="albums-root" class="btn btn-sm btn-ghost gap-1">
-            <.icon name="hero-server-stack" class="size-4" />
-            {root_name(@roots, @opts[:root])}
-            <.icon name="hero-chevron-down-mini" class="size-4" />
-          </div>
-          <ul
-            tabindex="0"
-            class="dropdown-content menu z-30 mt-2 w-56 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
-          >
-            <li>
-              <.link patch={albums_path(@opts, @view, root: nil)}>
-                All libraries
-              </.link>
-            </li>
-            <li :for={root <- @roots}>
-              <.link
-                id={"albums-root-#{root.id}"}
-                patch={albums_path(@opts, @view, root: root.id)}
-              >
-                {root.name}
-              </.link>
-            </li>
-          </ul>
-        </div>
-
-        <div class="ml-auto flex items-center gap-1">
-          <.smart_views views={@views} params={current_params(assigns)} error={@view_error} />
-          <button
-            :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}
-            id="releases-select"
-            phx-click="select-mode"
-            class={["btn btn-sm gap-1", if(@selecting, do: "btn-active", else: "btn-ghost")]}
-          >
-            <.icon name="hero-check-circle" class="size-4" />
-            <%!-- Both words share one cell, so the button keeps its width. --%>
-            <span class="grid">
-              <span class={["col-start-1 row-start-1", !@selecting && "invisible"]}>Done</span>
-              <span class={["col-start-1 row-start-1", @selecting && "invisible"]}>Select</span>
-            </span>
-          </button>
-          <div class="join">
-            <.link
-              id="albums-view-grid"
-              patch={albums_path(@opts, @view, view: :grid)}
-              class={["btn btn-sm join-item btn-square", @view == :grid && "btn-active"]}
-              title="Grid"
-            >
-              <.icon name="hero-squares-2x2" class="size-4" />
-            </.link>
-            <.link
-              id="albums-view-list"
-              patch={albums_path(@opts, @view, view: :list)}
-              class={["btn btn-sm join-item btn-square", @view == :list && "btn-active"]}
-              title="List"
-            >
-              <.icon name="hero-list-bullet" class="size-4" />
-            </.link>
-          </div>
-        </div>
-      </div>
-
-      <p :if={@box_suggestions > 0} id="albums-box-suggestions" class="alert text-sm">
-        <.icon name="hero-archive-box" class="size-5" />
-        {ngettext(
-          "1 folder looks like a box set.",
-          "%{count} folders look like box sets.",
-          @box_suggestions
-        )}
-        <.link navigate={~p"/box-sets"} class="btn btn-xs btn-primary">Look at them</.link>
-      </p>
-      <section :if={@boxes != []} id="albums-box-sets" class="space-y-2">
-        <h2 class="font-semibold">
-          <.link navigate={~p"/box-sets"} class="link-hover">Box sets</.link>
-        </h2>
-        <.box_set :for={box <- @boxes} box={box} />
-      </section>
-
-      <.empty :if={@total == 0 and !filtering?(@opts)} id="releases-empty">
-        No albums yet. They're built from your files' tags after each Scan.
-      </.empty>
-      <.empty :if={@total == 0 and filtering?(@opts)} id="albums-none">
-        No albums match. <.link patch={~p"/releases"} class="link">Show them all</.link>
-      </.empty>
-
-      <div class="flex gap-4">
-        <div class="min-w-0 flex-1">
-          <div
-            :if={@view == :grid}
-            id="releases"
-            class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-7"
-          >
-            <div
-              :for={{entry, i} <- Enum.with_index(@entries)}
-              id={letter_anchor(@entries, i)}
-              class="animate-rise relative min-w-0 scroll-mt-24"
-              style={"--i: #{rem(i, 24)}"}
-            >
-              <.release_group_card entry={entry} />
-              <.select_box :if={@selecting} entry={entry} selected={@selected} />
-            </div>
-          </div>
-
-          <ul :if={@view == :list} id="releases" class="row-list">
-            <li
-              :for={{entry, i} <- Enum.with_index(@entries)}
-              id={letter_anchor(@entries, i)}
-              class="relative flex items-center gap-3 px-3 py-2 scroll-mt-24"
-            >
-              <.album_row entry={entry} />
-              <.select_box :if={@selecting} entry={entry} selected={@selected} list />
-            </li>
-          </ul>
-
-          <div
-            :if={length(@entries) < @total}
-            id="albums-more"
-            phx-viewport-bottom="more"
-            class="py-8 text-center text-sm text-muted"
-          >
-            <span class="loading loading-dots loading-sm" />
-          </div>
-        </div>
-
-        <nav
-          :if={@letters != []}
-          id="albums-rail"
-          phx-hook=".ScrollTo"
-          aria-label="Jump to a letter"
-          class="sticky top-24 hidden h-fit flex-col items-center gap-0.5 rounded-full border border-base-300 bg-base-200/70 px-1 py-2 text-[11px] font-semibold text-muted md:flex"
-        >
-          <button
-            :for={letter <- @letters}
-            type="button"
-            phx-click="jump"
-            phx-value-letter={letter}
-            class="grid size-5 place-items-center rounded-full hover:bg-primary hover:text-primary-content"
-          >
-            {letter}
-          </button>
-        </nav>
-      </div>
+      <.album_results
+        total={@total}
+        opts={@opts}
+        view={@view}
+        entries={@entries}
+        selecting={@selecting}
+        selected={@selected}
+        letters={@letters}
+      />
     </Layouts.app>
 
     <script :type={Phoenix.LiveView.ColocatedHook} name=".ScrollTo">
@@ -883,4 +625,349 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   defp merge_problem(:unchanged), do: "Their files already agree, so there's nothing to merge."
   defp merge_problem(_), do: "That couldn't be merged."
+
+  attr :total, :any, required: true
+  attr :totals, :any, required: true
+  attr :current_scope, :any, required: true
+  attr :selecting, :any, required: true
+  attr :selected, :any, required: true
+
+  defp albums_header(assigns) do
+    ~H"""
+    <.header eyebrow="Browse" icon="hero-rectangle-stack">
+      Albums
+      <:meta>
+        {ngettext("1 album", "%{count} albums", @total)}
+        <span :if={@totals.size > 0}>
+          · {Format.size(@totals.size)} · {Format.playing_time(@totals.duration_ms)}
+        </span>
+      </:meta>
+      <:actions :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}>
+        <.link
+          :if={@selecting and MapSet.size(@selected) > 0}
+          id="releases-convert"
+          navigate={~p"/releases/convert?#{[ids: Enum.join(@selected, ",")]}"}
+          class="btn btn-sm btn-primary"
+        >
+          Convert {ngettext("1 Release", "%{count} Releases", MapSet.size(@selected))}…
+        </.link>
+        <button
+          :if={@selecting and MapSet.size(@selected) > 1}
+          id="releases-merge"
+          phx-click="merge-preview"
+          class="btn btn-sm"
+        >
+          Merge {MapSet.size(@selected)} Releases into one…
+        </button>
+        <form
+          :if={@selecting and MapSet.size(@selected) > 1}
+          id="box-create"
+          phx-submit="box-create"
+          class="join"
+        >
+          <input
+            type="text"
+            name="name"
+            required
+            placeholder="Box set name"
+            class="input input-sm join-item w-40"
+            autocomplete="off"
+          />
+          <button class="btn btn-sm join-item">Make a box set</button>
+        </form>
+      </:actions>
+    </.header>
+    """
+  end
+
+  attr :merge, :any, required: true
+
+  defp merge_preview(assigns) do
+    ~H"""
+    <div :if={@merge} id="merge-preview" class="alert mb-3 text-sm">
+      <.icon name="hero-arrows-pointing-in" class="size-5" />
+      <div class="space-y-2">
+        <p>
+          They become one release, “{@merge.keep.title}”. Their files are retagged with
+          its MusicBrainz album ID:
+        </p>
+        <ul class="list-disc pl-5">
+          <li :for={m <- @merge.merges}>
+            {m.files} {if m.files == 1, do: "file", else: "files"} of “{m.drop.title}”
+          </li>
+        </ul>
+        <p class="text-muted">You can undo it from the tag changes.</p>
+        <div class="flex gap-2">
+          <button id="merge-confirm" phx-click="merge-confirm" class="btn btn-sm btn-primary">
+            Merge and write the tags
+          </button>
+          <button phx-click="merge-cancel" class="btn btn-sm btn-ghost">Cancel</button>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :opts, :any, required: true
+  attr :sorts, :any, required: true
+  attr :view, :any, required: true
+  attr :family_names, :any, required: true
+  attr :families, :any, required: true
+  attr :roots, :any, required: true
+  attr :views, :any, required: true
+  attr :current_params, :any, required: true
+  attr :view_error, :any, required: true
+  attr :current_scope, :any, required: true
+  attr :total, :any, required: true
+  attr :selecting, :any, required: true
+
+  defp albums_toolbar(assigns) do
+    ~H"""
+    <div
+      id="albums-toolbar"
+      class="sticky top-2 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-base-300 bg-base-200/85 p-2 shadow-lg backdrop-blur"
+    >
+      <form id="albums-search" phx-change="search" phx-submit="search" class="min-w-56 flex-1">
+        <label class="input input-sm w-full border-base-300 bg-base-100/60">
+          <.icon name="hero-magnifying-glass" class="size-4 opacity-60" />
+          <input
+            type="search"
+            name="q"
+            value={@opts[:q]}
+            placeholder="Search albums and artists"
+            phx-debounce="250"
+            class="grow"
+            autocomplete="off"
+          />
+        </label>
+      </form>
+
+      <div class="dropdown dropdown-end">
+        <div tabindex="0" role="button" id="albums-sort" class="btn btn-sm btn-ghost gap-1">
+          <.icon name="hero-arrows-up-down" class="size-4" /> {@sorts[@opts[:sort]]}
+          <.icon name="hero-chevron-down-mini" class="size-4" />
+        </div>
+        <ul
+          tabindex="0"
+          class="dropdown-content menu z-30 mt-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+        >
+          <li :for={{sort, label} <- @sorts}>
+            <.link
+              id={"albums-sort-#{sort}"}
+              patch={albums_path(@opts, @view, sort: sort)}
+              class={@opts[:sort] == sort && "menu-active"}
+            >
+              {label}
+            </.link>
+          </li>
+        </ul>
+      </div>
+      <.link
+        id="albums-dir"
+        patch={albums_path(@opts, @view, dir: flip(@opts[:dir]))}
+        class="btn btn-sm btn-ghost btn-square"
+        title={if @opts[:dir] == :asc, do: "Ascending", else: "Descending"}
+      >
+        <.icon
+          name={if @opts[:dir] == :asc, do: "hero-arrow-up", else: "hero-arrow-down"}
+          class="size-4"
+        />
+      </.link>
+
+      <div class="hidden h-6 w-px bg-base-300 sm:block" />
+
+      <span class="hidden text-xs font-semibold uppercase tracking-wider text-faint md:inline">
+        Format
+      </span>
+      <.link
+        :for={{family, label} <- @family_names}
+        :if={@families[family] > 0}
+        id={"albums-family-#{family}"}
+        patch={albums_path(@opts, @view, family: if(@opts[:family] == family, do: nil, else: family))}
+        aria-pressed={to_string(@opts[:family] == family)}
+        title={if @opts[:family] == family, do: "Showing only #{label}: click to show all"}
+        class={
+          [
+            "btn btn-xs gap-1.5 rounded-full transition",
+            cond do
+              @opts[:family] == family -> "btn-active ring-1 ring-base-content/30"
+              # Another is on: these step back, still a click away.
+              @opts[:family] -> "btn-ghost opacity-40 hover:opacity-100"
+              true -> "btn-ghost"
+            end
+          ]
+        }
+      >
+        <span class={["size-2 rounded-full", family_bg(family)]} /> {label}
+        <span class="tabular-nums text-muted">{compact(@families[family])}</span>
+        <%!-- Room for the × on every chip, so turning one on moves nothing. --%>
+        <.icon
+          name="hero-x-mark-mini"
+          class={["-mr-1 size-3.5", @opts[:family] != family && "invisible"]}
+        />
+      </.link>
+
+      <div :if={length(@roots) > 1} class="dropdown dropdown-end">
+        <div tabindex="0" role="button" id="albums-root" class="btn btn-sm btn-ghost gap-1">
+          <.icon name="hero-server-stack" class="size-4" />
+          {root_name(@roots, @opts[:root])}
+          <.icon name="hero-chevron-down-mini" class="size-4" />
+        </div>
+        <ul
+          tabindex="0"
+          class="dropdown-content menu z-30 mt-2 w-56 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+        >
+          <li>
+            <.link patch={albums_path(@opts, @view, root: nil)}>
+              All libraries
+            </.link>
+          </li>
+          <li :for={root <- @roots}>
+            <.link
+              id={"albums-root-#{root.id}"}
+              patch={albums_path(@opts, @view, root: root.id)}
+            >
+              {root.name}
+            </.link>
+          </li>
+        </ul>
+      </div>
+
+      <div class="ml-auto flex items-center gap-1">
+        <.smart_views views={@views} params={@current_params} error={@view_error} />
+        <button
+          :if={Cantella.Authorization.can?(@current_scope, :edit_library) and @total > 0}
+          id="releases-select"
+          phx-click="select-mode"
+          class={["btn btn-sm gap-1", if(@selecting, do: "btn-active", else: "btn-ghost")]}
+        >
+          <.icon name="hero-check-circle" class="size-4" />
+          <%!-- Both words share one cell, so the button keeps its width. --%>
+          <span class="grid">
+            <span class={["col-start-1 row-start-1", !@selecting && "invisible"]}>Done</span>
+            <span class={["col-start-1 row-start-1", @selecting && "invisible"]}>Select</span>
+          </span>
+        </button>
+        <div class="join">
+          <.link
+            id="albums-view-grid"
+            patch={albums_path(@opts, @view, view: :grid)}
+            class={["btn btn-sm join-item btn-square", @view == :grid && "btn-active"]}
+            title="Grid"
+          >
+            <.icon name="hero-squares-2x2" class="size-4" />
+          </.link>
+          <.link
+            id="albums-view-list"
+            patch={albums_path(@opts, @view, view: :list)}
+            class={["btn btn-sm join-item btn-square", @view == :list && "btn-active"]}
+            title="List"
+          >
+            <.icon name="hero-list-bullet" class="size-4" />
+          </.link>
+        </div>
+      </div>
+    </div>
+    """
+  end
+
+  attr :box_suggestions, :any, required: true
+  attr :boxes, :any, required: true
+
+  defp box_sets_found(assigns) do
+    ~H"""
+    <p :if={@box_suggestions > 0} id="albums-box-suggestions" class="alert text-sm">
+      <.icon name="hero-archive-box" class="size-5" />
+      {ngettext(
+        "1 folder looks like a box set.",
+        "%{count} folders look like box sets.",
+        @box_suggestions
+      )}
+      <.link navigate={~p"/box-sets"} class="btn btn-xs btn-primary">Look at them</.link>
+    </p>
+    <section :if={@boxes != []} id="albums-box-sets" class="space-y-2">
+      <h2 class="font-semibold">
+        <.link navigate={~p"/box-sets"} class="link-hover">Box sets</.link>
+      </h2>
+      <.box_set :for={box <- @boxes} box={box} />
+    </section>
+    """
+  end
+
+  attr :total, :any, required: true
+  attr :opts, :any, required: true
+  attr :view, :any, required: true
+  attr :entries, :any, required: true
+  attr :selecting, :any, required: true
+  attr :selected, :any, required: true
+  attr :letters, :any, required: true
+
+  defp album_results(assigns) do
+    ~H"""
+    <.empty :if={@total == 0 and !filtering?(@opts)} id="releases-empty">
+      No albums yet. They're built from your files' tags after each Scan.
+    </.empty>
+    <.empty :if={@total == 0 and filtering?(@opts)} id="albums-none">
+      No albums match. <.link patch={~p"/releases"} class="link">Show them all</.link>
+    </.empty>
+
+    <div class="flex gap-4">
+      <div class="min-w-0 flex-1">
+        <div
+          :if={@view == :grid}
+          id="releases"
+          class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6 2xl:grid-cols-7"
+        >
+          <div
+            :for={{entry, i} <- Enum.with_index(@entries)}
+            id={letter_anchor(@entries, i)}
+            class="animate-rise relative min-w-0 scroll-mt-24"
+            style={"--i: #{rem(i, 24)}"}
+          >
+            <.release_group_card entry={entry} />
+            <.select_box :if={@selecting} entry={entry} selected={@selected} />
+          </div>
+        </div>
+
+        <ul :if={@view == :list} id="releases" class="row-list">
+          <li
+            :for={{entry, i} <- Enum.with_index(@entries)}
+            id={letter_anchor(@entries, i)}
+            class="relative flex items-center gap-3 px-3 py-2 scroll-mt-24"
+          >
+            <.album_row entry={entry} />
+            <.select_box :if={@selecting} entry={entry} selected={@selected} list />
+          </li>
+        </ul>
+
+        <div
+          :if={length(@entries) < @total}
+          id="albums-more"
+          phx-viewport-bottom="more"
+          class="py-8 text-center text-sm text-muted"
+        >
+          <span class="loading loading-dots loading-sm" />
+        </div>
+      </div>
+
+      <nav
+        :if={@letters != []}
+        id="albums-rail"
+        phx-hook=".ScrollTo"
+        aria-label="Jump to a letter"
+        class="sticky top-24 hidden h-fit flex-col items-center gap-0.5 rounded-full border border-base-300 bg-base-200/70 px-1 py-2 text-[11px] font-semibold text-muted md:flex"
+      >
+        <button
+          :for={letter <- @letters}
+          type="button"
+          phx-click="jump"
+          phx-value-letter={letter}
+          class="grid size-5 place-items-center rounded-full hover:bg-primary hover:text-primary-content"
+        >
+          {letter}
+        </button>
+      </nav>
+    </div>
+    """
+  end
 end

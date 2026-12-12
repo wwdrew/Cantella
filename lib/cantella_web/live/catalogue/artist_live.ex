@@ -416,154 +416,21 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
-      <section
-        id="artist-hero"
-        class="animate-rise relative isolate z-10 -mx-1 rounded-3xl border border-base-300 bg-base-200/60 p-6 sm:p-8"
-      >
-        <%!-- Only the backdrop is cropped to the corners, so menus can spill out. --%>
-        <div class="absolute inset-0 -z-10 overflow-hidden rounded-3xl" aria-hidden="true">
-          <img
-            :if={@hero}
-            src={~p"/artwork/#{@hero}"}
-            alt=""
-            class="size-full scale-125 object-cover opacity-25 blur-3xl saturate-150"
-          />
-          <div class="absolute inset-0 bg-linear-to-t from-base-100/90 via-base-100/40 to-transparent" />
-        </div>
+      <.artist_header
+        hero={@hero}
+        artist={@artist}
+        score={@score}
+        releases={@releases}
+        appears_on={@appears_on}
+        years={@years}
+        checklist={@checklist}
+        discogs_link={@discogs_link}
+        musicbrainz_link={@musicbrainz_link}
+        can_edit={@can_edit}
+        split={@split}
+      />
 
-        <div class="flex flex-col items-center gap-6 text-center sm:flex-row sm:items-end sm:text-left">
-          <.artist_portrait
-            name={@artist.name}
-            hash={@hero}
-            score={@score}
-            class="size-36 sm:size-44"
-            text="text-5xl"
-          />
-          <div class="min-w-0 flex-1 space-y-2">
-            <p class="text-xs font-semibold uppercase tracking-wider text-muted">Artist</p>
-            <h1 class="text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
-              {@artist.name}
-            </h1>
-            <p class="text-sm text-subtle">
-              {ngettext("1 album", "%{count} albums", length(@releases))}
-              <span :if={@appears_on != []}>
-                · on {ngettext("1 other", "%{count} others", length(@appears_on))}
-              </span>
-              <span :if={@years}>· {@years}</span>
-            </p>
-            <div class="flex flex-wrap items-center justify-center gap-2 pt-1 sm:justify-start">
-              <span
-                :if={@score}
-                id="artist-completeness"
-                class="badge gap-1.5 border-primary/40 bg-primary/10 text-primary"
-              >
-                <.icon name="hero-chart-pie-mini" class="size-3.5" />
-                {@score.owned} of {@score.total} studio albums
-              </span>
-              <.completionist_pill
-                :if={@checklist}
-                level="artist"
-                subject={@artist.id}
-                value={@checklist.completionist}
-                effective={@checklist.completionist_default}
-              />
-              <a
-                :if={@discogs_link}
-                href={"https://www.discogs.com/artist/#{@discogs_link.external_id}"}
-                target="_blank"
-                rel="noopener"
-                class="badge badge-ghost gap-1 hover:border-base-content/40"
-              >
-                Discogs <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
-              </a>
-              <a
-                :if={@musicbrainz_link}
-                href={"https://musicbrainz.org/artist/#{@musicbrainz_link.external_id}"}
-                target="_blank"
-                rel="noopener"
-                class="badge badge-ghost gap-1 hover:border-base-content/40"
-              >
-                MusicBrainz <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
-              </a>
-            </div>
-          </div>
-
-          <div :if={@can_edit} class="flex items-center gap-2">
-            <.link navigate={~p"/artists/#{@artist.id}/edit"} id="rename-artist" class="btn btn-sm">
-              <.icon name="hero-pencil-square" class="size-4" /> Rename…
-            </.link>
-            <div class="dropdown dropdown-end">
-              <div tabindex="0" role="button" class="btn btn-sm btn-ghost btn-square" title="More">
-                <.icon name="hero-ellipsis-horizontal" class="size-5" />
-              </div>
-              <ul
-                tabindex="0"
-                class="dropdown-content menu z-30 mt-2 w-52 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
-              >
-                <li :if={!split?(@split)}>
-                  <.link navigate={~p"/artists/#{@artist.id}/split"} id="split-artist">
-                    <.icon name="hero-scissors" class="size-4" /> Split artist…
-                  </.link>
-                </li>
-                <li>
-                  <.link navigate={~p"/artists/#{@artist.id}/revert"} id="revert-artist">
-                    <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
-                  </.link>
-                </li>
-                <li :if={@releases != []}>
-                  <.link
-                    navigate={~p"/releases/convert?#{[ids: Enum.map_join(@releases, ",", & &1.id)]}"}
-                    id="convert-artist"
-                  >
-                    <.icon name="hero-arrow-path-rounded-square" class="size-4" /> Convert…
-                  </.link>
-                </li>
-                <li :if={@artist.added_at && @releases == []}>
-                  <button
-                    id="remove-artist"
-                    phx-click="remove-artist"
-                    data-confirm={"Remove #{@artist.name}? Nothing of theirs is in the library; what's Wanted of theirs goes too."}
-                    class="text-error"
-                  >
-                    <.icon name="hero-trash" class="size-4" /> Remove artist
-                  </button>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <div
-        :if={split?(@split)}
-        id="artist-split"
-        class="panel flex flex-wrap items-center gap-x-4 gap-y-3 bg-base-200/60"
-      >
-        <.icon name="hero-users" class="size-5 text-primary" />
-        <p class="text-sm">
-          A credit for {length(@split.split_members)} artists, listed under each of them
-          <span class="text-muted">· {split_source(@split.source)}</span>
-        </p>
-        <div class="flex flex-wrap gap-3">
-          <.link
-            :for={%{member: member} <- @split.split_members}
-            id={"split-member-#{member.id}"}
-            navigate={~p"/artists/#{member.id}"}
-            class="flex items-center gap-2 rounded-full border border-base-300 bg-base-100/60 py-1 pr-3 pl-1 text-sm hover:border-primary"
-          >
-            <.artist_portrait name={member.name} class="size-7" text="text-[10px]" />
-            {member.name}
-          </.link>
-        </div>
-        <div :if={@can_edit} class="ml-auto flex gap-1">
-          <.link navigate={~p"/artists/#{@artist.id}/split"} class="btn btn-ghost btn-xs">
-            Change…
-          </.link>
-          <button id="unsplit-artist" phx-click="unsplit" class="btn btn-ghost btn-xs">
-            One artist
-          </button>
-        </div>
-      </div>
+      <.split_notice split={@split} can_edit={@can_edit} artist={@artist} />
 
       <.discogs_conflict
         :if={@discogs_conflict}
@@ -599,131 +466,39 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         </:tab>
       </.tabs>
 
-      <%!-- Every tab is rendered, the others hidden, so switching is instant. --%>
-      <div id="artist-albums" class={["space-y-8", @tab != :albums && "hidden"]}>
-        <.box_suggestions suggestions={@box_suggestions} can_edit={@can_edit} />
-        <.empty :if={@releases == [] and @appears_on == [] and @boxes == []} id="artist-albums-empty">
-          Nothing of theirs is in the library yet.
-          <.link :if={@checklist} patch={~p"/artists/#{@artist.id}?tab=discography"} class="link">
-            See their Discography
-          </.link>
-        </.empty>
-        <.cover_grid :if={@releases != []} id="artist-releases">
-          <.release_group_card
-            :for={entry <- Catalogue.by_release_group(@releases)}
-            entry={entry}
-            show_artist={false}
-          />
-        </.cover_grid>
+      <.albums_tab
+        tab={@tab}
+        box_suggestions={@box_suggestions}
+        can_edit={@can_edit}
+        releases={@releases}
+        appears_on={@appears_on}
+        boxes={@boxes}
+        checklist={@checklist}
+        artist={@artist}
+      />
 
-        <section :if={@boxes != []} id="artist-box-sets" class="space-y-2">
-          <h2 class="font-semibold">Box sets</h2>
-          <.box_set :for={box <- @boxes} box={box} />
-        </section>
+      <.issues_tab tab={@tab} current_scope={@current_scope} artist={@artist} issues={@issues} />
 
-        <section :if={@appears_on != []} class="space-y-3">
-          <h2 class="font-semibold">Appears on</h2>
-          <div id="appears-on" class="space-y-2">
-            <.appearance_card
-              :for={release <- @appears_on}
-              release={release}
-              artist_id={@artist.id}
-            />
-          </div>
-        </section>
-      </div>
+      <.discography_tab
+        tab={@tab}
+        acquisition={@acquisition}
+        checklist={@checklist}
+        artist={@artist}
+        can_edit={@can_edit}
+        can_search={@can_search}
+        wanted={@wanted}
+        selecting={@selecting}
+        selected={@selected}
+      />
 
-      <div id="artist-issues" class={["space-y-8", @tab != :issues && "hidden"]}>
-        <.live_component
-          :if={@tab == :issues}
-          module={CantellaWeb.Catalogue.BulkFieldsComponent}
-          id="artist-fields"
-          title="Across all their Releases"
-          scope={@current_scope}
-          subject={{:artist, @artist.id}}
-          show_ok={false}
-        />
-        <section class="space-y-3">
-          <h2 :if={is_list(@issues) and @issues != []} class="font-semibold">
-            {ngettext("1 Release needs fixing", "%{count} Releases need fixing", length(@issues))}
-          </h2>
-          <.release_issues
-            id="artist-issues-list"
-            scope={@current_scope}
-            entries={@issues}
-            none="Nothing to fix on their Releases."
-          />
-        </section>
-      </div>
+      <.related_tab tab={@tab} related={@related} />
 
-      <div id="artist-discography" class={["space-y-4", @tab != :discography && "hidden"]}>
-        <details
-          :if={@acquisition}
-          id="artist-wanting"
-          class="group panel"
-          open={@acquisition.setting.wanted_mode != "none"}
-        >
-          <summary class="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-            <.icon name="hero-arrow-down-tray" class="size-4 text-primary" /> Wanting &amp; downloads
-            <span class="font-normal text-muted">· {wanted_summary(@acquisition.setting)}</span>
-            <.icon
-              name="hero-chevron-down-mini"
-              class="ml-auto size-4 transition-transform group-[:not([open])]:-rotate-90"
-            />
-          </summary>
-          <div class="pt-3"><.artist_acquisition acquisition={@acquisition} /></div>
-        </details>
-        <.empty :if={!@checklist} id="artist-discography-empty">
-          No Discography yet: it comes from Discogs or MusicBrainz once {@artist.name} is linked.
-        </.empty>
-        <.discography
-          :if={@checklist}
-          checklist={@checklist}
-          artist={@artist}
-          can_edit={@can_edit}
-          can_search={@can_search}
-          wanted={@wanted}
-          selecting={@selecting}
-          selected={@selected}
-        />
-        <.selection_bar :if={@checklist} count={MapSet.size(@selected)} can_search={@can_search} />
-      </div>
-
-      <div id="artist-related" class={[@tab != :related && "hidden"]}>
-        <div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
-          <.link
-            :for={related <- @related}
-            id={"artist-related-#{Base.url_encode64(related.key, padding: false)}"}
-            navigate={~p"/artists/add?#{[name: related.name]}"}
-            class="group flex flex-col items-center text-center"
-            title={"Add #{related.name}"}
-          >
-            <.artist_portrait name={related.name} class="size-24" text="text-3xl" />
-            <p class="mt-3 line-clamp-2 text-sm font-medium group-hover:underline">
-              {related.name}
-            </p>
-            <p class="text-xs text-muted">{related_reason(hd(related.reasons))}</p>
-          </.link>
-        </div>
-      </div>
-
-      <div id="artist-sources" class={["space-y-4", @tab != :sources && "hidden"]}>
-        <.discogs_link :if={@discogs_link} link={@discogs_link} can_edit={@can_edit} />
-        <.empty :if={!@discogs_link and !@musicbrainz_link} id="artist-sources-empty">
-          Not linked to Discogs or MusicBrainz yet.
-        </.empty>
-        <p :if={@musicbrainz_link} class="panel text-sm">
-          MusicBrainz:
-          <a
-            href={"https://musicbrainz.org/artist/#{@musicbrainz_link.external_id}"}
-            target="_blank"
-            rel="noopener"
-            class="link"
-          >
-            {@musicbrainz_link.name || @musicbrainz_link.external_id}
-          </a>
-        </p>
-      </div>
+      <.sources_tab
+        tab={@tab}
+        discogs_link={@discogs_link}
+        can_edit={@can_edit}
+        musicbrainz_link={@musicbrainz_link}
+      />
     </Layouts.app>
     """
   end
@@ -861,4 +636,355 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
   defp mode_note(%ArtistSetting{wanted_mode: "latest"}),
     do: "The latest album is Wanted while it's missing."
+
+  attr :hero, :any, required: true
+  attr :artist, :any, required: true
+  attr :score, :any, required: true
+  attr :releases, :any, required: true
+  attr :appears_on, :any, required: true
+  attr :years, :any, required: true
+  attr :checklist, :any, required: true
+  attr :discogs_link, :any, required: true
+  attr :musicbrainz_link, :any, required: true
+  attr :can_edit, :any, required: true
+  attr :split, :any, required: true
+
+  defp artist_header(assigns) do
+    ~H"""
+    <section
+      id="artist-hero"
+      class="animate-rise relative isolate z-10 -mx-1 rounded-3xl border border-base-300 bg-base-200/60 p-6 sm:p-8"
+    >
+      <%!-- Only the backdrop is cropped to the corners, so menus can spill out. --%>
+      <div class="absolute inset-0 -z-10 overflow-hidden rounded-3xl" aria-hidden="true">
+        <img
+          :if={@hero}
+          src={~p"/artwork/#{@hero}"}
+          alt=""
+          class="size-full scale-125 object-cover opacity-25 blur-3xl saturate-150"
+        />
+        <div class="absolute inset-0 bg-linear-to-t from-base-100/90 via-base-100/40 to-transparent" />
+      </div>
+
+      <div class="flex flex-col items-center gap-6 text-center sm:flex-row sm:items-end sm:text-left">
+        <.artist_portrait
+          name={@artist.name}
+          hash={@hero}
+          score={@score}
+          class="size-36 sm:size-44"
+          text="text-5xl"
+        />
+        <div class="min-w-0 flex-1 space-y-2">
+          <p class="text-xs font-semibold uppercase tracking-wider text-muted">Artist</p>
+          <h1 class="text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
+            {@artist.name}
+          </h1>
+          <p class="text-sm text-subtle">
+            {ngettext("1 album", "%{count} albums", length(@releases))}
+            <span :if={@appears_on != []}>
+              · on {ngettext("1 other", "%{count} others", length(@appears_on))}
+            </span>
+            <span :if={@years}>· {@years}</span>
+          </p>
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-1 sm:justify-start">
+            <span
+              :if={@score}
+              id="artist-completeness"
+              class="badge gap-1.5 border-primary/40 bg-primary/10 text-primary"
+            >
+              <.icon name="hero-chart-pie-mini" class="size-3.5" />
+              {@score.owned} of {@score.total} studio albums
+            </span>
+            <.completionist_pill
+              :if={@checklist}
+              level="artist"
+              subject={@artist.id}
+              value={@checklist.completionist}
+              effective={@checklist.completionist_default}
+            />
+            <a
+              :if={@discogs_link}
+              href={"https://www.discogs.com/artist/#{@discogs_link.external_id}"}
+              target="_blank"
+              rel="noopener"
+              class="badge badge-ghost gap-1 hover:border-base-content/40"
+            >
+              Discogs <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
+            </a>
+            <a
+              :if={@musicbrainz_link}
+              href={"https://musicbrainz.org/artist/#{@musicbrainz_link.external_id}"}
+              target="_blank"
+              rel="noopener"
+              class="badge badge-ghost gap-1 hover:border-base-content/40"
+            >
+              MusicBrainz <.icon name="hero-arrow-up-right-mini" class="size-3.5" />
+            </a>
+          </div>
+        </div>
+
+        <div :if={@can_edit} class="flex items-center gap-2">
+          <.link navigate={~p"/artists/#{@artist.id}/edit"} id="rename-artist" class="btn btn-sm">
+            <.icon name="hero-pencil-square" class="size-4" /> Rename…
+          </.link>
+          <div class="dropdown dropdown-end">
+            <div tabindex="0" role="button" class="btn btn-sm btn-ghost btn-square" title="More">
+              <.icon name="hero-ellipsis-horizontal" class="size-5" />
+            </div>
+            <ul
+              tabindex="0"
+              class="dropdown-content menu z-30 mt-2 w-52 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+            >
+              <li :if={!split?(@split)}>
+                <.link navigate={~p"/artists/#{@artist.id}/split"} id="split-artist">
+                  <.icon name="hero-scissors" class="size-4" /> Split artist…
+                </.link>
+              </li>
+              <li>
+                <.link navigate={~p"/artists/#{@artist.id}/revert"} id="revert-artist">
+                  <.icon name="hero-arrow-uturn-left" class="size-4" /> Revert tags…
+                </.link>
+              </li>
+              <li :if={@releases != []}>
+                <.link
+                  navigate={~p"/releases/convert?#{[ids: Enum.map_join(@releases, ",", & &1.id)]}"}
+                  id="convert-artist"
+                >
+                  <.icon name="hero-arrow-path-rounded-square" class="size-4" /> Convert…
+                </.link>
+              </li>
+              <li :if={@artist.added_at && @releases == []}>
+                <button
+                  id="remove-artist"
+                  phx-click="remove-artist"
+                  data-confirm={"Remove #{@artist.name}? Nothing of theirs is in the library; what's Wanted of theirs goes too."}
+                  class="text-error"
+                >
+                  <.icon name="hero-trash" class="size-4" /> Remove artist
+                </button>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  attr :split, :any, required: true
+  attr :can_edit, :any, required: true
+  attr :artist, :any, required: true
+
+  defp split_notice(assigns) do
+    ~H"""
+    <div
+      :if={split?(@split)}
+      id="artist-split"
+      class="panel flex flex-wrap items-center gap-x-4 gap-y-3 bg-base-200/60"
+    >
+      <.icon name="hero-users" class="size-5 text-primary" />
+      <p class="text-sm">
+        A credit for {length(@split.split_members)} artists, listed under each of them
+        <span class="text-muted">· {split_source(@split.source)}</span>
+      </p>
+      <div class="flex flex-wrap gap-3">
+        <.link
+          :for={%{member: member} <- @split.split_members}
+          id={"split-member-#{member.id}"}
+          navigate={~p"/artists/#{member.id}"}
+          class="flex items-center gap-2 rounded-full border border-base-300 bg-base-100/60 py-1 pr-3 pl-1 text-sm hover:border-primary"
+        >
+          <.artist_portrait name={member.name} class="size-7" text="text-[10px]" />
+          {member.name}
+        </.link>
+      </div>
+      <div :if={@can_edit} class="ml-auto flex gap-1">
+        <.link navigate={~p"/artists/#{@artist.id}/split"} class="btn btn-ghost btn-xs">
+          Change…
+        </.link>
+        <button id="unsplit-artist" phx-click="unsplit" class="btn btn-ghost btn-xs">
+          One artist
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  attr :tab, :any, required: true
+  attr :box_suggestions, :any, required: true
+  attr :can_edit, :any, required: true
+  attr :releases, :any, required: true
+  attr :appears_on, :any, required: true
+  attr :boxes, :any, required: true
+  attr :checklist, :any, required: true
+  attr :artist, :any, required: true
+
+  defp albums_tab(assigns) do
+    ~H"""
+    <%!-- Every tab is rendered, the others hidden, so switching is instant. --%>
+    <div id="artist-albums" class={["space-y-8", @tab != :albums && "hidden"]}>
+      <.box_suggestions suggestions={@box_suggestions} can_edit={@can_edit} />
+      <.empty :if={@releases == [] and @appears_on == [] and @boxes == []} id="artist-albums-empty">
+        Nothing of theirs is in the library yet.
+        <.link :if={@checklist} patch={~p"/artists/#{@artist.id}?tab=discography"} class="link">
+          See their Discography
+        </.link>
+      </.empty>
+      <.cover_grid :if={@releases != []} id="artist-releases">
+        <.release_group_card
+          :for={entry <- Catalogue.by_release_group(@releases)}
+          entry={entry}
+          show_artist={false}
+        />
+      </.cover_grid>
+
+      <section :if={@boxes != []} id="artist-box-sets" class="space-y-2">
+        <h2 class="font-semibold">Box sets</h2>
+        <.box_set :for={box <- @boxes} box={box} />
+      </section>
+
+      <section :if={@appears_on != []} class="space-y-3">
+        <h2 class="font-semibold">Appears on</h2>
+        <div id="appears-on" class="space-y-2">
+          <.appearance_card
+            :for={release <- @appears_on}
+            release={release}
+            artist_id={@artist.id}
+          />
+        </div>
+      </section>
+    </div>
+    """
+  end
+
+  attr :tab, :any, required: true
+  attr :current_scope, :any, required: true
+  attr :artist, :any, required: true
+  attr :issues, :any, required: true
+
+  defp issues_tab(assigns) do
+    ~H"""
+    <div id="artist-issues" class={["space-y-8", @tab != :issues && "hidden"]}>
+      <.live_component
+        :if={@tab == :issues}
+        module={CantellaWeb.Catalogue.BulkFieldsComponent}
+        id="artist-fields"
+        title="Across all their Releases"
+        scope={@current_scope}
+        subject={{:artist, @artist.id}}
+        show_ok={false}
+      />
+      <section class="space-y-3">
+        <h2 :if={is_list(@issues) and @issues != []} class="font-semibold">
+          {ngettext("1 Release needs fixing", "%{count} Releases need fixing", length(@issues))}
+        </h2>
+        <.release_issues
+          id="artist-issues-list"
+          scope={@current_scope}
+          entries={@issues}
+          none="Nothing to fix on their Releases."
+        />
+      </section>
+    </div>
+    """
+  end
+
+  attr :tab, :any, required: true
+  attr :acquisition, :any, required: true
+  attr :checklist, :any, required: true
+  attr :artist, :any, required: true
+  attr :can_edit, :any, required: true
+  attr :can_search, :any, required: true
+  attr :wanted, :any, required: true
+  attr :selecting, :any, required: true
+  attr :selected, :any, required: true
+
+  defp discography_tab(assigns) do
+    ~H"""
+    <div id="artist-discography" class={["space-y-4", @tab != :discography && "hidden"]}>
+      <details
+        :if={@acquisition}
+        id="artist-wanting"
+        class="group panel"
+        open={@acquisition.setting.wanted_mode != "none"}
+      >
+        <summary class="flex cursor-pointer list-none items-center gap-2 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+          <.icon name="hero-arrow-down-tray" class="size-4 text-primary" /> Wanting &amp; downloads
+          <span class="font-normal text-muted">· {wanted_summary(@acquisition.setting)}</span>
+          <.icon
+            name="hero-chevron-down-mini"
+            class="ml-auto size-4 transition-transform group-[:not([open])]:-rotate-90"
+          />
+        </summary>
+        <div class="pt-3"><.artist_acquisition acquisition={@acquisition} /></div>
+      </details>
+      <.empty :if={!@checklist} id="artist-discography-empty">
+        No Discography yet: it comes from Discogs or MusicBrainz once {@artist.name} is linked.
+      </.empty>
+      <.discography
+        :if={@checklist}
+        checklist={@checklist}
+        artist={@artist}
+        can_edit={@can_edit}
+        can_search={@can_search}
+        wanted={@wanted}
+        selecting={@selecting}
+        selected={@selected}
+      />
+      <.selection_bar :if={@checklist} count={MapSet.size(@selected)} can_search={@can_search} />
+    </div>
+    """
+  end
+
+  attr :tab, :any, required: true
+  attr :related, :any, required: true
+
+  defp related_tab(assigns) do
+    ~H"""
+    <div id="artist-related" class={[@tab != :related && "hidden"]}>
+      <div class="grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-4 lg:grid-cols-6">
+        <.link
+          :for={related <- @related}
+          id={"artist-related-#{Base.url_encode64(related.key, padding: false)}"}
+          navigate={~p"/artists/add?#{[name: related.name]}"}
+          class="group flex flex-col items-center text-center"
+          title={"Add #{related.name}"}
+        >
+          <.artist_portrait name={related.name} class="size-24" text="text-3xl" />
+          <p class="mt-3 line-clamp-2 text-sm font-medium group-hover:underline">
+            {related.name}
+          </p>
+          <p class="text-xs text-muted">{related_reason(hd(related.reasons))}</p>
+        </.link>
+      </div>
+    </div>
+    """
+  end
+
+  attr :tab, :any, required: true
+  attr :discogs_link, :any, required: true
+  attr :can_edit, :any, required: true
+  attr :musicbrainz_link, :any, required: true
+
+  defp sources_tab(assigns) do
+    ~H"""
+    <div id="artist-sources" class={["space-y-4", @tab != :sources && "hidden"]}>
+      <.discogs_link :if={@discogs_link} link={@discogs_link} can_edit={@can_edit} />
+      <.empty :if={!@discogs_link and !@musicbrainz_link} id="artist-sources-empty">
+        Not linked to Discogs or MusicBrainz yet.
+      </.empty>
+      <p :if={@musicbrainz_link} class="panel text-sm">
+        MusicBrainz:
+        <a
+          href={"https://musicbrainz.org/artist/#{@musicbrainz_link.external_id}"}
+          target="_blank"
+          rel="noopener"
+          class="link"
+        >
+          {@musicbrainz_link.name || @musicbrainz_link.external_id}
+        </a>
+      </p>
+    </div>
+    """
+  end
 end

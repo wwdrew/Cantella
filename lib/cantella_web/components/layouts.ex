@@ -126,32 +126,7 @@ defmodule CantellaWeb.Layouts do
         "lg:collapsed:w-[4.25rem] lg:collapsed:px-2"
       ]}
     >
-      <div class="flex items-center gap-2 lg:collapsed:flex-col lg:collapsed:items-center">
-        <.link
-          navigate={~p"/"}
-          class="flex min-w-0 flex-1 items-center gap-3 px-1 transition-[gap] duration-300 lg:collapsed:flex-none lg:collapsed:justify-center lg:collapsed:gap-0 lg:collapsed:px-0"
-        >
-          <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-content shadow-[0_0_24px_-4px_var(--color-primary)]">
-            <.icon name="hero-musical-note" class="size-5" />
-          </span>
-          <span class="truncate text-lg font-semibold tracking-tight transition-[opacity,max-width] duration-300 lg:collapsed:max-w-0 lg:collapsed:opacity-0">
-            Cantella
-          </span>
-        </.link>
-        <button
-          id="sidebar-toggle"
-          type="button"
-          phx-click={JS.dispatch("cantella:toggle-sidebar")}
-          class="btn btn-ghost btn-sm btn-square hidden text-muted lg:inline-flex"
-          aria-label="Fold the sidebar"
-          title="Fold or unfold the sidebar"
-        >
-          <.icon
-            name="hero-chevron-double-left"
-            class="size-4 transition-transform duration-300 collapsed:rotate-180"
-          />
-        </button>
-      </div>
+      <.sidebar_top />
 
       <nav :if={@current_scope} class="flex flex-1 flex-col gap-5 text-sm">
         <ul class="space-y-0.5">
@@ -176,210 +151,14 @@ defmodule CantellaWeb.Layouts do
           </.nav_item>
         </ul>
 
-        <.nav_section :if={can?(@current_scope, :view_library)} id="browse" title="Browse">
-          <.nav_item
-            label="Artists"
-            id="nav-artists"
-            icon="hero-user-group"
-            navigate={~p"/artists"}
-            active={
-              @view in [
-                CantellaWeb.Catalogue.ArtistsLive,
-                CantellaWeb.Catalogue.ArtistLive,
-                CantellaWeb.AddArtistLive
-              ]
-            }
-          >
-            Artists
-            <:badge :if={@socket}>
-              {live_render(@socket, CantellaWeb.LibraryCountLive,
-                id: "nav-count-artists-live",
-                session: %{"kind" => "artists"},
-                sticky: true,
-                container: {:span, class: "contents"}
-              )}
-            </:badge>
-          </.nav_item>
-          <.nav_item
-            label="Albums"
-            id="nav-releases"
-            icon="hero-rectangle-stack"
-            navigate={~p"/releases"}
-            active={@view in [CantellaWeb.Catalogue.ReleasesLive, CantellaWeb.Catalogue.ReleaseLive]}
-          >
-            Albums
-            <:badge :if={@socket}>
-              {live_render(@socket, CantellaWeb.LibraryCountLive,
-                id: "nav-count-albums-live",
-                session: %{"kind" => "albums"},
-                sticky: true,
-                container: {:span, class: "contents"}
-              )}
-            </:badge>
-          </.nav_item>
-          <.nav_item
-            label="Your Discogs"
-            id="nav-your-discogs"
-            icon="hero-circle-stack"
-            navigate={~p"/your-discogs"}
-            active={@view == CantellaWeb.Catalogue.YourDiscogsLive}
-            count={@nav[:discogs]}
-          >
-            Your Discogs
-          </.nav_item>
-        </.nav_section>
+        <.browse_nav current_scope={@current_scope} view={@view} socket={@socket} nav={@nav} />
 
-        <.nav_section :if={can?(@current_scope, :view_library)} id="discover" title="Discover">
-          <.nav_item
-            label="Discover"
-            id="nav-discover"
-            icon="hero-sparkles"
-            navigate={~p"/discover"}
-            active={@view == CantellaWeb.DiscoverLive}
-          >
-            Discover
-            <:badge :if={@socket}>
-              {live_render(@socket, CantellaWeb.DiscoverCountLive,
-                id: "discover-count-live",
-                sticky: true,
-                container: {:span, class: "ml-auto"}
-              )}
-            </:badge>
-          </.nav_item>
-          <.nav_item
-            label="Wanted"
-            id="nav-wanted"
-            icon="hero-star"
-            navigate={~p"/wanted"}
-            active={@view == CantellaWeb.WantedLive}
-            count={@nav[:wanted]}
-          >
-            Wanted
-          </.nav_item>
-          <.nav_item
-            label="Downloads"
-            id="nav-downloads"
-            icon="hero-arrow-down-tray"
-            navigate={~p"/downloads"}
-            active={
-              @view in [
-                CantellaWeb.Downloads.DownloadsLive,
-                CantellaWeb.Downloads.SearchLive,
-                CantellaWeb.Downloads.DownloadLive
-              ]
-            }
-            count={@nav[:downloads]}
-          >
-            Downloads
-          </.nav_item>
-        </.nav_section>
+        <.discover_nav current_scope={@current_scope} view={@view} socket={@socket} nav={@nav} />
 
-        <.nav_section :if={can?(@current_scope, :view_library)} id="manage" title="Manage">
-          <.nav_item
-            label="Metadata"
-            id="nav-metadata"
-            icon="hero-tag"
-            navigate={~p"/metadata"}
-            active={
-              @view in [
-                CantellaWeb.MetadataLive,
-                CantellaWeb.MetadataFillLive,
-                CantellaWeb.Catalogue.RipsLive,
-                CantellaWeb.Catalogue.ReplayGainLive,
-                CantellaWeb.Catalogue.ArtworkLive,
-                CantellaWeb.Catalogue.ArtworkFixLive,
-                CantellaWeb.Catalogue.SuggestedValuesLive,
-                CantellaWeb.Catalogue.EditionsLive,
-                CantellaWeb.Catalogue.AcoustIDDoubtfulLive,
-                CantellaWeb.Catalogue.DiscogsCandidatesLive
-              ]
-            }
-          >
-            Metadata
-          </.nav_item>
-          <.nav_item
-            label="Files"
-            id="nav-files"
-            icon="hero-folder"
-            navigate={~p"/library/files"}
-            active={
-              @view in [
-                CantellaWeb.Library.AudioFilesLive,
-                CantellaWeb.Library.AudioFileLive,
-                CantellaWeb.RecycleBinLive,
-                CantellaWeb.Renaming.RenamesLive,
-                CantellaWeb.Renaming.RenameLive,
-                CantellaWeb.Catalogue.CopiesLive
-              ]
-            }
-          >
-            Files
-          </.nav_item>
-          <.nav_item
-            label="Tag History"
-            id="nav-tag-history"
-            icon="hero-clock"
-            navigate={~p"/tags/history"}
-            active={@view in [CantellaWeb.Tagging.TagHistoryLive, CantellaWeb.Tagging.TagChangeLive]}
-          >
-            Tag History
-          </.nav_item>
-          <.nav_item
-            label="Activity & Jobs"
-            id="nav-activity"
-            icon="hero-queue-list"
-            navigate={~p"/activity"}
-            active={@view == CantellaWeb.ActivityJobsLive}
-          >
-            Activity & Jobs
-          </.nav_item>
-        </.nav_section>
+        <.manage_nav current_scope={@current_scope} view={@view} />
       </nav>
 
-      <div
-        :if={@current_scope}
-        class="flex items-center gap-2 border-t border-base-300 px-1 pt-3 lg:collapsed:flex-col"
-      >
-        <div class="dropdown dropdown-top">
-          <div
-            id="current-user"
-            tabindex="0"
-            role="button"
-            class="grid size-8 place-items-center rounded-full bg-base-300 text-xs font-semibold uppercase ring-1 ring-primary/40"
-            title={@current_scope.user.username}
-          >
-            {String.first(@current_scope.user.username)}
-          </div>
-          <ul
-            tabindex="0"
-            class="dropdown-content menu z-40 mb-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
-          >
-            <li class="menu-title">
-              {@current_scope.user.username} · {@current_scope.user.role}
-            </li>
-            <li>
-              <.link id="log-out" href={~p"/logout"} method="delete">
-                <.icon name="hero-arrow-right-start-on-rectangle" class="size-4" /> Log out
-              </.link>
-            </li>
-          </ul>
-        </div>
-        <.link
-          id="nav-settings"
-          navigate={~p"/settings/you"}
-          aria-current={settings?(@view) && "page"}
-          class={[
-            "btn btn-ghost btn-sm btn-square",
-            settings?(@view) && "text-primary"
-          ]}
-          title="Settings"
-        >
-          <.icon name="hero-cog-6-tooth" class="size-5" />
-        </.link>
-        <div class="ml-auto transition-opacity duration-200 lg:collapsed:hidden lg:collapsed:opacity-0">
-          <.theme_toggle />
-        </div>
-      </div>
+      <.sidebar_footer current_scope={@current_scope} view={@view} />
     </aside>
     """
   end
@@ -702,6 +481,273 @@ defmodule CantellaWeb.Layouts do
       >
         <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
       </button>
+    </div>
+    """
+  end
+
+  defp sidebar_top(assigns) do
+    ~H"""
+    <div class="flex items-center gap-2 lg:collapsed:flex-col lg:collapsed:items-center">
+      <.link
+        navigate={~p"/"}
+        class="flex min-w-0 flex-1 items-center gap-3 px-1 transition-[gap] duration-300 lg:collapsed:flex-none lg:collapsed:justify-center lg:collapsed:gap-0 lg:collapsed:px-0"
+      >
+        <span class="grid size-9 shrink-0 place-items-center rounded-xl bg-primary text-primary-content shadow-[0_0_24px_-4px_var(--color-primary)]">
+          <.icon name="hero-musical-note" class="size-5" />
+        </span>
+        <span class="truncate text-lg font-semibold tracking-tight transition-[opacity,max-width] duration-300 lg:collapsed:max-w-0 lg:collapsed:opacity-0">
+          Cantella
+        </span>
+      </.link>
+      <button
+        id="sidebar-toggle"
+        type="button"
+        phx-click={JS.dispatch("cantella:toggle-sidebar")}
+        class="btn btn-ghost btn-sm btn-square hidden text-muted lg:inline-flex"
+        aria-label="Fold the sidebar"
+        title="Fold or unfold the sidebar"
+      >
+        <.icon
+          name="hero-chevron-double-left"
+          class="size-4 transition-transform duration-300 collapsed:rotate-180"
+        />
+      </button>
+    </div>
+    """
+  end
+
+  attr :current_scope, :any, required: true
+  attr :view, :any, required: true
+  attr :socket, :any, required: true
+  attr :nav, :any, required: true
+
+  defp browse_nav(assigns) do
+    ~H"""
+    <.nav_section :if={can?(@current_scope, :view_library)} id="browse" title="Browse">
+      <.nav_item
+        label="Artists"
+        id="nav-artists"
+        icon="hero-user-group"
+        navigate={~p"/artists"}
+        active={
+          @view in [
+            CantellaWeb.Catalogue.ArtistsLive,
+            CantellaWeb.Catalogue.ArtistLive,
+            CantellaWeb.AddArtistLive
+          ]
+        }
+      >
+        Artists
+        <:badge :if={@socket}>
+          {live_render(@socket, CantellaWeb.LibraryCountLive,
+            id: "nav-count-artists-live",
+            session: %{"kind" => "artists"},
+            sticky: true,
+            container: {:span, class: "contents"}
+          )}
+        </:badge>
+      </.nav_item>
+      <.nav_item
+        label="Albums"
+        id="nav-releases"
+        icon="hero-rectangle-stack"
+        navigate={~p"/releases"}
+        active={@view in [CantellaWeb.Catalogue.ReleasesLive, CantellaWeb.Catalogue.ReleaseLive]}
+      >
+        Albums
+        <:badge :if={@socket}>
+          {live_render(@socket, CantellaWeb.LibraryCountLive,
+            id: "nav-count-albums-live",
+            session: %{"kind" => "albums"},
+            sticky: true,
+            container: {:span, class: "contents"}
+          )}
+        </:badge>
+      </.nav_item>
+      <.nav_item
+        label="Your Discogs"
+        id="nav-your-discogs"
+        icon="hero-circle-stack"
+        navigate={~p"/your-discogs"}
+        active={@view == CantellaWeb.Catalogue.YourDiscogsLive}
+        count={@nav[:discogs]}
+      >
+        Your Discogs
+      </.nav_item>
+    </.nav_section>
+    """
+  end
+
+  attr :current_scope, :any, required: true
+  attr :view, :any, required: true
+  attr :socket, :any, required: true
+  attr :nav, :any, required: true
+
+  defp discover_nav(assigns) do
+    ~H"""
+    <.nav_section :if={can?(@current_scope, :view_library)} id="discover" title="Discover">
+      <.nav_item
+        label="Discover"
+        id="nav-discover"
+        icon="hero-sparkles"
+        navigate={~p"/discover"}
+        active={@view == CantellaWeb.DiscoverLive}
+      >
+        Discover
+        <:badge :if={@socket}>
+          {live_render(@socket, CantellaWeb.DiscoverCountLive,
+            id: "discover-count-live",
+            sticky: true,
+            container: {:span, class: "ml-auto"}
+          )}
+        </:badge>
+      </.nav_item>
+      <.nav_item
+        label="Wanted"
+        id="nav-wanted"
+        icon="hero-star"
+        navigate={~p"/wanted"}
+        active={@view == CantellaWeb.WantedLive}
+        count={@nav[:wanted]}
+      >
+        Wanted
+      </.nav_item>
+      <.nav_item
+        label="Downloads"
+        id="nav-downloads"
+        icon="hero-arrow-down-tray"
+        navigate={~p"/downloads"}
+        active={
+          @view in [
+            CantellaWeb.Downloads.DownloadsLive,
+            CantellaWeb.Downloads.SearchLive,
+            CantellaWeb.Downloads.DownloadLive
+          ]
+        }
+        count={@nav[:downloads]}
+      >
+        Downloads
+      </.nav_item>
+    </.nav_section>
+    """
+  end
+
+  attr :current_scope, :any, required: true
+  attr :view, :any, required: true
+
+  defp manage_nav(assigns) do
+    ~H"""
+    <.nav_section :if={can?(@current_scope, :view_library)} id="manage" title="Manage">
+      <.nav_item
+        label="Metadata"
+        id="nav-metadata"
+        icon="hero-tag"
+        navigate={~p"/metadata"}
+        active={
+          @view in [
+            CantellaWeb.MetadataLive,
+            CantellaWeb.MetadataFillLive,
+            CantellaWeb.Catalogue.RipsLive,
+            CantellaWeb.Catalogue.ReplayGainLive,
+            CantellaWeb.Catalogue.ArtworkLive,
+            CantellaWeb.Catalogue.ArtworkFixLive,
+            CantellaWeb.Catalogue.SuggestedValuesLive,
+            CantellaWeb.Catalogue.EditionsLive,
+            CantellaWeb.Catalogue.AcoustIDDoubtfulLive,
+            CantellaWeb.Catalogue.DiscogsCandidatesLive
+          ]
+        }
+      >
+        Metadata
+      </.nav_item>
+      <.nav_item
+        label="Files"
+        id="nav-files"
+        icon="hero-folder"
+        navigate={~p"/library/files"}
+        active={
+          @view in [
+            CantellaWeb.Library.AudioFilesLive,
+            CantellaWeb.Library.AudioFileLive,
+            CantellaWeb.RecycleBinLive,
+            CantellaWeb.Renaming.RenamesLive,
+            CantellaWeb.Renaming.RenameLive,
+            CantellaWeb.Catalogue.CopiesLive
+          ]
+        }
+      >
+        Files
+      </.nav_item>
+      <.nav_item
+        label="Tag History"
+        id="nav-tag-history"
+        icon="hero-clock"
+        navigate={~p"/tags/history"}
+        active={@view in [CantellaWeb.Tagging.TagHistoryLive, CantellaWeb.Tagging.TagChangeLive]}
+      >
+        Tag History
+      </.nav_item>
+      <.nav_item
+        label="Activity & Jobs"
+        id="nav-activity"
+        icon="hero-queue-list"
+        navigate={~p"/activity"}
+        active={@view == CantellaWeb.ActivityJobsLive}
+      >
+        Activity & Jobs
+      </.nav_item>
+    </.nav_section>
+    """
+  end
+
+  attr :current_scope, :any, required: true
+  attr :view, :any, required: true
+
+  defp sidebar_footer(assigns) do
+    ~H"""
+    <div
+      :if={@current_scope}
+      class="flex items-center gap-2 border-t border-base-300 px-1 pt-3 lg:collapsed:flex-col"
+    >
+      <div class="dropdown dropdown-top">
+        <div
+          id="current-user"
+          tabindex="0"
+          role="button"
+          class="grid size-8 place-items-center rounded-full bg-base-300 text-xs font-semibold uppercase ring-1 ring-primary/40"
+          title={@current_scope.user.username}
+        >
+          {String.first(@current_scope.user.username)}
+        </div>
+        <ul
+          tabindex="0"
+          class="dropdown-content menu z-40 mb-2 w-48 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
+        >
+          <li class="menu-title">
+            {@current_scope.user.username} · {@current_scope.user.role}
+          </li>
+          <li>
+            <.link id="log-out" href={~p"/logout"} method="delete">
+              <.icon name="hero-arrow-right-start-on-rectangle" class="size-4" /> Log out
+            </.link>
+          </li>
+        </ul>
+      </div>
+      <.link
+        id="nav-settings"
+        navigate={~p"/settings/you"}
+        aria-current={settings?(@view) && "page"}
+        class={[
+          "btn btn-ghost btn-sm btn-square",
+          settings?(@view) && "text-primary"
+        ]}
+        title="Settings"
+      >
+        <.icon name="hero-cog-6-tooth" class="size-5" />
+      </.link>
+      <div class="ml-auto transition-opacity duration-200 lg:collapsed:hidden lg:collapsed:opacity-0">
+        <.theme_toggle />
+      </div>
     </div>
     """
   end
