@@ -49,12 +49,12 @@ defmodule Cantella.DiscoverTest do
     %{editor: scope_fixture(:editor), shining: Repo.get_by!(Artist, name: "Shining")}
   end
 
-  # As if the list was first fetched yesterday, and a refresh since found these.
+  # As if the list was first fetched last week, and a refresh since found these.
   defp appeared!(titles) do
-    yesterday = DateTime.add(DateTime.utc_now(), -1, :day)
+    last_week = DateTime.add(DateTime.utc_now(), -7, :day)
 
     Repo.update_all(from(g in ReleaseGroup, where: g.listed == true),
-      set: [first_seen_at: yesterday]
+      set: [first_seen_at: last_week]
     )
 
     Repo.update_all(from(g in ReleaseGroup, where: g.listed == true and g.title in ^titles),
@@ -67,6 +67,23 @@ defmodule Cantella.DiscoverTest do
 
     for %{artist: artist, entries: entries} <- found,
         do: {artist.name, Enum.map(entries, & &1.item.title)}
+  end
+
+  test "what turns up within a couple of days of the first listing isn't new", %{
+    editor: editor
+  } do
+    yesterday = DateTime.add(DateTime.utc_now(), -1, :day)
+
+    Repo.update_all(from(g in ReleaseGroup, where: g.listed == true),
+      set: [first_seen_at: yesterday]
+    )
+
+    # The second source, or the rest of a long first fetch.
+    Repo.update_all(from(g in ReleaseGroup, where: g.title == "One One One"),
+      set: [first_seen_at: DateTime.utc_now()]
+    )
+
+    assert new_titles(editor) == []
   end
 
   test "what the first fetch found isn't new, nor is it after another refresh", %{

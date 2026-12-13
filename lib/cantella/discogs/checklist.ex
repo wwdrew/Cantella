@@ -20,6 +20,9 @@ defmodule Cantella.Discogs.Checklist do
   alias Cantella.Discogs.{Completionist, Discography, Item, Match, NotInterested}
 
   @stale_after_days 7
+  # An Artist's first listing comes from two sources and can take hours, so
+  # what turns up this soon after it isn't new.
+  @first_listing_days 2
 
   ## Fetching
 
@@ -543,7 +546,7 @@ defmodule Cantella.Discogs.Checklist do
 
       appeared_at =
         if rg.first_seen_at && earliest &&
-             DateTime.compare(rg.first_seen_at, earliest) == :gt,
+             DateTime.diff(rg.first_seen_at, earliest, :day) >= @first_listing_days,
            do: rg.first_seen_at
 
       %{

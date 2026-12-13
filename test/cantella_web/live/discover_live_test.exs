@@ -46,11 +46,11 @@ defmodule CantellaWeb.DiscoverLiveTest do
     Oban.drain_queue(queue: :catalogue)
     Oban.drain_queue(queue: :discogs, with_safety: false, with_recursion: true)
 
-    # As if the list was first fetched yesterday, and a refresh since found these.
-    yesterday = DateTime.add(DateTime.utc_now(), -1, :day)
+    # As if the list was first fetched last week, and a refresh since found these.
+    last_week = DateTime.add(DateTime.utc_now(), -7, :day)
 
     Repo.update_all(from(g in ReleaseGroup, where: g.listed == true),
-      set: [first_seen_at: yesterday]
+      set: [first_seen_at: last_week]
     )
 
     Repo.update_all(
