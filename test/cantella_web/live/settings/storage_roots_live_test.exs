@@ -302,6 +302,18 @@ defmodule CantellaWeb.Settings.StorageRootsLiveTest do
       %{masters: masters_root, lossy: lossy_root}
     end
 
+    test "names the files that aren't in a Release", %{conn: conn, masters: masters} do
+      audio_file!(Path.join(masters.path, "Loose/clip.mp3"), tags: %{}, seconds: 0.1)
+      {:ok, _} = Library.start_scan(Cantella.AccountsFixtures.scope_fixture(:admin), masters)
+      Oban.drain_queue(queue: :scans)
+      Oban.drain_queue(queue: :inspect)
+      Oban.drain_queue(queue: :catalogue)
+
+      {:ok, view, _html} = live(conn, ~p"/settings/storage-roots")
+
+      assert has_element?(view, "#loose-#{masters.id} a", "Loose/clip.mp3")
+    end
+
     test "warns when no other root holds that kind", %{conn: conn, masters: masters, lossy: lossy} do
       {:ok, _} =
         Library.change_holds(Cantella.AccountsFixtures.scope_fixture(), lossy, %{

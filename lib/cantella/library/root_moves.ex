@@ -26,8 +26,9 @@ defmodule Cantella.Library.RootMoves do
   @doc """
   The Storage Roots holding files of the other kind, `[%{root, wanted,
   files, size, releases, not_in_a_release, destinations}]`. `releases` are
-  `%{id, title, artist, files, size}`; `destinations` the other roots that
-  hold `wanted`'s opposite, which may be none.
+  `%{id, title, artist, files, size}`; `not_in_a_release` the files in no
+  Release, `%{id, path, size}`; `destinations` the other roots that hold
+  `wanted`'s opposite, which may be none.
   """
   def misplaced(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
@@ -53,10 +54,11 @@ defmodule Cantella.Library.RootMoves do
           left_join: r in Release,
           on: r.id == t.release_id,
           left_join: a in assoc(r, :artist),
-          select: {r.id, r.title, a.name, f.size}
+          order_by: f.relative_path,
+          select: {r.id, r.title, a.name, f.size, f.id, f.relative_path}
       )
 
-    {catalogued, loose} = Enum.split_with(rows, fn {id, _title, _artist, _size} -> id end)
+    {catalogued, loose} = Enum.split_with(rows, &elem(&1, 0))
     other = opposite(root.holds)
 
     %{
@@ -64,10 +66,12 @@ defmodule Cantella.Library.RootMoves do
       wanted: root.holds,
       files: length(rows),
       size: rows |> Enum.map(&elem(&1, 3)) |> Enum.sum(),
-      not_in_a_release: length(loose),
+      # Named one by one: nothing else on the page can say which they are.
+      not_in_a_release:
+        Enum.map(loose, fn {_, _, _, size, id, path} -> %{id: id, path: path, size: size} end),
       releases:
         catalogued
-        |> Enum.group_by(fn {id, title, artist, _size} -> {id, title, artist} end)
+        |> Enum.group_by(fn {id, title, artist, _, _, _} -> {id, title, artist} end)
         |> Enum.map(fn {{id, title, artist}, files} ->
           %{id: id, title: title, artist: artist, files: length(files), size: sum_sizes(files)}
         end)

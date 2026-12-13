@@ -896,11 +896,29 @@ defmodule CantellaWeb.Settings.StorageRootsLive do
           Add one, or set an existing root to hold {other_kind(found.wanted)} (or any).
         </p>
 
-        <p :if={found.not_in_a_release > 0} class="text-xs text-subtle">
-          {ngettext("1 file isn't", "%{count} files aren't", found.not_in_a_release)} in a Release yet, so can't be moved here.
-        </p>
+        <div
+          :if={found.not_in_a_release != []}
+          id={"loose-#{found.root.id}"}
+          class="space-y-1 text-xs"
+        >
+          <p class="text-subtle">
+            {ngettext(
+              "This file isn't in a Release, so can't be moved here. Open it to see why:",
+              "These %{count} files aren't in a Release, so can't be moved here. Open one to see why:",
+              length(found.not_in_a_release)
+            )}
+          </p>
+          <ul class="space-y-1">
+            <li :for={file <- found.not_in_a_release} class="flex flex-wrap items-baseline gap-x-2">
+              <.link navigate={~p"/library/files/#{file.id}"} class="link break-all font-mono">
+                {file.path}
+              </.link>
+              <span class="text-muted">{CantellaWeb.Format.size(file.size)}</span>
+            </li>
+          </ul>
+        </div>
 
-        <div :if={found.destinations != []} class="flex justify-end">
+        <div :if={found.destinations != [] and found.releases != []} class="flex justify-end">
           <button
             id={"select-mode-#{found.root.id}"}
             type="button"
