@@ -334,67 +334,77 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
 
     ~H"""
     <div class="space-y-5">
-      <div class="grid gap-4 md:grid-cols-2">
-        <section id={"#{@id}-yours"} class="space-y-2 rounded-box bg-base-200/60 p-3">
-          <h3 class="text-sm font-semibold">What you have now</h3>
-          <p :if={@yours == []} class="text-sm text-muted">No cover in the files or the folder.</p>
-          <div
-            :for={choice <- @yours}
-            id={"cover-#{choice.sha256}"}
-            data-tier={choice.tier}
-            data-picked={to_string(selected(@picks, choice) != [])}
-            class="space-y-2"
-          >
-            <.picture choice={choice} myself={@myself} class="max-w-72" />
-            <p class="text-sm">
-              <span class="font-medium tabular-nums">{choice.width}×{choice.height}</span>
-              <span class="text-muted">· {held(choice)}</span>
-              <span :if={small?(choice, @min_size)} class="badge badge-warning badge-xs ml-1">
-                Small
-              </span>
-            </p>
-            <p :if={choice.folder == [] or choice.embedded == 0} class="text-xs text-warning">
-              {if choice.folder == [], do: "Not in the folder.", else: "Not in the files."}
-            </p>
-            <.pick_buttons choice={choice} picks={@picks} myself={@myself} />
-          </div>
-        </section>
+      <div class="grid items-start gap-4 md:grid-cols-[13rem_minmax(0,1fr)]">
+        <div class="space-y-3">
+          <section id={"#{@id}-yours"} class="space-y-2 rounded-box bg-base-200/60 p-3">
+            <h3 class="text-sm font-semibold">What you have now</h3>
+            <p :if={@yours == []} class="text-sm text-muted">No cover in the files or the folder.</p>
+            <div
+              :for={choice <- @yours}
+              id={"cover-#{choice.sha256}"}
+              data-tier={choice.tier}
+              data-picked={to_string(selected(@picks, choice) != [])}
+              class="space-y-2"
+            >
+              <.picture choice={choice} myself={@myself} />
+              <p class="text-sm">
+                <span class="font-medium tabular-nums">{choice.width}×{choice.height}</span>
+                <span class="text-muted">· {held(choice)}</span>
+                <span :if={small?(choice, @min_size)} class="badge badge-warning badge-xs ml-1">
+                  Small
+                </span>
+              </p>
+              <p :if={choice.folder == [] or choice.embedded == 0} class="text-xs text-warning">
+                {if choice.folder == [], do: "Not in the folder.", else: "Not in the files."}
+              </p>
+              <.pick_buttons choice={choice} picks={@picks} myself={@myself} />
+            </div>
+          </section>
 
-        <section id={"#{@id}-compare"} class="space-y-2 rounded-box border border-primary/40 p-3">
-          <h3 class="text-sm font-semibold">Compare with</h3>
-          <p :if={!@shown} class="text-sm text-muted">Nothing else has been found.</p>
-          <div :if={@shown} class="space-y-2">
-            <.picture choice={@shown} myself={@myself} class="max-w-72" />
-            <p class="text-sm">
-              <span class="font-medium tabular-nums">{@shown.width}×{@shown.height}</span>
-              <span class="text-muted">· {against(@yours, @shown)}</span>
-              <span :if={small?(@shown, @min_size)} class="badge badge-warning badge-xs ml-1">
-                Small
-              </span>
-            </p>
-            <p class="text-xs text-muted">{Enum.join(@shown.where, ", ")}</p>
-            <.pick_buttons :if={!@shown.own} choice={@shown} picks={@picks} myself={@myself} />
-          </div>
-        </section>
-      </div>
-
-      <div :for={{title, list} <- @sections} class="space-y-2">
-        <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">{title}</h3>
-        <.thumbs list={list} picks={@picks} shown={@shown} min_size={@min_size} myself={@myself} />
-      </div>
-
-      <details :if={@odd != []} id={"#{@id}-odd"} class="text-sm">
-        <summary class="cursor-pointer text-muted">
-          {ngettext(
-            "1 more: too small, or not square",
-            "%{count} more: too small, or not square",
-            length(@odd)
-          )}
-        </summary>
-        <div class="mt-2">
-          <.thumbs list={@odd} picks={@picks} shown={@shown} min_size={@min_size} myself={@myself} />
+          <section id={"#{@id}-compare"} class="space-y-2 rounded-box border border-primary/40 p-3">
+            <h3 class="text-sm font-semibold">Compare with</h3>
+            <p :if={!@shown} class="text-sm text-muted">Nothing else has been found.</p>
+            <div :if={@shown} class="space-y-2">
+              <.picture choice={@shown} myself={@myself} />
+              <p class="text-sm">
+                <span class="font-medium tabular-nums">{@shown.width}×{@shown.height}</span>
+                <span class="text-muted">· {against(@yours, @shown)}</span>
+                <span :if={small?(@shown, @min_size)} class="badge badge-warning badge-xs ml-1">
+                  Small
+                </span>
+              </p>
+              <p class="text-xs text-muted">{Enum.join(@shown.where, ", ")}</p>
+              <.pick_buttons :if={!@shown.own} choice={@shown} picks={@picks} myself={@myself} />
+            </div>
+          </section>
         </div>
-      </details>
+
+        <div class="space-y-3">
+          <div :for={{title, list} <- @sections} class="space-y-1">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">{title}</h3>
+            <.thumbs
+              list={list}
+              picks={@picks}
+              shown={@shown}
+              min_size={@min_size}
+              myself={@myself}
+            />
+          </div>
+
+          <div :if={@odd != []} id={"#{@id}-odd"} class="space-y-1">
+            <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">
+              Too small, or not square
+            </h3>
+            <.thumbs
+              list={@odd}
+              picks={@picks}
+              shown={@shown}
+              min_size={@min_size}
+              myself={@myself}
+            />
+          </div>
+        </div>
+      </div>
 
       <div class="flex flex-wrap items-center justify-end gap-2">
         <p id={"#{@id}-chosen"} class="mr-auto text-sm text-muted">
@@ -498,14 +508,14 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
 
   defp thumbs(assigns) do
     ~H"""
-    <div class="flex flex-wrap gap-2">
+    <div class="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-2">
       <div
         :for={choice <- @list}
         id={"cover-#{choice.sha256}"}
         data-tier={choice.tier}
         data-picked={to_string(selected(@picks, choice) != [])}
         class={[
-          "w-28 space-y-1 rounded-box border-2 p-1 text-xs",
+          "space-y-1 rounded-box border-2 p-1 text-xs",
           cond do
             selected(@picks, choice) != [] -> "border-primary bg-primary/10"
             @shown && choice.sha256 == @shown.sha256 -> "border-base-content/50"
