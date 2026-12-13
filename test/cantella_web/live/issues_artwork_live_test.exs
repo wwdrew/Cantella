@@ -161,5 +161,41 @@ defmodule CantellaWeb.IssuesArtworkLiveTest do
       folder = Path.join([dir, "music", "Shining", "Blackjazz"])
       assert Enum.any?(File.ls!(folder), &String.starts_with?(&1, "cover."))
     end
+
+    test "what was chosen and previewed while still searching stays", %{
+      conn: conn,
+      artist: artist
+    } do
+      release = Repo.get_by!(Release, artist_id: artist.id)
+      # Something to pick before the next search has found anything.
+      Cantella.Artwork.Search.run(release.id)
+      test = self()
+
+      # Deezer answers only when told to, so the search is still running.
+      Req.Test.stub(Cantella.Deezer.Client, fn conn ->
+        send(test, {:searching, self()})
+
+        receive do
+          :answer -> Req.Test.json(conn, %{"data" => []})
+        after
+          5_000 -> Req.Test.json(conn, %{"data" => []})
+        end
+      end)
+
+      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
+      render_async(view)
+      card = "#artist-issues-list-#{release.id}"
+      view |> element("#{card}-artwork-toggle") |> render_click()
+      assert_receive {:searching, search}, 5_000
+
+      view |> element("#best-cover") |> render_click()
+      view |> element("#preview-cover") |> render_click()
+      assert has_element?(view, "#tag-preview")
+
+      send(search, :answer)
+      render_async(view, 5_000)
+      refute has_element?(view, "#{card}-cover-searching")
+      assert has_element?(view, "#tag-preview")
+    end
   end
 end

@@ -43,6 +43,22 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
     )
   end
 
+  # What the search found joins the choices. The Editor may have picked or
+  # previewed while it ran: that stays.
+  defp offer(socket, release_id) do
+    %{choices: before, viewer: viewer} = socket.assigns
+    choices = Fix.choices(release_id)
+    for %{own: own} when is_binary(own) <- choices, do: Fix.keep(release_id, own)
+
+    viewer =
+      with %{index: index} <- viewer,
+           %{sha256: sha} <- Enum.at(before, index) do
+        %{viewer | index: Enum.find_index(choices, &(sha in &1.members)) || 0}
+      end
+
+    assign(socket, choices: choices, viewer: viewer)
+  end
+
   defp title(scope, release_id) do
     case Catalogue.get_release(scope, release_id) do
       {:ok, release} -> release.title
@@ -67,7 +83,7 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
 
   @impl true
   def handle_async(:search, {:ok, id}, socket) do
-    {:noreply, socket |> load(id) |> assign(:searching, false)}
+    {:noreply, socket |> offer(id) |> assign(:searching, false)}
   end
 
   def handle_async(:search, _failed, socket), do: {:noreply, assign(socket, :searching, false)}
@@ -311,6 +327,7 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
             phx-click="preview"
             phx-target={@myself}
             disabled={!(@picks.embed || @picks.folder)}
+            phx-disable-with="Working out the changes…"
             class="btn btn-primary btn-sm"
           >
             Preview changes
@@ -318,7 +335,17 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
         </div>
       </div>
 
-      <.tag_preview :if={@plan} plan={@plan} target={@myself} />
+      <%!-- Much shorter than the gallery it replaces: bring it into view. --%>
+      <div :if={@plan} id={"#{@id}-preview"} phx-hook=".ShowPreview">
+        <.tag_preview plan={@plan} target={@myself} />
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".ShowPreview">
+        export default {
+          mounted() {
+            requestAnimationFrame(() => this.el.scrollIntoView({ behavior: "smooth", block: "nearest" }))
+          }
+        }
+      </script>
 
       <.art_viewer
         :if={@viewer != nil and @choices != []}
