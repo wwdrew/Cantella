@@ -62,6 +62,19 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
   describe "as an Editor" do
     setup :log_in_editor
 
+    test "writing shows how far it's got, on the Release page", %{conn: conn, cd: cd} do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
+
+      assert_progress(page, "#suggested-form", "#next-steps #tag-change-status")
+    end
+
+    test "writing shows how far it's got, on the suggestions page", %{conn: conn, cd: cd} do
+      {:ok, page, _html} = live(conn, ~p"/releases/suggestions")
+      page |> element("[id^=suggestions-artist-][id$=-toggle]") |> render_click()
+
+      assert_progress(page, "#suggested-#{cd.id}-form", "#writing-#{cd.id}")
+    end
+
     test "a Release's gaps are ticked, previewed and written", %{conn: conn, cd: cd} do
       {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
       assert has_element?(page, "#suggested-label[data-kind=gap]", "Indie Recordings")
@@ -250,5 +263,17 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
       refute has_element?(page, "#suggested")
     end
+  end
+
+  defp assert_progress(view, form, status) do
+    view |> form(form, use: ["label"]) |> render_submit()
+    view |> element("#write-tags") |> render_click()
+
+    assert has_element?(view, ~s(#{status}[data-status="pending"]), "0 of 2 files")
+    assert has_element?(view, "#{status} progress")
+    refute has_element?(view, form)
+
+    Oban.drain_queue(queue: :tags)
+    assert has_element?(view, ~s(#{status}[data-status="completed"]), "2 files")
   end
 end

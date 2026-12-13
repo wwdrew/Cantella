@@ -664,15 +664,25 @@ defmodule CantellaWeb.ReleaseComponents do
   defp settle_options(_), do: [{"keep", "Keep my choice"}, {"follow", "Follow the tags"}]
 
   attr :change, :map, required: true
+  attr :id, :string, default: "tag-change-status"
 
   # The latest Tag Change: live while it's written, then its outcome.
   def change_status(assigns) do
     counts = Enum.frequencies_by(assigns.change.files, & &1.status)
-    assigns = assign(assigns, :counts, counts)
+    written = counts[:written] || 0
+
+    assigns =
+      assign(assigns,
+        counts: counts,
+        written: written,
+        total: written + (counts[:pending] || 0),
+        undo_id:
+          if(assigns.id == "tag-change-status", do: "undo-change", else: "#{assigns.id}-undo")
+      )
 
     ~H"""
     <div
-      id="tag-change-status"
+      id={@id}
       data-status={@change.status}
       class={[
         "alert text-sm",
@@ -681,11 +691,17 @@ defmodule CantellaWeb.ReleaseComponents do
       ]}
     >
       <%= if @change.status in [:pending, :running] do %>
-        <span class="loading loading-spinner loading-sm"></span>
-        <span>
-          Writing tags ({@change.summary}): {@counts[:written] || 0} of {(@counts[:written] || 0) +
-            (@counts[:pending] || 0)} files…
-        </span>
+        <div class="w-full space-y-1">
+          <p>
+            Writing tags ({@change.summary}): {@written} of {@total} files…
+          </p>
+          <%!-- With no files to count (folder images only), it just moves. --%>
+          <progress
+            class="progress progress-primary w-full"
+            value={@total > 0 && @written}
+            max={@total > 0 && @total}
+          />
+        </div>
       <% else %>
         <%= if (@counts[:written] || 0) == 0 do %>
           <.icon name="hero-pause-circle" class="size-5" />
@@ -693,7 +709,7 @@ defmodule CantellaWeb.ReleaseComponents do
         <% else %>
           <.icon name="hero-check-circle" class="size-5" />
           <.link
-            id="undo-change"
+            id={@undo_id}
             {undo_link(@change)}
             class="btn btn-xs order-last"
           >

@@ -6,13 +6,14 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   use CantellaWeb, :live_view
 
   import CantellaWeb.MetadataComponents
+  import CantellaWeb.ReleaseComponents, only: [change_status: 1]
 
   import CantellaWeb.SuggestionComponents
   import CantellaWeb.WorklistComponents
 
   import CantellaWeb.Recall
 
-  alias Cantella.{Discogs, MusicBrainz, Suggestions}
+  alias Cantella.{Discogs, MusicBrainz, Suggestions, Tagging}
   alias Cantella.Catalogue.Grouping
 
   on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
@@ -28,7 +29,8 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Suggested values", previewing: nil)
+     # `writing`: each Release written from here, with its row as it was.
+     |> assign(page_title: "Suggested values", previewing: nil, writing: %{})
      |> init()
      |> load(&recall_page/4)}
   end
@@ -57,13 +59,25 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
 
   @impl true
   def handle_info({:preview_closed, message}, socket) do
+    previewed = socket.assigns.previewing
     socket = assign(socket, :previewing, nil)
 
-    # Written: the values are on their way, so look again.
+    # Written: follow it, and look again.
     if message,
-      do: {:noreply, socket |> put_flash(:info, message) |> load()},
+      do: {:noreply, socket |> follow(previewed) |> put_flash(:info, message) |> load()},
       else: {:noreply, socket}
   end
+
+  def handle_info({:tag_change, %{release_id: id} = change}, socket)
+      when is_map_key(socket.assigns.writing, id) do
+    socket = update(socket, :writing, &put_in(&1[id].change, Tagging.latest_change(id)))
+
+    if change.status == :completed,
+      do: {:noreply, load(socket)},
+      else: {:noreply, socket}
+  end
+
+  def handle_info({:tag_change, _change}, socket), do: {:noreply, socket}
 
   def handle_info({:editor_flash, kind, message}, socket),
     do: {:noreply, put_flash(socket, kind, message)}
@@ -72,6 +86,34 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, load(socket)}
+
+  # Keeps a written Release on the page, showing how the writing goes.
+  defp follow(socket, {release_id, _wanted}) do
+    row = Enum.find(socket.assigns.waiting, &(&1.release.id == release_id))
+
+    if row do
+      if not is_map_key(socket.assigns.writing, release_id), do: Tagging.subscribe(release_id)
+      written = %{row: row, change: Tagging.latest_change(release_id)}
+      update(socket, :writing, &Map.put(&1, release_id, written))
+    else
+      socket
+    end
+  end
+
+  defp follow(socket, nil), do: socket
+
+  # A written Release with nothing left to suggest stays, to show it's done.
+  defp rows(waiting, writing) do
+    listed = MapSet.new(waiting, & &1.release.id)
+
+    waiting ++
+      for {id, %{row: row}} <- writing,
+          not MapSet.member?(listed, id),
+          do: Map.put(row, :done?, true)
+  end
+
+  defp running?(%{change: %{status: status}}), do: status in [:pending, :running]
+  defp running?(_), do: false
 
   # Each Artist's Releases with values waiting, and the pairs of their
   # Releases that sources list as one album.
@@ -104,7 +146,8 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   end
 
   def render(assigns) do
-    assigns = assign(assigns, :artists, artists(assigns.waiting, assigns.grouping))
+    assigns =
+      assign(assigns, :artists, artists(rows(assigns.waiting, assigns.writing), assigns.grouping))
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
@@ -174,7 +217,13 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
                   )}
                 </span>
               </:header>
+              <.change_status
+                :if={@writing[row.release.id]}
+                id={"writing-#{row.release.id}"}
+                change={@writing[row.release.id].change}
+              />
               <.suggested_values
+                :if={!row[:done?] and !running?(@writing[row.release.id])}
                 id={"suggested-#{row.release.id}"}
                 release={row.release}
                 suggestions={row.suggestions}

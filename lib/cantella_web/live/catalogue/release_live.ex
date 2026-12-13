@@ -53,7 +53,9 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         {:ok,
          socket
          |> assign(:page_title, release.title)
-         |> assign(tab: :tracks, previewing: nil)
+         # `watched`: the Tag Change seen being written from this page, shown
+         # where it was started (`written_at`).
+         |> assign(tab: :tracks, previewing: nil, watched: nil, written_at: :top)
          |> load(release)
          |> assign(:issues, nil)
          |> assign(:accepted_missing, Cantella.Catalogue.MissingTracks.accepted(release.id))}
@@ -496,11 +498,23 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   @impl true
   def handle_info({:preview_closed, message}, socket) do
     socket = assign(socket, :previewing, nil)
+
+    socket =
+      if message,
+        do:
+          assign(
+            socket,
+            :written_at,
+            if(socket.assigns.tab == :metadata, do: :metadata, else: :next_steps)
+          ),
+        else: socket
+
     socket = if message, do: put_flash(socket, :info, message), else: socket
     {:noreply, socket}
   end
 
   def handle_info({:editor_closed, _how, message}, socket) do
+    socket = assign(socket, :written_at, :top)
     socket = if message, do: put_flash(socket, :info, message), else: socket
     {:noreply, push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")}
   end
@@ -592,7 +606,19 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   # Tags being written change the files, and then the catalogue.
+  # A file at a time: only the count has moved on, until it's done.
+  def handle_info({:tag_change, %{status: :running, kind: kind} = change}, socket)
+      when kind != :move do
+    {:noreply,
+     socket
+     |> assign(:watched, change.id)
+     |> assign(:change, recent(Tagging.latest_change(socket.assigns.release.id)))}
+  end
+
   def handle_info({:tag_change, change}, socket) do
+    socket =
+      if change.status == :pending, do: assign(socket, :watched, change.id), else: socket
+
     case Catalogue.get_release(socket.assigns.current_scope, socket.assigns.release.id) do
       {:ok, release} ->
         {:noreply, load(socket, release)}
@@ -920,6 +946,11 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
       <.box_notice release={@release} />
 
+      <.change_status
+        :if={progress(@change, @watched) && @written_at == :top}
+        change={@change}
+      />
+
       <.live_component
         :if={@panel && @panel.kind == :edit}
         module={CantellaWeb.Catalogue.ReleaseEditorComponent}
@@ -994,6 +1025,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       </p>
 
       <.next_steps
+        progress={@written_at == :next_steps && progress(@change, @watched)}
         steps={@next_steps}
         release={@release}
         album_choices={@album_choices}
@@ -1054,6 +1086,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       </div>
 
       <.metadata_panel
+        progress={@written_at == :metadata && progress(@change, @watched)}
         can_edit={@can_edit}
         disagreements={@disagreements}
         editions={@editions}
@@ -1094,6 +1127,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       />
 
       <.files_panel
+        shown_above={progress(@change, @watched) != nil}
         can_edit={@can_edit}
         change={@change}
         copies={@copies}
@@ -1203,11 +1237,17 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   attr :unwritten, :list, required: true
   attr :scope, :any, required: true
   attr :previewing, :string, default: nil
+  attr :progress, :any, default: nil
 
   defp next_steps(assigns) do
     ~H"""
-    <section :if={@steps != []} id="next-steps" class="panel space-y-2 border-primary/40">
-      <h2 class="font-semibold">What to do next</h2>
+    <section
+      :if={@steps != [] or @progress}
+      id="next-steps"
+      class="panel space-y-2 border-primary/40"
+    >
+      <h2 :if={@steps != []} class="font-semibold">What to do next</h2>
+      <.change_status :if={@progress} change={@progress} />
       <ol class="space-y-2 text-sm">
         <li
           :for={{step, i} <- Enum.with_index(@steps, 1)}
@@ -1230,8 +1270,9 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         choices={@album_choices}
         release_id={@release.id}
       />
+      <%!-- What was ticked is on its way: no form until it's written. --%>
       <.suggested_values
-        :if={inline(@steps) == :suggestions}
+        :if={inline(@steps) == :suggestions and not writing?(@progress)}
         id="suggested"
         release={@release}
         suggestions={@suggestions}
@@ -1248,6 +1289,17 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     </section>
     """
   end
+
+  # The change to show up where the Editor is: one being written, or one
+  # they watched being written.
+  defp progress(%{status: status} = change, _watched) when status in [:pending, :running],
+    do: change
+
+  defp progress(%{id: id} = change, id), do: change
+  defp progress(_change, _watched), do: nil
+
+  defp writing?(%{status: status}), do: status in [:pending, :running]
+  defp writing?(_), do: false
 
   # The working part of the first step, shown in the box itself.
   defp inline([%{inline: inline} | _]), do: inline
@@ -1540,7 +1592,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp files_panel(assigns) do
     ~H"""
     <div id="release-panel-files" class={["space-y-4", @tab != :files && "hidden"]}>
-      <.change_status :if={@change} change={@change} />
+      <.change_status :if={@change && !@shown_above} change={@change} />
       <.rename_status :if={@rename} rename={@rename} />
       <.unwritten_changes
         :if={inline(@next_steps) != :unwritten}
@@ -1754,6 +1806,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp metadata_panel(assigns) do
     ~H"""
     <div id="release-panel-metadata" class={["space-y-4", @tab != :metadata && "hidden"]}>
+      <.change_status :if={@progress} change={@progress} />
       <%= if @can_edit do %>
         <.grouping_suggestion
           :for={pair <- @grouping_suggestions}
@@ -1762,7 +1815,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         />
         <.suggested_values
           :if={
-            (@suggestions != [] or @track_suggestions != []) and inline(@next_steps) != :suggestions
+            (@suggestions != [] or @track_suggestions != []) and
+              inline(@next_steps) != :suggestions and not writing?(@progress)
           }
           id="suggested"
           release={@release}
