@@ -118,6 +118,7 @@ defmodule CantellaWeb.TaggingComponents do
 
   attr :plan, :map, required: true
   attr :target, :any, default: nil, doc: "a LiveComponent to send Back and Write to"
+  attr :back, :string, default: "Back"
 
   @doc """
   A plan's preview: notices, every file's field diffs (or the Tag Snapshot
@@ -221,7 +222,7 @@ defmodule CantellaWeb.TaggingComponents do
 
       <div class="flex justify-end gap-2">
         <button id="back-to-editor" phx-click="back" phx-target={@target} class="btn btn-ghost">
-          Back
+          {@back}
         </button>
         <button
           :if={

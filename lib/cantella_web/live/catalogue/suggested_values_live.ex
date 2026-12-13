@@ -26,7 +26,11 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
       Grouping.subscribe()
     end
 
-    {:ok, socket |> assign(:page_title, "Suggested values") |> init() |> load(&recall_page/4)}
+    {:ok,
+     socket
+     |> assign(page_title: "Suggested values", previewing: nil)
+     |> init()
+     |> load(&recall_page/4)}
   end
 
   # `fill` is `recall_page/4` as the page opens and `recompute_page/4` after.
@@ -43,12 +47,27 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   @impl true
   def handle_event("suggestions-" <> _ = event, params, socket) do
     case handle_suggestion_event(event, params, socket.assigns.current_scope) do
-      {:navigate, path} -> {:noreply, push_navigate(socket, to: path)}
-      {kind, message} -> {:noreply, socket |> put_flash(kind, message) |> load()}
+      {:preview, release_id, wanted} ->
+        {:noreply, assign(socket, :previewing, {release_id, wanted})}
+
+      {kind, message} ->
+        {:noreply, socket |> assign(:previewing, nil) |> put_flash(kind, message) |> load()}
     end
   end
 
   @impl true
+  def handle_info({:preview_closed, message}, socket) do
+    socket = assign(socket, :previewing, nil)
+
+    # Written: the values are on their way, so look again.
+    if message,
+      do: {:noreply, socket |> put_flash(:info, message) |> load()},
+      else: {:noreply, socket}
+  end
+
+  def handle_info({:editor_flash, kind, message}, socket),
+    do: {:noreply, put_flash(socket, kind, message)}
+
   def handle_info({:discogs, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:acoustid, :changed}, socket), do: {:noreply, load(socket)}
@@ -64,6 +83,9 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
     |> by_artist()
     |> Enum.map(fn group -> %{group | rows: Enum.sort_by(group.rows, & &1.release.title)} end)
   end
+
+  defp preview_of({release_id, wanted}, release_id), do: wanted
+  defp preview_of(_previewing, _release_id), do: nil
 
   defp pair_id(pair),
     do: "#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"
@@ -159,6 +181,8 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
                 tracks={row.tracks}
                 title={false}
                 heading={false}
+                scope={@current_scope}
+                preview={preview_of(@previewing, row.release.id)}
               />
             </.item_fold>
             <.grouping_suggestion

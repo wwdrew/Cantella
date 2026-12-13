@@ -12,12 +12,17 @@ defmodule CantellaWeb.SuggestionComponents do
   attr :title, :boolean, default: true, doc: "name the Release as a heading"
   attr :heading, :boolean, default: true, doc: "false when the page gives the Release its own"
   attr :tracks, :list, default: [], doc: "what sources say of each Track"
+  attr :scope, :any, required: true
+  attr :preview, :string, default: nil, doc: "what's being previewed, if anything"
 
   @doc """
   A Release's Suggested values: tick the ones to take and preview writing
   them, or keep the file's value over a difference.
   """
   def suggested_values(assigns) do
+    # What's being previewed stays ticked.
+    assigns = assign(assigns, :wanted, String.split(assigns.preview || "", ",", trim: true))
+
     ~H"""
     <section id={@id} class="space-y-2 panel">
       <h2 :if={@heading and @title} class="text-sm font-semibold">Suggested values</h2>
@@ -55,6 +60,7 @@ defmodule CantellaWeb.SuggestionComponents do
                 type="radio"
                 name={"choose[#{s.field}]"}
                 value={hd(option.sources)}
+                checked={"#{s.field}:#{hd(option.sources)}" in @wanted}
                 class="radio radio-xs"
               />
               <span class="font-medium">{shown(s.field, option.value)}</span>
@@ -66,7 +72,7 @@ defmodule CantellaWeb.SuggestionComponents do
                 type="checkbox"
                 name="use[]"
                 value={s.field}
-                checked={s.kind == :gap}
+                checked={ticked?(@preview, @wanted, s.field, s.kind)}
                 class="checkbox checkbox-sm"
               />
               <span class="w-36 shrink-0 capitalize text-subtle">
@@ -110,6 +116,8 @@ defmodule CantellaWeb.SuggestionComponents do
           </p>
           <.suggestion_row
             :for={s <- changes}
+            preview={@preview}
+            wanted={@wanted}
             id={"#{@id}-track-#{track.id}-#{s.field}"}
             release={@release}
             suggestion={s}
@@ -120,6 +128,19 @@ defmodule CantellaWeb.SuggestionComponents do
           Preview writing the ticked ones
         </button>
       </.form>
+      <%!-- The preview opens here, under what was ticked. --%>
+      <div :if={@preview} id={"#{@id}-preview-panel"}>
+        <.live_component
+          module={CantellaWeb.Catalogue.ReleaseEditorComponent}
+          id={"preview-#{@release.id}"}
+          scope={@scope}
+          release_id={@release.id}
+          use={@preview}
+          put_back={nil}
+          focus_track={nil}
+          inline
+        />
+      </div>
     </section>
     """
   end
@@ -216,6 +237,8 @@ defmodule CantellaWeb.SuggestionComponents do
   attr :release, :any, required: true
   attr :suggestion, :map, required: true
   attr :name, :string, required: true, doc: "what the form sends for it"
+  attr :preview, :string, default: nil
+  attr :wanted, :list, default: []
 
   # One Track's Suggested value: a gap or difference to tick, or a
   # conflict to pick a source's value from.
@@ -237,6 +260,7 @@ defmodule CantellaWeb.SuggestionComponents do
             type="radio"
             name={"choose[#{@name}]"}
             value={hd(option.sources)}
+            checked={"#{@name}:#{hd(option.sources)}" in @wanted}
             class="radio radio-xs"
           />
           <span class="font-medium">{shown(@suggestion.field, option.value)}</span>
@@ -248,7 +272,7 @@ defmodule CantellaWeb.SuggestionComponents do
             type="checkbox"
             name="use[]"
             value={@name}
-            checked={@suggestion.kind == :gap}
+            checked={ticked?(@preview, @wanted, @name, @suggestion.kind)}
             class="checkbox checkbox-sm"
           />
           <span class="w-32 shrink-0 capitalize text-subtle">
@@ -282,6 +306,10 @@ defmodule CantellaWeb.SuggestionComponents do
     """
   end
 
+  # Gaps start ticked; once previewing, what's ticked is what's previewed.
+  defp ticked?(nil, _wanted, _name, kind), do: kind == :gap
+  defp ticked?(_preview, wanted, name, _kind), do: to_string(name) in wanted
+
   defp track_place(%{track_number: nil}), do: nil
   defp track_place(%{disc_number: disc, track_number: n}) when disc > 1, do: "#{disc}-#{n}"
   defp track_place(%{track_number: n}), do: "#{n}."
@@ -294,8 +322,10 @@ defmodule CantellaWeb.SuggestionComponents do
   defp sources(sources), do: Enum.map_join(sources, " and ", &Suggestions.source_name/1)
 
   @doc """
-  Handles the events these components send, for any page: `{:navigate,
-  path}` to the preview, or `{kind, message}` to flash.
+  Handles the events these components send, for any page: `{:preview,
+  release_id, wanted}` to show the preview, or `{kind, message}` to flash.
+  The page passes `wanted` back as `preview`, and hears `{:preview_closed,
+  message}` when it's written or cancelled.
   """
   def handle_suggestion_event("suggestions-preview", %{"release" => id} = params, _scope) do
     chosen =
@@ -303,7 +333,7 @@ defmodule CantellaWeb.SuggestionComponents do
 
     case (params["use"] || []) ++ chosen do
       [] -> {:error, "Tick the values to write first."}
-      wanted -> {:navigate, ~p"/releases/#{id}?#{[panel: "edit", use: Enum.join(wanted, ",")]}"}
+      wanted -> {:preview, id, Enum.join(wanted, ",")}
     end
   end
 

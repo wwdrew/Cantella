@@ -6,6 +6,9 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
   straight to the preview of accepting those Suggested values; with
   `put_back` (a Lock's id) to the preview of writing a locked value back.
   Tells its page when it's done with `{:editor_closed, :written | :cancelled, message}`.
+
+  With `inline` it's only the preview, drawn where the suggestions were
+  ticked, and says `{:preview_closed, message}` instead.
   """
   use CantellaWeb, :live_component
 
@@ -59,6 +62,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
 
     if edits == %{} and tracks == %{} do
       send(self(), {:editor_flash, :error, "Those suggestions no longer apply."})
+      if socket.assigns[:inline], do: send(self(), {:preview_closed, nil})
       socket
     else
       {:ok, plan} = Tagging.plan(scope, editor.release, %{release: edits, tracks: tracks})
@@ -126,6 +130,11 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
     {:noreply, socket |> assign(:params, params) |> assign(plan: plan, accepted: %{})}
   end
 
+  def handle_event("back", _params, %{assigns: %{inline: true}} = socket) do
+    send(self(), {:preview_closed, nil})
+    {:noreply, socket}
+  end
+
   def handle_event("back", _params, socket), do: {:noreply, assign(socket, :plan, nil)}
 
   def handle_event("unlock", %{"field" => name} = params, socket) do
@@ -165,7 +174,10 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
           "Writing tags to #{length(files)} files. #{length(unwritable)} can't be written yet."
       end
 
-    send(self(), {:editor_closed, :written, message})
+    if socket.assigns[:inline],
+      do: send(self(), {:preview_closed, message}),
+      else: send(self(), {:editor_closed, :written, message})
+
     {:noreply, socket}
   end
 
@@ -239,6 +251,21 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
   ## Rendering
 
   @impl true
+  def render(%{inline: true} = assigns) do
+    ~H"""
+    <section id="inline-preview" phx-hook=".ShowPreview" class="border-t border-base-300 pt-3">
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".ShowPreview">
+        export default {
+          mounted() {
+            requestAnimationFrame(() => this.el.scrollIntoView({ behavior: "smooth", block: "nearest" }))
+          }
+        }
+      </script>
+      <.tag_preview :if={@plan} plan={@plan} target={@myself} back="Cancel" />
+    </section>
+    """
+  end
+
   def render(assigns) do
     ~H"""
     <section

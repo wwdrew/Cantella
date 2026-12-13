@@ -91,6 +91,45 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       assert change.details["accepted"]["label"] == ["discogs"]
     end
 
+    test "the preview opens under what was ticked, without leaving the page", %{
+      conn: conn,
+      cd: cd
+    } do
+      {:ok, page, _html} = live(conn, ~p"/releases/suggestions")
+      page |> element("[id^=suggestions-artist-][id$=-toggle]") |> render_click()
+
+      item = "#suggested-#{cd.id}"
+      page |> form("#{item}-form", use: ["country"]) |> render_submit()
+
+      # Inside that Release's own box, not the top of the page or another one.
+      assert has_element?(page, "#{item} #{item}-preview-panel #tag-preview", "NO")
+      assert has_element?(page, "#{item} input[value=country][checked]")
+      refute has_element?(page, "#{item} input[value=label][checked]")
+
+      page |> element("#back-to-editor") |> render_click()
+      refute has_element?(page, "#tag-preview")
+
+      page |> form("#{item}-form", use: ["label"]) |> render_submit()
+      page |> element("#write-tags") |> render_click()
+      refute has_element?(page, "#tag-preview")
+      assert render(page) =~ "Writing tags to"
+
+      Oban.drain_queue(queue: :tags)
+      assert Cantella.Repo.get_by!(Cantella.Tagging.TagChange, release_id: cd.id)
+    end
+
+    test "on a Release's page the preview stays on that page", %{conn: conn, cd: cd} do
+      {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
+      page |> form("#suggested-form", use: ["label"]) |> render_submit()
+
+      assert has_element?(page, "#suggested #suggested-preview-panel #tag-preview")
+      refute has_element?(page, "#release-editor-panel")
+
+      page |> element("#back-to-editor") |> render_click()
+      refute has_element?(page, "#tag-preview")
+      assert has_element?(page, "#suggested-form")
+    end
+
     test "fields sources agree on — empty or differing — are filled from Metadata", %{
       conn: conn,
       cd: cd

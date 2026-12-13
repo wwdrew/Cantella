@@ -53,7 +53,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         {:ok,
          socket
          |> assign(:page_title, release.title)
-         |> assign(:tab, :tracks)
+         |> assign(tab: :tracks, previewing: nil)
          |> load(release)
          |> assign(:issues, nil)
          |> assign(:accepted_missing, Cantella.Catalogue.MissingTracks.accepted(release.id))}
@@ -214,8 +214,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   def handle_event("suggestions-" <> _ = event, params, socket) do
     case handle_suggestion_event(event, params, socket.assigns.current_scope) do
-      {:navigate, path} -> {:noreply, push_patch(socket, to: path)}
-      {kind, message} -> {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
+      {:preview, _release_id, wanted} ->
+        {:noreply, assign(socket, :previewing, wanted)}
+
+      {kind, message} ->
+        {:noreply,
+         socket |> assign(:previewing, nil) |> put_flash(kind, message) |> load_discogs()}
     end
   end
 
@@ -490,6 +494,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   }
 
   @impl true
+  def handle_info({:preview_closed, message}, socket) do
+    socket = assign(socket, :previewing, nil)
+    socket = if message, do: put_flash(socket, :info, message), else: socket
+    {:noreply, socket}
+  end
+
   def handle_info({:editor_closed, _how, message}, socket) do
     socket = if message, do: put_flash(socket, :info, message), else: socket
     {:noreply, push_patch(socket, to: ~p"/releases/#{socket.assigns.release.id}")}
@@ -990,6 +1000,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         suggestions={@suggestions}
         tracks={@track_suggestions}
         unwritten={@unwritten}
+        scope={@current_scope}
+        previewing={@previewing}
       />
 
       <.problem_chips chips={@chips} />
@@ -1053,6 +1065,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         tab={@tab}
         track_suggestions={@track_suggestions}
         value_rows={@value_rows}
+        scope={@current_scope}
+        previewing={@previewing}
       />
 
       <.sources_panel
@@ -1187,6 +1201,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   attr :suggestions, :list, required: true
   attr :tracks, :list, required: true
   attr :unwritten, :list, required: true
+  attr :scope, :any, required: true
+  attr :previewing, :string, default: nil
 
   defp next_steps(assigns) do
     ~H"""
@@ -1220,6 +1236,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         release={@release}
         suggestions={@suggestions}
         tracks={@tracks}
+        scope={@scope}
+        preview={@previewing}
       />
       <.unwritten_changes
         :if={inline(@steps) == :unwritten}
@@ -1750,6 +1768,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           release={@release}
           suggestions={@suggestions}
           tracks={@track_suggestions}
+          scope={@scope}
+          preview={@previewing}
         />
       <% end %>
       <.release_values
