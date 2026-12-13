@@ -141,7 +141,7 @@ defmodule Cantella.Acquisition.Wanting do
   @doc """
   Takes off the list what the library has come to hold some other way than
   a Download: scanned in, copied in, or only matched after it was Wanted.
-  An edition asked for by name stays, as does anything being downloaded or
+  An edition asked for by name stays, as does anything still on its way or
   opted in to an upgrade (it has its `release_id`). Run before anything is
   searched for, so nothing held is downloaded again.
   """
@@ -161,7 +161,7 @@ defmodule Cantella.Acquisition.Wanting do
       ids =
         for w <- waiting,
             MapSet.member?(held, {w.artist_id, {w.item_type, w.item_id}}),
-            not busy?(w),
+            not on_its_way?(w),
             do: w.id
 
       if ids != [] do
@@ -174,6 +174,14 @@ defmodule Cantella.Acquisition.Wanting do
     end
 
     :ok
+  end
+
+  # A Download still moving. One waiting for an Editor to import it doesn't
+  # make a held album missing: it stays on the Downloads page.
+  defp on_its_way?(wanted) do
+    statuses = Download.active() ++ [:completed, :checking, :importing]
+
+    Repo.exists?(from d in Download, where: d.wanted_id == ^wanted.id and d.status in ^statuses)
   end
 
   # Discography entries with files in the library, under each of their keys.

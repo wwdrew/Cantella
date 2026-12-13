@@ -106,6 +106,18 @@ defmodule Cantella.MergedDiscographyTest do
         })
     end
 
+    # A Download waiting for an Editor doesn't keep a held album listed.
+    wanted = Repo.get_by!(Cantella.Acquisition.Wanted, title: "Blackjazz")
+
+    Repo.insert!(%Cantella.Acquisition.Download{
+      wanted_id: wanted.id,
+      artist_id: artist().id,
+      title: "Blackjazz [FLAC]",
+      client_ref: "waiting-1",
+      protocol: "torrent",
+      status: :waiting
+    })
+
     :ok = Cantella.Acquisition.Wanting.settle()
 
     assert {:ok, [%{title: "Live Blackjazz"}]} = Cantella.Acquisition.Wanting.missing(editor)
