@@ -16,7 +16,11 @@ defmodule CantellaWeb.WantedLive do
 
   @impl true
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Acquisition.subscribe()
+    # Nothing already in the library is listed, however it got there.
+    if connected?(socket) do
+      Acquisition.subscribe()
+      :ok = Wanting.settle()
+    end
 
     {:ok,
      socket

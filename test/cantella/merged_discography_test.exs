@@ -87,6 +87,30 @@ defmodule Cantella.MergedDiscographyTest do
     assert list.score == %{owned: 2, collected: 0, total: 5, editions: nil}
   end
 
+  test "what the library comes to hold leaves Wanted without a Download", %{tmp_dir: dir} do
+    connect_musicbrainz()
+    stub_musicbrainz()
+    scan!(dir, @albums)
+    editor = scope_fixture(:editor)
+    list = Checklist.checklist(editor, artist().id)
+
+    # As if Wanted before the files arrived, or before they were matched.
+    for title <- ["Blackjazz", "Live Blackjazz"], %{item: item} = entry(list, title) do
+      {:ok, _} =
+        Cantella.Acquisition.Wanting.want(editor, %{
+          artist_id: artist().id,
+          source: "musicbrainz",
+          item_type: item.item_type,
+          item_id: item.discogs_id,
+          title: title
+        })
+    end
+
+    :ok = Cantella.Acquisition.Wanting.settle()
+
+    assert {:ok, [%{title: "Live Blackjazz"}]} = Cantella.Acquisition.Wanting.missing(editor)
+  end
+
   test "with both, an album both list is one entry, and the others say which list has them", %{
     tmp_dir: dir
   } do

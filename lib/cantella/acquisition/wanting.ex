@@ -138,6 +138,56 @@ defmodule Cantella.Acquisition.Wanting do
     end
   end
 
+  @doc """
+  Takes off the list what the library has come to hold some other way than
+  a Download: scanned in, copied in, or only matched after it was Wanted.
+  An edition asked for by name stays, as does anything being downloaded or
+  opted in to an upgrade (it has its `release_id`). Run before anything is
+  searched for, so nothing held is downloaded again.
+  """
+  def settle(artist_id \\ nil) do
+    query =
+      from w in Wanted,
+        where: is_nil(w.fulfilled_at) and is_nil(w.release_id) and is_nil(w.edition_id),
+        preload: :added_by
+
+    query = if artist_id, do: where(query, [w], w.artist_id == ^artist_id), else: query
+    waiting = Repo.all(query)
+
+    # The checklist is read as somebody; what's owned is the same for all.
+    with %User{} = user <- Enum.find_value(waiting, & &1.added_by) do
+      held = held_entries(Scope.for_user(user), Enum.uniq(Enum.map(waiting, & &1.artist_id)))
+
+      ids =
+        for w <- waiting,
+            MapSet.member?(held, {w.artist_id, {w.item_type, w.item_id}}),
+            not busy?(w),
+            do: w.id
+
+      if ids != [] do
+        Repo.update_all(from(w in Wanted, where: w.id in ^ids),
+          set: [fulfilled_at: DateTime.utc_now()]
+        )
+
+        Acquisition.broadcast()
+      end
+    end
+
+    :ok
+  end
+
+  # Discography entries with files in the library, under each of their keys.
+  defp held_entries(scope, artist_ids) do
+    for {artist_id, %{sections: sections}} <-
+          Cantella.Discogs.Checklist.checklists(scope, artist_ids),
+        {_kind, entries} <- sections,
+        entry <- entries,
+        Enum.any?(entry.owned, &Cantella.Acquisition.Upgrades.held(&1.id)),
+        key <- Map.get(entry, :keys, [{entry.item.item_type, entry.item.discogs_id}]),
+        into: MapSet.new(),
+        do: {artist_id, key}
+  end
+
   @doc "Marks a Download's Wanted entry fulfilled, once it's imported."
   def fulfil(%Download{wanted_id: nil}), do: :ok
 
@@ -204,7 +254,10 @@ defmodule Cantella.Acquisition.Wanting do
   its Download Rules allow, unless it's already being downloaded.
   """
   def search(%Wanted{} = wanted) do
-    wanted = Repo.preload(wanted, [:artist, :added_by])
+    :ok = settle(wanted.artist_id)
+
+    wanted =
+      Wanted |> Repo.get(wanted.id) |> Kernel.||(wanted) |> Repo.preload([:artist, :added_by])
 
     outcome =
       cond do
@@ -328,6 +381,7 @@ defmodule Cantella.Acquisition.Wanting do
   """
   def soulseek_sweep do
     if Acquisition.soulseek_automatic?() and Cantella.Acquisition.Soulseek.client() do
+      :ok = settle()
       now = DateTime.utc_now()
 
       Repo.all(from(w in Wanted, where: is_nil(w.fulfilled_at), preload: [:artist, :added_by]))
@@ -382,6 +436,8 @@ defmodule Cantella.Acquisition.Wanting do
   the Download Rules allow.
   """
   def rss_sync do
+    :ok = settle()
+
     with true <- Acquisition.indexers?(),
          [_ | _] = wanted <-
            Repo.all(
