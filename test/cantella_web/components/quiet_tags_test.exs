@@ -1,0 +1,66 @@
+defmodule CantellaWeb.QuietTagsTest do
+  use ExUnit.Case, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias CantellaWeb.{SuggestionComponents, TaggingComponents}
+
+  defp change(track) do
+    %{
+      field: :artist,
+      kind: :differs,
+      key: "track:#{track.id}:artist",
+      ours: "Alice in Chains",
+      theirs: "Alice In Chains",
+      sources: ["discogs"],
+      options: []
+    }
+  end
+
+  test "tracks that would change the same way share a line" do
+    tracks =
+      for n <- 1..3, do: %{id: "t#{n}", title: "Song #{n}", track_number: n, disc_number: 1}
+
+    html =
+      render_component(&SuggestionComponents.suggested_values/1,
+        id: "suggested",
+        release: %{id: "r1", title: "Alice in Chains", artist: nil},
+        suggestions: [],
+        tracks: for(t <- tracks, do: %{track: t, changes: [change(t)]}),
+        title: true,
+        heading: false,
+        preview: nil,
+        scope: nil
+      )
+
+    assert html =~ "3 tracks"
+    assert html =~ "only the capitals differ"
+    # One box, sending all three.
+    assert html =~ ~s(value="track:t1:artist,track:t2:artist,track:t3:artist")
+    assert length(String.split(html, ~s(type="checkbox"))) == 2
+  end
+
+  test "the preview says once what every file gets" do
+    file = fn n ->
+      %{
+        file: %Cantella.Library.AudioFile{
+          id: "f#{n}",
+          relative_path: "Artist/Album/0#{n}.flac",
+          format: :flac
+        },
+        fields: %{label: {nil, "Indie Recordings"}, title: {"old #{n}", "New #{n}"}}
+      }
+    end
+
+    html =
+      render_component(&TaggingComponents.tag_preview/1,
+        plan: %{files: [file.(1), file.(2)], unchanged: 0, unwritable: [], notices: []}
+      )
+
+    assert html =~ "On every one of these files"
+    # Once, not once a file.
+    assert length(String.split(html, ~s(title="Indie Recordings"))) == 2
+    assert html =~ "New 1" and html =~ "New 2"
+    refute html =~ "(none)"
+  end
+end

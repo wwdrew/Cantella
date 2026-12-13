@@ -8,6 +8,8 @@ defmodule CantellaWeb.TaggingComponents do
 
   alias Cantella.Tagging
 
+  import CantellaWeb.SuggestionComponents, only: [uuid?: 1, short: 1]
+
   attr :id, :string, required: true
   attr :unwritten, :list, required: true, doc: "from Tagging.unwritten/1"
   attr :can_edit, :boolean, required: true
@@ -162,30 +164,7 @@ defmodule CantellaWeb.TaggingComponents do
         </li>
       </ul>
 
-      <div :if={@plan.files != []}>
-        <h2 class="mb-2 font-semibold">
-          {ngettext("1 file will change", "%{count} files will change", length(@plan.files))}
-          <span :if={@plan.unchanged > 0} class="font-normal text-muted">
-            · {ngettext("1 already up to date", "%{count} already up to date", @plan.unchanged)}
-          </span>
-        </h2>
-        <ul class="row-list">
-          <li :for={entry <- @plan.files} class="px-4 py-2 text-sm" data-file={entry.file.id}>
-            <p class="font-mono text-xs text-subtle">
-              {entry.file.relative_path}
-              <span class="badge badge-ghost badge-xs ml-1">
-                {CantellaWeb.Format.file_type(Cantella.Library.FileType.of(entry.file))}
-              </span>
-            </p>
-            <p :if={entry[:restore]} class="mt-1 text-subtle">
-              Goes back exactly to its Tag Snapshot from {CantellaWeb.Format.datetime(
-                entry.restore.inserted_at
-              )}
-            </p>
-            <.diffs :if={!entry[:restore]} fields={entry.fields} />
-          </li>
-        </ul>
-      </div>
+      <.file_changes :if={@plan.files != []} plan={@plan} />
 
       <div :if={Map.get(@plan, :folder, []) != []} id="preview-folder">
         <h2 class="mb-2 font-semibold">
@@ -250,18 +229,98 @@ defmodule CantellaWeb.TaggingComponents do
   defp folder_step(%{"to" => nil}), do: "Removed (Cantella keeps a copy)"
   defp folder_step(_step), do: "Replaced (Cantella keeps a copy of the old one)"
 
+  attr :plan, :map, required: true
+
+  # What every file gets is said once; each file then lists only its own.
+  defp file_changes(assigns) do
+    shared = shared_fields(assigns.plan.files)
+    assigns = assign(assigns, shared: shared, folder: common_folder(assigns.plan.files))
+
+    ~H"""
+    <div class="space-y-2">
+      <h2 class="font-semibold">
+        {ngettext("1 file will change", "%{count} files will change", length(@plan.files))}
+        <span :if={@plan.unchanged > 0} class="font-normal text-muted">
+          · {ngettext("1 already up to date", "%{count} already up to date", @plan.unchanged)}
+        </span>
+      </h2>
+      <p :if={@folder != "."} class="font-mono text-xs text-faint">{@folder}</p>
+
+      <div :if={@shared != %{}} id="preview-shared" class="panel text-sm">
+        <p class="text-xs font-semibold uppercase tracking-wider text-faint">
+          On every one of these files
+        </p>
+        <.diffs fields={@shared} />
+      </div>
+
+      <ul class="row-list">
+        <li :for={entry <- @plan.files} class="px-4 py-2 text-sm" data-file={entry.file.id}>
+          <p class="text-xs text-subtle" title={entry.file.relative_path}>
+            {Path.relative_to(entry.file.relative_path, @folder)}
+            <span class="badge badge-ghost badge-xs ml-1">
+              {CantellaWeb.Format.file_type(Cantella.Library.FileType.of(entry.file))}
+            </span>
+          </p>
+          <p :if={entry[:restore]} class="mt-1 text-subtle">
+            Goes back exactly to its Tag Snapshot from {CantellaWeb.Format.datetime(
+              entry.restore.inserted_at
+            )}
+          </p>
+          <.diffs :if={!entry[:restore]} fields={Map.drop(entry.fields, Map.keys(@shared))} />
+        </li>
+      </ul>
+    </div>
+    """
+  end
+
+  # The changes identical on every file; none for a single file.
+  defp shared_fields([first, _ | _] = files) do
+    if Enum.any?(files, & &1[:restore]) do
+      %{}
+    else
+      Map.filter(first.fields, fn {field, change} ->
+        Enum.all?(files, &(&1.fields[field] == change))
+      end)
+    end
+  end
+
+  defp shared_fields(_files), do: %{}
+
+  defp common_folder(files) do
+    files
+    |> Enum.map(&(&1.file.relative_path |> Path.dirname() |> Path.split()))
+    |> Enum.reduce(fn parts, common ->
+      common
+      |> Enum.zip(parts)
+      |> Enum.take_while(fn {a, b} -> a == b end)
+      |> Enum.map(&elem(&1, 0))
+    end)
+    |> case do
+      [] -> "."
+      parts -> Path.join(parts)
+    end
+  end
+
   attr :fields, :map, required: true
 
   defp diffs(assigns) do
     ~H"""
-    <dl class="mt-1 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5">
+    <dl :if={@fields != %{}} class="mt-1 grid grid-cols-[13rem_1fr] gap-x-3 gap-y-0.5">
       <%= for {field, {old, new}} <- Enum.sort_by(@fields, &field_order(elem(&1, 0))) do %>
         <dt class="capitalize text-muted">{Tagging.label(field)}</dt>
-        <dd>
-          <span class="text-faint line-through">
-            {Tagging.shown(field, old) || "(none)"}
-          </span>
-          → <span class="font-medium">{Tagging.shown(field, new) || "(removed)"}</span>
+        <dd class="flex flex-wrap items-baseline gap-x-2">
+          <%!-- Nothing there before needs no "(none)": the new value says it. --%>
+          <%= if old = Tagging.shown(field, old) do %>
+            <span class="text-faint line-through" title={old}>{short(old)}</span>
+            <span class="text-faint">→</span>
+          <% end %>
+          <%= if new = Tagging.shown(field, new) do %>
+            <span class={["font-medium", uuid?(new) && "font-mono text-xs"]} title={new}>
+              {short(new)}
+            </span>
+          <% else %>
+            <span class="font-medium">(removed)</span>
+          <% end %>
         </dd>
       <% end %>
     </dl>

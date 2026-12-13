@@ -4,6 +4,16 @@ defmodule CantellaWeb.SuggestionComponents do
 
   import CantellaWeb.CatalogueComponents, only: [edition_line: 1]
 
+  # Gaps that are only codes.
+  @id_fields [
+    :discogs_release_id,
+    :discogs_master_id,
+    :release_mbid,
+    :release_group_mbid,
+    :album_artist_mbid,
+    :track_ids
+  ]
+
   alias Cantella.{Suggestions, Tagging}
 
   attr :id, :string, required: true
@@ -20,8 +30,18 @@ defmodule CantellaWeb.SuggestionComponents do
   them, or keep the file's value over a difference.
   """
   def suggested_values(assigns) do
-    # What's being previewed stays ticked.
-    assigns = assign(assigns, :wanted, String.split(assigns.preview || "", ",", trim: true))
+    {gaps, differs} = Enum.split_with(assigns.suggestions, &(&1.kind == :gap))
+    {ids, gaps} = Enum.split_with(gaps, &(&1.field in @id_fields))
+
+    assigns =
+      assign(assigns,
+        gaps: gaps,
+        ids: ids,
+        differs: differs,
+        track_rows: track_rows(assigns.tracks),
+        # What's being previewed stays ticked.
+        wanted: String.split(assigns.preview || "", ",", trim: true)
+      )
 
     ~H"""
     <section id={@id} class="space-y-2 panel">
@@ -35,96 +55,72 @@ defmodule CantellaWeb.SuggestionComponents do
         </span>
       </h2>
 
-      <.form for={%{}} id={"#{@id}-form"} phx-submit="suggestions-preview" class="space-y-1">
+      <.form for={%{}} id={"#{@id}-form"} phx-submit="suggestions-preview" class="space-y-3">
         <input type="hidden" name="release" value={@release.id} />
-        <div
-          :for={s <- @suggestions}
-          id={"#{@id}-#{s.field}"}
-          data-kind={s.kind}
-          class="flex flex-wrap items-center gap-2 text-sm"
-        >
-          <%= if s.kind == :conflict do %>
-            <span class="w-[calc(9rem+1.5rem)] shrink-0 capitalize text-subtle">
-              {label(s.field)}
-            </span>
-            <span :if={s.ours} class="font-medium">{shown(s.field, s.ours)}</span>
-            <span class="text-faint">
-              {if s.ours, do: "· the sources disagree:", else: "the sources disagree:"}
-            </span>
-            <label
-              :for={option <- s.options}
-              class="flex items-center gap-1"
-              data-option={Enum.join(option.sources, ",")}
-            >
-              <input
-                type="radio"
-                name={"choose[#{s.field}]"}
-                value={hd(option.sources)}
-                checked={"#{s.field}:#{hd(option.sources)}" in @wanted}
-                class="radio radio-xs"
-              />
-              <span class="font-medium">{shown(s.field, option.value)}</span>
-              <span class="text-xs text-faint">({sources(option.sources)})</span>
-            </label>
-          <% else %>
-            <label class="flex items-center gap-2">
-              <input
-                type="checkbox"
-                name="use[]"
-                value={s.field}
-                checked={ticked?(@preview, @wanted, s.field, s.kind)}
-                class="checkbox checkbox-sm"
-              />
-              <span class="w-36 shrink-0 capitalize text-subtle">
-                {label(s.field)}
-              </span>
-            </label>
-            <%= if s.kind == :gap do %>
-              <span>
-                <span class="text-faint">add</span>
-                <span class="font-medium">{shown(s.field, s.theirs)}</span>
-              </span>
-            <% else %>
-              <span>
-                <span class="font-medium">{shown(s.field, s.ours)}</span>
-                <span class="text-faint">· {sources(s.sources)} says</span>
-                <span class="font-medium">{shown(s.field, s.theirs)}</span>
-              </span>
-            <% end %>
-          <% end %>
-          <button
-            :if={s.kind != :gap}
-            type="button"
-            phx-click="suggestions-keep"
-            phx-value-release={@release.id}
-            phx-value-field={s.field}
-            class="btn btn-xs btn-ghost"
-          >
-            Keep mine
-          </button>
-          <span :if={s.kind != :conflict} class="text-xs text-faint">
-            from {sources(s.sources)}
-          </span>
-        </div>
-        <div
-          :for={%{track: track, changes: changes} <- @tracks}
-          id={"#{@id}-track-#{track.id}"}
-          class="pt-2"
-        >
-          <p class="text-xs font-semibold text-subtle">
-            {track_place(track)} {track.title}
-          </p>
-          <.suggestion_row
-            :for={s <- changes}
-            preview={@preview}
-            wanted={@wanted}
-            id={"#{@id}-track-#{track.id}-#{s.field}"}
+
+        <div :if={@differs != []} class="space-y-1">
+          <.group_title>Different from your files · tick to replace yours</.group_title>
+          <.value_row
+            :for={s <- @differs}
+            id={"#{@id}-#{s.field}"}
             release={@release}
             suggestion={s}
-            name={s.key}
+            names={[to_string(s.field)]}
+            preview={@preview}
+            wanted={@wanted}
           />
         </div>
-        <button id={"#{@id}-preview"} class="btn btn-sm btn-primary mt-2">
+
+        <div :if={@gaps != []} class="space-y-1">
+          <.group_title>Missing from your files · will be added</.group_title>
+          <.value_row
+            :for={s <- @gaps}
+            id={"#{@id}-#{s.field}"}
+            release={@release}
+            suggestion={s}
+            names={[to_string(s.field)]}
+            preview={@preview}
+            wanted={@wanted}
+          />
+        </div>
+
+        <%!-- Long codes nobody reads: ticked, and out of the way. --%>
+        <details :if={@ids != []} id={"#{@id}-ids"} class="text-sm">
+          <summary class="cursor-pointer text-muted">
+            {ngettext(
+              "1 catalogue ID will be added",
+              "%{count} catalogue IDs will be added",
+              length(@ids)
+            )}
+          </summary>
+          <div class="mt-1 space-y-1">
+            <.value_row
+              :for={s <- @ids}
+              id={"#{@id}-#{s.field}"}
+              release={@release}
+              suggestion={s}
+              names={[to_string(s.field)]}
+              preview={@preview}
+              wanted={@wanted}
+            />
+          </div>
+        </details>
+
+        <div :if={@track_rows != []} class="space-y-1">
+          <.group_title>Tracks</.group_title>
+          <.value_row
+            :for={row <- @track_rows}
+            id={"#{@id}-track-#{hd(row.tracks).id}-#{row.suggestion.field}"}
+            release={@release}
+            suggestion={row.suggestion}
+            names={row.names}
+            tracks={row.tracks}
+            preview={@preview}
+            wanted={@wanted}
+          />
+        </div>
+
+        <button id={"#{@id}-preview"} class="btn btn-sm btn-primary">
           Preview writing the ticked ones
         </button>
       </.form>
@@ -144,6 +140,158 @@ defmodule CantellaWeb.SuggestionComponents do
     </section>
     """
   end
+
+  # Tracks that would change the same way share a line: twelve identical
+  # lines say no more than one. A disagreement between sources is picked
+  # track by track.
+  defp track_rows(tracks) do
+    changes = for %{track: track, changes: changes} <- tracks, s <- changes, do: {track, s}
+
+    grouped =
+      Enum.group_by(changes, fn
+        {_track, %{kind: :conflict} = s} -> s.key
+        {_track, s} -> {s.field, s.kind, s.ours, s.theirs, s.sources}
+      end)
+
+    changes
+    |> Enum.map(fn
+      {_track, %{kind: :conflict} = s} -> s.key
+      {_track, s} -> {s.field, s.kind, s.ours, s.theirs, s.sources}
+    end)
+    |> Enum.uniq()
+    |> Enum.map(fn key ->
+      [{_, suggestion} | _] = same = Map.fetch!(grouped, key)
+
+      %{
+        suggestion: suggestion,
+        names: Enum.map(same, fn {_track, s} -> s.key end),
+        tracks: Enum.map(same, &elem(&1, 0))
+      }
+    end)
+  end
+
+  slot :inner_block, required: true
+
+  defp group_title(assigns) do
+    ~H"""
+    <p class="text-xs font-semibold uppercase tracking-wider text-faint">
+      {render_slot(@inner_block)}
+    </p>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :release, :any, required: true
+  attr :suggestion, :map, required: true
+  attr :names, :list, required: true, doc: "what the form sends: one per track changed"
+  attr :tracks, :list, default: []
+  attr :preview, :string, default: nil
+  attr :wanted, :list, default: []
+
+  # One value to take: tick it, or pick a source when they disagree.
+  defp value_row(assigns) do
+    assigns = assign(assigns, :name, Enum.join(assigns.names, ","))
+
+    ~H"""
+    <div id={@id} data-kind={@suggestion.kind} class="flex items-start gap-3 text-sm">
+      <input
+        :if={@suggestion.kind != :conflict}
+        type="checkbox"
+        name="use[]"
+        value={@name}
+        checked={ticked?(@preview, @wanted, @names, @suggestion.kind)}
+        class="checkbox checkbox-sm mt-0.5"
+        aria-label={label(@suggestion.field)}
+      />
+      <span :if={@suggestion.kind == :conflict} class="w-5 shrink-0"></span>
+      <span class="w-40 shrink-0 text-subtle">
+        <span class="capitalize">{label(@suggestion.field)}</span>
+        <span :if={@tracks != []} class="block text-xs text-faint" title={track_names(@tracks)}>
+          {which_tracks(@tracks)}
+        </span>
+      </span>
+
+      <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+        <%= case @suggestion.kind do %>
+          <% :gap -> %>
+            <.value field={@suggestion.field} value={@suggestion.theirs} />
+          <% :differs -> %>
+            <span class="text-muted">
+              <.value field={@suggestion.field} value={@suggestion.ours} plain />
+            </span>
+            <span class="text-faint">→ {sources(@suggestion.sources)} says</span>
+            <.value field={@suggestion.field} value={@suggestion.theirs} />
+            <span
+              :if={capitals_only?(@suggestion.field, @suggestion.ours, @suggestion.theirs)}
+              class="badge badge-ghost badge-sm"
+            >
+              only the capitals differ
+            </span>
+          <% :conflict -> %>
+            <span :if={@suggestion.ours} class="text-muted">
+              <.value field={@suggestion.field} value={@suggestion.ours} plain />
+            </span>
+            <span class="text-faint">the sources disagree:</span>
+            <label
+              :for={option <- @suggestion.options}
+              class="flex items-center gap-1"
+              data-option={Enum.join(option.sources, ",")}
+            >
+              <input
+                type="radio"
+                name={"choose[#{@name}]"}
+                value={hd(option.sources)}
+                checked={"#{@name}:#{hd(option.sources)}" in @wanted}
+                class="radio radio-xs"
+              />
+              <.value field={@suggestion.field} value={option.value} />
+              <span class="text-xs text-faint">({sources(option.sources)})</span>
+            </label>
+        <% end %>
+      </span>
+
+      <%!-- A difference already names its source. --%>
+      <span :if={@suggestion.kind == :gap} class="shrink-0 text-xs text-faint">
+        from {sources(@suggestion.sources)}
+      </span>
+      <button
+        :if={@suggestion.kind != :gap}
+        type="button"
+        phx-click="suggestions-keep"
+        phx-value-release={@release.id}
+        phx-value-field={@name}
+        class="btn btn-xs btn-ghost shrink-0"
+      >
+        Keep mine
+      </button>
+    </div>
+    """
+  end
+
+  attr :field, :atom, required: true
+  attr :value, :any, required: true
+  attr :plain, :boolean, default: false
+
+  # A UUID shows its start; the whole of it is on hover.
+  defp value(assigns) do
+    assigns = assign(assigns, :text, shown(assigns.field, assigns.value))
+
+    ~H"""
+    <span class={[!@plain && "font-medium", uuid?(@text) && "font-mono text-xs"]} title={@text}>
+      {short(@text)}
+    </span>
+    """
+  end
+
+  defp which_tracks([track]), do: String.trim("#{track_place(track)} #{track.title}")
+  defp which_tracks(tracks), do: "#{length(tracks)} tracks"
+
+  defp track_names(tracks), do: Enum.map_join(tracks, "\n", &which_tracks([&1]))
+
+  defp capitals_only?(_field, ours, theirs) when is_binary(ours) and is_binary(theirs),
+    do: ours != theirs and String.downcase(ours) == String.downcase(theirs)
+
+  defp capitals_only?(_field, _ours, _theirs), do: false
 
   attr :id, :string, required: true
   attr :differences, :list, required: true
@@ -233,82 +381,9 @@ defmodule CantellaWeb.SuggestionComponents do
     """
   end
 
-  attr :id, :string, required: true
-  attr :release, :any, required: true
-  attr :suggestion, :map, required: true
-  attr :name, :string, required: true, doc: "what the form sends for it"
-  attr :preview, :string, default: nil
-  attr :wanted, :list, default: []
-
-  # One Track's Suggested value: a gap or difference to tick, or a
-  # conflict to pick a source's value from.
-  defp suggestion_row(assigns) do
-    ~H"""
-    <div id={@id} data-kind={@suggestion.kind} class="flex flex-wrap items-center gap-2 pl-4 text-sm">
-      <%= if @suggestion.kind == :conflict do %>
-        <span class="w-32 shrink-0 capitalize text-subtle">{label(@suggestion.field)}</span>
-        <span :if={@suggestion.ours} class="font-medium">
-          {shown(@suggestion.field, @suggestion.ours)}
-        </span>
-        <span class="text-faint">the sources disagree:</span>
-        <label
-          :for={option <- @suggestion.options}
-          class="flex items-center gap-1"
-          data-option={Enum.join(option.sources, ",")}
-        >
-          <input
-            type="radio"
-            name={"choose[#{@name}]"}
-            value={hd(option.sources)}
-            checked={"#{@name}:#{hd(option.sources)}" in @wanted}
-            class="radio radio-xs"
-          />
-          <span class="font-medium">{shown(@suggestion.field, option.value)}</span>
-          <span class="text-xs text-faint">({sources(option.sources)})</span>
-        </label>
-      <% else %>
-        <label class="flex items-center gap-2">
-          <input
-            type="checkbox"
-            name="use[]"
-            value={@name}
-            checked={ticked?(@preview, @wanted, @name, @suggestion.kind)}
-            class="checkbox checkbox-sm"
-          />
-          <span class="w-32 shrink-0 capitalize text-subtle">
-            {label(@suggestion.field)}
-          </span>
-        </label>
-        <span :if={@suggestion.kind == :gap}>
-          <span class="text-faint">add</span>
-          <span class="font-medium">{shown(@suggestion.field, @suggestion.theirs)}</span>
-        </span>
-        <span :if={@suggestion.kind == :differs}>
-          <span class="font-medium">{shown(@suggestion.field, @suggestion.ours)}</span>
-          <span class="text-faint">· {sources(@suggestion.sources)} says</span>
-          <span class="font-medium">{shown(@suggestion.field, @suggestion.theirs)}</span>
-        </span>
-      <% end %>
-      <button
-        :if={@suggestion.kind != :gap}
-        type="button"
-        phx-click="suggestions-keep"
-        phx-value-release={@release.id}
-        phx-value-field={@name}
-        class="btn btn-xs btn-ghost"
-      >
-        Keep mine
-      </button>
-      <span :if={@suggestion.kind != :conflict} class="text-xs text-faint">
-        from {sources(@suggestion.sources)}
-      </span>
-    </div>
-    """
-  end
-
   # Gaps start ticked; once previewing, what's ticked is what's previewed.
-  defp ticked?(nil, _wanted, _name, kind), do: kind == :gap
-  defp ticked?(_preview, wanted, name, _kind), do: to_string(name) in wanted
+  defp ticked?(nil, _wanted, _names, kind), do: kind == :gap
+  defp ticked?(_preview, wanted, names, _kind), do: Enum.all?(names, &(&1 in wanted))
 
   defp track_place(%{track_number: nil}), do: nil
   defp track_place(%{disc_number: disc, track_number: n}) when disc > 1, do: "#{disc}-#{n}"
@@ -322,14 +397,27 @@ defmodule CantellaWeb.SuggestionComponents do
   defp sources(sources), do: Enum.map_join(sources, " and ", &Suggestions.source_name/1)
 
   @doc """
+  Whether a tag value is a long code, to be shown short.
+  """
+  def uuid?(text),
+    do: is_binary(text) and text =~ ~r/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+  @doc "A value as a list shows it: a long code by its start."
+  def short(text), do: if(uuid?(text), do: String.slice(text, 0, 8) <> "…", else: text)
+
+  @doc """
   Handles the events these components send, for any page: `{:preview,
   release_id, wanted}` to show the preview, or `{kind, message}` to flash.
   The page passes `wanted` back as `preview`, and hears `{:preview_closed,
   message}` when it's written or cancelled.
   """
   def handle_suggestion_event("suggestions-preview", %{"release" => id} = params, _scope) do
+    # A line can stand for several tracks: "a,b".
     chosen =
-      for {field, source} <- params["choose"] || %{}, source != "", do: "#{field}:#{source}"
+      for {names, source} <- params["choose"] || %{},
+          source != "",
+          name <- String.split(names, ","),
+          do: "#{name}:#{source}"
 
     case (params["use"] || []) ++ chosen do
       [] -> {:error, "Tick the values to write first."}
@@ -337,16 +425,16 @@ defmodule CantellaWeb.SuggestionComponents do
     end
   end
 
-  def handle_suggestion_event("suggestions-keep", %{"release" => id, "field" => field}, scope) do
-    field =
-      if String.starts_with?(field, "track:"),
-        do: field,
-        else: Enum.find(Suggestions.fields(), &(to_string(&1) == field))
-
-    result(
-      field && Suggestions.keep(scope, id, field),
-      "Kept yours. It won't be suggested again."
-    )
+  def handle_suggestion_event("suggestions-keep", %{"release" => id, "field" => names}, scope) do
+    names
+    |> String.split(",")
+    |> Enum.reduce_while(:ok, fn name, :ok ->
+      case keep(scope, id, name) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+    |> result("Kept yours. It won't be suggested again.")
   end
 
   def handle_suggestion_event(
@@ -358,6 +446,15 @@ defmodule CantellaWeb.SuggestionComponents do
       Suggestions.group(scope, id, other, same == "true"),
       if(same == "true", do: "Grouped.", else: "Kept apart.")
     )
+  end
+
+  defp keep(scope, id, "track:" <> _ = key), do: Suggestions.keep(scope, id, key)
+
+  defp keep(scope, id, name) do
+    case Enum.find(Suggestions.fields(), &(to_string(&1) == name)) do
+      nil -> :error
+      field -> Suggestions.keep(scope, id, field)
+    end
   end
 
   defp result(:ok, message), do: {:info, message}
