@@ -44,6 +44,7 @@ defmodule CantellaWeb.OverviewLive do
        checked?: false
      )
      |> load()
+     |> remembered()
      |> check()
      |> load_slow()}
   end
@@ -124,9 +125,21 @@ defmodule CantellaWeb.OverviewLive do
 
       socket
       |> assign(checking?: true, dirty?: false)
-      |> start_async(:attention, fn -> attention_of(scope) end)
+      |> start_async(:attention, fn ->
+        Cantella.Recent.run({:attention, scope.user.id}, fn -> attention_of(scope) end)
+      end)
     else
       assign(socket, cooling?: false, dirty?: false)
+    end
+  end
+
+  # The last check, shown while this one runs.
+  defp remembered(socket) do
+    with true <- socket.assigns.overview != nil,
+         {:ok, found} <- Cantella.Recent.get({:attention, socket.assigns.current_scope.user.id}) do
+      socket |> assign(found) |> assign(:checked?, true)
+    else
+      _ -> socket
     end
   end
 
@@ -135,16 +148,31 @@ defmodule CantellaWeb.OverviewLive do
   defp load_slow(socket) do
     socket = assign(socket, completeness: nil, new: nil, health: nil)
 
-    if connected?(socket) and socket.assigns.overview do
+    if socket.assigns.overview do
       scope = socket.assigns.current_scope
+      id = scope.user.id
 
       socket
-      |> start_async(:completeness, fn -> ok!(Cantella.Discover.completeness(scope)) end)
-      |> start_async(:new, fn -> ok!(Cantella.Discover.new(scope)) end)
-      |> start_async(:health, fn -> ok!(Cantella.Catalogue.Health.report(scope)) end)
+      |> slow(:completeness, {:completeness, id}, fn ->
+        ok!(Cantella.Discover.completeness(scope))
+      end)
+      |> slow(:new, {:discover_new, id}, fn -> ok!(Cantella.Discover.new(scope)) end)
+      |> slow(:health, {:health, id}, fn -> ok!(Cantella.Catalogue.Health.report(scope)) end)
     else
       socket
     end
+  end
+
+  defp slow(socket, panel, key, fun) do
+    socket =
+      case Cantella.Recent.get(key) do
+        {:ok, value} -> assign(socket, panel, value)
+        :none -> socket
+      end
+
+    if connected?(socket),
+      do: start_async(socket, panel, fn -> Cantella.Recent.run(key, fun) end),
+      else: socket
   end
 
   defp ok!({:ok, found}), do: found
@@ -188,42 +216,45 @@ defmodule CantellaWeb.OverviewLive do
     end
   end
 
+  # The checks are independent and mostly waiting on the database, so they
+  # run side by side.
   defp attention_of(scope) do
-    {:ok, wrong_roots} = Library.misplaced_files(scope)
+    can_edit = Authorization.can?(scope, :edit_library)
 
-    %{
-      tagging: Cantella.Tagging.attention(),
-      locked: Cantella.Tagging.Locks.attention(),
-      renames: Cantella.Renaming.attention(),
-      discogs: Cantella.Discogs.attention(scope),
-      musicbrainz: Cantella.MusicBrainz.attention(scope),
-      acoustid: Cantella.AcoustID.attention(scope),
-      lastfm: Cantella.LastFm.attention(scope),
-      tidal: Cantella.Tidal.attention(scope),
-      apple_music: Cantella.AppleMusic.attention(scope),
-      suggestions: Cantella.Suggestions.attention(scope),
-      artwork: Cantella.Artwork.attention(scope),
-      copies: Cantella.Conversion.Upkeep.out_of_date_count(),
-      rips: Cantella.RipLogs.attention(),
-      replaygain: Cantella.ReplayGain.attention(),
-      grouping:
-        if(Authorization.can?(scope, :edit_library),
-          do: Cantella.Catalogue.Grouping.disagreements(),
-          else: []
-        ),
-      duplicate_artists:
-        if(Authorization.can?(scope, :edit_library),
-          do: Cantella.Catalogue.ArtistMerge.attention(),
-          else: []
-        ),
-      waiting_downloads: Cantella.Acquisition.waiting(),
-      backup: if(Authorization.can?(scope, :manage_settings), do: Cantella.Backup.attention()),
-      missing_tracks: length(Cantella.Catalogue.MissingTracks.release_ids()),
-      box_suggestions: length(Cantella.BoxSets.suggestions()),
-      upgrades: Cantella.Acquisition.Upgrades.notices(),
-      recycle_waiting: Cantella.Library.RecycleBin.waiting(),
-      wrong_roots: wrong_roots
-    }
+    [
+      wrong_roots: fn -> ok!(Library.misplaced_files(scope)) end,
+      tagging: fn -> Cantella.Tagging.attention() end,
+      locked: fn -> Cantella.Tagging.Locks.attention() end,
+      renames: fn -> Cantella.Renaming.attention() end,
+      discogs: fn -> Cantella.Discogs.attention(scope) end,
+      musicbrainz: fn -> Cantella.MusicBrainz.attention(scope) end,
+      acoustid: fn -> Cantella.AcoustID.attention(scope) end,
+      lastfm: fn -> Cantella.LastFm.attention(scope) end,
+      tidal: fn -> Cantella.Tidal.attention(scope) end,
+      apple_music: fn -> Cantella.AppleMusic.attention(scope) end,
+      suggestions: fn -> Cantella.Suggestions.attention(scope) end,
+      artwork: fn -> Cantella.Artwork.attention(scope) end,
+      copies: fn -> Cantella.Conversion.Upkeep.out_of_date_count() end,
+      rips: fn -> Cantella.RipLogs.attention() end,
+      replaygain: fn -> Cantella.ReplayGain.attention() end,
+      grouping: fn -> if can_edit, do: Cantella.Catalogue.Grouping.disagreements(), else: [] end,
+      duplicate_artists: fn ->
+        if can_edit, do: Cantella.Catalogue.ArtistMerge.attention(), else: []
+      end,
+      waiting_downloads: fn -> Cantella.Acquisition.waiting() end,
+      backup: fn ->
+        if Authorization.can?(scope, :manage_settings), do: Cantella.Backup.attention()
+      end,
+      missing_tracks: fn -> length(Cantella.Catalogue.MissingTracks.release_ids()) end,
+      box_suggestions: fn -> length(Cantella.BoxSets.suggestions()) end,
+      upgrades: fn -> Cantella.Acquisition.Upgrades.notices() end,
+      recycle_waiting: fn -> Cantella.Library.RecycleBin.waiting() end
+    ]
+    |> Task.async_stream(fn {name, check} -> {name, check.()} end,
+      max_concurrency: 4,
+      timeout: :timer.minutes(2)
+    )
+    |> Map.new(fn {:ok, found} -> found end)
   end
 
   @impl true

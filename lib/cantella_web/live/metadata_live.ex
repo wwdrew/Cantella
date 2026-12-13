@@ -11,6 +11,8 @@ defmodule CantellaWeb.MetadataLive do
 
   import CantellaWeb.AttentionComponents
 
+  import CantellaWeb.Recall
+
   alias Cantella.{Activity, Authorization}
   alias Cantella.Catalogue.{Completeness, Grouping, Health, Uncatalogued}
 
@@ -34,7 +36,7 @@ defmodule CantellaWeb.MetadataLive do
     {:ok,
      socket
      |> assign(page_title: "Metadata", reload?: false)
-     |> load()
+     |> load(&recall_page/4)
      |> assign_async(:hinted, fn ->
        {:ok, hinted} = Uncatalogued.hinted(scope)
        {:ok, %{hinted: hinted}}
@@ -49,27 +51,40 @@ defmodule CantellaWeb.MetadataLive do
      end)}
   end
 
-  defp load(socket) do
+  # `fill` is `recall_page/4` as the page opens and `recompute_page/4` after.
+  defp load(socket, fill \\ &recompute_page/4) do
     scope = socket.assigns.current_scope
+    fill.(socket, {:metadata, scope.user.id}, fn -> counts(scope) end, &assign/2)
+  end
 
-    assign(socket,
+  defp counts(scope) do
+    can_edit = Authorization.can?(scope, :edit_library)
+
+    %{
       tagging: Cantella.Tagging.attention(),
       locked: Cantella.Tagging.Locks.attention(),
       discogs: Cantella.Discogs.attention(scope),
       musicbrainz: Cantella.MusicBrainz.attention(scope),
       acoustid: Cantella.AcoustID.attention(scope),
       suggestions: Cantella.Suggestions.attention(scope),
-      grouping:
-        if(Authorization.can?(scope, :edit_library), do: Grouping.disagreements(), else: []),
-      duplicates:
-        if(Authorization.can?(scope, :edit_library),
-          do: Cantella.Catalogue.ArtistMerge.attention(),
-          else: []
-        )
-    )
+      grouping: if(can_edit, do: Grouping.disagreements(), else: []),
+      duplicates: if(can_edit, do: Cantella.Catalogue.ArtistMerge.attention(), else: [])
+    }
   end
 
   @impl true
+  def handle_async(:recall_page, {:ok, value}, socket),
+    do: {:noreply, refreshed_page(socket, value, &assign/2)}
+
+  def handle_async(:recall_page, {:exit, _}, socket), do: {:noreply, socket}
+
+  @impl true
+  def render(%{ready?: false} = assigns) do
+    ~H"""
+    <.loading_page flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]} />
+    """
+  end
+
   def render(assigns) do
     assigns =
       assign(assigns,

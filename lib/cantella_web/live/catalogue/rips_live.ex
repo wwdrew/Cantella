@@ -10,6 +10,8 @@ defmodule CantellaWeb.Catalogue.RipsLive do
   import CantellaWeb.MetadataComponents
   import CantellaWeb.WorklistComponents
 
+  import CantellaWeb.Recall
+
   alias Cantella.RipLogs
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
@@ -17,20 +19,23 @@ defmodule CantellaWeb.Catalogue.RipsLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket), do: RipLogs.subscribe()
-    {:ok, socket |> assign(:page_title, "Rip problems") |> init() |> load()}
+    {:ok, socket |> assign(:page_title, "Rip problems") |> init() |> load(&recall_page/4)}
   end
 
   @impl true
   def handle_info({:rip_logs, :changed}, socket), do: {:noreply, load(socket)}
 
-  defp load(socket),
-    do:
-      assign(socket,
-        rows: RipLogs.with_problems(),
-        mismatches: RipLogs.mismatches(),
-        disagreements: RipLogs.disagreements(),
-        unread: RipLogs.unread()
-      )
+  # `fill` is `recall_page/4` as the page opens and `recompute_page/4` after.
+  defp load(socket, fill \\ &recompute_page/4),
+    do: fill.(socket, :rip_problems, &found/0, &assign/2)
+
+  defp found,
+    do: %{
+      rows: RipLogs.with_problems(),
+      mismatches: RipLogs.mismatches(),
+      disagreements: RipLogs.disagreements(),
+      unread: RipLogs.unread()
+    }
 
   # Every problem as `%{kind, release, data}`, so each Artist's lists together.
   defp problems(%{rows: rows, mismatches: mism, disagreements: dis, unread: unread}) do
@@ -67,6 +72,18 @@ defmodule CantellaWeb.Catalogue.RipsLive do
       "What the log says went wrong when the disc was ripped, or that the log was changed since."
 
   @impl true
+  def handle_async(:recall_page, {:ok, value}, socket),
+    do: {:noreply, refreshed_page(socket, value, &assign/2)}
+
+  def handle_async(:recall_page, {:exit, _}, socket), do: {:noreply, socket}
+
+  @impl true
+  def render(%{ready?: false} = assigns) do
+    ~H"""
+    <.loading_page flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]} />
+    """
+  end
+
   def render(assigns) do
     assigns = assign(assigns, :artists, assigns |> problems() |> by_artist())
 

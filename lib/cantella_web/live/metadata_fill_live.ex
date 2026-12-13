@@ -10,6 +10,8 @@ defmodule CantellaWeb.MetadataFillLive do
 
   import CantellaWeb.MetadataComponents
 
+  import CantellaWeb.Recall
+
   alias Cantella.{Suggestions, Tagging}
 
   on_mount {CantellaWeb.UserAuth, {:require, :edit_library}}
@@ -24,14 +26,24 @@ defmodule CantellaWeb.MetadataFillLive do
     {:ok,
      socket
      |> assign(page_title: "Fill gaps", artist: nil, open: nil, ticking: false)
-     |> load()
+     |> load(&recall_page/4)
      |> load_runs()}
   end
 
-  defp load(socket) do
-    {:ok, waiting} = socket.assigns.current_scope |> Suggestions.waiting()
+  # `fill` is `recall_page/4` as the page opens and `recompute_page/4` after.
+  defp load(socket, fill \\ &recompute_page/4) do
+    scope = socket.assigns.current_scope
+    fill.(socket, {:waiting, scope.user.id}, fn -> waiting(scope) end, &show_waiting/2)
+  end
 
-    assign(socket,
+  defp waiting(scope) do
+    {:ok, waiting} = Suggestions.waiting(scope)
+    waiting
+  end
+
+  defp show_waiting(socket, waiting) do
+    socket
+    |> assign(
       gaps: Suggestions.gaps(waiting, [:gap]),
       differs: Suggestions.gaps(waiting, [:differs])
     )
@@ -106,6 +118,18 @@ defmodule CantellaWeb.MetadataFillLive do
   end
 
   @impl true
+  def handle_async(:recall_page, {:ok, value}, socket),
+    do: {:noreply, refreshed_page(socket, value, &show_waiting/2)}
+
+  def handle_async(:recall_page, {:exit, _}, socket), do: {:noreply, socket}
+
+  @impl true
+  def render(%{ready?: false} = assigns) do
+    ~H"""
+    <.loading_page flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]} />
+    """
+  end
+
   def render(assigns) do
     empty = by_field(shown(assigns, :gaps))
     chosen = Enum.filter(empty, &MapSet.member?(assigns.chosen, to_string(&1.field)))

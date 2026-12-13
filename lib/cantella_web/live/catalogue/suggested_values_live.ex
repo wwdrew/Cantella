@@ -10,6 +10,8 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
   import CantellaWeb.SuggestionComponents
   import CantellaWeb.WorklistComponents
 
+  import CantellaWeb.Recall
+
   alias Cantella.{Discogs, MusicBrainz, Suggestions}
   alias Cantella.Catalogue.Grouping
 
@@ -24,12 +26,18 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
       Grouping.subscribe()
     end
 
-    {:ok, socket |> assign(:page_title, "Suggested values") |> init() |> load()}
+    {:ok, socket |> assign(:page_title, "Suggested values") |> init() |> load(&recall_page/4)}
   end
 
-  defp load(socket) do
-    {:ok, waiting} = Suggestions.waiting(socket.assigns.current_scope)
-    assign(socket, waiting: waiting, grouping: Suggestions.grouping())
+  # `fill` is `recall_page/4` as the page opens and `recompute_page/4` after.
+  defp load(socket, fill \\ &recompute_page/4) do
+    scope = socket.assigns.current_scope
+    fill.(socket, {:suggested, scope.user.id}, fn -> waiting(scope) end, &assign/2)
+  end
+
+  defp waiting(scope) do
+    {:ok, waiting} = Suggestions.waiting(scope)
+    %{waiting: waiting, grouping: Suggestions.grouping()}
   end
 
   @impl true
@@ -61,6 +69,18 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
     do: "#{elem(pair.releases, 0).id}-#{elem(pair.releases, 1).id}"
 
   @impl true
+  def handle_async(:recall_page, {:ok, value}, socket),
+    do: {:noreply, refreshed_page(socket, value, &assign/2)}
+
+  def handle_async(:recall_page, {:exit, _}, socket), do: {:noreply, socket}
+
+  @impl true
+  def render(%{ready?: false} = assigns) do
+    ~H"""
+    <.loading_page flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]} />
+    """
+  end
+
   def render(assigns) do
     assigns = assign(assigns, :artists, artists(assigns.waiting, assigns.grouping))
 

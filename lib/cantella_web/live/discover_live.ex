@@ -10,6 +10,8 @@ defmodule CantellaWeb.DiscoverLive do
   """
   use CantellaWeb, :live_view
 
+  import CantellaWeb.Recall
+
   alias Cantella.{Authorization, Discover}
   alias Cantella.Acquisition.Wanting
   alias Cantella.Discogs.Checklist
@@ -23,6 +25,8 @@ defmodule CantellaWeb.DiscoverLive do
 
   # How many "Because you have…" artists show at first, and per "Show more".
   @groups 10
+  # How many artists' new albums are drawn at first, and per "Show more".
+  @new_artists 20
 
   @impl true
   def mount(_params, _session, socket) do
@@ -41,6 +45,7 @@ defmodule CantellaWeb.DiscoverLive do
        tab: :artists,
        expanded: MapSet.new(),
        groups_shown: @groups,
+       new_shown: @new_artists,
        reload?: false
      )}
   end
@@ -64,31 +69,59 @@ defmodule CantellaWeb.DiscoverLive do
     {:noreply,
      socket
      |> assign(tab: tab, show: show, gaps: nil, related: nil, groups_shown: @groups)
-     |> load()}
+     |> load(&recall/4)}
   end
 
-  defp load(socket) do
-    {:ok, new} = Discover.new(socket.assigns.current_scope)
-    socket = assign(socket, new: new, new_count: Enum.sum_by(new, &length(&1.entries)))
-
+  # `fill` is `recall/4` as a page opens and `recompute/4` after a change.
+  defp load(socket, fill \\ &recompute/4) do
     scope = socket.assigns.current_scope
+    id = scope.user.id
+
+    socket = fill.(socket, :new, {:discover_new, id}, fn -> ok!(Discover.new(scope)) end)
 
     case socket.assigns.tab do
       :gaps ->
-        start_async(socket, :gaps, fn -> Discover.gaps(scope) end)
+        load_gaps(socket, scope)
 
       :artists ->
-        {:ok, related} = Discover.related_groups(scope, socket.assigns.show)
-        assign(socket, :related, related)
+        show = socket.assigns.show
+
+        fill.(socket, :related, {:related, id, show}, fn ->
+          ok!(Discover.related_groups(scope, show))
+        end)
 
       :new ->
         socket
     end
   end
 
+  # Slow enough that the page never waits for it.
+  defp load_gaps(socket, scope) do
+    key = {:gaps, scope.user.id}
+
+    socket =
+      case Cantella.Recent.get(key) do
+        {:ok, gaps} -> assign(socket, :gaps, gaps)
+        :none -> socket
+      end
+
+    if connected?(socket),
+      do:
+        start_async(socket, :gaps, fn ->
+          Cantella.Recent.run(key, fn -> ok!(Discover.gaps(scope)) end)
+        end),
+      else: socket
+  end
+
+  defp ok!({:ok, found}), do: found
+
   @impl true
-  def handle_async(:gaps, {:ok, {:ok, gaps}}, socket), do: {:noreply, assign(socket, :gaps, gaps)}
-  def handle_async(:gaps, _failed, socket), do: {:noreply, socket}
+  def handle_async(:gaps, {:ok, gaps}, socket), do: {:noreply, assign(socket, :gaps, gaps)}
+
+  def handle_async({:recall, name}, {:ok, value}, socket),
+    do: {:noreply, assign(socket, name, value)}
+
+  def handle_async(_name, _failed, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info(:reload, socket), do: {:noreply, socket |> assign(:reload?, false) |> load()}
@@ -104,6 +137,9 @@ defmodule CantellaWeb.DiscoverLive do
   def handle_info(_other, socket), do: {:noreply, socket}
 
   @impl true
+  def handle_event("more-new", _params, socket),
+    do: {:noreply, update(socket, :new_shown, &(&1 + @new_artists))}
+
   def handle_event("more-groups", _params, socket),
     do: {:noreply, update(socket, :groups_shown, &(&1 + @groups))}
 
@@ -181,7 +217,7 @@ defmodule CantellaWeb.DiscoverLive do
         <:subtitle>Music you don't have yet, found from the music you do.</:subtitle>
         <:actions>
           <button
-            :if={@can_edit and @tab == :new and @new != []}
+            :if={@can_edit and @tab == :new and @new not in [nil, []]}
             id="see-all"
             phx-click="see-all"
             data-confirm="Mark everything in New as seen?"
@@ -194,15 +230,28 @@ defmodule CantellaWeb.DiscoverLive do
 
       <.tabs>
         <:tab id="tab-artists" patch={~p"/discover"} active={@tab == :artists}>Artists</:tab>
-        <:tab id="tab-new" patch={~p"/discover?tab=new"} active={@tab == :new} count={@new_count}>
+        <:tab
+          id="tab-new"
+          patch={~p"/discover?tab=new"}
+          active={@tab == :new}
+          count={@new && Enum.sum_by(@new, &length(&1.entries))}
+        >
           New albums
         </:tab>
         <:tab id="tab-gaps" patch={~p"/discover?tab=gaps"} active={@tab == :gaps}>Gaps</:tab>
       </.tabs>
 
+      <p
+        :if={(@tab == :new and !@new) or (@tab == :artists and !@related)}
+        id="discover-loading"
+        class="text-sm text-muted"
+      >
+        Looking through your artists…
+      </p>
+
       <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
       <.related
-        :if={@tab == :artists}
+        :if={@tab == :artists and @related}
         groups_shown={@groups_shown}
         related={@related}
         show={@show}
@@ -214,9 +263,9 @@ defmodule CantellaWeb.DiscoverLive do
         Nothing new.
       </.empty>
 
-      <div :if={@tab == :new and @new != []} id="new" class="space-y-4">
+      <div :if={@tab == :new and @new not in [nil, []]} id="new" class="space-y-4">
         <section
-          :for={%{artist: artist, entries: entries} <- @new}
+          :for={%{artist: artist, entries: entries} <- Enum.take(@new, @new_shown)}
           id={"new-artist-#{artist.id}"}
           class="rounded-box border border-base-300"
         >
@@ -238,6 +287,14 @@ defmodule CantellaWeb.DiscoverLive do
             </.album>
           </ul>
         </section>
+        <button
+          :if={length(@new) > @new_shown}
+          id="new-more"
+          phx-click="more-new"
+          class="btn btn-block"
+        >
+          Show more artists ({length(@new) - @new_shown} left)
+        </button>
       </div>
     </Layouts.app>
     """

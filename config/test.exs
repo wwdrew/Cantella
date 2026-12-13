@@ -137,3 +137,6 @@ config :cantella, :setup_token, "test-setup-code"
 
 # Image hosts in tests are made up: they all resolve to a public address.
 config :cantella, :resolver, &Cantella.TestResolver.getaddrs/2
+
+# Pages' remembered answers are app-wide: tests would see each other's.
+config :cantella, :recent_results, false

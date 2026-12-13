@@ -22,6 +22,7 @@ defmodule Cantella.Application do
         {Cantella.RateLimit, service: :discogs},
         {Cantella.RateLimit, service: :musicbrainz},
         Cantella.RequestCache,
+        Cantella.Recent,
         Cantella.AcoustID.Pacer,
         Cantella.Acquisition.Soulseek.Lock,
         {Oban, Application.fetch_env!(:cantella, Oban)}

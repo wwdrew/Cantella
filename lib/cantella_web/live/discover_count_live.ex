@@ -24,10 +24,32 @@ defmodule CantellaWeb.DiscoverCountLive do
 
     # Counted once connected, apart from the page: this is its own process.
     if connected?(socket), do: send(self(), :recount)
-    {:ok, assign(socket, count: 0, recount?: false)}
+    # The last answer shows at once.
+    found =
+      case Cantella.Recent.get(key(socket)) do
+        {:ok, found} -> found
+        :none -> []
+      end
+
+    {:ok, assign(socket, count: total(found), recount?: false)}
   end
 
-  defp count(socket), do: assign(socket, :count, Discover.new_count(socket.assigns.current_scope))
+  # Shared with every other tab, and with Discover and Overview.
+  defp count(socket) do
+    scope = socket.assigns.current_scope
+
+    found =
+      Cantella.Recent.run(key(socket), fn ->
+        {:ok, found} = Discover.new(scope)
+        found
+      end)
+
+    assign(socket, :count, total(found))
+  end
+
+  defp key(socket), do: {:discover_new, socket.assigns.current_scope.user.id}
+
+  defp total(found), do: Enum.sum_by(found, &length(&1.entries))
 
   @impl true
   def handle_info(:recount, socket),
