@@ -1056,6 +1056,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         can_edit={@can_edit}
         scope={@current_scope}
         previewing={@previewing}
+        artwork={@artwork}
       />
 
       <.problem_chips chips={@chips} />
@@ -1140,6 +1141,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       />
 
       <.files_panel
+        artwork={@artwork}
         shown_above={progress(@change, @watched) != nil}
         can_edit={@can_edit}
         change={@change}
@@ -1238,6 +1240,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   attr :scope, :any, required: true
   attr :previewing, :string, default: nil
   attr :progress, :any, default: nil
+  attr :artwork, :map, default: nil
 
   # Everything there is to fix, one open at a time.
   defp to_fix(assigns) do
@@ -1313,6 +1316,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
               can_edit={@can_edit}
             />
           <% key -> %>
+            <.artwork_note :if={key == :artwork && @artwork} row={@artwork} can_edit={@can_edit} />
             <p :if={key == :unlinked} class="text-sm">
               <.link patch={~p"/releases/#{@release.id}?tab=sources"} class="btn btn-sm">
                 Find it
@@ -1389,11 +1393,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         &is_nil/1
       )
   end
-
-  defp artwork_attention?(nil), do: false
-
-  defp artwork_attention?(row),
-    do: row.problems != [] or row.warnings != []
 
   defp incomplete_copies?(%{copies: copies, release: release}) do
     Enum.any?(copies, &(&1.tracks < length(release.tracks)))
@@ -1501,7 +1500,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         count_if(
           true,
           if(assigns.discogs_conflict || assigns.musicbrainz_conflict, do: 1, else: 0) +
-            if(artwork_attention?(assigns.artwork), do: 1, else: 0) +
             if(can_edit and needs_source_link?(assigns), do: 1, else: 0)
         ),
       files:
@@ -1558,6 +1556,15 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     <div id="release-panel-files" class={["space-y-4", @tab != :files && "hidden"]}>
       <.change_status :if={@change && !@shown_above} change={@change} />
       <.rename_status :if={@rename} rename={@rename} />
+      <%!-- A cover still to be dealt with is under What to do next instead. --%>
+      <.artwork_note
+        :if={
+          @artwork && not artwork_attention?(@artwork) &&
+            (@artwork.kept or @artwork.check.extras != [])
+        }
+        row={@artwork}
+        can_edit={@can_edit}
+      />
       <.unwritten_changes
         :if={@selected != :waiting_tags}
         id="unwritten-changes"
@@ -1673,17 +1680,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         can_edit={@can_edit}
       />
       <.sources_differ :if={@differences != []} id="sources-differ" differences={@differences} />
-      <.artwork_status
-        :if={
-          @artwork &&
-            (@artwork.problems != [] or @artwork.warnings != [] or @artwork.kept or
-               @artwork.check.extras != [])
-        }
-        id="release-artwork"
-        row={@artwork}
-        title={false}
-        can_edit={@can_edit}
-      />
       <details
         :if={
           !@discogs_link and @discogs_configured and @can_edit and
@@ -1756,8 +1752,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           !@discogs_link and !@discogs_master and !@musicbrainz_link and !@musicbrainz_album and
             !@discogs_conflict and
             !@musicbrainz_conflict and
-            !@uncatalogued_hint and !@release.uncatalogued_kind and !@uncatalogued_editing and
-            is_nil(@artwork)
+            !@uncatalogued_hint and !@release.uncatalogued_kind and !@uncatalogued_editing
         }
         id="release-sources-empty"
       >

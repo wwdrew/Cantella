@@ -12,6 +12,11 @@ defmodule CantellaWeb.ArtworkLiveTest do
   @moduletag :tmp_dir
 
   setup %{tmp_dir: dir} do
+    # The cover chooser looks online as it opens: nothing is found.
+    for client <- [Cantella.Artwork.Client, Cantella.Deezer.Client] do
+      Req.Test.stub(client, &Req.Test.json(&1, %{}))
+    end
+
     admin = scope_fixture(:admin)
 
     {:ok, root} =
@@ -85,13 +90,20 @@ defmodule CantellaWeb.ArtworkLiveTest do
       assert has_element?(page, "#artwork-empty")
     end
 
-    test "a Release page shows its art status", %{conn: conn} do
-      {:ok, page, _html} = live(conn, ~p"/releases/#{release("Cowboys").id}")
-      assert has_element?(page, "#release-artwork [data-problem=folder_only]")
-      assert has_element?(page, "#release-artwork figcaption", "Cover.jpg")
+    test "a Release page says what's wrong with its cover where it's fixed", %{conn: conn} do
+      path = ~p"/releases/#{release("Cowboys").id}"
+      {:ok, page, _html} = live(conn, path <> "?fix=artwork")
+      assert has_element?(page, "#next-steps #release-artwork [data-problem=folder_only]")
+      refute has_element?(page, "#release-panel-sources #release-artwork")
 
+      # Keep mine takes it off the list; Files remembers, and can undo it.
       page |> element("#release-artwork-keep") |> render_click()
-      assert has_element?(page, "#release-artwork [data-kept]")
+      refute has_element?(page, "#next-steps #release-artwork")
+      refute has_element?(page, "#release-to-fix", "Cover art")
+      assert has_element?(page, "#release-panel-files #release-artwork [data-kept]")
+
+      page |> element("#release-artwork-unkeep") |> render_click()
+      assert has_element?(page, "#release-to-fix", "Cover art")
     end
   end
 
@@ -112,7 +124,7 @@ defmodule CantellaWeb.ArtworkLiveTest do
 
     test "can't open the page or Keep mine", %{conn: conn} do
       assert {:error, {:redirect, _}} = live(conn, ~p"/releases/artwork")
-      {:ok, page, _html} = live(conn, ~p"/releases/#{release("Cowboys").id}")
+      {:ok, page, _html} = live(conn, ~p"/releases/#{release("Cowboys").id}?fix=artwork")
       assert has_element?(page, "#release-artwork [data-problem=folder_only]")
       refute has_element?(page, "#release-artwork-keep")
     end

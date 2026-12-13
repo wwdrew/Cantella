@@ -219,22 +219,11 @@ defmodule CantellaWeb.ArtworkComponents do
         </.link>
         for it, though yours is what it is.
       </p>
-      <p :if={@can_edit and @row.check.extras != []} data-extras class="text-xs">
-        Your edition has {length(@row.check.extras)} more {ngettext(
-          "image",
-          "images",
-          length(@row.check.extras)
-        )} on the Cover Art Archive: {@row.check.extras
-        |> Enum.map(&Path.rootname(&1["name"]))
-        |> Enum.join(", ")}.
-        <.link
-          id={"#{@id}-extras"}
-          navigate={~p"/releases/#{@row.release.id}/artwork?extras=1"}
-          class="link"
-        >
-          Add them…
-        </.link>
-      </p>
+      <.extra_images
+        :if={@can_edit and @row.check.extras != []}
+        id={"#{@id}-extras"}
+        row={@row}
+      />
       <p
         :if={
           "no_artwork" in @row.problems and !@row.check.edition and !@row.check.album_cover and
@@ -251,6 +240,92 @@ defmodule CantellaWeb.ArtworkComponents do
         <% end %>
       </p>
     </div>
+    """
+  end
+
+  @doc "Whether there's anything wrong with this cover still to deal with."
+  def artwork_attention?(nil), do: false
+  def artwork_attention?(%{kept: true}), do: false
+  def artwork_attention?(row), do: row.problems != [] or row.warnings != []
+
+  @doc """
+  What a Release page says about its cover, without the pictures (the
+  cover chooser shows those): what's wrong, Keep mine, and extra images.
+  """
+  attr :row, :map, required: true
+  attr :can_edit, :boolean, required: true
+
+  def artwork_note(assigns) do
+    ~H"""
+    <div id="release-artwork" class="space-y-2">
+      <div class="flex flex-wrap items-center gap-2">
+        <ul class="flex flex-wrap gap-1">
+          <li
+            :for={rule <- @row.problems}
+            data-problem={rule}
+            title={explanation(rule)}
+            class="badge badge-warning badge-sm"
+          >
+            {label(rule)}
+          </li>
+          <li
+            :for={rule <- @row.warnings}
+            data-warning={rule}
+            title={explanation(rule)}
+            class="badge badge-ghost badge-sm"
+          >
+            {label(rule)} · {@row.check.largest}px
+          </li>
+        </ul>
+        <span :if={@row.kept} class="text-sm text-muted" data-kept>
+          You've kept this cover as it is.
+        </span>
+        <button
+          :if={@can_edit and not @row.kept and artwork_attention?(@row)}
+          id="release-artwork-keep"
+          phx-click="artwork-keep"
+          phx-value-id={@row.release.id}
+          title="Your art is right as it is. Ask again only if it changes."
+          class="btn btn-xs btn-ghost border-base-300"
+        >
+          Keep mine
+        </button>
+        <button
+          :if={@can_edit and @row.kept}
+          id="release-artwork-unkeep"
+          phx-click="artwork-unkeep"
+          phx-value-id={@row.release.id}
+          class="btn btn-xs btn-ghost border-base-300"
+        >
+          Check it again
+        </button>
+      </div>
+      <.extra_images
+        :if={@can_edit and @row.check.extras != []}
+        id="release-artwork-extras"
+        row={@row}
+      />
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :row, :map, required: true
+
+  defp extra_images(assigns) do
+    ~H"""
+    <p data-extras class="text-xs">
+      Your edition has {length(@row.check.extras)} more {ngettext(
+        "image",
+        "images",
+        length(@row.check.extras)
+      )} on the Cover Art Archive: {@row.check.extras
+      |> Enum.map(&Path.rootname(&1["name"]))
+      |> Enum.join(", ")}.
+      <.link id={@id} navigate={~p"/releases/#{@row.release.id}/artwork?extras=1"} class="link">
+        Add them…
+      </.link>
+    </p>
     """
   end
 
