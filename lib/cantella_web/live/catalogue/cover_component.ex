@@ -39,6 +39,7 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
       picks: %{embed: nil, folder: nil},
       plan: nil,
       viewer: nil,
+      compare: nil,
       searching: false
     )
   end
@@ -100,13 +101,22 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
     {:noreply, assign(socket, picks: picks, plan: nil)}
   end
 
+  # The candidate set large beside what's there now.
+  def handle_event("compare", %{"sha" => sha}, socket),
+    do: {:noreply, assign(socket, :compare, sha)}
+
   def handle_event("best", _params, socket) do
     case Fix.best(socket.assigns.choices) do
       nil ->
         {:noreply, socket}
 
       best ->
-        {:noreply, assign(socket, picks: %{embed: best.sha256, folder: best.sha256}, plan: nil)}
+        {:noreply,
+         assign(socket,
+           picks: %{embed: best.sha256, folder: best.sha256},
+           compare: best.sha256,
+           plan: nil
+         )}
     end
   end
 
@@ -179,14 +189,66 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
 
   defp toggle(current, sha), do: if(current == sha, do: nil, else: sha)
 
-  defp sections(choices) do
-    [
-      {"In your files and folder", Enum.filter(choices, & &1.own)},
-      {"Your edition", Enum.filter(choices, &(!&1.own and &1.tier == "edition"))},
-      {"The album's usual cover", Enum.filter(choices, &(!&1.own and &1.tier == "album"))},
-      {"Found online", Enum.filter(choices, &(!&1.own and &1.tier == "store"))}
-    ]
-    |> Enum.reject(fn {_title, list} -> list == [] end)
+  # What could replace yours, by where it's from, the largest first. Ones
+  # too small or not square are kept, but out of the way.
+  defp candidates(choices, min) do
+    {odd, good} = choices |> Enum.reject(& &1.own) |> Enum.split_with(&odd?(&1, min))
+
+    sections =
+      for {tier, title} <- [
+            {"edition", "Your edition"},
+            {"album", "The album's usual cover: may not be your edition"},
+            {"store", "From online shops"}
+          ],
+          list = Enum.filter(good, &(&1.tier == tier)),
+          list != [] do
+        {title, Enum.sort_by(list, &(-pixels(&1)))}
+      end
+
+    {sections, Enum.sort_by(odd, &(-pixels(&1)))}
+  end
+
+  # Under the minimum size, or clearly not a cover's shape: often a photo
+  # of the case.
+  defp odd?(choice, min) do
+    small?(choice, min) or
+      abs((choice.width || 0) - (choice.height || 0)) > 0.1 * (choice.width || 0)
+  end
+
+  defp pixels(choice), do: (choice.width || 0) * (choice.height || 0)
+
+  # The one asked for, else the best that isn't already yours.
+  defp compared(choices, sha) do
+    others = Enum.reject(choices, & &1.own)
+    Enum.find(choices, &(sha != nil and sha in &1.members)) || Fix.best(others)
+  end
+
+  defp against([], _choice), do: nil
+
+  defp against(yours, choice) do
+    best = yours |> Enum.map(&pixels/1) |> Enum.max()
+
+    cond do
+      choice.own -> "This is one of yours."
+      pixels(choice) > best * 1.2 -> "Larger than yours."
+      pixels(choice) < best * 0.8 -> "Smaller than yours."
+      true -> "About the same size as yours."
+    end
+  end
+
+  defp held(%{folder: folder, embedded: files}) do
+    in_files = files > 0 && ngettext("in 1 file", "in %{count} files", files)
+    in_folder = folder != [] && "in the folder"
+    [in_folder, in_files] |> Enum.filter(& &1) |> Enum.join(" and ")
+  end
+
+  # What will change, said before the preview.
+  defp chosen(picks, choices) do
+    for {target, name} <- [embed: "Your files", folder: "The folder"],
+        sha = picks[target],
+        choice = Enum.find(choices, &(sha in &1.members)) do
+      "#{name} will get the #{choice.width}×#{choice.height} cover."
+    end
   end
 
   defp small?(choice, min), do: min(choice.width || 0, choice.height || 0) < min
@@ -221,119 +283,15 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
         There's no art to choose from yet.
       </p>
 
-      <div :if={!@plan} class="space-y-5">
-        <p :if={@choices != []} class="text-sm text-muted">
-          Choose what goes in the files and what goes in the folder, together or apart. Anything not
-          chosen is left as it is.
-        </p>
-
-        <div :for={{title, list} <- sections(@choices)} class="space-y-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">{title}</h3>
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <div
-              :for={choice <- list}
-              id={"cover-#{choice.sha256}"}
-              data-tier={choice.tier}
-              data-picked={to_string(selected(@picks, choice) != [])}
-              class={[
-                "space-y-2 rounded-box border-2 p-2 text-xs transition-colors",
-                if(selected(@picks, choice) != [],
-                  do: "border-primary bg-primary/5",
-                  else: "border-base-300"
-                )
-              ]}
-            >
-              <button
-                type="button"
-                phx-click="view"
-                phx-target={@myself}
-                phx-value-sha={choice.sha256}
-                title="View large and compare"
-                class="block w-full cursor-zoom-in"
-              >
-                <img
-                  src={~p"/artwork/#{choice.sha256}"}
-                  alt={Enum.join(choice.where, ", ")}
-                  loading="lazy"
-                  class="aspect-square w-full rounded bg-base-300 object-contain"
-                />
-              </button>
-              <div class="space-y-0.5">
-                <p class="font-medium tabular-nums">
-                  {choice.width}×{choice.height}
-                  <span :if={small?(choice, @min_size)} class="badge badge-warning badge-xs ml-1">
-                    Small
-                  </span>
-                </p>
-                <p class="truncate text-muted" title={Enum.join(choice.where, ", ")}>
-                  {Enum.join(choice.where, ", ")}
-                </p>
-                <p class="flex flex-wrap gap-1">
-                  <span :if={choice.embedded > 0} class="badge badge-ghost badge-xs">
-                    In {ngettext("1 file", "%{count} files", choice.embedded)}
-                  </span>
-                  <span :if={choice.folder != []} class="badge badge-ghost badge-xs">
-                    In folder
-                  </span>
-                </p>
-              </div>
-              <div class="flex flex-wrap gap-1">
-                <button
-                  :for={
-                    {target, label} <- [{"embed", "Files"}, {"folder", "Folder"}, {"both", "Both"}]
-                  }
-                  id={"pick-#{target}-#{choice.sha256}"}
-                  type="button"
-                  phx-click="pick"
-                  phx-target={@myself}
-                  phx-value-for={target}
-                  phx-value-sha={choice.sha256}
-                  class={[
-                    "btn btn-xs",
-                    target in Enum.map(selected(@picks, choice), &to_string/1) && "btn-primary"
-                  ]}
-                >
-                  {label}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex items-center justify-end gap-2">
-          <button
-            :if={@choices != []}
-            id="best-cover"
-            type="button"
-            phx-click="best"
-            phx-target={@myself}
-            class="btn btn-ghost btn-sm"
-          >
-            Use the best for both
-          </button>
-          <button
-            :if={@picks.embed || @picks.folder}
-            id="clear-cover"
-            type="button"
-            phx-click="clear"
-            phx-target={@myself}
-            class="btn btn-ghost btn-sm"
-          >
-            Clear
-          </button>
-          <button
-            id="preview-cover"
-            type="button"
-            phx-click="preview"
-            phx-target={@myself}
-            disabled={!(@picks.embed || @picks.folder)}
-            phx-disable-with="Working out the changes…"
-            class="btn btn-primary btn-sm"
-          >
-            Preview changes
-          </button>
-        </div>
-      </div>
+      <.gallery
+        :if={!@plan and @choices != []}
+        id={@id}
+        choices={@choices}
+        picks={@picks}
+        compare={@compare}
+        min_size={@min_size}
+        myself={@myself}
+      />
 
       <%!-- Much shorter than the gallery it replaces: bring it into view. --%>
       <div :if={@plan} id={"#{@id}-preview"} phx-hook=".ShowPreview">
@@ -357,6 +315,234 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
         myself={@myself}
       />
     </section>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :choices, :list, required: true
+  attr :picks, :map, required: true
+  attr :compare, :string, default: nil
+  attr :min_size, :integer, required: true
+  attr :myself, :any, required: true
+
+  # What's there now beside one candidate; the rest in rows underneath.
+  defp gallery(assigns) do
+    yours = Enum.filter(assigns.choices, & &1.own)
+    shown = compared(assigns.choices, assigns.compare)
+    {sections, odd} = candidates(assigns.choices, assigns.min_size)
+    assigns = assign(assigns, yours: yours, shown: shown, sections: sections, odd: odd)
+
+    ~H"""
+    <div class="space-y-5">
+      <div class="grid gap-4 md:grid-cols-2">
+        <section id={"#{@id}-yours"} class="space-y-2 rounded-box bg-base-200/60 p-3">
+          <h3 class="text-sm font-semibold">What you have now</h3>
+          <p :if={@yours == []} class="text-sm text-muted">No cover in the files or the folder.</p>
+          <div
+            :for={choice <- @yours}
+            id={"cover-#{choice.sha256}"}
+            data-tier={choice.tier}
+            data-picked={to_string(selected(@picks, choice) != [])}
+            class="space-y-2"
+          >
+            <.picture choice={choice} myself={@myself} class="max-w-72" />
+            <p class="text-sm">
+              <span class="font-medium tabular-nums">{choice.width}×{choice.height}</span>
+              <span class="text-muted">· {held(choice)}</span>
+              <span :if={small?(choice, @min_size)} class="badge badge-warning badge-xs ml-1">
+                Small
+              </span>
+            </p>
+            <p :if={choice.folder == [] or choice.embedded == 0} class="text-xs text-warning">
+              {if choice.folder == [], do: "Not in the folder.", else: "Not in the files."}
+            </p>
+            <.pick_buttons choice={choice} picks={@picks} myself={@myself} />
+          </div>
+        </section>
+
+        <section id={"#{@id}-compare"} class="space-y-2 rounded-box border border-primary/40 p-3">
+          <h3 class="text-sm font-semibold">Compare with</h3>
+          <p :if={!@shown} class="text-sm text-muted">Nothing else has been found.</p>
+          <div :if={@shown} class="space-y-2">
+            <.picture choice={@shown} myself={@myself} class="max-w-72" />
+            <p class="text-sm">
+              <span class="font-medium tabular-nums">{@shown.width}×{@shown.height}</span>
+              <span class="text-muted">· {against(@yours, @shown)}</span>
+              <span :if={small?(@shown, @min_size)} class="badge badge-warning badge-xs ml-1">
+                Small
+              </span>
+            </p>
+            <p class="text-xs text-muted">{Enum.join(@shown.where, ", ")}</p>
+            <.pick_buttons :if={!@shown.own} choice={@shown} picks={@picks} myself={@myself} />
+          </div>
+        </section>
+      </div>
+
+      <div :for={{title, list} <- @sections} class="space-y-2">
+        <h3 class="text-xs font-semibold uppercase tracking-wider text-faint">{title}</h3>
+        <.thumbs list={list} picks={@picks} shown={@shown} min_size={@min_size} myself={@myself} />
+      </div>
+
+      <details :if={@odd != []} id={"#{@id}-odd"} class="text-sm">
+        <summary class="cursor-pointer text-muted">
+          {ngettext(
+            "1 more: too small, or not square",
+            "%{count} more: too small, or not square",
+            length(@odd)
+          )}
+        </summary>
+        <div class="mt-2">
+          <.thumbs list={@odd} picks={@picks} shown={@shown} min_size={@min_size} myself={@myself} />
+        </div>
+      </details>
+
+      <div class="flex flex-wrap items-center justify-end gap-2">
+        <p id={"#{@id}-chosen"} class="mr-auto text-sm text-muted">
+          {case chosen(@picks, @choices) do
+            [] -> "Nothing chosen yet. Anything you don't choose is left as it is."
+            lines -> Enum.join(lines, " ")
+          end}
+        </p>
+        <button
+          id="best-cover"
+          type="button"
+          phx-click="best"
+          phx-target={@myself}
+          class="btn btn-ghost btn-sm"
+        >
+          Use the best for both
+        </button>
+        <button
+          :if={@picks.embed || @picks.folder}
+          id="clear-cover"
+          type="button"
+          phx-click="clear"
+          phx-target={@myself}
+          class="btn btn-ghost btn-sm"
+        >
+          Clear
+        </button>
+        <button
+          id="preview-cover"
+          type="button"
+          phx-click="preview"
+          phx-target={@myself}
+          disabled={!(@picks.embed || @picks.folder)}
+          phx-disable-with="Working out the changes…"
+          class="btn btn-primary btn-sm"
+        >
+          Preview changes
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  attr :choice, :map, required: true
+  attr :myself, :any, required: true
+  attr :class, :string, default: nil
+
+  # Pressing a picture opens it full screen.
+  defp picture(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="view"
+      phx-target={@myself}
+      phx-value-sha={@choice.sha256}
+      title="View large and compare"
+      class={["block w-full cursor-zoom-in", @class]}
+    >
+      <img
+        src={~p"/artwork/#{@choice.sha256}"}
+        alt={Enum.join(@choice.where, ", ")}
+        loading="lazy"
+        class="aspect-square w-full rounded bg-base-300 object-contain"
+      />
+    </button>
+    """
+  end
+
+  attr :choice, :map, required: true
+  attr :picks, :map, required: true
+  attr :myself, :any, required: true
+
+  defp pick_buttons(assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center gap-1 text-xs">
+      <span class="mr-1 text-muted">Use this for</span>
+      <button
+        :for={{target, label} <- [{"both", "Both"}, {"embed", "Files"}, {"folder", "Folder"}]}
+        id={"pick-#{target}-#{@choice.sha256}"}
+        type="button"
+        phx-click="pick"
+        phx-target={@myself}
+        phx-value-for={target}
+        phx-value-sha={@choice.sha256}
+        class={[
+          "btn btn-xs",
+          target in Enum.map(selected(@picks, @choice), &to_string/1) && "btn-primary"
+        ]}
+      >
+        {label}
+      </button>
+    </div>
+    """
+  end
+
+  attr :list, :list, required: true
+  attr :picks, :map, required: true
+  attr :shown, :map, default: nil
+  attr :min_size, :integer, required: true
+  attr :myself, :any, required: true
+
+  defp thumbs(assigns) do
+    ~H"""
+    <div class="flex flex-wrap gap-2">
+      <div
+        :for={choice <- @list}
+        id={"cover-#{choice.sha256}"}
+        data-tier={choice.tier}
+        data-picked={to_string(selected(@picks, choice) != [])}
+        class={[
+          "w-28 space-y-1 rounded-box border-2 p-1 text-xs",
+          cond do
+            selected(@picks, choice) != [] -> "border-primary bg-primary/10"
+            @shown && choice.sha256 == @shown.sha256 -> "border-base-content/50"
+            true -> "border-transparent hover:border-base-300"
+          end
+        ]}
+      >
+        <button
+          type="button"
+          phx-click="compare"
+          phx-target={@myself}
+          phx-value-sha={choice.sha256}
+          title={"Compare with yours: #{Enum.join(choice.where, ", ")}"}
+          class="block w-full"
+        >
+          <img
+            src={~p"/artwork/#{choice.sha256}"}
+            alt={Enum.join(choice.where, ", ")}
+            loading="lazy"
+            class="aspect-square w-full rounded bg-base-300 object-contain"
+          />
+        </button>
+        <div class="flex items-center justify-between gap-1">
+          <span class="tabular-nums text-muted">{choice.width}×{choice.height}</span>
+          <button
+            type="button"
+            phx-click="view"
+            phx-target={@myself}
+            phx-value-sha={choice.sha256}
+            title="View large and compare"
+            class="btn btn-ghost btn-xs btn-square"
+          >
+            <.icon name="hero-magnifying-glass-plus" class="size-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
     """
   end
 
