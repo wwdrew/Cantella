@@ -229,12 +229,39 @@ defmodule CantellaWeb.TaggingComponents do
   defp folder_step(%{"to" => nil}), do: "Removed (Cantella keeps a copy)"
   defp folder_step(_step), do: "Replaced (Cantella keeps a copy of the old one)"
 
+  # Fields that are only codes: nothing anyone reads to decide.
+  @codes [
+    :acoustid_id,
+    :recording_mbid,
+    :release_track_mbid,
+    :release_mbid,
+    :release_group_mbid,
+    :artist_mbid,
+    :album_artist_mbid,
+    :discogs_release_id,
+    :discogs_master_id
+  ]
+
   attr :plan, :map, required: true
 
   # What every file gets is said once; each file then lists only its own.
   defp file_changes(assigns) do
     shared = shared_fields(assigns.plan.files)
-    assigns = assign(assigns, shared: shared, folder: common_folder(assigns.plan.files))
+    folder = common_folder(assigns.plan.files)
+
+    files =
+      Enum.map(assigns.plan.files, fn entry ->
+        {codes, rest} = split_codes(entry, shared, length(assigns.plan.files))
+        %{entry: entry, codes: codes, rest: rest}
+      end)
+
+    assigns =
+      assign(assigns,
+        shared: shared,
+        folder: folder,
+        files: files,
+        coded: Enum.filter(files, &(&1.codes != %{}))
+      )
 
     ~H"""
     <div class="space-y-2">
@@ -253,8 +280,30 @@ defmodule CantellaWeb.TaggingComponents do
         <.diffs fields={@shared} />
       </div>
 
+      <details :if={@coded != []} id="preview-codes" class="text-sm">
+        <summary class="cursor-pointer text-muted">
+          {ngettext(
+            "1 file also gets its own catalogue IDs",
+            "%{count} files also get their own catalogue IDs",
+            length(@coded)
+          )}
+        </summary>
+        <ul class="row-list mt-1">
+          <li :for={file <- @coded} class="px-4 py-2" data-codes={file.entry.file.id}>
+            <p class="text-xs text-subtle">
+              {Path.relative_to(file.entry.file.relative_path, @folder)}
+            </p>
+            <.diffs fields={file.codes} />
+          </li>
+        </ul>
+      </details>
+
       <ul class="row-list">
-        <li :for={entry <- @plan.files} class="px-4 py-2 text-sm" data-file={entry.file.id}>
+        <li
+          :for={%{entry: entry, rest: rest} <- @files}
+          class="px-4 py-2 text-sm"
+          data-file={entry.file.id}
+        >
           <p class="text-xs text-subtle" title={entry.file.relative_path}>
             {Path.relative_to(entry.file.relative_path, @folder)}
             <span class="badge badge-ghost badge-xs ml-1">
@@ -266,11 +315,27 @@ defmodule CantellaWeb.TaggingComponents do
               entry.restore.inserted_at
             )}
           </p>
-          <.diffs :if={!entry[:restore]} fields={Map.drop(entry.fields, Map.keys(@shared))} />
+          <.diffs :if={!entry[:restore]} fields={rest} />
         </li>
       </ul>
     </div>
     """
+  end
+
+  # A file's own changes, with codes it didn't have set apart when there are
+  # several files. Replacing a code stays in sight.
+  defp split_codes(%{restore: restore}, _shared, _count) when not is_nil(restore),
+    do: {%{}, %{}}
+
+  defp split_codes(entry, shared, count) do
+    own = Map.drop(entry.fields, Map.keys(shared))
+
+    {codes, rest} =
+      Enum.split_with(own, fn {field, {old, _new}} ->
+        count > 1 and field in @codes and is_nil(Tagging.shown(field, old))
+      end)
+
+    {Map.new(codes), Map.new(rest)}
   end
 
   # The changes identical on every file; none for a single file.

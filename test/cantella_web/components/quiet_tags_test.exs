@@ -63,4 +63,35 @@ defmodule CantellaWeb.QuietTagsTest do
     assert html =~ "New 1" and html =~ "New 2"
     refute html =~ "(none)"
   end
+
+  test "codes each file gets are folded away, unless they replace one" do
+    file = fn n, old ->
+      %{
+        file: %Cantella.Library.AudioFile{
+          id: "f#{n}",
+          relative_path: "Artist/Album/0#{n}.flac",
+          format: :flac
+        },
+        fields: %{acoustid_id: {old, "acoustid-#{n}"}}
+      }
+    end
+
+    html =
+      render_component(&TaggingComponents.tag_preview/1,
+        plan: %{
+          files: [file.(1, nil), file.(2, "older")],
+          unchanged: 0,
+          unwritable: [],
+          notices: []
+        }
+      )
+
+    doc = LazyHTML.from_fragment(html)
+    folded = doc |> LazyHTML.query("#preview-codes") |> LazyHTML.text()
+
+    assert folded =~ "1 file also gets its own catalogue IDs"
+    assert folded =~ "acoustid-1"
+    refute folded =~ "acoustid-2"
+    assert doc |> LazyHTML.query(~s([data-file="f2"])) |> LazyHTML.text() =~ "older"
+  end
 end
