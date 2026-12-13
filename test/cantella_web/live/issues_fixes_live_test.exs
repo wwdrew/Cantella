@@ -149,19 +149,14 @@ defmodule CantellaWeb.IssuesFixesLiveTest do
     } do
       {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?tab=issues")
       render_async(view)
-      strip = "#release-issues-#{release.id}-stages"
-
-      assert has_element?(view, "#{strip}-shape[data-state=now]", "Files")
-      assert has_element?(view, "#{strip}-tags[data-state=waits]", "waits for files")
+      # The files' fixes come first, and the first of them is open.
+      assert has_element?(view, "#next-step-1", "Sort out the files first")
+      refute has_element?(view, "#next-step-2")
 
       assert has_element?(
                view,
-               "#release-issues-#{release.id}-link_conflicts-waits",
-               "waits for files first"
+               ~s(#release-issues-#{release.id}-link_conflicts-toggle[title="Best after files are sorted"])
              )
-
-      assert has_element?(view, "#next-step-1", "Sort out the files first")
-      refute has_element?(view, "#next-step-2")
     end
 
     test "one source linked is enough: no edition to link (ADR-0015)", %{
@@ -248,14 +243,12 @@ defmodule CantellaWeb.IssuesFixesLiveTest do
       release: release,
       tmp_dir: dir
     } do
-      {view, body, card} = open_line(conn, release, :track_tags)
-      assert has_element?(view, body, "1 empty track tag to fill")
-      assert has_element?(view, body, "1. T1 · composer")
+      {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}?fix=suggestions")
+      assert has_element?(view, "#suggested-form", "composer")
 
-      view |> element("#{card}-tracks-gaps") |> render_click()
-      assert has_element?(view, body, "1 file will change")
-
-      view |> element("#{card}-tracks-write") |> render_click()
+      view |> form("#suggested-form") |> render_submit()
+      assert has_element?(view, "#tag-preview", "Munkeby")
+      view |> element("#write-tags") |> render_click()
       Oban.drain_queue(queue: :tags)
 
       {:ok, %{tags: tags}} = Mutagen.read(Path.join([dir, "Shining", "Blackjazz", "01 T1.flac"]))

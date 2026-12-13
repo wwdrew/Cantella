@@ -38,6 +38,6 @@ defmodule CantellaWeb.Catalogue.ReleaseNextStepsTest do
 
     assert has_element?(view, "#next-steps", "What to do next")
     assert has_element?(view, "#next-steps", "can't be named yet")
-    assert has_element?(view, "#chip-unnameable")
+    assert has_element?(view, "#release-issues-#{release.id}-unnameable-toggle")
   end
 end

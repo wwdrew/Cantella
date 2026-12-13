@@ -11,7 +11,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   import CantellaWeb.RipComponents
   import CantellaWeb.ReplayGainComponents
   import CantellaWeb.ReleaseComponents
-  import CantellaWeb.IssuesComponents
 
   alias Cantella.{
     Authorization,
@@ -28,6 +27,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   alias Cantella.Catalogue.{Grouping, ReleaseMerge, Uncatalogued}
   alias Cantella.Library.FileType
   alias Cantella.Tagging.{Locks, Move}
+  alias CantellaWeb.Catalogue.ReleaseToFix
 
   @edition_fields [:label, :catalog_number, :barcode, :media, :country]
   alias CantellaWeb.Format
@@ -55,7 +55,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
          |> assign(:page_title, release.title)
          # `watched`: the Tag Change seen being written from this page, shown
          # where it was started (`written_at`).
-         |> assign(tab: :tracks, previewing: nil, watched: nil, written_at: :top)
+         |> assign(tab: :tracks, previewing: nil, watched: nil, written_at: :top, fix: nil)
          |> load(release)
          |> assign(:issues, nil)
          |> assign(:accepted_missing, Cantella.Catalogue.MissingTracks.accepted(release.id))}
@@ -71,7 +71,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   @tabs [
     tracks: "Tracks",
     editions: "Editions",
-    issues: "Issues",
     metadata: "Metadata",
     sources: "Sources",
     files: "Files"
@@ -81,14 +80,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   def handle_params(params, _uri, socket) do
     tab = Enum.find(Keyword.keys(@tabs), :tracks, &(Atom.to_string(&1) == params["tab"]))
 
-    # Looked for only when Issues opens, and again each time, so fixes
-    # made on other tabs show; most visits never pay for it.
-    socket =
-      if tab == :issues and socket.assigns.tab != :issues,
-        do: load_issues(socket),
-        else: socket
-
-    {:noreply, socket |> assign(:tab, tab) |> assign(:panel, panel(params, socket))}
+    # What to fix is looked for once the page is up.
+    socket = if fix = params["fix"], do: assign(socket, :fix, fix), else: socket
+    socket = socket |> assign(:tab, tab) |> assign(:panel, panel(params, socket))
+    {:noreply, if(socket.assigns.issues == nil, do: load_issues(socket), else: socket)}
   end
 
   # An editor open in place under the header (#169), by the URL so a link
@@ -134,21 +129,38 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     if connected?(socket) do
       scope = socket.assigns.current_scope
       id = socket.assigns.release.id
-      # Earlier results stay up while looking again.
-      socket
-      |> assign(
-        :issues,
-        if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
-      )
-      |> start_async(:issues, fn -> Cantella.Issues.by_release(scope, [id]) end)
+      look = fn -> Cantella.Issues.by_release(scope, [id]) end
+
+      # Tests look at once: a task cut off mid-query upsets their database.
+      if Application.get_env(:cantella, :release_fixes_async, true) do
+        # Earlier results stay up while looking again.
+        socket
+        |> assign(
+          :issues,
+          if(is_list(socket.assigns.issues), do: socket.assigns.issues, else: :loading)
+        )
+        |> start_async(:issues, look)
+      else
+        {:ok, issues} = look.()
+        looked(socket, issues)
+      end
     else
       socket
     end
   end
 
+  # Stays on what's open from here, whatever joins the list before it.
+  defp looked(socket, issues) do
+    socket = assign(socket, :issues, issues)
+
+    if socket.assigns.fix,
+      do: socket,
+      else: assign(socket, :fix, first_fix(socket.assigns))
+  end
+
   @impl true
   def handle_async(:issues, {:ok, {:ok, issues}}, socket),
-    do: {:noreply, assign(socket, :issues, issues)}
+    do: {:noreply, looked(socket, issues)}
 
   def handle_async(:issues, _failed, socket), do: {:noreply, assign(socket, :issues, :failed)}
 
@@ -505,7 +517,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           assign(
             socket,
             :written_at,
-            if(socket.assigns.tab == :metadata, do: :metadata, else: :next_steps)
+            if(socket.assigns.tab == :metadata, do: :metadata, else: :fix)
           ),
         else: socket
 
@@ -639,9 +651,11 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   defp reload_sections(socket, sections) do
-    Enum.reduce([:grouping, :discogs, :artwork, :rips, :replaygain], socket, fn section, socket ->
+    [:grouping, :discogs, :artwork, :rips, :replaygain]
+    |> Enum.reduce(socket, fn section, socket ->
       if section in sections, do: reload_section(socket, section), else: socket
     end)
+    |> refresh_fixes()
   end
 
   defp reload_section(socket, :grouping), do: load_grouping(socket)
@@ -674,7 +688,11 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> assign(:expanded_track_id, nil)
     |> assign(:expanded_detail, nil)
     |> load_upgrade()
+    |> refresh_fixes()
   end
+
+  defp refresh_fixes(socket),
+    do: if(socket.assigns[:issues], do: load_issues(socket), else: socket)
 
   # Best file for a Track, with the same facts the file page shows.
   defp track_detail(socket, track_id) do
@@ -890,8 +908,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       assign(assigns,
         tabs: @tabs,
         can_edit: can_edit,
-        chips: problem_chips(assigns, can_edit),
-        next_steps: if(can_edit, do: steps_for(assigns), else: []),
+        chips: extra_chips(assigns),
+        fixes: fixes(assigns, can_edit),
         tab_counts: tab_counts(assigns, can_edit),
         accuracy_by_file:
           accuracy_by_file(
@@ -908,6 +926,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       )
 
     assigns = assign(assigns, :title_path, title_path(assigns))
+    assigns = assign(assigns, :selected, selected(assigns.fixes, assigns.fix))
 
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
@@ -1024,14 +1043,17 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         </button>
       </p>
 
-      <.next_steps
-        progress={@written_at == :next_steps && progress(@change, @watched)}
-        steps={@next_steps}
+      <.to_fix
+        fixes={@fixes}
+        selected={@selected}
+        entry={entry(@issues)}
+        progress={@written_at == :fix && progress(@change, @watched)}
         release={@release}
         album_choices={@album_choices}
         suggestions={@suggestions}
         tracks={@track_suggestions}
         unwritten={@unwritten}
+        can_edit={@can_edit}
         scope={@current_scope}
         previewing={@previewing}
       />
@@ -1075,23 +1097,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         <.editions entry={@completionist.entry} artist={@release.artist} />
       </div>
 
-      <div id="release-panel-issues" class={[@tab != :issues && "hidden"]}>
-        <.release_issues
-          id="release-issues"
-          scope={@current_scope}
-          entries={@issues}
-          header={false}
-          none="Nothing to fix on this Release."
-        />
-      </div>
-
       <.metadata_panel
+        writing={writing?(progress(@change, @watched))}
         progress={@written_at == :metadata && progress(@change, @watched)}
         can_edit={@can_edit}
         disagreements={@disagreements}
         editions={@editions}
         grouping_suggestions={@grouping_suggestions}
-        next_steps={@next_steps}
+        selected={@selected}
         release={@release}
         same_album_choices={@same_album_choices}
         suggestions={@suggestions}
@@ -1118,7 +1131,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         musicbrainz_conflict={@musicbrainz_conflict}
         musicbrainz_link={@musicbrainz_link}
         musicbrainz_search={@musicbrainz_search}
-        next_steps={@next_steps}
+        selected={@selected}
         release={@release}
         tab={@tab}
         uncatalogued_editing={@uncatalogued_editing}
@@ -1132,7 +1145,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         change={@change}
         copies={@copies}
         mismatched={@mismatched}
-        next_steps={@next_steps}
+        selected={@selected}
         release={@release}
         rename={@rename}
         replaygain={@replaygain}
@@ -1172,123 +1185,158 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp tab_path(release_id, :tracks), do: ~p"/releases/#{release_id}"
   defp tab_path(release_id, tab), do: ~p"/releases/#{release_id}?tab=#{tab}"
 
-  # What to do, in the order that works, in plain words. The first is
-  # the one to do now. Only the earliest Stage with something to do is
-  # offered (ADR-0015): files first, then tags, then renaming.
-  defp steps_for(assigns) do
-    id = assigns.release.id
-    suggested = length(assigns.suggestions) + length(assigns.track_suggestions)
-    shape = shape_issues(assigns.issues)
+  defp entry([entry]), do: entry
+  defp entry(_not_loaded), do: nil
 
-    [
-      {shape > 0, :shape,
-       "Sort out the files first: #{shape} #{if shape == 1, do: "thing needs", else: "things need"} fixing before tagging is worth doing.",
-       "Show them", tab_path(id, :issues)},
-      {needs_source_link?(assigns), :tags,
-       "Tell Cantella which album this is on MusicBrainz or Discogs. Until it knows, it can't fill in the missing tags.",
-       "Find it", tab_path(id, :sources)},
-      {assigns.album_choices != [], :tags,
-       if(length(assigns.album_choices) == 1,
-         do:
-           "Cantella thinks this is “#{hd(assigns.album_choices).facts["album"]}” on MusicBrainz. Confirm it, and Cantella can fill in the missing tags.",
-         else:
-           "Cantella found #{length(assigns.album_choices)} albums on MusicBrainz that this could be. Pick yours, and it can fill in the missing tags."
-       ), nil, :album},
-      {suggested > 0 and assigns.unnameable == 0, :tags,
-       "Cantella has #{suggested} tag suggestions from MusicBrainz or Discogs. Tick the ones you want and press the button to write them to the files.",
-       nil, :suggestions},
-      {assigns.unnameable > 0 and suggested > 0, :tags,
-       "#{assigns.unnameable} files can't be named yet because they have no track number in their tags. The suggestions below include the track numbers: tick them and write them, then the files can be renamed.",
-       nil, :suggestions},
-      {assigns.unnameable > 0 and suggested == 0, :tags,
-       "#{assigns.unnameable} files can't be named yet because they have no track number in their tags, and Cantella has no suggestion to fill it in. Link the album first.",
-       "Find it", tab_path(id, :sources)},
-      {assigns.unwritten != [], :tags, "Tag changes are waiting to be saved to the files.", nil,
-       :unwritten},
-      {assigns.mismatched > 0, :finishing,
-       "#{assigns.mismatched} file names don't match your Naming Pattern. Rename them.",
-       "Preview the renames", ~p"/releases/#{id}?panel=rename"}
-    ]
-    |> Enum.filter(&elem(&1, 0))
-    |> earliest_stage()
-    |> Enum.map(fn
-      {_, _, text, nil, inline} -> %{text: text, button: nil, path: nil, inline: inline}
-      {_, _, text, button, path} -> %{text: text, button: button, path: path, inline: nil}
-    end)
+  # What to fix, in the order that works.
+  defp fixes(assigns, can_edit) do
+    ReleaseToFix.items(%{
+      entry: entry(assigns.issues),
+      can_edit: can_edit,
+      needs_link: needs_source_link?(assigns),
+      albums: assigns.album_choices,
+      suggestions: length(assigns.suggestions) + length(assigns.track_suggestions),
+      suggested: Enum.map(assigns.suggestions, & &1.field),
+      grouping: length(assigns.grouping_suggestions),
+      conflicts:
+        Enum.count([assigns.discogs_conflict, assigns.musicbrainz_conflict], &(&1 != nil)),
+      unwritten: length(assigns.unwritten),
+      mismatched: assigns.mismatched,
+      unnameable: assigns.unnameable,
+      artwork: if(artwork_attention?(assigns.artwork), do: 1, else: 0),
+      replaygain: Enum.count(assigns.replaygain, &(&1.status in [:missing, :outdated]))
+    })
   end
 
-  defp earliest_stage([]), do: []
+  defp first_fix(assigns) do
+    can_edit = Authorization.can?(assigns.current_scope, :edit_library)
 
-  defp earliest_stage(steps) do
-    stage = Enum.find(Cantella.Issues.stages(), fn s -> Enum.any?(steps, &(elem(&1, 1) == s)) end)
-    Enum.filter(steps, &(elem(&1, 1) == stage))
+    case fixes(assigns, can_edit) do
+      [%{key: key} | _] -> to_string(key)
+      [] -> nil
+    end
   end
 
-  defp shape_issues([%{problems: problems}]),
-    do: problems |> Enum.filter(&(&1[:stage] == :shape)) |> Enum.map(& &1.count) |> Enum.sum()
+  # The one asked for while there's still something to do there, else the
+  # first.
+  defp selected(fixes, fix) do
+    case Enum.find(fixes, List.first(fixes), &(to_string(&1.key) == fix)) do
+      nil -> nil
+      item -> item.key
+    end
+  end
 
-  defp shape_issues(_not_loaded), do: 0
-
-  attr :steps, :list, required: true
+  attr :fixes, :list, required: true
+  attr :selected, :atom, required: true
+  attr :entry, :map, default: nil
   attr :release, :any, required: true
   attr :album_choices, :list, default: []
   attr :suggestions, :list, required: true
   attr :tracks, :list, required: true
   attr :unwritten, :list, required: true
+  attr :can_edit, :boolean, required: true
   attr :scope, :any, required: true
   attr :previewing, :string, default: nil
   attr :progress, :any, default: nil
 
-  defp next_steps(assigns) do
+  # Everything there is to fix, one open at a time.
+  defp to_fix(assigns) do
+    index = Enum.find_index(assigns.fixes, &(&1.key == assigns.selected)) || 0
+    first = List.first(assigns.fixes)
+
+    assigns =
+      assign(assigns,
+        index: index,
+        item: Enum.at(assigns.fixes, index),
+        now: first && first.stage
+      )
+
     ~H"""
     <section
-      :if={@steps != [] or @progress}
+      :if={@fixes != [] or @progress}
       id="next-steps"
-      class="panel space-y-2 border-primary/40"
+      class="panel space-y-3 border-primary/40"
     >
-      <h2 :if={@steps != []} class="font-semibold">What to do next</h2>
-      <.change_status :if={@progress} change={@progress} />
-      <ol class="space-y-2 text-sm">
-        <li
-          :for={{step, i} <- Enum.with_index(@steps, 1)}
-          id={"next-step-#{i}"}
-          class={["flex flex-wrap items-center gap-3", i > 1 && "text-muted"]}
+      <h2 :if={@fixes != []} class="font-semibold">What to do next</h2>
+      <nav :if={@fixes != []} id="release-to-fix" class="flex flex-wrap gap-2">
+        <.link
+          :for={{item, i} <- Enum.with_index(@fixes, 1)}
+          id={"release-issues-#{@release.id}-#{item.key}-toggle"}
+          patch={~p"/releases/#{@release.id}?fix=#{item.key}"}
+          aria-current={item.key == @selected && "true"}
+          title={
+            item.stage != @now &&
+              "Best after #{String.downcase(Cantella.Issues.stage_name(@now))} are sorted"
+          }
+          class={[
+            "btn btn-sm",
+            if(item.key == @selected, do: "btn-primary", else: "btn-ghost border-base-300"),
+            (item.key != @selected and item.stage != @now) && "text-muted"
+          ]}
         >
-          <span class="w-5 shrink-0 font-semibold">{i}.</span>
-          <span class="min-w-0 flex-1">{step.text}</span>
-          <.link
-            :if={step.button}
-            patch={step.path}
-            class={["btn btn-sm", i == 1 && "btn-primary"]}
-          >
-            {step.button}
-          </.link>
-        </li>
-      </ol>
-      <.album_choice
-        :if={inline(@steps) == :album}
-        choices={@album_choices}
-        release_id={@release.id}
-      />
-      <%!-- What was ticked is on its way: no form until it's written. --%>
-      <.suggested_values
-        :if={inline(@steps) == :suggestions and not writing?(@progress)}
-        id="suggested"
-        release={@release}
-        suggestions={@suggestions}
-        tracks={@tracks}
-        scope={@scope}
-        preview={@previewing}
-      />
-      <.unwritten_changes
-        :if={inline(@steps) == :unwritten}
-        id="unwritten-changes"
-        unwritten={@unwritten}
-        can_edit={true}
-      />
+          <span class="tabular-nums opacity-60">{i}.</span>
+          {item.label}
+          <span :if={item.count && item.count > 1} class="badge badge-sm">{item.count}</span>
+        </.link>
+      </nav>
+
+      <.change_status :if={@progress} change={@progress} />
+
+      <div :if={@item} id={"next-step-#{@index + 1}"} class="space-y-3">
+        <p :if={@item.sentence} class="text-sm">
+          <span :if={@item.stage == :shape}>Sort out the files first:</span>
+          {@item.sentence}
+          <span :if={@item.stage != @now} class="text-muted">
+            · Best after {String.downcase(Cantella.Issues.stage_name(@now))} are sorted.
+          </span>
+        </p>
+
+        <%= case @selected do %>
+          <% :album -> %>
+            <.album_choice choices={@album_choices} release_id={@release.id} />
+          <% :suggestions -> %>
+            <%!-- What was ticked is on its way: no form until it's written. --%>
+            <.suggested_values
+              :if={not writing?(@progress)}
+              id="suggested"
+              release={@release}
+              suggestions={@suggestions}
+              tracks={@tracks}
+              heading={false}
+              scope={@scope}
+              preview={@previewing}
+            />
+          <% :waiting_tags -> %>
+            <.unwritten_changes
+              id="unwritten-changes"
+              unwritten={@unwritten}
+              can_edit={@can_edit}
+            />
+          <% key -> %>
+            <p :if={key == :unlinked} class="text-sm">
+              <.link patch={~p"/releases/#{@release.id}?tab=sources"} class="btn btn-sm">
+                Find it
+              </.link>
+            </p>
+            <.live_component
+              module={CantellaWeb.Catalogue.ReleaseIssuesComponent}
+              id={"release-issues-#{@release.id}"}
+              scope={@scope}
+              entry={component_entry(@entry, @release, @suggestions)}
+              show={key}
+              header={false}
+            />
+        <% end %>
+      </div>
     </section>
     """
   end
+
+  defp component_entry(nil, release, _suggestions),
+    do: %{release: release, fields: [], problems: [], stage: nil}
+
+  defp component_entry(entry, _release, suggestions),
+    do: %{entry | fields: ReleaseToFix.fields(entry, Enum.map(suggestions, & &1.field))}
 
   # The change to show up where the Editor is: one being written, or one
   # they watched being written.
@@ -1301,94 +1349,16 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp writing?(%{status: status}), do: status in [:pending, :running]
   defp writing?(_), do: false
 
-  # The working part of the first step, shown in the box itself.
-  defp inline([%{inline: inline} | _]), do: inline
-  defp inline(_), do: nil
-
-  defp problem_chips(assigns, can_edit) do
+  # Things to know about that aren't on the list of fixes.
+  defp extra_chips(assigns) do
     id = assigns.release.id
 
     []
-    |> maybe_chip(
-      can_edit and (assigns.suggestions != [] or assigns.track_suggestions != []),
-      %{
-        id: "chip-suggestions",
-        label: suggestions_label(assigns),
-        patch: tab_path(id, :issues),
-        icon: "hero-sparkles-mini",
-        tone: :warning
-      }
-    )
-    |> maybe_chip(can_edit and assigns.grouping_suggestions != [], %{
-      id: "chip-grouping",
-      label: "Same album?",
-      patch: tab_path(id, :issues),
-      icon: "hero-rectangle-group-mini",
-      tone: :warning
-    })
-    |> maybe_chip(assigns.discogs_conflict != nil or assigns.musicbrainz_conflict != nil, %{
-      id: "chip-link-conflict",
-      label: "Two different links",
-      patch: tab_path(id, :issues),
-      icon: "hero-exclamation-triangle-mini",
-      tone: :error
-    })
-    |> maybe_chip(
-      can_edit and needs_source_link?(assigns),
-      %{
-        id: "chip-link",
-        label: "Find on Discogs / MusicBrainz",
-        patch: tab_path(id, :issues),
-        icon: "hero-link-mini"
-      }
-    )
-    |> maybe_chip(artwork_attention?(assigns.artwork), %{
-      id: "chip-artwork",
-      label: "Cover art problem",
-      patch: tab_path(id, :issues),
-      icon: "hero-photo-mini",
-      tone: :warning
-    })
-    |> maybe_chip(assigns.unwritten != [], %{
-      id: "chip-unwritten",
-      label: "Tags not saved to files yet",
-      patch: tab_path(id, :issues),
-      icon: "hero-pencil-square-mini",
-      tone: :warning
-    })
-    |> maybe_chip(assigns.mismatched > 0, %{
-      id: "chip-naming",
-      label: "File names don't match",
-      patch: tab_path(id, :issues),
-      icon: "hero-document-text-mini",
-      tone: :warning
-    })
-    |> maybe_chip(assigns.unnameable > 0, %{
-      id: "chip-unnameable",
-      label: "Files can't be named yet",
-      patch: tab_path(id, :issues),
-      icon: "hero-document-text-mini",
-      tone: :warning
-    })
     |> maybe_chip(incomplete_copies?(assigns), %{
       id: "chip-copies",
       label: "Copy is missing tracks",
       patch: tab_path(id, :files),
       icon: "hero-square-2-stack-mini",
-      tone: :warning
-    })
-    |> maybe_chip(replaygain_attention?(assigns.replaygain), %{
-      id: "chip-replaygain",
-      label: "ReplayGain",
-      patch: tab_path(id, :issues),
-      icon: "hero-speaker-wave-mini",
-      tone: :warning
-    })
-    |> maybe_chip(rip_attention?(assigns), %{
-      id: "chip-rips",
-      label: "Rip log problem",
-      patch: tab_path(id, :issues),
-      icon: "hero-exclamation-circle-mini",
       tone: :warning
     })
     |> maybe_chip(assigns.upgrade != nil and assigns.upgrade.wanted != true, %{
@@ -1402,11 +1372,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
 
   defp maybe_chip(chips, true, chip), do: chips ++ [chip]
   defp maybe_chip(chips, false, _chip), do: chips
-
-  defp suggestions_label(%{suggestions: s, track_suggestions: t}) do
-    n = length(s) + length(t)
-    ngettext("1 tag suggestion", "%{count} tag suggestions", n)
-  end
 
   # Needs a link only when no source knows the album at all: one source's
   # album (or edition) is enough to fill in the gaps.
@@ -1526,7 +1491,6 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     %{
       tracks: nil,
       editions: nil,
-      issues: if(is_list(assigns.issues), do: Cantella.Issues.total(assigns.issues)),
       metadata:
         count_if(
           can_edit,
@@ -1595,7 +1559,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       <.change_status :if={@change && !@shown_above} change={@change} />
       <.rename_status :if={@rename} rename={@rename} />
       <.unwritten_changes
-        :if={inline(@next_steps) != :unwritten}
+        :if={@selected != :waiting_tags}
         id="unwritten-changes"
         unwritten={@unwritten}
         can_edit={@can_edit}
@@ -1751,7 +1715,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         search={@edition_search}
       />
       <.album_choice
-        :if={@album_choices != [] and @can_edit and inline(@next_steps) != :album}
+        :if={@album_choices != [] and @can_edit and @selected != :album}
         id="sources-album-choice"
         choices={@album_choices}
         release_id={@release.id}
@@ -1816,7 +1780,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         <.suggested_values
           :if={
             (@suggestions != [] or @track_suggestions != []) and
-              inline(@next_steps) != :suggestions and not writing?(@progress)
+              @selected != :suggestions and not @writing
           }
           id="suggested"
           release={@release}

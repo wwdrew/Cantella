@@ -55,7 +55,7 @@ defmodule CantellaWeb.MissingTracksLiveTest do
     {:ok, view, _} = live(conn, ~p"/releases/#{release.id}?tab=issues")
     render_async(view)
 
-    view |> element(~s|[phx-value-kind="missing_tracks"]|) |> render_click()
+    view |> element("#release-issues-#{release.id}-missing_tracks-toggle") |> render_click()
     assert render(view) =~ "Infectious"
 
     view |> element(~s|[phx-value-act="missing-accept"]|) |> render_click()

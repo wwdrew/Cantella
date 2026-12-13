@@ -54,6 +54,8 @@ config :cantella, :recover_interrupted_jobs, false
 
 # The Release page reloads on a library-wide change at once, not batched.
 config :cantella, :release_page_reload_ms, 0
+# The Release page looks for what to fix as it opens, not in a task.
+config :cantella, :release_fixes_async, false
 
 # LiveViews finish what they're doing before a test stops them (GracefulStop).
 config :cantella, :graceful_live_stop, true

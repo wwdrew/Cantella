@@ -216,21 +216,22 @@ defmodule CantellaWeb.IssuesLiveTest do
       assert has_element?(view, "#artist-fields-genre-form")
     end
 
-    test "a Release's Issues tab is its own card, and its chips open it", %{
+    test "a Release's page lists what to fix, and shows one at a time", %{
       conn: conn,
       blackjazz: blackjazz
     } do
       {:ok, view, _html} = live(conn, ~p"/releases/#{blackjazz.id}")
-      assert has_element?(view, ~s(#chip-naming[href="/releases/#{blackjazz.id}?tab=issues"]))
-
-      view |> element("#chip-naming") |> render_click()
-      render_async(view)
-
       issues = "#release-issues-#{blackjazz.id}"
-      refute has_element?(view, "#{issues} header")
+      view |> element("#{issues}-file_names-toggle") |> render_click()
+      assert_patch(view, ~p"/releases/#{blackjazz.id}?fix=file_names")
+
+      assert has_element?(view, ~s(#{issues}-file_names-toggle[aria-current="true"]))
+      assert has_element?(view, "#{issues}-file_names-body")
+      # Only the one open.
+      refute has_element?(view, "#{issues}-fields-genre")
+      view |> element("#{issues}-fields-toggle") |> render_click()
       assert has_element?(view, "#{issues}-fields-genre")
-      assert has_element?(view, "#{issues}-file_names")
-      refute has_element?(view, "#release-issues", "Grindstone")
+      refute has_element?(view, "#{issues}-file_names-body")
     end
   end
 

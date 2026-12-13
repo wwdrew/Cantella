@@ -32,7 +32,10 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
          details: %{},
          busy: %{},
          looks: 0,
-         errors: %{}
+         errors: %{},
+         # With `show`, the one kind (or :fields) drawn, its page listing them.
+         show: nil,
+         shown: nil
        )}
 
   @impl true
@@ -48,9 +51,16 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   def update(assigns, socket) do
     socket = socket |> assign(assigns) |> assign_new(:header, fn -> true end)
 
-    {:ok,
-     assign(socket, :can_edit, Cantella.Authorization.can?(socket.assigns.scope, :edit_library))}
+    socket =
+      assign(socket, :can_edit, Cantella.Authorization.can?(socket.assigns.scope, :edit_library))
+
+    {:ok, open_shown(socket)}
   end
+
+  defp open_shown(%{assigns: %{show: show, shown: show}} = socket), do: socket
+
+  defp open_shown(%{assigns: %{show: show}} = socket),
+    do: socket |> assign(:shown, show) |> open_kind(show)
 
   defp look_again(socket) do
     %{scope: scope, entry: %{release: release}} = socket.assigns
@@ -72,12 +82,24 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
     if busy != %{} and looks < @max_looks, do: schedule(socket)
 
-    {:noreply,
-     assign(socket,
-       entry: entry,
-       busy: if(looks < @max_looks, do: busy, else: %{}),
-       looks: looks
-     )}
+    before = Map.new(socket.assigns.entry.problems, &{&1.kind, &1.count})
+
+    socket =
+      assign(socket,
+        entry: entry,
+        busy: if(looks < @max_looks, do: busy, else: %{}),
+        looks: looks
+      )
+
+    # The page's list is out of date too.
+    if socket.assigns.show && counts != before, do: send(self(), :issues_changed)
+
+    socket =
+      if socket.assigns.show && socket.assigns.busy == %{},
+        do: open_kind(socket, socket.assigns.show),
+        else: socket
+
+    {:noreply, socket}
   end
 
   def handle_async(:entry, _failed, socket), do: {:noreply, socket}
@@ -102,6 +124,26 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       open: MapSet.delete(socket.assigns.open, kind),
       errors: Map.delete(socket.assigns.errors, kind)
     )
+  end
+
+  defp open_kind(socket, :fields), do: socket
+
+  defp open_kind(socket, kind) do
+    socket = assign(socket, :open, MapSet.put(socket.assigns.open, kind))
+
+    cond do
+      kind in IssueFixes.kinds() and socket.assigns.can_edit ->
+        %{scope: scope, entry: %{release: release}} = socket.assigns
+        detail = IssueFixes.load(kind, scope, release)
+        assign(socket, :details, Map.put(socket.assigns.details, kind, detail))
+
+      kind == :file_names and socket.assigns.can_edit ->
+        pattern = socket.assigns.entry.release.naming_pattern || ""
+        socket |> assign(pattern: pattern, advanced: false) |> plan_rename()
+
+      true ->
+        socket
+    end
   end
 
   # What renaming would do with the pattern typed; blank previews the usual
@@ -139,26 +181,8 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       MapSet.member?(open, kind) ->
         {:noreply, assign(socket, open: MapSet.delete(open, kind))}
 
-      kind in IssueFixes.kinds() and socket.assigns.can_edit ->
-        %{scope: scope, entry: %{release: release}} = socket.assigns
-        detail = IssueFixes.load(kind, scope, release)
-
-        {:noreply,
-         assign(socket,
-           open: MapSet.put(open, kind),
-           details: Map.put(socket.assigns.details, kind, detail)
-         )}
-
-      kind == :file_names and socket.assigns.can_edit ->
-        pattern = socket.assigns.entry.release.naming_pattern || ""
-
-        {:noreply,
-         socket
-         |> assign(open: MapSet.put(open, kind), pattern: pattern, advanced: false)
-         |> plan_rename()}
-
       true ->
-        {:noreply, assign(socket, open: MapSet.put(open, kind))}
+        {:noreply, open_kind(socket, kind)}
     end
   end
 
@@ -316,6 +340,53 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
   end
 
   @impl true
+  def render(%{show: :fields} = assigns) do
+    ~H"""
+    <article id={@id}>
+      <.live_component
+        module={CantellaWeb.Catalogue.BulkFieldsComponent}
+        id={"#{@id}-fields"}
+        title={nil}
+        scope={@scope}
+        subject={{:release, @entry.release.id}}
+        rows={@entry.fields}
+        show_ok={false}
+      />
+    </article>
+    """
+  end
+
+  def render(%{show: kind} = assigns) when kind != nil do
+    assigns = assign(assigns, release: assigns.entry.release, kind: kind)
+
+    ~H"""
+    <article id={@id}>
+      <div id={"#{@id}-#{@kind}"} data-kind={@kind} class="space-y-2 text-sm">
+        <p :if={@busy[@kind]} id={"#{@id}-#{@kind}-busy"} class="flex items-center gap-2 text-muted">
+          <.icon name="hero-arrow-path" class="size-4 text-primary motion-safe:animate-spin" />
+          {busy_text(@kind)}
+        </p>
+        <div :if={!@busy[@kind]} id={"#{@id}-#{@kind}-body"} class="space-y-2">
+          <.problem_body
+            kind={@kind}
+            id={@id}
+            release={@release}
+            rename={@rename}
+            pattern={@pattern}
+            advanced={@advanced}
+            rename_error={@rename_error}
+            detail={@details[@kind]}
+            scope={@scope}
+            can_edit={@can_edit}
+            myself={@myself}
+          />
+          <p :if={@errors[@kind]} class="text-error">{@errors[@kind]}</p>
+        </div>
+      </div>
+    </article>
+    """
+  end
+
   def render(assigns) do
     assigns = assign(assigns, :release, assigns.entry.release)
 
@@ -656,7 +727,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   defp problem_body(%{kind: :unnameable} = assigns) do
     ~H"""
-    <div id={"#{@id}-unnameable"} class="space-y-1">
+    <div id={"#{@id}-unnameable-why"} class="space-y-1">
       <p class="text-subtle">
         These files have their track number only in their file name, so renaming them now would
         lose it. Write the track numbers into their tags first: the Metadata tab has them
