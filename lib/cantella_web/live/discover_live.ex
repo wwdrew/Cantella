@@ -25,8 +25,8 @@ defmodule CantellaWeb.DiscoverLive do
 
   # How many "Because you have…" artists show at first, and per "Show more".
   @groups 10
-  # How many artists' new albums are drawn at first, and per "Show more".
-  @new_artists 20
+  # How many artists New and Gaps draw at first, and per "Show more".
+  @artists_batch 20
 
   @impl true
   def mount(_params, _session, socket) do
@@ -45,7 +45,8 @@ defmodule CantellaWeb.DiscoverLive do
        tab: :artists,
        expanded: MapSet.new(),
        groups_shown: @groups,
-       new_shown: @new_artists,
+       new_shown: @artists_batch,
+       gaps_shown: @artists_batch,
        reload?: false
      )}
   end
@@ -68,7 +69,14 @@ defmodule CantellaWeb.DiscoverLive do
 
     {:noreply,
      socket
-     |> assign(tab: tab, show: show, gaps: nil, related: nil, groups_shown: @groups)
+     |> assign(
+       tab: tab,
+       show: show,
+       gaps: nil,
+       related: nil,
+       groups_shown: @groups,
+       gaps_shown: @artists_batch
+     )
      |> load(&recall/4)}
   end
 
@@ -138,7 +146,10 @@ defmodule CantellaWeb.DiscoverLive do
 
   @impl true
   def handle_event("more-new", _params, socket),
-    do: {:noreply, update(socket, :new_shown, &(&1 + @new_artists))}
+    do: {:noreply, update(socket, :new_shown, &(&1 + @artists_batch))}
+
+  def handle_event("more-gaps", _params, socket),
+    do: {:noreply, update(socket, :gaps_shown, &(&1 + @artists_batch))}
 
   def handle_event("more-groups", _params, socket),
     do: {:noreply, update(socket, :groups_shown, &(&1 + @groups))}
@@ -249,7 +260,7 @@ defmodule CantellaWeb.DiscoverLive do
         Looking through your artists…
       </p>
 
-      <.gaps :if={@tab == :gaps} gaps={@gaps} can_edit={@can_edit} />
+      <.gaps :if={@tab == :gaps} gaps={@gaps} shown={@gaps_shown} can_edit={@can_edit} />
       <.related
         :if={@tab == :artists and @related}
         groups_shown={@groups_shown}
@@ -301,6 +312,7 @@ defmodule CantellaWeb.DiscoverLive do
   end
 
   attr :gaps, :list, required: true
+  attr :shown, :integer, required: true
   attr :can_edit, :boolean, required: true
 
   defp gaps(assigns) do
@@ -313,7 +325,7 @@ defmodule CantellaWeb.DiscoverLive do
     </.empty>
     <div :if={@gaps not in [nil, []]} id="gaps" class="space-y-4">
       <section
-        :for={%{artist: artist, score: score, entries: entries} <- @gaps}
+        :for={%{artist: artist, score: score, entries: entries} <- Enum.take(@gaps, @shown)}
         id={"gaps-artist-#{artist.id}"}
         class="rounded-box border border-base-300"
       >
@@ -335,6 +347,14 @@ defmodule CantellaWeb.DiscoverLive do
           />
         </ul>
       </section>
+      <button
+        :if={length(@gaps) > @shown}
+        id="gaps-more"
+        phx-click="more-gaps"
+        class="btn btn-block"
+      >
+        Show more artists ({length(@gaps) - @shown} left)
+      </button>
     </div>
     """
   end
