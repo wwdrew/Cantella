@@ -256,8 +256,7 @@ defmodule Cantella.Acquisition.Wanting do
   def search(%Wanted{} = wanted) do
     :ok = settle(wanted.artist_id)
 
-    wanted =
-      Wanted |> Repo.get(wanted.id) |> Kernel.||(wanted) |> Repo.preload([:artist, :added_by])
+    wanted = Repo.preload(Repo.reload(wanted) || wanted, [:artist, :added_by])
 
     outcome =
       cond do
