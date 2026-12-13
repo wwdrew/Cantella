@@ -16,6 +16,10 @@ defmodule CantellaWeb.SuggestionComponents do
 
   alias Cantella.{Suggestions, Tagging}
 
+  # Every row uses the same columns, so they read downwards: tick, tag,
+  # yours, the new value, who says so, Keep mine.
+  @columns "grid grid-cols-[1.25rem_9rem_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,11rem)_5rem] gap-x-3"
+
   attr :id, :string, required: true
   attr :release, :any, required: true
   attr :suggestions, :list, required: true
@@ -39,6 +43,7 @@ defmodule CantellaWeb.SuggestionComponents do
         ids: ids,
         differs: differs,
         track_rows: track_rows(assigns.tracks),
+        columns: @columns,
         # What's being previewed stays ticked.
         wanted: String.split(assigns.preview || "", ",", trim: true)
       )
@@ -57,6 +62,18 @@ defmodule CantellaWeb.SuggestionComponents do
 
       <.form for={%{}} id={"#{@id}-form"} phx-submit="suggestions-preview" class="space-y-3">
         <input type="hidden" name="release" value={@release.id} />
+
+        <div
+          class={[@columns, "border-b border-base-300 pb-1 text-xs text-faint"]}
+          aria-hidden="true"
+        >
+          <span></span>
+          <span>Tag</span>
+          <span>In your files</span>
+          <span>New value</span>
+          <span>From</span>
+          <span></span>
+        </div>
 
         <div :if={@differs != []} class="space-y-1">
           <.group_title>Different from your files · tick to replace yours</.group_title>
@@ -190,80 +207,83 @@ defmodule CantellaWeb.SuggestionComponents do
 
   # One value to take: tick it, or pick a source when they disagree.
   defp value_row(assigns) do
-    assigns = assign(assigns, :name, Enum.join(assigns.names, ","))
+    assigns = assign(assigns, name: Enum.join(assigns.names, ","), columns: @columns)
 
     ~H"""
-    <div id={@id} data-kind={@suggestion.kind} class="flex items-start gap-3 text-sm">
+    <div id={@id} data-kind={@suggestion.kind} class={[@columns, "items-start text-sm"]}>
       <input
         :if={@suggestion.kind != :conflict}
         type="checkbox"
         name="use[]"
         value={@name}
         checked={ticked?(@preview, @wanted, @names, @suggestion.kind)}
-        class="checkbox checkbox-sm mt-0.5"
+        class="checkbox checkbox-sm"
         aria-label={label(@suggestion.field)}
       />
-      <span :if={@suggestion.kind == :conflict} class="w-5 shrink-0"></span>
-      <span class="w-40 shrink-0 text-subtle">
+      <span :if={@suggestion.kind == :conflict}></span>
+
+      <span class="min-w-0 text-subtle">
         <span class="capitalize">{label(@suggestion.field)}</span>
         <span :if={@tracks != []} class="block text-xs text-faint" title={track_names(@tracks)}>
           {which_tracks(@tracks)}
         </span>
       </span>
 
-      <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
-        <%= case @suggestion.kind do %>
-          <% :gap -> %>
-            <.value field={@suggestion.field} value={@suggestion.theirs} />
-          <% :differs -> %>
-            <span class="text-muted">
-              <.value field={@suggestion.field} value={@suggestion.ours} plain />
-            </span>
-            <span class="text-faint">→ {sources(@suggestion.sources)} says</span>
-            <.value field={@suggestion.field} value={@suggestion.theirs} />
-            <span
-              :if={capitals_only?(@suggestion.field, @suggestion.ours, @suggestion.theirs)}
-              class="badge badge-ghost badge-sm"
-            >
-              only the capitals differ
-            </span>
-          <% :conflict -> %>
-            <span :if={@suggestion.ours} class="text-muted">
-              <.value field={@suggestion.field} value={@suggestion.ours} plain />
-            </span>
-            <span class="text-faint">the sources disagree:</span>
-            <label
-              :for={option <- @suggestion.options}
-              class="flex items-center gap-1"
-              data-option={Enum.join(option.sources, ",")}
-            >
-              <input
-                type="radio"
-                name={"choose[#{@name}]"}
-                value={hd(option.sources)}
-                checked={"#{@name}:#{hd(option.sources)}" in @wanted}
-                class="radio radio-xs"
-              />
-              <.value field={@suggestion.field} value={option.value} />
-              <span class="text-xs text-faint">({sources(option.sources)})</span>
-            </label>
+      <span class="min-w-0 break-words text-muted">
+        <%= if shown(@suggestion.field, @suggestion[:ours]) do %>
+          <.value field={@suggestion.field} value={@suggestion.ours} plain />
+        <% else %>
+          <span class="text-faint">—</span>
         <% end %>
       </span>
 
-      <%!-- A difference already names its source. --%>
-      <span :if={@suggestion.kind == :gap} class="shrink-0 text-xs text-faint">
-        from {sources(@suggestion.sources)}
+      <%= if @suggestion.kind == :conflict do %>
+        <span class="col-span-2 flex min-w-0 flex-col gap-1">
+          <span class="text-xs text-faint">The sources disagree. Pick one:</span>
+          <label
+            :for={option <- @suggestion.options}
+            class="flex flex-wrap items-center gap-2"
+            data-option={Enum.join(option.sources, ",")}
+          >
+            <input
+              type="radio"
+              name={"choose[#{@name}]"}
+              value={hd(option.sources)}
+              checked={"#{@name}:#{hd(option.sources)}" in @wanted}
+              class="radio radio-xs"
+            />
+            <.value field={@suggestion.field} value={option.value} />
+            <span class="text-xs text-faint">{sources(option.sources)}</span>
+          </label>
+        </span>
+      <% else %>
+        <span class="min-w-0 break-words">
+          <.value field={@suggestion.field} value={@suggestion.theirs} />
+          <span
+            :if={
+              @suggestion.kind == :differs and
+                capitals_only?(@suggestion.field, @suggestion.ours, @suggestion.theirs)
+            }
+            class="block text-xs text-faint"
+          >
+            only the capitals differ
+          </span>
+        </span>
+        <span class="min-w-0 text-xs leading-5 text-faint">{sources(@suggestion.sources)}</span>
+      <% end %>
+
+      <span class="text-right">
+        <button
+          :if={@suggestion.kind != :gap}
+          type="button"
+          phx-click="suggestions-keep"
+          phx-value-release={@release.id}
+          phx-value-field={@name}
+          class="btn btn-xs btn-ghost whitespace-nowrap"
+        >
+          Keep mine
+        </button>
       </span>
-      <button
-        :if={@suggestion.kind != :gap}
-        type="button"
-        phx-click="suggestions-keep"
-        phx-value-release={@release.id}
-        phx-value-field={@name}
-        class="btn btn-xs btn-ghost shrink-0"
-      >
-        Keep mine
-      </button>
     </div>
     """
   end

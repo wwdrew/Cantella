@@ -29,7 +29,7 @@ defmodule CantellaWeb.AcoustIDLiveTest do
                "IDs for 2 tracks"
              )
 
-      assert has_element?(page, "#suggested-track_ids", "from AcoustID")
+      assert has_element?(page, "#suggested-track_ids", "AcoustID")
       # Done in the "What to do next" box, not on another tab.
       assert has_element?(page, "#next-steps #suggested-track_ids")
 

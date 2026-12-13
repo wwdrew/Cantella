@@ -259,8 +259,10 @@ defmodule CantellaWeb.TaggingComponents do
       assign(assigns,
         shared: shared,
         folder: folder,
-        files: files,
-        coded: Enum.filter(files, &(&1.codes != %{}))
+        coded: Enum.filter(files, &(&1.codes != %{})),
+        # Files with something of their own to say, and the rest.
+        own: Enum.filter(files, &own_changes?/1),
+        same: Enum.reject(files, &own_changes?/1)
       )
 
     ~H"""
@@ -277,7 +279,7 @@ defmodule CantellaWeb.TaggingComponents do
         <p class="text-xs font-semibold uppercase tracking-wider text-faint">
           On every one of these files
         </p>
-        <.diffs fields={@shared} />
+        <.diffs fields={@shared} heading />
       </div>
 
       <details :if={@coded != []} id="preview-codes" class="text-sm">
@@ -298,27 +300,50 @@ defmodule CantellaWeb.TaggingComponents do
         </ul>
       </details>
 
-      <ul class="row-list">
-        <li
-          :for={%{entry: entry, rest: rest} <- @files}
-          class="px-4 py-2 text-sm"
-          data-file={entry.file.id}
-        >
-          <p class="text-xs text-subtle" title={entry.file.relative_path}>
-            {Path.relative_to(entry.file.relative_path, @folder)}
-            <span class="badge badge-ghost badge-xs ml-1">
-              {CantellaWeb.Format.file_type(Cantella.Library.FileType.of(entry.file))}
-            </span>
-          </p>
-          <p :if={entry[:restore]} class="mt-1 text-subtle">
-            Goes back exactly to its Tag Snapshot from {CantellaWeb.Format.datetime(
-              entry.restore.inserted_at
-            )}
-          </p>
-          <.diffs :if={!entry[:restore]} fields={rest} />
-        </li>
+      <ul :if={@own != []} class="row-list">
+        <.file_row :for={file <- @own} file={file} folder={@folder} />
       </ul>
+
+      <details :if={@same != []} id="preview-same" class="text-sm">
+        <summary class="cursor-pointer text-muted">
+          {if @own == [],
+            do: ngettext("Show the file", "Show the %{count} files", length(@same)),
+            else:
+              ngettext(
+                "1 more file with only the changes above",
+                "%{count} more files with only the changes above",
+                length(@same)
+              )}
+        </summary>
+        <ul class="row-list mt-1">
+          <.file_row :for={file <- @same} file={file} folder={@folder} />
+        </ul>
+      </details>
     </div>
+    """
+  end
+
+  defp own_changes?(%{entry: entry, rest: rest}), do: rest != %{} or not is_nil(entry[:restore])
+
+  attr :file, :map, required: true
+  attr :folder, :string, required: true
+
+  defp file_row(assigns) do
+    ~H"""
+    <li class="px-4 py-2 text-sm" data-file={@file.entry.file.id}>
+      <p class="text-xs text-subtle" title={@file.entry.file.relative_path}>
+        {Path.relative_to(@file.entry.file.relative_path, @folder)}
+        <span class="badge badge-ghost badge-xs ml-1">
+          {CantellaWeb.Format.file_type(Cantella.Library.FileType.of(@file.entry.file))}
+        </span>
+      </p>
+      <p :if={@file.entry[:restore]} class="mt-1 text-subtle">
+        Goes back exactly to its Tag Snapshot from {CantellaWeb.Format.datetime(
+          @file.entry.restore.inserted_at
+        )}
+      </p>
+      <.diffs :if={!@file.entry[:restore]} fields={@file.rest} />
+    </li>
     """
   end
 
@@ -367,24 +392,36 @@ defmodule CantellaWeb.TaggingComponents do
   end
 
   attr :fields, :map, required: true
+  attr :heading, :boolean, default: false
 
+  # Tag, what's there now, what it will be: in columns.
   defp diffs(assigns) do
     ~H"""
-    <dl :if={@fields != %{}} class="mt-1 grid grid-cols-[13rem_1fr] gap-x-3 gap-y-0.5">
+    <dl
+      :if={@fields != %{}}
+      class="mt-1 grid grid-cols-[12rem_minmax(0,1fr)_minmax(0,1.4fr)] gap-x-3 gap-y-1"
+    >
+      <%= if @heading do %>
+        <dt class="text-xs text-faint">Tag</dt>
+        <dd class="text-xs text-faint">Now</dd>
+        <dd class="text-xs text-faint">Will be</dd>
+      <% end %>
       <%= for {field, {old, new}} <- Enum.sort_by(@fields, &field_order(elem(&1, 0))) do %>
         <dt class="capitalize text-muted">{Tagging.label(field)}</dt>
-        <dd class="flex flex-wrap items-baseline gap-x-2">
-          <%!-- Nothing there before needs no "(none)": the new value says it. --%>
+        <dd class="min-w-0 break-words text-muted">
           <%= if old = Tagging.shown(field, old) do %>
-            <span class="text-faint line-through" title={old}>{short(old)}</span>
-            <span class="text-faint">→</span>
+            <span class={uuid?(old) && "font-mono text-xs"} title={old}>{short(old)}</span>
+          <% else %>
+            <span class="text-faint">—</span>
           <% end %>
+        </dd>
+        <dd class="min-w-0 break-words">
           <%= if new = Tagging.shown(field, new) do %>
             <span class={["font-medium", uuid?(new) && "font-mono text-xs"]} title={new}>
               {short(new)}
             </span>
           <% else %>
-            <span class="font-medium">(removed)</span>
+            <span class="font-medium text-warning">removed</span>
           <% end %>
         </dd>
       <% end %>

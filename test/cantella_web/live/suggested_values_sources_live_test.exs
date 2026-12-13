@@ -78,14 +78,14 @@ defmodule CantellaWeb.SuggestedValuesSourcesLiveTest do
     {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
 
     assert has_element?(page, "#suggested-label", "Indie Recordings Norway")
-    assert has_element?(page, "#suggested-label", "from MusicBrainz")
+    assert has_element?(page, "#suggested-label", "MusicBrainz")
     refute has_element?(page, "#suggested-label[data-kind=conflict]")
 
     assert has_element?(page, "#sources-differ-label", "Indie Recordings Norway")
     assert has_element?(page, "#sources-differ-label [data-other=discogs]", "Indie Recordings")
 
-    assert has_element?(page, "#suggested-barcode", "from Discogs")
-    assert has_element?(page, "#suggested-media", "from MusicBrainz and Discogs")
+    assert has_element?(page, "#suggested-barcode", "Discogs")
+    assert has_element?(page, "#suggested-media", "MusicBrainz and Discogs")
 
     page
     |> form("#suggested-form", use: ["label", "media"])

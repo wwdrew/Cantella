@@ -66,7 +66,7 @@ defmodule CantellaWeb.SuggestedValuesLiveTest do
       {:ok, page, _html} = live(conn, ~p"/releases/#{cd.id}")
       assert has_element?(page, "#suggested-label[data-kind=gap]", "Indie Recordings")
       assert has_element?(page, "#suggested-label input[checked]")
-      assert has_element?(page, "#suggested-country[data-kind=differs]", "Discogs says")
+      assert has_element?(page, "#suggested-country[data-kind=differs]", "Discogs")
       refute has_element?(page, "#suggested-country input[checked]")
 
       page |> form("#suggested-form", use: ["label", "discogs_master_id"]) |> render_submit()
