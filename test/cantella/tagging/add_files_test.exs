@@ -73,12 +73,19 @@ defmodule Cantella.Tagging.AddFilesTest do
   } do
     {:ok, [folder, _]} = Move.loose_folders(editor, release)
     assert {:ok, plan} = Move.plan_add(editor, release, %{folder: folder.id, disc: 4})
+    Repo.delete_all(Oban.Job)
     assert plan.blocked == nil
     assert plan.warnings == []
     assert length(plan.files) == 2
 
     assert {:ok, _} = Move.add(editor, release, plan)
     Oban.drain_queue(queue: :tags)
+
+    # The new disc's rip log gets looked for.
+    assert Repo.exists?(
+             from j in Oban.Job,
+               where: j.worker == "Cantella.RipLogs.Worker" and j.args["task"] == "sweep"
+           )
 
     assert {:ok, %{tags: tags}} = Mutagen.read(Path.join(dir, "Guide/CD4/02 Unknown Title.flac"))
     tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)

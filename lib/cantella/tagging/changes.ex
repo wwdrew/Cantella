@@ -197,6 +197,10 @@ defmodule Cantella.Tagging.Changes do
           do: Catalogue.catalogue_added!(change.details["file_ids"])
 
         Enum.each(Unwritten.affected_releases(change), &Catalogue.recatalogue_release!/1)
+        # Files that changed album bring their rip logs to the new one.
+        if change.kind in [:move, :add_files, :undo, :revert],
+          do: Cantella.RipLogs.queue_sweep()
+
         change = change |> Ecto.Changeset.change(status: :completed) |> Repo.update!()
         Enum.each(Unwritten.affected_releases(change), &Cantella.ReplayGain.refresh_status/1)
         History.broadcast(change)
