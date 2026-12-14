@@ -4,7 +4,7 @@ defmodule Cantella.Suggestions.VinylTest do
   import Cantella.AccountsFixtures
   import Cantella.AudioFixtures
 
-  alias Cantella.{Library, Suggestions}
+  alias Cantella.{Catalogue, Library, Suggestions, Tagging}
   alias Cantella.Catalogue.Release
   alias Cantella.Suggestions.FromFiles
 
@@ -33,6 +33,60 @@ defmodule Cantella.Suggestions.VinylTest do
       assert FromFiles.media([file("x/01.flac", "VinylRip"), file("x/02.flac")]) == nil
       assert FromFiles.media([file("Vinyl Confessions/01.flac")]) == nil
     end
+  end
+
+  describe "FromFiles.years/1" do
+    defp dated(date), do: %{path: "x.flac", fields: %{date: date}}
+
+    test "the earlier year is the original, the later this pressing's" do
+      assert FromFiles.years([dated("2008 / 1994")]) == %{original_date: "1994", date: "2008"}
+    end
+
+    test "only two years, the same on every file" do
+      assert FromFiles.years([dated("2008")]) == nil
+      assert FromFiles.years([dated("2019/04")]) == nil
+      assert FromFiles.years([dated("1994/2008"), dated("1994")]) == nil
+      assert FromFiles.years([dated(nil)]) == nil
+    end
+  end
+
+  test "splits a two-year date, and the album stays the same one", %{tmp_dir: dir} do
+    admin = scope_fixture(:admin)
+
+    {:ok, root} =
+      Library.create_storage_root(admin, %{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: dir
+      })
+
+    for n <- 1..2 do
+      audio_file!(Path.join(dir, "Band/#{n}.flac"),
+        tags: %{artist: "Band", album: "Record", title: "T#{n}", track: "#{n}", date: "1994/2008"},
+        seconds: n / 10
+      )
+    end
+
+    {:ok, _} = Library.start_scan(admin, root)
+    Oban.drain_queue(queue: :scans)
+    Oban.drain_queue(queue: :inspect)
+    Oban.drain_queue(queue: :catalogue)
+
+    release = Repo.get_by!(Release, title: "Record")
+    found = Map.new(Suggestions.for_release(release), &{&1.field, &1})
+    assert %{kind: :differs, theirs: "2008", sources: ["files"]} = found.date
+    assert %{kind: :gap, theirs: "1994", sources: ["files"]} = found.original_date
+    assert [_] = Suggestions.waiting_all()
+
+    {:ok, loaded} = Catalogue.get_release(admin, release.id)
+    edits = Suggestions.edits(release, [:date, :original_date])
+    {:ok, plan} = Tagging.plan(admin, loaded, %{release: edits, tracks: %{}})
+    {:ok, _} = Tagging.create_change(admin, loaded, plan)
+    Oban.drain_queue(queue: :tags)
+    Oban.drain_queue(queue: :catalogue)
+
+    assert [%{id: id, year: 2008}] = Repo.all(Release)
+    assert id == release.id
+    assert Suggestions.for_release(Repo.get!(Release, id)) == []
   end
 
   test "an unlinked rip is suggested Vinyl, from its files", %{tmp_dir: dir} do

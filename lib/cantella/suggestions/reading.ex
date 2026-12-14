@@ -337,6 +337,14 @@ defmodule Cantella.Suggestions.Reading do
     end
   end
 
+  # A linked edition's own dates lead.
+  defp with_files(field, held, files) when field in [:date, :original_date] do
+    case FromFiles.years(files) do
+      nil -> held
+      years -> held ++ [{"files", years[field]}]
+    end
+  end
+
   defp with_files(_field, held, _files), do: held
 
   @doc false
