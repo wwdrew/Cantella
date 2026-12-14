@@ -1,8 +1,8 @@
 defmodule Cantella.Suggestions.FromFiles do
   @moduledoc false
   # What a Release's own files show about it, offered as one more source's
-  # Suggested value: that it's a vinyl rip, and the two years of a reissue
-  # crammed into one date.
+  # Suggested value: that it's a vinyl rip, the two years of a reissue
+  # crammed into one date, and a date not written 2000-01-31.
 
   # A1, B02, D3…: the side and track a record's files are often named by.
   @side ~r/^([a-h])\d{1,2}(?=[\s._-])/i
@@ -10,6 +10,8 @@ defmodule Cantella.Suggestions.FromFiles do
   @sides 3
   # "1994/2008": the album's year, then this pressing's.
   @two_years ~r/^\s*(\d{4})\s*[\/;]\s*(\d{4})\s*$/
+  # A year, then perhaps its month and day, however they're joined.
+  @date ~r/^\s*(\d{4})(?:[-.\/ ]?(0[1-9]|1[0-2])(?:[-.\/ ]?(0[1-9]|[12]\d|3[01]))?)?(?!\d)/
   @says ~r/vinyl[\s._-]*rip|needle[\s._-]*drop|[\(\[]vinyl[\)\]]/i
 
   @doc """
@@ -39,11 +41,35 @@ defmodule Cantella.Suggestions.FromFiles do
 
   def years(_files), do: nil
 
+  @doc "How precise a date is: 1 for a year, 2 with its month, 3 with its day."
+  def precision(date) do
+    case Regex.run(@date, to_string(date)) do
+      [_ | parts] -> length(parts)
+      nil -> 0
+    end
+  end
+
+  @doc "The one date every file holds, written 2000-01-31, when it isn't; or nil."
+  def tidy_date([%{fields: %{date: date}} | _] = files) when is_binary(date) do
+    with true <- Enum.all?(files, &(&1.fields.date == date)),
+         [whole | parts] <- Regex.run(@date, date),
+         true <- String.trim(whole) == String.trim(date),
+         tidy = Enum.join(parts, "-"),
+         true <- tidy != date do
+      tidy
+    else
+      _ -> nil
+    end
+  end
+
+  def tidy_date(_files), do: nil
+
   @doc "A Postgres pattern for paths worth a look."
   def path_pattern, do: "(^|/)[a-h][0-9]{1,2}[ ._-]|vinyl|needle"
 
   @doc "A Postgres pattern for tags worth a look."
-  def tags_pattern, do: ~S(vinyl|needle|"[0-9]{4} ?[/;] ?[0-9]{4}")
+  def tags_pattern,
+    do: ~S<vinyl|needle|"[0-9]{4}( ?[/;] ?[0-9]{4}| [0-9]{2} [0-9]{2}|-[0-9]{4})">
 
   defp sided?(files) do
     sides =

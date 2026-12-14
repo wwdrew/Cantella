@@ -296,6 +296,7 @@ defmodule Cantella.Suggestions.Reading do
           suggestion =
             with false <- Editions.same?(field, ours, value),
                  false <- vaguer_date?(field, ours, value),
+                 false <- less_precise?(field, ours, value),
                  false <- contradicts_files?(field, ours, value, local),
                  %{} = suggestion <- kind(field, ours, value, sources),
                  false <- kept?(kept[{release.id, to_string(field)}], ours, differing) do
@@ -339,10 +340,13 @@ defmodule Cantella.Suggestions.Reading do
 
   # A linked edition's own dates lead.
   defp with_files(field, held, files) when field in [:date, :original_date] do
-    case FromFiles.years(files) do
-      nil -> held
-      years -> held ++ [{"files", years[field]}]
-    end
+    value =
+      case FromFiles.years(files) do
+        nil -> if field == :date, do: FromFiles.tidy_date(files)
+        years -> years[field]
+      end
+
+    if value, do: held ++ [{"files", value}], else: held
   end
 
   defp with_files(_field, held, _files), do: held
@@ -855,6 +859,13 @@ defmodule Cantella.Suggestions.Reading do
         not LocalCatalogNumbers.mentions?(local, theirs)
 
   defp contradicts_files?(_field, _ours, _theirs, _local), do: false
+
+  # A date never loses its month or day to a source that disagrees.
+  defp less_precise?(field, ours, value)
+       when field in [:date, :original_date] and not is_nil(ours),
+       do: FromFiles.precision(value) < FromFiles.precision(ours)
+
+  defp less_precise?(_field, _ours, _value), do: false
 
   defp kind(field, ours, value, sources) do
     cond do
