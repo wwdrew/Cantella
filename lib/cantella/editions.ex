@@ -33,6 +33,7 @@ defmodule Cantella.Editions do
 
   @doc "A source's name, as shown."
   def source_name("discogs"), do: "Discogs"
+  def source_name("files"), do: "Your files"
   def source_name("musicbrainz"), do: "MusicBrainz"
   def source_name("musicbrainz_album"), do: "MusicBrainz (album)"
   def source_name("discogs_master"), do: "Discogs (master)"

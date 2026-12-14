@@ -9,7 +9,7 @@ defmodule Cantella.Suggestions.Reading do
   alias Cantella.Catalogue.{LocalCatalogNumbers, Release, ReleaseGroupChoice, TagFields, Track}
   alias Cantella.Library.AudioFile
   alias Cantella.RipLogs.Log
-  alias Cantella.Suggestions.{KeptValue, MainSource}
+  alias Cantella.Suggestions.{FromFiles, KeptValue, MainSource}
   alias Cantella.Tagging.Locks
 
   @sources ["discogs", "musicbrainz", "musicbrainz_album", "discogs_master"]
@@ -79,7 +79,7 @@ defmodule Cantella.Suggestions.Reading do
   # propose pass, which never writes by itself.
   def waiting_all do
     links = links(:all)
-    ids = Enum.uniq(Map.keys(links) ++ identified_release_ids())
+    ids = Enum.uniq(Map.keys(links) ++ unlinked_release_ids())
     kept = kept(ids)
     locks = Locks.for_releases(ids)
     context = context(ids, links)
@@ -258,10 +258,8 @@ defmodule Cantella.Suggestions.Reading do
     %{field: field, value: lock.value, sources: :yours, others: others}
   end
 
-  defp decide(_release, nil, _kept, _context), do: []
-
   defp decide(release, links, kept, context) do
-    said = Enum.map(links, &{&1.source, theirs(&1)})
+    said = Enum.map(links || [], &{&1.source, theirs(&1)})
     files = files(context, release.id)
     file_tags = files |> Enum.take(40) |> Enum.map(& &1.fields)
 
@@ -279,6 +277,8 @@ defmodule Cantella.Suggestions.Reading do
             value = context.casing.(field, theirs[field]),
             not is_nil(value),
             do: {source, value}
+
+      held = with_files(field, held, files)
 
       case lead(field, held, &Editions.same?(field, &1, &2)) do
         nil ->
@@ -322,6 +322,23 @@ defmodule Cantella.Suggestions.Reading do
     end)
   end
 
+  # The files are one more source for their media. A linked edition saying
+  # the same in more detail ("12\" Vinyl") leads; one saying another kind
+  # doesn't outrank what the files are.
+  defp with_files(:media, held, files) do
+    case FromFiles.media(files) do
+      nil ->
+        held
+
+      media ->
+        if Enum.any?(held, fn {_, v} -> Editions.same?(:media, v, media) end),
+          do: held ++ [{"files", media}],
+          else: [{"files", media} | held]
+    end
+  end
+
+  defp with_files(_field, held, _files), do: held
+
   @doc false
   # The value that decides a field, from `held` (`{source, value}` in rank
   # order): the first source's, joined by every source that agrees, and for
@@ -358,15 +375,20 @@ defmodule Cantella.Suggestions.Reading do
 
   defp dates_agree?(_field, _a, _b), do: false
 
-  # Releases holding audio AcoustID identified.
-  defp identified_release_ids do
+  # Releases that may have something suggested without a link: audio
+  # AcoustID identified, or files that may say something themselves.
+  defp unlinked_release_ids do
     Repo.all(
       from t in Cantella.Catalogue.Track,
         join: f in Cantella.Library.AudioFile,
         on: f.track_id == t.id,
-        join: p in Cantella.AcoustID.Fingerprint,
-        on: p.audio_hash == f.audio_hash,
-        where: is_nil(f.missing_since) and p.outcome == :identified,
+        left_join: p in Cantella.AcoustID.Fingerprint,
+        on: p.audio_hash == f.audio_hash and p.outcome == :identified,
+        where:
+          is_nil(f.missing_since) and
+            (not is_nil(p.audio_hash) or
+               fragment("? ~* ?", f.relative_path, ^FromFiles.path_pattern()) or
+               fragment("?::text ~* ?", f.tags, ^FromFiles.tags_pattern())),
         distinct: true,
         select: t.release_id
     )
