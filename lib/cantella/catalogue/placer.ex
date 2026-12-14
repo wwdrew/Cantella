@@ -355,7 +355,9 @@ defmodule Cantella.Catalogue.Placer do
     end)
   end
 
-  defp album_folder(relative_path) do
+  @doc false
+  # The folder an album's files are in; disc folders count as one.
+  def album_folder(relative_path) do
     dir = Path.dirname(relative_path)
 
     if dir != "." and Regex.match?(@disc_folder, Path.basename(dir)),

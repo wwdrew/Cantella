@@ -11,9 +11,10 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   import CantellaWeb.CatalogueComponents, only: [edition_line: 1]
 
   alias Cantella.{Discogs, Editions, MusicBrainz, RipLogs, Suggestions, Tagging}
-  alias Cantella.Tagging.Locks
+  alias Cantella.Tagging.{Compilation, Locks}
 
   @kinds [
+    :compilation,
     :damaged,
     :missing_tracks,
     :duplicates,
@@ -31,6 +32,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
 
   @doc "Which kind's line an action belongs to."
   def kind_of("split-" <> _), do: :disc_image
+  def kind_of("compilation-" <> _), do: :compilation
   def kind_of("missing-" <> _), do: :missing_tracks
   def kind_of("rips-" <> _), do: :rips
   def kind_of("link-" <> _), do: :link_conflicts
@@ -53,6 +55,13 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
 
       :none ->
         %{preview: nil, error: "It isn't a disc in one file with a cue sheet any more.", cue: nil}
+    end
+  end
+
+  def load(:compilation, scope, release) do
+    case Compilation.plan(scope, release.id) do
+      {:ok, found} -> found
+      {:error, _} -> nil
     end
   end
 
@@ -162,6 +171,20 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   """
   def act("split-go", _params, scope, release, _detail),
     do: started(:disc_image, Cantella.Splitting.start(scope, release), "It couldn't be started.")
+
+  def act("compilation-go", _params, scope, release, _detail) do
+    case Compilation.plan(scope, release.id) do
+      {:ok, found} ->
+        started(
+          :compilation,
+          Compilation.create(scope, release.id, found),
+          "It couldn't be written."
+        )
+
+      {:error, _} ->
+        {:error, :compilation, "These don't look like one compilation any more."}
+    end
+  end
 
   def act("missing-accept", _params, scope, release, _detail) do
     result = Cantella.Catalogue.MissingTracks.accept(scope, release.id)
@@ -352,6 +375,47 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
         primary
       >
         Split into {length(@detail.preview.plan)} tracks
+      </.act_button>
+    </div>
+    """
+  end
+
+  def body(%{kind: :compilation} = assigns) do
+    ~H"""
+    <div class="space-y-2">
+      <p>
+        These {length(@detail.tracks)} tracks share a folder and the album name <span class="font-medium">{@detail.title}</span>, but each file says its own artist made
+        the whole album. So they show as separate albums.
+      </p>
+      <ol id={"#{@id}-compilation-tracks"} class="max-h-56 space-y-0.5 overflow-y-auto">
+        <li :for={t <- @detail.tracks}>
+          {t.number}. {t.title} <span class="text-muted">· {t.artist}</span>
+        </li>
+      </ol>
+      <p>
+        This sets Album Artist to <span class="font-medium">Various Artists</span>
+        and marks it as a compilation in {ngettext(
+          "1 file",
+          "%{count} files",
+          length(@detail.plan.files)
+        )}. Each track keeps its
+        own artist. You can undo it in Tag History.
+      </p>
+      <p :if={@detail.plan.unwritable != []} class="text-warning">
+        {ngettext(
+          "1 file can't be written: it stays as it is.",
+          "%{count} files can't be written: they stay as they are.",
+          length(@detail.plan.unwritable)
+        )}
+      </p>
+      <.act_button
+        :if={@detail.plan.files != []}
+        id={"#{@id}-compilation-go"}
+        act="compilation-go"
+        myself={@myself}
+        primary
+      >
+        Make it one album
       </.act_button>
     </div>
     """

@@ -138,6 +138,9 @@ defmodule CantellaWeb.Catalogue.ReleaseToFix do
     end)
   end
 
+  defp problem(%{kind: :compilation}),
+    do: item(:compilation, label(:compilation))
+
   defp problem(%{kind: kind, count: count, text: text}),
     do: item(kind, label(kind), count, Issues.stage(kind), "#{count} #{text}.")
 
@@ -153,6 +156,7 @@ defmodule CantellaWeb.Catalogue.ReleaseToFix do
     }
   end
 
+  defp label(:compilation), do: "One compilation?"
   defp label(:damaged), do: "Damaged files"
   defp label(:missing_tracks), do: "Missing tracks"
   defp label(:disc_image), do: "Split the disc image"

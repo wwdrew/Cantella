@@ -261,6 +261,7 @@ defmodule Cantella.Catalogue do
   def count(:albums), do: Repo.aggregate(Release, :count)
 
   defdelegate grouping_key_for(fields, album_artist), to: Placer
+  defdelegate album_folder(relative_path), to: Placer
   defdelegate catalogue_file!(file), to: Placer
   defdelegate artist_named!(name), to: Placer
   defdelegate key(text), to: Names

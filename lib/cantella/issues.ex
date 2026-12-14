@@ -24,6 +24,7 @@ defmodule Cantella.Issues do
     missing_tracks: "tracks its edition lists that aren't in your files",
     disc_image: "disc ripped as one file, which its cue sheet can split into tracks",
     grouping: "other Releases that may be the same album",
+    compilation: "compilation split into one album per artist",
     rips: "rip check problems",
     duplicates: "files holding a track that's already here in the same format and quality",
     unlinked: "not linked to MusicBrainz or Discogs yet",
@@ -41,7 +42,7 @@ defmodule Cantella.Issues do
   # files, grouped and checked; then their tags; then what's built from
   # the tags. A later Stage's issues wait for the earlier ones.
   @stages [
-    shape: [:damaged, :missing_tracks, :disc_image, :grouping, :duplicates, :rips],
+    shape: [:compilation, :damaged, :missing_tracks, :disc_image, :grouping, :duplicates, :rips],
     tags: [:unlinked, :link_conflicts, :track_tags, :locked_changed, :waiting_tags],
     finishing: [:file_names, :unnameable, :artwork, :replaygain]
   ]
@@ -58,7 +59,7 @@ defmodule Cantella.Issues do
   def stage_name(:tags), do: "Tags"
   def stage_name(:finishing), do: "Finishing"
 
-  @editor_only [:disc_image, :track_tags, :unlinked, :grouping]
+  @editor_only [:disc_image, :track_tags, :unlinked, :grouping, :compilation]
 
   @doc "The kinds, in the order shown, with how each is put."
   def kinds, do: @kinds
@@ -136,6 +137,7 @@ defmodule Cantella.Issues do
       |> Enum.count(&(&1.kind in [:gap, :differs]))
 
     [
+      compilation: if(Cantella.Tagging.Compilation.detect(id), do: 1, else: 0),
       damaged: length(Cantella.Library.Attention.damaged_beside(id)),
       missing_tracks: length(Cantella.Catalogue.MissingTracks.for_release(id)),
       disc_image: if(Cantella.Splitting.for_release(release) == :none, do: 0, else: 1),
