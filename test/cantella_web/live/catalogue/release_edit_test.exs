@@ -88,7 +88,6 @@ defmodule CantellaWeb.Catalogue.ReleaseEditTest do
 
       assert has_element?(view, "#tag-preview", "3 files will change")
       assert has_element?(view, "#tag-preview", "Shining")
-      assert has_element?(view, "#preview-notices", "M4A holds one genre")
 
       view |> element("#write-tags") |> render_click()
       assert_patch(view, ~p"/releases/#{release.id}")

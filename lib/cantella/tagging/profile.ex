@@ -12,7 +12,7 @@ defmodule Cantella.Tagging.Profile do
   | album_artist_sort | ALBUMARTISTSORT | TSO2 | soaa | ALBUMARTISTSORT |
   | date | DATE | TDRC | ©day | Year |
   | original_date | ORIGINALDATE | TDOR | ----:com.apple.iTunes:ORIGINALDATE | ORIGINALYEAR |
-  | genre | GENRE, one per genre | TCON, several values | ©gen, one `; `-joined value | Genre, one per genre |
+  | genre | GENRE, one per genre | TCON, several values | ©gen, several values | Genre, one per genre |
   | compilation | COMPILATION=1 | TCMP=1 | cpil | Compilation=1 |
   | track | TRACKNUMBER, TRACKTOTAL | TRCK n/total | trkn | Track n/total |
   | disc | DISCNUMBER, DISCTOTAL | TPOS n/total | disk | Disc n/total |
@@ -328,21 +328,11 @@ defmodule Cantella.Tagging.Profile do
   defp apply_change(acc, tag_format, :compilation, false),
     do: %{acc | delete: acc.delete ++ keys(tag_format, :compilation)}
 
-  defp apply_change(acc, "mp4", :genre, [_, _ | _] = genres) do
-    joined = Enum.join(genres, "; ")
-
-    %{
-      put(acc, "©gen", [joined])
-      | notices: acc.notices ++ ["M4A holds one genre, so it's written as \"#{joined}\""]
-    }
-  end
-
   defp apply_change(acc, tag_format, :genre, genres),
     do: put(acc, hd(keys(tag_format, :genre)), genres)
 
-  # Picard writes each release type as its own Vorbis / APE value.
-  defp apply_change(acc, tag_format, :release_type, value)
-       when tag_format in ["vorbis", "ape"] and is_binary(value) do
+  # Picard writes each release type as its own value, in every format.
+  defp apply_change(acc, tag_format, :release_type, value) when is_binary(value) do
     types = value |> String.split(";") |> Enum.map(&String.trim/1) |> Enum.reject(&(&1 == ""))
     put(acc, hd(keys(tag_format, :release_type)), types)
   end

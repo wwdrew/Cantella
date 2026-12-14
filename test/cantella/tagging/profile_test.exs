@@ -152,10 +152,27 @@ defmodule Cantella.Tagging.ProfileTest do
     assert TagFields.extract(tags).album_artist == nil
   end
 
-  test "M4A says when several genres become one" do
-    assert %{notices: [notice]} = Profile.instructions("mp4", %{genre: ["Jazz", "Metal"]})
-    assert notice =~ "Jazz; Metal"
-    assert %{notices: []} = Profile.instructions("vorbis", %{genre: ["Jazz", "Metal"]})
+  for {ext, format, genre_key, type_key} <- [
+        {:flac, "vorbis", "GENRE", "RELEASETYPE"},
+        {:ogg, "vorbis", "GENRE", "RELEASETYPE"},
+        {:opus, "vorbis", "GENRE", "RELEASETYPE"},
+        {:mp3, "id3", "TCON", "TXXX:MusicBrainz Album Type"},
+        {:wav, "id3", "TCON", "TXXX:MusicBrainz Album Type"},
+        {:aiff, "id3", "TCON", "TXXX:MusicBrainz Album Type"},
+        {:m4a, "mp4", "©gen", "----:com.apple.iTunes:MusicBrainz Album Type"},
+        {:wv, "ape", "Genre", "MUSICBRAINZ_ALBUMTYPE"}
+      ] do
+    test "#{ext}: several genres and release types are separate values", %{tmp_dir: dir} do
+      path = audio_file!(Path.join(dir, "multi.#{unquote(ext)}"))
+      changes = %{genre: ["Rock", "Industrial"], release_type: "album; live"}
+
+      %{set: set, delete: delete, notices: []} = Profile.instructions(unquote(format), changes)
+      :ok = Mutagen.write(path, unquote(format), set, delete)
+
+      {:ok, %{tags: tags}} = Mutagen.read(path)
+      assert tags[unquote(genre_key)] == ["Rock", "Industrial"]
+      assert tags[unquote(type_key)] == ["album", "live"]
+    end
   end
 
   test "ISRC is normalised on write and read" do
