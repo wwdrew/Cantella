@@ -4,7 +4,7 @@ defmodule Cantella.Suggestions.Reading do
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Casing, Editions, ExternalLink, Repo}
+  alias Cantella.{Authorization, BoxSets, Casing, Editions, ExternalLink, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{LocalCatalogNumbers, Release, ReleaseGroupChoice, TagFields, Track}
   alias Cantella.Library.AudioFile
@@ -146,13 +146,23 @@ defmodule Cantella.Suggestions.Reading do
 
     query = if ids == :all, do: query, else: where(query, [r], r.id in ^ids)
 
-    Enum.reduce(Repo.all(query), links, fn {id, box}, links ->
+    boxed = Repo.all(query)
+    discs = BoxSets.Discs.tracks(boxed)
+
+    Enum.reduce(boxed, links, fn {id, box}, links ->
+      facts = Map.take(box.facts, ~w(label catalog_number barcode media country date))
+
+      # Plus the tracks of whichever of the box's discs are this album's.
+      facts =
+        case discs[id] do
+          nil -> facts
+          tracks -> Map.put(facts, "tracks", tracks)
+        end
+
       edition = %ExternalLink{
         source: box.source,
         subject_id: id,
-        details: %{
-          "facts" => Map.take(box.facts, ~w(label catalog_number barcode media country date))
-        }
+        details: %{"facts" => facts}
       }
 
       own = Enum.reject(Map.get(links, id, []), &(&1.source in ["discogs", "musicbrainz"]))
@@ -694,10 +704,14 @@ defmodule Cantella.Suggestions.Reading do
     end)
   end
 
+  # "Track 3" or "02 Unknown Title" is a ripper saying it didn't know.
+  @no_title ~r/^\s*(\d+[\s._-]*)?(track\s*\d+|unknown title|untitled)\s*$/i
+
   defp track_kind(field, ours, value, sources, same?) do
     cond do
       same?.(ours, value) -> nil
       is_nil(ours) -> %{kind: :gap, theirs: value, sources: sources}
+      field == :title and ours =~ @no_title -> %{kind: :gap, theirs: value, sources: sources}
       field == :track -> nil
       true -> %{kind: :differs, theirs: value, sources: sources}
     end

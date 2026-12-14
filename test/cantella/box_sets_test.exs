@@ -74,6 +74,61 @@ defmodule Cantella.BoxSetsTest do
     assert BoxSets.suggestions() == []
   end
 
+  test "disc folders with a numbered folder inside are still one album folder" do
+    assert BoxSets.album_folder("A/Box/Phase/CD1/1/01.flac") == "A/Box/Phase"
+    assert BoxSets.album_folder("A/Box/Phase/Disc 2/01.flac") == "A/Box/Phase"
+    assert BoxSets.album_folder("A/Box/1999/01.flac") == "A/Box/1999"
+  end
+
+  test "a matched box offers its titles to the discs with the same timings", %{
+    admin: admin,
+    editor: editor,
+    root: root,
+    dir: dir
+  } do
+    for {disc, lengths} <- [{"CD1", [5, 9]}, {"CD2", [14, 20]}],
+        {seconds, n} <- Enum.with_index(lengths, 1) do
+      audio_file!(Path.join(dir, "Guide/Phase #{disc}/#{disc}/1/0#{n} Track #{n}.flac"),
+        tags: %{
+          album: "Phase #{disc}",
+          album_artist: "Adams",
+          title: "Track #{n}",
+          track: "#{n}"
+        },
+        seconds: seconds
+      )
+    end
+
+    scan(admin, root)
+    releases = Enum.map(["Phase CD1", "Phase CD2"], &Repo.get_by!(Release, title: &1))
+    {:ok, box} = BoxSets.create(editor, "Guide", Enum.map(releases, & &1.id))
+
+    listed =
+      for {disc, titles} <- [{5, [{"One", 5}, {"Two", 9}]}, {6, [{"Three", 14}, {"Four", 20}]}],
+          {{title, seconds}, n} <- Enum.with_index(titles, 1) do
+        %{"disc" => disc, "number" => n, "title" => title, "duration_ms" => seconds * 1000}
+      end
+
+    box
+    |> Ecto.Changeset.change(
+      source: "musicbrainz",
+      external_id: Ecto.UUID.generate(),
+      facts: %{"tracks" => listed}
+    )
+    |> Repo.update!()
+
+    [_, second] = releases
+    changes = Cantella.Suggestions.tracks_for_release(Repo.reload!(second))
+
+    assert [{:gap, "Three"}, {:gap, "Four"}] =
+             for(
+               %{changes: list} <- changes,
+               c <- list,
+               c.field == :title,
+               do: {c.kind, c.theirs}
+             )
+  end
+
   test "Viewers can't make or remove a box", %{editor: editor} do
     viewer = scope_fixture(:viewer)
     assert {:error, :unauthorized} = BoxSets.confirm(viewer, @box)

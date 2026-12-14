@@ -167,11 +167,24 @@ defmodule Cantella.BoxSets do
     end)
   end
 
-  @doc "The folder an album's file is in, looking past a CD or Disc folder."
+  @doc """
+  The folder an album's file is in, looking past a CD or Disc folder, and
+  past a bare number inside one ("CD1/1/").
+  """
   def album_folder(relative_path) do
     folder = Path.dirname(relative_path)
+    parent = Path.dirname(folder)
 
-    if Path.basename(folder) =~ @disc_folder, do: Path.dirname(folder), else: folder
+    cond do
+      Path.basename(folder) =~ @disc_folder ->
+        parent
+
+      Path.basename(folder) =~ ~r/^\d{1,2}$/ and Path.basename(parent) =~ @disc_folder ->
+        Path.dirname(parent)
+
+      true ->
+        folder
+    end
   end
 
   ## Changing
@@ -202,7 +215,11 @@ defmodule Cantella.BoxSets do
     with :ok <- Authorization.authorize(scope, :edit_library),
          true <- name != "" || {:error, "Give the box a name."},
          chosen = Enum.filter(placed(), &(&1.id in release_ids)),
-         true <- length(chosen) >= 2 || {:error, "Choose two or more albums."} do
+         true <- length(chosen) >= 2 || {:error, "Choose two or more albums."},
+         true <-
+           length(chosen) == length(Enum.uniq(release_ids)) ||
+             {:error,
+              "Some of those albums are spread over more than one folder, so they can't go in a box."} do
       number = one(Enum.map(chosen, & &1.catalog_number))
       parent = one(Enum.map(chosen, & &1.parent))
 

@@ -4,7 +4,7 @@ Crypto.WeakHash: Weak or Inappropriate Hash,lib/cantella/rip_logs/databases.ex:9
 DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/rate_limit/lanes.ex:48,3D27EC8
 DOS.BinToAtom: Unsafe atom interpolation,lib/cantella/rate_limit/lanes.ex:56,482863B
 DOS.ModuleConcat: Atom Creation in Dynamic Module Names,lib/cantella/rate_limit.ex:83,525464E
-DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/box_sets.ex:346,7682D19
+DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/box_sets.ex:363,2958795
 DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/catalogue/local_catalog_numbers.ex:80,586732F
 DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/naming/pattern.ex:186,4AF432E
 DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/naming/pattern.ex:193,43CAF01
