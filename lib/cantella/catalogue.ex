@@ -115,6 +115,30 @@ defmodule Cantella.Catalogue do
   end
 
   @doc """
+  Catalogues files that were in no album, after Cantella wrote their album
+  tags.
+  """
+  def catalogue_added!(file_ids) do
+    Run.with_run(fn run ->
+      Cantella.Tagging.Pending.preloaded(fn ->
+        from(f in AudioFile,
+          where: f.id in ^file_ids and is_nil(f.missing_since),
+          order_by: f.relative_path
+        )
+        |> Repo.all()
+        |> Enum.each(&Placer.catalogue_file!(&1, run))
+
+        Placer.split_shared_ids!(Run.releases(run), run)
+        Placer.gather!(Run.releases(run), run)
+      end)
+    end)
+
+    remove_orphans!()
+    Grouping.regroup!()
+    Cantella.BoxSets.sync!()
+  end
+
+  @doc """
   Queues cataloguing for every Storage Root with present files that were
   read but not catalogued since, e.g. after an upgrade asked for it.
   """

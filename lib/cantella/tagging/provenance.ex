@@ -72,7 +72,7 @@ defmodule Cantella.Tagging.Provenance do
   defp kind(%TagChange{kind: :artist_edit}, _track_id, _field), do: :edited
   defp kind(%TagChange{kind: :outside_edit}, _track_id, _field), do: :outside
   defp kind(%TagChange{kind: :import}, _track_id, _field), do: :import
-  defp kind(%TagChange{kind: :move}, _track_id, _field), do: :move
+  defp kind(%TagChange{kind: kind}, _track_id, _field) when kind in [:move, :add_files], do: :move
   defp kind(%TagChange{kind: kind}, _, _) when kind in [:undo, :revert, :restore], do: :restored
   defp kind(%TagChange{}, _track_id, _field), do: :edited
 

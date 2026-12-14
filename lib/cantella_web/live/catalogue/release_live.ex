@@ -115,6 +115,10 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :move}
   end
 
+  defp panel(%{"panel" => "add"}, socket) do
+    if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :add}
+  end
+
   defp panel(%{"panel" => "convert"}, socket) do
     if Authorization.can?(socket.assigns.current_scope, :edit_library), do: %{kind: :convert}
   end
@@ -1010,6 +1014,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         :if={@panel && @panel.kind == :move}
         module={CantellaWeb.Catalogue.MoveComponent}
         id="move-panel-host"
+        scope={@current_scope}
+        release_id={@release.id}
+      />
+
+      <.live_component
+        :if={@panel && @panel.kind == :add}
+        module={CantellaWeb.Catalogue.AddFilesComponent}
+        id="add-files-host"
         scope={@current_scope}
         release_id={@release.id}
       />

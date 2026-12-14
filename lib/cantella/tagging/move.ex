@@ -18,7 +18,7 @@ defmodule Cantella.Tagging.Move do
   alias Cantella.{Authorization, Catalogue, Repo, Tagging}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Release, TagFields}
-  alias Cantella.Library.FileType
+  alias Cantella.Library.{AudioFile, FileType, StorageRoot}
 
   # Edition details follow an existing Release; a new one keeps the files'.
   @written [:album, :album_artist, :date, :compilation] ++
@@ -79,6 +79,213 @@ defmodule Cantella.Tagging.Move do
        })}
     end
   end
+
+  @doc """
+  The folders holding files that are in no album, to add to `release`:
+  `%{id, root, folder, count, disc}`, those nearest the Release's own
+  folder first. `disc` is the number the folder's name gives, or nil.
+  `search: "words"` keeps folders whose path has every word.
+  """
+  def loose_folders(%Scope{} = scope, %Release{} = release, opts \\ []) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      home =
+        release.tracks
+        |> Enum.flat_map(& &1.audio_files)
+        |> Enum.map(&Path.split(Path.dirname(&1.relative_path)))
+
+      words = (opts[:search] || "") |> String.downcase() |> String.split()
+
+      folders =
+        loose_files()
+        |> select([f, r], {f.storage_root_id, r.name, f.relative_path})
+        |> Repo.all()
+        |> Enum.group_by(fn {root_id, name, path} -> {root_id, name, Path.dirname(path)} end)
+        |> Enum.map(fn {{root_id, name, folder}, files} ->
+          %{
+            id: folder_id(root_id, folder),
+            root: name,
+            folder: folder,
+            count: length(files),
+            disc: folder_disc(folder)
+          }
+        end)
+        |> Enum.filter(fn %{folder: folder} ->
+          Enum.all?(words, &String.contains?(String.downcase(folder), &1))
+        end)
+        |> Enum.sort_by(&{-closeness(&1.folder, home), &1.folder})
+
+      {:ok, folders}
+    end
+  end
+
+  @doc """
+  What adding a folder of files in no album to `release` would write, to
+  preview before `add/3`: the same album details a move writes, plus the
+  track artist, original date, release type and genre where a file has
+  none. `params` are `:folder` (a `loose_folders/3` id) and `:disc`.
+  """
+  def plan_add(%Scope{} = scope, %Release{} = release, params) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, destination} <- destination(scope, {:release, release.id}),
+         {:ok, editor} <- Tagging.editor(scope, release.id) do
+      disc = params[:disc]
+      fill = fill_values(editor, destination)
+
+      entries =
+        for file <- folder_files(params[:folder]),
+            current = Tagging.file_values(file),
+            changes = added(file, current, destination.values, fill, disc),
+            changes != %{},
+            do: Tagging.build_entry(file, current, changes)
+
+      plan = Tagging.split_writable(entries)
+      positions = Enum.map(folder_files(params[:folder]), &position(&1, disc))
+      {clashes, copies} = positions(destination, positions, nil)
+
+      {:ok,
+       Map.merge(plan, %{
+         summary:
+           "Added #{files_text(length(positions))} to #{destination.values.album}" <>
+             if(disc, do: " as disc #{disc}", else: ""),
+         unchanged: 0,
+         edited: @written,
+         blocked: if(positions == [], do: "Choose a folder to add."),
+         destination: %{id: release.id, title: destination.values.album},
+         file_ids: Enum.map(folder_files(params[:folder]), & &1.id),
+         warnings:
+           clash_warning(clashes) ++
+             number_warning(positions) ++ key_warning(destination, entries),
+         notices: plan.notices ++ copies_notice(copies) ++ title_notice(positions)
+       })}
+    end
+  end
+
+  @doc "Records approved additions as a Tag Change and queues writing them."
+  def add(%Scope{} = scope, %Release{} = release, %{blocked: nil} = plan) do
+    Tagging.record_change(scope, plan,
+      kind: :add_files,
+      summary: plan.summary,
+      release_id: release.id,
+      details: %{"file_ids" => plan.file_ids},
+      label: release.title
+    )
+  end
+
+  # Files read, present and in no album.
+  defp loose_files do
+    from f in AudioFile,
+      join: r in StorageRoot,
+      on: r.id == f.storage_root_id,
+      where:
+        is_nil(f.track_id) and is_nil(f.missing_since) and not is_nil(f.catalogued_at) and
+          is_nil(r.detached_at)
+  end
+
+  defp folder_id(root_id, folder), do: Base.url_encode64("#{root_id}\n#{folder}", padding: false)
+
+  defp folder_files(id) do
+    with {:ok, decoded} <- Base.url_decode64(id || "", padding: false),
+         [root_id, folder] <- String.split(decoded, "\n", parts: 2),
+         {:ok, root_id} <- Ecto.UUID.cast(root_id) do
+      loose_files()
+      |> where([f], f.storage_root_id == ^root_id)
+      |> order_by([f], f.relative_path)
+      |> Repo.all()
+      |> Enum.filter(&(Path.dirname(&1.relative_path) == folder))
+    else
+      _ -> []
+    end
+  end
+
+  # "CD4/1" and "Disc 2" name their disc.
+  defp folder_disc(folder) do
+    case Regex.scan(~r{(?:^|[/ _\-\(\[])(?:cd|dis[ck])\s*0*([1-9]\d?)(?!\d)}i, folder) do
+      [] -> nil
+      found -> found |> List.last() |> List.last() |> String.to_integer()
+    end
+  end
+
+  # How many leading folders it shares with the Release's files, at best.
+  defp closeness(folder, home) do
+    parts = Path.split(folder)
+
+    home
+    |> Enum.map(fn other ->
+      parts |> Enum.zip(other) |> Enum.take_while(fn {a, b} -> a == b end) |> length()
+    end)
+    |> Enum.max(fn -> 0 end)
+  end
+
+  # Values copied only where a file says nothing.
+  defp fill_values(editor, destination) do
+    %{
+      artist: destination.values.album_artist,
+      original_date: editor.values.original_date.value,
+      release_type: editor.values.release_type.value,
+      genre: editor.values.genre.value
+    }
+  end
+
+  defp added(file, current, values, fill, disc) do
+    current
+    |> changes(values, disc)
+    |> Map.merge(
+      for {field, value} <- fill,
+          value not in [nil, "", []],
+          Tagging.same_value?(current[field], nil),
+          into: %{},
+          do: {field, value}
+    )
+    |> numbered(file, current)
+  end
+
+  # A file with no track number takes the one its name starts with.
+  defp numbered(changes, file, %{track: {nil, total}}) do
+    case name_number(file) do
+      nil -> changes
+      n -> Map.put(changes, :track, {n, total})
+    end
+  end
+
+  defp numbered(changes, _file, _current), do: changes
+
+  defp name_number(file) do
+    case Regex.run(~r/^\s*0*([1-9]\d{0,2})(?!\d)/, Path.basename(file.relative_path)) do
+      [_, n] -> String.to_integer(n)
+      nil -> nil
+    end
+  end
+
+  # Where a file would sit, shaped as a Track for `positions/3`.
+  defp position(file, disc) do
+    current = Tagging.file_values(file)
+    {number, _} = current.track
+    {own_disc, _} = current.disc
+
+    %{
+      disc_number: disc || own_disc || 1,
+      track_number: number || name_number(file),
+      title: current.title || Path.rootname(Path.basename(file.relative_path)),
+      titled?: current.title != nil
+    }
+  end
+
+  defp number_warning(positions) do
+    case Enum.count(positions, &is_nil(&1.track_number)) do
+      0 -> []
+      n -> ["No track number for #{files_text(n)}, so their order isn't known"]
+    end
+  end
+
+  defp title_notice(positions) do
+    case Enum.count(positions, &(not &1.titled?)) do
+      0 -> []
+      n -> ["#{files_text(n)} without a title will show the file name until you add one"]
+    end
+  end
+
+  defp files_text(1), do: "1 file"
+  defp files_text(n), do: "#{n} files"
 
   @doc "Records an approved move as a Tag Change and queues writing it."
   def create(%Scope{} = scope, %Release{} = source, %{blocked: nil} = plan) do

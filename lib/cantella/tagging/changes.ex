@@ -193,6 +193,9 @@ defmodule Cantella.Tagging.Changes do
         if change.kind == :artist_edit and change.artist_id,
           do: Catalogue.rename_artist!(change.artist_id, change.details["name"])
 
+        if change.kind == :add_files,
+          do: Catalogue.catalogue_added!(change.details["file_ids"])
+
         Enum.each(Unwritten.affected_releases(change), &Catalogue.recatalogue_release!/1)
         change = change |> Ecto.Changeset.change(status: :completed) |> Repo.update!()
         Enum.each(Unwritten.affected_releases(change), &Cantella.ReplayGain.refresh_status/1)

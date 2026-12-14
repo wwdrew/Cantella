@@ -153,6 +153,11 @@ defmodule CantellaWeb.ReleaseComponents do
                 </.link>
               </li>
               <li>
+                <.link patch={~p"/releases/#{@release.id}?panel=add"} id="add-files">
+                  <.icon name="hero-plus" class="size-4" /> Add files…
+                </.link>
+              </li>
+              <li>
                 <.link patch={~p"/releases/#{@release.id}?panel=rename"} id="rename-release">
                   <.icon name="hero-folder-arrow-down" class="size-4" /> Rename files…
                 </.link>
@@ -792,7 +797,8 @@ defmodule CantellaWeb.ReleaseComponents do
   end
 
   # A Move's files may have left this Release, so it's undone from its own page.
-  defp undo_link(%{kind: :move} = change), do: %{navigate: ~p"/tags/changes/#{change.id}?undo=1"}
+  defp undo_link(%{kind: kind} = change) when kind in [:move, :add_files],
+    do: %{navigate: ~p"/tags/changes/#{change.id}?undo=1"}
 
   # Anything else opens Revert in place, on this page.
   defp undo_link(change),

@@ -446,6 +446,7 @@ defmodule CantellaWeb.TaggingComponents do
   defp kind_label(:release_edit), do: "Edit"
   defp kind_label(:artist_edit), do: "Artist edit"
   defp kind_label(:move), do: "Move"
+  defp kind_label(:add_files), do: "Added files"
   defp kind_label(:undo), do: "Undo"
   defp kind_label(:revert), do: "Revert"
   defp kind_label(:restore), do: "Restore"

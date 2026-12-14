@@ -22,6 +22,8 @@ defmodule Cantella.Tagging.TagChange do
         :release_edit,
         :artist_edit,
         :move,
+        # Files in no album added to a Release.
+        :add_files,
         :undo,
         :revert,
         :restore,
