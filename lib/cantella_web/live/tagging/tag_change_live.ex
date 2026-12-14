@@ -178,7 +178,7 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
             <dl :if={cf.fields != %{}} class="mt-1 grid grid-cols-[9rem_1fr] gap-x-3 gap-y-0.5">
               <%= for {field, %{"old" => old, "new" => new}} <- Enum.sort_by(cf.fields, &field_order(elem(&1, 0))) do %>
                 <dt class="capitalize text-muted">
-                  {Tagging.label(field)}
+                  <.tag_name field={field} />
                 </dt>
                 <dd>
                   <span class="text-faint line-through">{old || "(none)"}</span>

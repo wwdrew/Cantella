@@ -626,7 +626,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
     ~H"""
     <div :for={row <- @detail} class="space-y-1" data-lock={row.lock_id}>
       <p>
-        <span class="capitalize">{row.label}</span>: locked as <span class="font-medium">{row.locked || "empty"}</span>, the files now say
+        <span class="capitalize"><.tag_name field={row.field} /></span>: locked as <span class="font-medium">{row.locked || "empty"}</span>, the files now say
         <span class="font-medium">{row.now || "empty"}</span>
       </p>
       <div class="flex flex-wrap items-center gap-2">
@@ -728,7 +728,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
     ~H"""
     <ul class="max-h-40 space-y-0.5 overflow-y-auto">
       <li :for={c <- @changes}>
-        {c.track.track_number}. {c.track.title} · {Tagging.label(c.field)}:
+        {c.track.track_number}. {c.track.title} · <.tag_name field={c.field} />:
         <span class="text-muted">{Tagging.shown(c.field, c.ours) || "empty"}</span>
         → {Tagging.shown(c.field, c.theirs)}
       </li>

@@ -6,7 +6,7 @@ defmodule CantellaWeb.ProvenanceComponents do
   """
   use CantellaWeb, :html
 
-  alias Cantella.{Editions, Tagging}
+  alias Cantella.Editions
 
   attr :id, :string, required: true
 
@@ -30,7 +30,7 @@ defmodule CantellaWeb.ProvenanceComponents do
           data-locked={to_string(row.lock != nil)}
         >
           <th class="w-1/3 py-1.5 pr-4 text-left align-top font-normal text-subtle first-letter:uppercase">
-            {Tagging.label(row.field)}
+            <.tag_name field={row.field} />
           </th>
           <td class="py-1.5 break-words">
             <p :if={row.value} class="font-medium">{row.value}</p>

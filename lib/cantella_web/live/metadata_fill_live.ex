@@ -99,8 +99,8 @@ defmodule CantellaWeb.MetadataFillLive do
     |> Enum.sort_by(&String.downcase(&1.name))
   end
 
-  defp label(:track_ids), do: "track IDs"
-  defp label(field), do: Tagging.label(field)
+  defp field_name(%{field: :track_ids} = assigns), do: ~H"track IDs"
+  defp field_name(assigns), do: ~H"<.tag_name field={@field} />"
 
   defp value(_field, nil), do: nil
   defp value(:track_ids, _), do: "the sources' track IDs"
@@ -218,7 +218,7 @@ defmodule CantellaWeb.MetadataFillLive do
             checked={MapSet.member?(@chosen, to_string(row.field))}
             class="checkbox checkbox-sm mt-0.5"
           />
-          <span class="w-44 shrink-0 font-medium capitalize">{label(row.field)}</span>
+          <span class="w-44 shrink-0 font-medium capitalize"><.field_name field={row.field} /></span>
           <span class="min-w-0 flex-1">
             <span>{ngettext("1 album", "%{count} albums", length(row.rows))}</span>
             <span class="block truncate text-xs text-muted">{examples(row.field, row.rows)}</span>
@@ -263,7 +263,9 @@ defmodule CantellaWeb.MetadataFillLive do
               }
               class="size-4"
             />
-            <span class="w-44 shrink-0 font-medium capitalize">{label(row.field)}</span>
+            <span class="w-44 shrink-0 font-medium capitalize">
+              <.field_name field={row.field} />
+            </span>
             <span class="text-muted">{ngettext("1 album", "%{count} albums", length(row.rows))}</span>
           </button>
 

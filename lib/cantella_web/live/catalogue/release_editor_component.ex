@@ -314,6 +314,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
         class="space-y-6"
       >
         <section class="grid gap-x-4 sm:grid-cols-2">
+          <.dates_note class="mb-2 sm:col-span-2" />
           <.field_input
             :for={field <- Tagging.release_fields()}
             field={field}
@@ -333,13 +334,13 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
             <table id="track-editor" class="table table-sm">
               <thead>
                 <tr>
-                  <th class="w-16">Disc</th>
-                  <th class="w-16">Track</th>
-                  <th>Title</th>
-                  <th>Artist</th>
-                  <th>Artist sort</th>
-                  <th>Composer</th>
-                  <th class="w-36">ISRC</th>
+                  <th class="w-16" title={Tagging.help(:disc)}>Disc</th>
+                  <th class="w-16" title={Tagging.help(:track)}>Track</th>
+                  <th title={Tagging.help(:title)}>Title</th>
+                  <th title={Tagging.help(:artist)}>Artist</th>
+                  <th title={Tagging.help(:artist_sort)}>Artist sort</th>
+                  <th title={Tagging.help(:composer)}>Composer</th>
+                  <th class="w-36" title={Tagging.help(:isrc)}>ISRC</th>
                 </tr>
               </thead>
               <tbody>
@@ -465,7 +466,7 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
           disabled={@locked}
           class="checkbox checkbox-sm"
         />
-        <span>Compilation (tracks by different artists)</span>
+        <span title={Tagging.help(:compilation)}>Compilation (tracks by different artists)</span>
       </label>
       <.unlock :if={@locked} field={@field} target={@target} />
       <.mixed info={@info} field={@field} resolve={@resolve} forced={@forced} target={@target} />
@@ -476,7 +477,9 @@ defmodule CantellaWeb.Catalogue.ReleaseEditorComponent do
   defp field_input(assigns) do
     ~H"""
     <div class="fieldset mb-2">
-      <label for={"release-#{@field}"} class="label mb-1 capitalize">{Tagging.label(@field)}</label>
+      <label for={"release-#{@field}"} class="label mb-1 capitalize">
+        <.tag_name field={@field} />
+      </label>
       <input
         type="text"
         id={"release-#{@field}"}

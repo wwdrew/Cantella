@@ -19,6 +19,8 @@ defmodule Cantella.Tagging do
   defdelegate id_fields(), to: Fields
   defdelegate fields(), to: Fields
   defdelegate label(field), to: Fields
+  @doc false
+  defdelegate help(field), to: Fields
   defdelegate file_values(file), to: Fields
   defdelegate tag_values(file), to: Fields
   defdelegate shown(field, value), to: Fields

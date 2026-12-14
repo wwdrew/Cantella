@@ -75,6 +75,8 @@ defmodule CantellaWeb.SuggestionComponents do
           <span></span>
         </div>
 
+        <.dates_note :if={dated?(@differs ++ @gaps)} />
+
         <div :if={@differs != []} class="space-y-1">
           <.group_title>Different from your files · tick to replace yours</.group_title>
           <.value_row
@@ -223,7 +225,7 @@ defmodule CantellaWeb.SuggestionComponents do
       <span :if={@suggestion.kind == :conflict}></span>
 
       <span class="min-w-0 text-subtle">
-        <span class="capitalize">{label(@suggestion.field)}</span>
+        <span class="capitalize"><.field_name field={@suggestion.field} /></span>
         <span :if={@tracks != []} class="block text-xs text-faint" title={track_names(@tracks)}>
           {which_tracks(@tracks)}
         </span>
@@ -335,7 +337,7 @@ defmodule CantellaWeb.SuggestionComponents do
       </p>
       <dl class="mt-2 space-y-1">
         <div :for={d <- @differences} id={"#{@id}-#{d.field}"} class="flex flex-wrap gap-x-2">
-          <dt class="w-36 shrink-0 capitalize text-subtle">{label(d.field)}</dt>
+          <dt class="w-36 shrink-0 capitalize text-subtle"><.field_name field={d.field} /></dt>
           <dd>
             <%= if d.sources == :yours do %>
               <span class="font-medium">{d.value || "empty"}</span>
@@ -408,6 +410,11 @@ defmodule CantellaWeb.SuggestionComponents do
   defp track_place(%{track_number: nil}), do: nil
   defp track_place(%{disc_number: disc, track_number: n}) when disc > 1, do: "#{disc}-#{n}"
   defp track_place(%{track_number: n}), do: "#{n}."
+
+  defp field_name(%{field: :track_ids} = assigns), do: ~H"track IDs"
+  defp field_name(assigns), do: ~H"<.tag_name field={@field} />"
+
+  defp dated?(suggestions), do: Enum.any?(suggestions, &(&1.field in [:date, :original_date]))
 
   defp label(:track_ids), do: "track IDs"
   defp label(field), do: Tagging.label(field)

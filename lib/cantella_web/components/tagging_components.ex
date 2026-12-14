@@ -407,7 +407,7 @@ defmodule CantellaWeb.TaggingComponents do
         <dd class="text-xs text-faint">Will be</dd>
       <% end %>
       <%= for {field, {old, new}} <- Enum.sort_by(@fields, &field_order(elem(&1, 0))) do %>
-        <dt class="capitalize text-muted">{Tagging.label(field)}</dt>
+        <dt class="capitalize text-muted"><.tag_name field={field} /></dt>
         <dd class="min-w-0 break-words text-muted">
           <%= if old = Tagging.shown(field, old) do %>
             <span class={uuid?(old) && "font-mono text-xs"} title={old}>{short(old)}</span>

@@ -90,6 +90,7 @@ defmodule CantellaWeb do
       import Phoenix.HTML
       # Core UI components
       import CantellaWeb.CoreComponents
+      import CantellaWeb.TagComponents
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS
