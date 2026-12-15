@@ -38,6 +38,42 @@ defmodule Cantella.Catalogue.MissingTracks do
   @doc "The Release's missing tracks, `[%{disc, number, title}]`, unless accepted."
   def for_release(release_id), do: all([release_id])[release_id] || []
 
+  @doc """
+  What's missing, in words: whole discs are named as discs, not counted as
+  tracks. `{what, plural?}`, as in `{"Disc 19 (all 20 tracks)", false}` or
+  `{"Disc 19 (all 20 tracks) and 2 tracks", true}`.
+  """
+  def describe(missing) do
+    {discs, tracks} = Enum.split_with(missing, &is_nil(&1.number))
+
+    discs =
+      discs
+      |> Enum.sort_by(& &1.disc)
+      |> Enum.map(fn %{disc: disc, title: title} ->
+        case Regex.run(~r/^All (\d+) tracks/, title || "") do
+          [_, n] -> "disc #{disc} (all #{n} tracks)"
+          _ -> "disc #{disc}"
+        end
+      end)
+
+    parts =
+      discs ++
+        case length(tracks) do
+          0 -> []
+          1 -> ["1 track"]
+          n -> ["#{n} tracks"]
+        end
+
+    text =
+      case parts do
+        [one] -> one
+        parts -> Enum.join(Enum.drop(parts, -1), ", ") <> " and " <> List.last(parts)
+      end
+
+    {String.capitalize(String.first(text)) <> String.slice(text, 1..-1//1),
+     length(parts) > 1 or length(tracks) > 1}
+  end
+
   @doc "The IDs of the Releases with tracks missing."
   def release_ids, do: Map.keys(all(:all))
 

@@ -1051,11 +1051,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         id="accepted-missing"
         class="flex flex-wrap items-center gap-2 text-sm text-muted"
       >
-        {ngettext(
-          "1 track of this edition isn't here, and you've said that's all you have.",
-          "%{count} tracks of this edition aren't here, and you've said that's all you have.",
-          length(@accepted_missing)
-        )}
+        {missing_sentence(@accepted_missing)}
         <button
           :if={@can_edit}
           type="button"
@@ -1573,6 +1569,14 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       </span>
     </p>
     """
+  end
+
+  # "Disc 19 (all 20 tracks) of this edition isn't here, and you've said
+  # that's all you have."
+  defp missing_sentence(missing) do
+    {what, plural?} = Cantella.Catalogue.MissingTracks.describe(missing)
+
+    "#{what} of this edition #{if plural?, do: "aren't", else: "isn't"} here, and you've said that's all you have."
   end
 
   defp files_panel(assigns) do
