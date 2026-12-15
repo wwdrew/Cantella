@@ -376,6 +376,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
             :if={length(@entries) < @total}
             id="artists-more"
             phx-viewport-bottom="more"
+            style="overflow-anchor: none"
             class="basis-full py-8 text-center text-sm text-muted"
           >
             <span class="loading loading-dots loading-sm" />

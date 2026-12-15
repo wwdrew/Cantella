@@ -944,6 +944,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
           :if={length(@entries) < @total}
           id="albums-more"
           phx-viewport-bottom="more"
+          style="overflow-anchor: none"
           class="py-8 text-center text-sm text-muted"
         >
           <span class="loading loading-dots loading-sm" />
