@@ -217,7 +217,7 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
         >
           Close all
         </button>
-        <span class="text-muted">Look over each line's choice first, or change it.</span>
+        <span id={"#{@id}-all-says"} class="text-muted">{all_says(@open)}</span>
       </div>
 
       <ul :if={is_list(@rows)} class="row-list text-sm">
@@ -259,9 +259,11 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
             <span class="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <span :for={v <- Enum.take(row.values, 3)} data-value={v.value || ""}>
                 <span class={if v.value, do: "font-medium", else: "italic text-warning"}>
-                  {v.value || "empty"}
+                  {v.value || "nothing"}
                 </span>
-                <span class="text-xs text-muted">×{v.files}</span>
+                <span class="text-xs text-muted">
+                  · {ngettext("1 file", "%{count} files", v.files)}
+                </span>
               </span>
               <span :if={length(row.values) > 3} class="text-xs text-muted">
                 +{length(row.values) - 3} more
@@ -323,6 +325,7 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
               </label>
             </div>
 
+            <.what_changes id={"#{@id}-#{row.field}"} row={row} form={@open[to_string(row.field)]} />
             <.write_bar id={"#{@id}-#{row.field}"} form={@open[to_string(row.field)]} />
           </.form>
         </li>
@@ -344,7 +347,71 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
   end
 
   attr :id, :string, required: true
+  attr :row, :map, required: true
   attr :form, :map, required: true
+
+  # In plain words: which files get filled in, which have a value replaced,
+  # and which already have it.
+  defp what_changes(%{form: %{plan: nil}} = assigns), do: ~H""
+
+  defp what_changes(assigns) do
+    %{plan: plan} = assigns.form
+    {filled, replaced} = split_changes(plan)
+    already = Enum.find_value(assigns.row.values, 0, &(&1.value == shown_value(plan) && &1.files))
+
+    assigns =
+      assign(assigns,
+        value: Fields.shown(plan.field, plan.value),
+        filled: length(filled),
+        replaced: replaced,
+        already: already
+      )
+
+    ~H"""
+    <p id={"#{@id}-what"} class="text-sm">
+      <span :if={@filled > 0}>
+        Fills in {ngettext("the 1 file", "the %{count} files", @filled)} that {ngettext(
+          "has",
+          "have",
+          @filled
+        )} nothing, with <strong>{@value}</strong>.
+      </span>
+      <span :for={{old, n} <- @replaced} class="text-warning">
+        Changes {ngettext("1 file", "%{count} files", n)} from “{old}” to “{@value}”.
+      </span>
+      <span :if={@already > 0} class="text-muted">
+        {ngettext("1 file already says", "%{count} files already say", @already)} that, so {ngettext(
+          "it isn't",
+          "they aren't",
+          @already
+        )} touched.
+      </span>
+    </p>
+    """
+  end
+
+  defp shown_value(plan), do: Fields.shown(plan.field, plan.value)
+
+  # {entries with nothing now, [{old value, count}] of those being replaced}
+  defp split_changes(plan) do
+    {empty, differing} =
+      Enum.split_with(plan.files ++ plan.unwritable, fn entry ->
+        case entry.fields[plan.field] do
+          {old, _new} -> Fields.shown(plan.field, old) in [nil, ""]
+          _ -> true
+        end
+      end)
+
+    replaced =
+      differing
+      |> Enum.frequencies_by(fn entry ->
+        {old, _} = entry.fields[plan.field]
+        Fields.shown(plan.field, old)
+      end)
+      |> Enum.sort_by(&elem(&1, 1), :desc)
+
+    {empty, replaced}
+  end
 
   # Write, what it would do, and every file's old → new a click away.
   defp write_bar(assigns) do
@@ -391,6 +458,36 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
       </details>
     </div>
     """
+  end
+
+  # What writing every open line would do, in a sentence.
+  defp all_says(open) do
+    plans = for {_f, %{plan: %{files: [_ | _]} = plan}} <- open, do: plan
+
+    case plans do
+      [] ->
+        "Each line opens on its best choice. Look it over, or change it."
+
+      plans ->
+        replaced =
+          plans
+          |> Enum.map(fn plan ->
+            plan |> split_changes() |> elem(1) |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+          end)
+          |> Enum.sum()
+
+        tail =
+          if replaced == 0,
+            do: "Nothing that's already filled in is changed.",
+            else:
+              ngettext(
+                "1 value that's already there is replaced; it's marked below.",
+                "%{count} values that are already there are replaced; they're marked below.",
+                replaced
+              )
+
+        "Fills in #{length(plans)} tags where files have none. #{tail}"
+    end
   end
 
   defp writable?(%{plan: %{files: [_ | _]}}), do: true

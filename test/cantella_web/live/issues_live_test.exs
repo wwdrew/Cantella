@@ -207,6 +207,27 @@ defmodule CantellaWeb.IssuesLiveTest do
       assert has_element?(view, "#artist-fields-write-all")
       assert has_element?(view, ~s(#artist-fields [data-open="true"]))
 
+      # Said in plain words: what's filled in, what's replaced, what's left.
+      assert has_element?(
+               view,
+               "#artist-fields-genre-what",
+               "Changes 1 file from “Metal” to “Jazz”"
+             )
+
+      assert has_element?(view, "#artist-fields-genre-what", "3 files already say that")
+
+      assert has_element?(
+               view,
+               "#artist-fields-album_artist_sort-what",
+               "Fills in the 2 files that have nothing"
+             )
+
+      assert has_element?(
+               view,
+               "#artist-fields-all-says",
+               "1 value that's already there is replaced"
+             )
+
       view |> element("#artist-fields-write-all") |> render_click()
       render_async(view)
       assert has_element?(view, ~s(#artist-fields [data-writing="true"]))
