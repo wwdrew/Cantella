@@ -25,6 +25,35 @@ defmodule Cantella.Renaming.History do
     %{count: length(interrupted), examples: Enum.take(interrupted, 3)}
   end
 
+  @doc """
+  How far the Release's Rename still being carried out has got:
+  `%{done, total}` over the files it moves, or nil when none is running.
+  """
+  def progress(release_id) do
+    running =
+      Repo.one(
+        from r in Rename,
+          where: r.release_id == ^release_id and r.status in [:pending, :running],
+          order_by: [desc: r.inserted_at],
+          limit: 1,
+          select: r.id
+      )
+
+    with id when not is_nil(id) <- running do
+      counts =
+        Repo.all(
+          from f in RenameFile,
+            where: f.rename_id == ^id and f.status != :skipped,
+            group_by: f.status,
+            select: {f.status, count(f.id)}
+        )
+        |> Map.new()
+
+      total = counts |> Map.values() |> Enum.sum()
+      %{done: total - Map.get(counts, :pending, 0), total: total}
+    end
+  end
+
   @doc "A page of Renames, newest first, with their files."
   def list(%Scope{} = scope, opts \\ []) do
     with :ok <- Authorization.authorize(scope, :view_library) do

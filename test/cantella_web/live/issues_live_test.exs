@@ -94,6 +94,7 @@ defmodule CantellaWeb.IssuesLiveTest do
 
       view |> element("#{card(grindstone)}-rename-go") |> render_click()
       assert has_element?(view, "#{card(grindstone)}-file_names-busy", "Renaming…")
+      assert has_element?(view, "#{card(grindstone)}-rename-progress", "0 of 2")
 
       Oban.drain_queue(queue: :tags)
       Process.sleep(150)

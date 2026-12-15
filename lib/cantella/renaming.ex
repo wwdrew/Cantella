@@ -36,5 +36,6 @@ defmodule Cantella.Renaming do
   defdelegate list(scope, opts), to: History
   defdelegate get!(id), to: History
   defdelegate latest(release_id), to: History
+  defdelegate progress(release_id), to: History
   defdelegate subscribe(release_id), to: History
 end

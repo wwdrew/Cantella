@@ -31,6 +31,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
          rename_error: nil,
          details: %{},
          busy: %{},
+         rename_progress: nil,
          looks: 0,
          errors: %{},
          # With `show`, the one kind (or :fields) drawn, its page listing them.
@@ -88,6 +89,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
       assign(socket,
         entry: entry,
         busy: if(looks < @max_looks, do: busy, else: %{}),
+        rename_progress: rename_progress(socket, busy),
         looks: looks
       )
 
@@ -104,6 +106,12 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
 
   def handle_async(:entry, _failed, socket), do: {:noreply, socket}
 
+  # How far a rename has got, while one is being carried out.
+  defp rename_progress(socket, busy) do
+    if Map.has_key?(busy, :file_names),
+      do: Cantella.Renaming.progress(socket.assigns.entry.release.id)
+  end
+
   defp schedule(socket),
     do:
       send_update_after(
@@ -119,6 +127,7 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     schedule(socket)
 
     assign(socket,
+      rename_progress: if(kind == :file_names, do: %{done: 0, total: count}),
       busy: Map.put(socket.assigns.busy, kind, count),
       looks: 0,
       open: MapSet.delete(socket.assigns.open, kind),
@@ -365,6 +374,11 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
         <p :if={@busy[@kind]} id={"#{@id}-#{@kind}-busy"} class="flex items-center gap-2 text-muted">
           <.icon name="hero-arrow-path" class="size-4 text-primary motion-safe:animate-spin" />
           {busy_text(@kind)}
+          <.rename_bar
+            :if={@kind == :file_names}
+            id={"#{@id}-rename-progress"}
+            progress={@rename_progress}
+          />
         </p>
         <div :if={!@busy[@kind]} id={"#{@id}-#{@kind}-body"} class="space-y-2">
           <.problem_body
@@ -479,6 +493,11 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
               class="text-xs text-muted"
             >
               {busy_text(problem.kind)}
+              <.rename_bar
+                :if={problem.kind == :file_names}
+                id={"#{@id}-rename-progress"}
+                progress={@rename_progress}
+              />
             </span>
           </div>
 
@@ -824,6 +843,21 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     <p class="text-subtle">Only Editors can fix this.</p>
     """
   end
+
+  attr :id, :string, required: true
+  attr :progress, :map, default: nil
+
+  # "120 of 331" and a bar, while files are being renamed.
+  defp rename_bar(%{progress: %{total: total}} = assigns) when total > 0 do
+    ~H"""
+    <span id={@id} class="inline-flex items-center gap-2">
+      <progress class="progress progress-primary w-24" value={@progress.done} max={@progress.total} />
+      {@progress.done} of {@progress.total}
+    </span>
+    """
+  end
+
+  defp rename_bar(assigns), do: ~H""
 
   defp busy_text(:disc_image), do: "Splitting into tracks…"
   defp busy_text(:artwork), do: "Writing the cover…"
