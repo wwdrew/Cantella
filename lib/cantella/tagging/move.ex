@@ -33,7 +33,9 @@ defmodule Cantella.Tagging.Move do
     * `:file_type`: only move files of this `FileType`, or nil for all
     * `:destination`: `{:release, id}`, or `{:new, %{album:, album_artist:,
       date:}}` for a new Release
-    * `:disc`: put the moved tracks on this disc, or nil to keep theirs
+    * `:disc`: put the moved tracks on this disc, or nil to keep theirs; or
+      a map of each disc they're on now to the disc it becomes (a disc left
+      out keeps its number)
 
   The plan adds `summary`, `merge` (every track into an existing Release),
   `warnings`, `blocked` (why it can't be written, or nil), `joins` (an
@@ -52,7 +54,7 @@ defmodule Cantella.Tagging.Move do
             is_nil(file.missing_since),
             is_nil(params[:file_type]) or FileType.of(file) == params.file_type,
             current = Tagging.file_values(file),
-            changes = changes(current, destination.values, disc),
+            changes = changes(current, destination.values, disc_for(disc, track.disc_number)),
             changes != %{},
             do: Tagging.build_entry(file, current, changes)
 
@@ -341,6 +343,12 @@ defmodule Cantella.Tagging.Move do
      }}
   end
 
+  # The disc one Track goes on: the one disc given, its own disc's entry in
+  # a map, or nil to keep it.
+  defp disc_for(disc, _own) when is_integer(disc), do: disc
+  defp disc_for(%{} = discs, own), do: Map.get(discs, own || 1)
+  defp disc_for(_none, _own), do: nil
+
   defp changes(current, values, disc) do
     changes =
       for field <- @written,
@@ -410,7 +418,7 @@ defmodule Cantella.Tagging.Move do
     tracks
     |> Enum.filter(& &1.track_number)
     |> Enum.reduce({0, 0}, fn track, {clashes, copies} ->
-      case taken[{disc || track.disc_number, track.track_number}] do
+      case taken[{disc_for(disc, track.disc_number) || track.disc_number, track.track_number}] do
         nil ->
           {clashes, copies}
 

@@ -47,6 +47,7 @@ defmodule CantellaWeb.Catalogue.MoveComponent do
       "q" => "",
       "to" => "",
       "disc" => "",
+      "discs" => %{},
       "album" => release.title,
       "album_artist" => (release.artist && release.artist.name) || "",
       "date" => release.date || ""
@@ -145,10 +146,10 @@ defmodule CantellaWeb.Catalogue.MoveComponent do
       end
 
     disc =
-      case {params["to"], Integer.parse(String.trim(params["disc"] || ""))} do
+      case {params["to"], source_discs(release)} do
         {"new", _} -> nil
-        {_, {n, ""}} when n > 0 -> n
-        _ -> nil
+        {_, [_, _ | _]} -> disc_map(params["discs"])
+        {_, _} -> single_disc(params["disc"])
       end
 
     if params["to"] in ["", nil] do
@@ -167,6 +168,27 @@ defmodule CantellaWeb.Catalogue.MoveComponent do
     end
   end
 
+  # The discs the source's tracks are on, in order.
+  defp source_discs(release),
+    do: release.tracks |> Enum.map(&(&1.disc_number || 1)) |> Enum.uniq() |> Enum.sort()
+
+  defp single_disc(text) do
+    case Integer.parse(String.trim(text || "")) do
+      {n, ""} when n > 0 -> n
+      _ -> nil
+    end
+  end
+
+  # %{"1" => "12"} becomes %{1 => 12}; blanks keep their disc.
+  defp disc_map(discs) do
+    for {from, to} <- discs || %{},
+        {from, ""} <- [Integer.parse(from)],
+        to = single_disc(to),
+        to != nil,
+        into: %{},
+        do: {from, to}
+  end
+
   defp chosen(socket, id) do
     {:ok, release} = Catalogue.get_release(socket.assigns.scope, id)
     %{release | track_count: length(release.tracks)}
@@ -174,6 +196,8 @@ defmodule CantellaWeb.Catalogue.MoveComponent do
 
   @impl true
   def render(assigns) do
+    assigns = assign(assigns, :source_discs, source_discs(assigns.release))
+
     ~H"""
     <section id="move-panel" class="panel animate-rise space-y-4">
       <div class="flex items-center justify-between gap-2">
@@ -339,7 +363,33 @@ defmodule CantellaWeb.Catalogue.MoveComponent do
           </div>
         </section>
 
-        <section :if={@params["to"] not in ["", "new"]} class="fieldset">
+        <section
+          :if={@params["to"] not in ["", "new"] and length(@source_discs) > 1}
+          id="move-discs"
+          class="fieldset"
+        >
+          <span class="label mb-1">
+            Which discs should they be? (leave blank to keep a disc's number)
+          </span>
+          <ul class="row-list">
+            <li :for={n <- @source_discs} class="flex items-center gap-3 px-3 py-2 text-sm">
+              <label for={"move-disc-#{n}"} class="flex-1">Disc {n} here becomes disc</label>
+              <input
+                type="text"
+                id={"move-disc-#{n}"}
+                name={"move[discs][#{n}]"}
+                value={@params["discs"][to_string(n)]}
+                inputmode="numeric"
+                class="input input-sm w-20 tabular-nums"
+              />
+            </li>
+          </ul>
+        </section>
+
+        <section
+          :if={@params["to"] not in ["", "new"] and length(@source_discs) <= 1}
+          class="fieldset"
+        >
           <label for="move-disc" class="label mb-1">Put them on disc (optional)</label>
           <input
             type="text"

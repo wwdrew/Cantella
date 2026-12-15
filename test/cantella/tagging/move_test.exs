@@ -185,6 +185,20 @@ defmodule Cantella.Tagging.MoveTest do
     assert {{1, nil}, {2, nil}} = plan.files |> hd() |> Map.fetch!(:fields) |> Map.fetch!(:disc)
   end
 
+  test "each disc can go on a disc of its own choosing", %{editor: editor} do
+    flac = release!(editor, "FLAC/01.flac")
+    demos = release!(editor, "Demos/01.flac")
+    params = %{track_ids: all_tracks(flac), destination: {:release, demos.id}}
+
+    {:ok, plan} = Move.plan(editor, flac, Map.put(params, :disc, %{1 => 12}))
+    assert plan.warnings == []
+    assert Enum.all?(plan.files, &match?({{1, nil}, {12, nil}}, &1.fields.disc))
+
+    # A disc left out keeps its number, so these two still clash.
+    {:ok, plan} = Move.plan(editor, flac, Map.put(params, :disc, %{2 => 12}))
+    assert [_] = plan.warnings
+  end
+
   test "a new Release that would land back in its source can't be written", %{editor: editor} do
     mp3 = release!(editor, "MP3/01.mp3")
     new = %{album: "Cowboys From Hell", album_artist: "Pantera", date: "1990"}
