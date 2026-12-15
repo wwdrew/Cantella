@@ -60,7 +60,12 @@ defmodule CantellaWeb.SuggestionComponents do
         </span>
       </h2>
 
-      <.form for={%{}} id={"#{@id}-form"} phx-submit="suggestions-preview" class="space-y-3">
+      <.form
+        for={%{}}
+        id={"#{@id}-form"}
+        phx-submit="suggestions-preview"
+        class={["space-y-3", @preview && "hidden"]}
+      >
         <input type="hidden" name="release" value={@release.id} />
 
         <div
@@ -143,7 +148,7 @@ defmodule CantellaWeb.SuggestionComponents do
           Preview writing the ticked ones
         </button>
       </.form>
-      <%!-- The preview opens here, under what was ticked. --%>
+      <%!-- The preview takes the place of the ticks (they're kept, just hidden). --%>
       <div :if={@preview} id={"#{@id}-preview-panel"}>
         <.live_component
           module={CantellaWeb.Catalogue.ReleaseEditorComponent}
