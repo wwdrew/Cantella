@@ -481,6 +481,23 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       />
     </Layouts.app>
 
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".LoadMore">
+      export default {
+        mounted() { this.arm() },
+        updated() { this.arm() },
+        destroyed() { this.obs && this.obs.disconnect() },
+        // One batch each time the dots come near the screen; looks again
+        // only once the batch has arrived. Never moves the page itself.
+        arm() {
+          this.obs && this.obs.disconnect()
+          this.obs = new IntersectionObserver(([e]) => {
+            if (e.isIntersecting) { this.obs.disconnect(); this.pushEvent("more", {}) }
+          }, {rootMargin: "600px"})
+          this.obs.observe(this.el)
+        }
+      }
+    </script>
+
     <script :type={Phoenix.LiveView.ColocatedHook} name=".ScrollTo">
       export default {
         mounted() {
@@ -943,8 +960,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         <div
           :if={length(@entries) < @total}
           id="albums-more"
-          phx-viewport-bottom="more"
-          style="overflow-anchor: none"
+          phx-hook=".LoadMore"
+          data-count={length(@entries)}
           class="py-8 text-center text-sm text-muted"
         >
           <span class="loading loading-dots loading-sm" />
