@@ -413,7 +413,10 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
         arm() {
           this.obs && this.obs.disconnect()
           this.obs = new IntersectionObserver(([e]) => {
-            if (e.isIntersecting) { this.obs.disconnect(); this.pushEvent("more", {}) }
+            if (e.isIntersecting) {
+              this.obs.disconnect()
+              this.pushEvent("more", {}, () => this.arm())
+            }
           }, {rootMargin: "600px"})
           this.obs.observe(this.el)
         }

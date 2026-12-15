@@ -222,7 +222,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   def handle_event("more", _params, %{assigns: %{total: total, limit: limit}} = socket)
       when limit < total,
-      do: {:noreply, socket |> assign(:limit, limit + @step) |> load()}
+      do: {:noreply, socket |> assign(:limit, limit + @step) |> load_albums()}
 
   def handle_event("more", _params, socket), do: {:noreply, socket}
 
@@ -247,19 +247,23 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   end
 
   defp load(socket) do
+    socket
+    |> load_albums()
+    |> assign(
+      boxes: matching_boxes(socket.assigns),
+      box_suggestions: length(Cantella.BoxSets.suggestions())
+    )
+  end
+
+  # Just the albums: scrolling for more leaves the boxes as they were.
+  defp load_albums(socket) do
     {:ok, result} =
       Catalogue.browse_albums(
         socket.assigns.current_scope,
         Keyword.put(socket.assigns.opts, :limit, socket.assigns.limit)
       )
 
-    assign(socket,
-      entries: result.entries,
-      total: result.total,
-      letters: result.letters,
-      boxes: matching_boxes(socket.assigns),
-      box_suggestions: length(Cantella.BoxSets.suggestions())
-    )
+    assign(socket, entries: result.entries, total: result.total, letters: result.letters)
   end
 
   # Boxes show whole; a search matches the box, its artist or an album in it.
@@ -491,7 +495,10 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         arm() {
           this.obs && this.obs.disconnect()
           this.obs = new IntersectionObserver(([e]) => {
-            if (e.isIntersecting) { this.obs.disconnect(); this.pushEvent("more", {}) }
+            if (e.isIntersecting) {
+              this.obs.disconnect()
+              this.pushEvent("more", {}, () => this.arm())
+            }
           }, {rootMargin: "600px"})
           this.obs.observe(this.el)
         }
