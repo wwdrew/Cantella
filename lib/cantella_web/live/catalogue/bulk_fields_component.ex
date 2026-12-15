@@ -79,6 +79,42 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
     end
   end
 
+  # Every line that needs a fix opens on its best value, to look over and
+  # write together.
+  def handle_event("open-all", _params, socket) do
+    open =
+      for row <- socket.assigns.rows, row.needs_fix?, !row.writing, into: %{} do
+        field = to_string(row.field)
+        best = List.first(choices(row))
+        {field, preview(socket, field, %{choice: best || "__other", other: ""}, best)}
+      end
+
+    {:noreply, assign(socket, :open, Map.merge(socket.assigns.open, open))}
+  end
+
+  def handle_event("close-all", _params, socket), do: {:noreply, assign(socket, :open, %{})}
+
+  # Writes every open line that has something to write.
+  def handle_event("write-all", _params, socket) do
+    %{scope: scope, subject: subject, open: open} = socket.assigns
+
+    {done, failed} =
+      open
+      |> Enum.filter(fn {_field, form} -> writable?(form) end)
+      |> Enum.split_with(fn {_field, %{plan: plan}} ->
+        match?({:ok, _}, BulkFields.create(scope, subject, plan))
+      end)
+
+    if done != [], do: send(self(), :issues_changed)
+
+    open =
+      Map.new(failed, fn {field, form} ->
+        {field, %{form | error: "That couldn't be written."}}
+      end)
+
+    {:noreply, socket |> assign(:open, open) |> load()}
+  end
+
   def handle_event("choose", %{"field" => field} = params, socket) do
     choice = params["choice"]
     other = params["other"] || ""
@@ -145,6 +181,44 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
         <.icon name="hero-arrow-path" class="size-4 motion-safe:animate-spin" /> Reading the tags…
       </p>
       <p :if={@rows == :failed} class="text-sm text-error">Couldn't read the tags.</p>
+
+      <div
+        :if={is_list(@rows) and @can_edit and Enum.count(@rows, &(&1.needs_fix? and !&1.writing)) > 1}
+        id={"#{@id}-all"}
+        class="flex flex-wrap items-center gap-3 text-sm"
+      >
+        <button
+          :if={Enum.count(@open, fn {_f, form} -> writable?(form) end) < 2}
+          id={"#{@id}-open-all"}
+          type="button"
+          phx-click="open-all"
+          phx-target={@myself}
+          class="btn btn-sm btn-primary"
+        >
+          Fix all {Enum.count(@rows, &(&1.needs_fix? and !&1.writing))} with the best values
+        </button>
+        <button
+          :if={Enum.count(@open, fn {_f, form} -> writable?(form) end) >= 2}
+          id={"#{@id}-write-all"}
+          type="button"
+          phx-click="write-all"
+          phx-target={@myself}
+          class="btn btn-sm btn-primary"
+        >
+          Write all {Enum.count(@open, fn {_f, form} -> writable?(form) end)} fields
+        </button>
+        <button
+          :if={@open != %{}}
+          id={"#{@id}-close-all"}
+          type="button"
+          phx-click="close-all"
+          phx-target={@myself}
+          class="btn btn-sm btn-ghost"
+        >
+          Close all
+        </button>
+        <span class="text-muted">Look over each line's choice first, or change it.</span>
+      </div>
 
       <ul :if={is_list(@rows)} class="row-list text-sm">
         <li
@@ -318,6 +392,9 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
     </div>
     """
   end
+
+  defp writable?(%{plan: %{files: [_ | _]}}), do: true
+  defp writable?(_form), do: false
 
   defp open?(open, row), do: Map.has_key?(open, to_string(row.field))
 

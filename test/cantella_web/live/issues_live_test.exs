@@ -24,6 +24,8 @@ defmodule CantellaWeb.IssuesLiveTest do
         tags: %{
           artist: "Shining",
           album_artist: "Shining",
+          # Only on some files, so that's a second field to fix.
+          ALBUMARTISTSORT: if(n == 1, do: "Shining"),
           album: album,
           date: "2010",
           genre: genre,
@@ -189,6 +191,26 @@ defmodule CantellaWeb.IssuesLiveTest do
 
       {:ok, history, _html} = live(conn, ~p"/tags/history")
       assert render(history) =~ "Bulk edit"
+    end
+
+    test "every field that needs a fix can be opened and written together", %{
+      conn: conn,
+      artist: artist
+    } do
+      {:ok, view, _html} = live(conn, ~p"/artists/#{artist.id}?tab=issues")
+      render_async(view)
+
+      # Offered only when more than one field needs a fix.
+      assert has_element?(view, "#artist-fields-open-all")
+
+      view |> element("#artist-fields-open-all") |> render_click()
+      assert has_element?(view, "#artist-fields-write-all")
+      assert has_element?(view, ~s(#artist-fields [data-open="true"]))
+
+      view |> element("#artist-fields-write-all") |> render_click()
+      render_async(view)
+      assert has_element?(view, ~s(#artist-fields [data-writing="true"]))
+      refute has_element?(view, "#artist-fields-write-all")
     end
 
     test "lines open and close on their own chevrons, any number at once", %{
