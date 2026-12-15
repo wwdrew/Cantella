@@ -158,6 +158,11 @@ defmodule CantellaWeb.ReleaseComponents do
                 </.link>
               </li>
               <li>
+                <.link patch={~p"/releases/#{@release.id}?panel=discs"} id="renumber-discs">
+                  <.icon name="hero-list-bullet" class="size-4" /> Renumber discs…
+                </.link>
+              </li>
+              <li>
                 <.link patch={~p"/releases/#{@release.id}?panel=rename"} id="rename-release">
                   <.icon name="hero-folder-arrow-down" class="size-4" /> Rename files…
                 </.link>
