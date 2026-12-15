@@ -94,25 +94,30 @@ defmodule CantellaWeb.Catalogue.BulkFieldsComponent do
 
   def handle_event("close-all", _params, socket), do: {:noreply, assign(socket, :open, %{})}
 
-  # Writes every open line that has something to write.
+  # Writes every open line that has something to write: one pass over
+  # the files, each written once for all of its fields.
   def handle_event("write-all", _params, socket) do
     %{scope: scope, subject: subject, open: open} = socket.assigns
 
-    {done, failed} =
-      open
-      |> Enum.filter(fn {_field, form} -> writable?(form) end)
-      |> Enum.split_with(fn {_field, %{plan: plan}} ->
-        match?({:ok, _}, BulkFields.create(scope, subject, plan))
-      end)
+    forms = for {field, form} <- open, writable?(form), do: {field, form}
+    fixes = for {_field, %{plan: plan}} <- forms, do: {plan.field, plan.value}
 
-    if done != [], do: send(self(), :issues_changed)
+    with [_ | _] <- fixes,
+         {:ok, plan} <- BulkFields.plan_many(scope, subject, fixes),
+         {:ok, _change} <- BulkFields.create_many(scope, subject, plan) do
+      # The page's other lists may show these fields too.
+      send(self(), :issues_changed)
+      {:noreply, socket |> assign(:open, Map.drop(open, Enum.map(forms, &elem(&1, 0)))) |> load()}
+    else
+      _ ->
+        open =
+          Map.new(open, fn {field, form} ->
+            {field,
+             if(writable?(form), do: %{form | error: "That couldn't be written."}, else: form)}
+          end)
 
-    open =
-      Map.new(failed, fn {field, form} ->
-        {field, %{form | error: "That couldn't be written."}}
-      end)
-
-    {:noreply, socket |> assign(:open, open) |> load()}
+        {:noreply, assign(socket, :open, open)}
+    end
   end
 
   def handle_event("choose", %{"field" => field} = params, socket) do

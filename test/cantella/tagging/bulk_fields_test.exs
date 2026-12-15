@@ -97,6 +97,46 @@ defmodule Cantella.Tagging.BulkFieldsTest do
     assert sort.writing == nil
   end
 
+  test "several fixes write each file once, for all of its fields", %{
+    shining: shining,
+    editor: editor,
+    dir: dir
+  } do
+    subject = {:artist, shining.id}
+
+    {:ok, plan} =
+      BulkFields.plan_many(editor, subject, [
+        {:album_artist_sort, "Shining"},
+        {:genre, "Jazz"}
+      ])
+
+    assert plan.fields == [:album_artist_sort, :genre]
+
+    # Grindstone lacks the sort; Blackjazz's genre differs on one file. The
+    # file that needs both is a single entry.
+    both = Enum.filter(plan.files, &(map_size(&1.changes) == 2))
+    assert both != []
+    assert length(plan.files) == length(Enum.uniq_by(plan.files, & &1.file.id))
+
+    {:ok, change} = BulkFields.create_many(editor, subject, plan)
+    assert change.summary =~ "Album artist sort, genre"
+
+    # One Tag Change, one row per file, and the progress shows on each field.
+    assert Repo.aggregate(
+             from(f in Cantella.Tagging.TagChangeFile, where: f.tag_change_id == ^change.id),
+             :count
+           ) == length(plan.files)
+
+    {:ok, rows} = BulkFields.read(editor, subject)
+    assert %{writing: %{total: _}} = Enum.find(rows, &(&1.field == :album_artist_sort))
+
+    Oban.drain_queue(queue: :tags)
+
+    {:ok, %{tags: tags}} = Mutagen.read(Path.join(dir, "gs/1.flac"))
+    tags = Map.new(tags, fn {k, v} -> {String.downcase(k), v} end)
+    assert tags["albumartistsort"] == ["Shining"]
+  end
+
   test "a field being written keeps its place in the list", %{shining: shining, editor: editor} do
     subject = {:artist, shining.id}
     order = fn rows -> Enum.map(rows, & &1.field) end

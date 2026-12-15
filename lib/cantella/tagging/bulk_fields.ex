@@ -152,6 +152,102 @@ defmodule Cantella.Tagging.BulkFields do
     end
   end
 
+  @doc """
+  Several fixes at once: what setting each `{field, value}` across the level
+  would write, with every file written once for all of its fields. A plan
+  as from `plan/4`, with `fields` (`[field]`) in place of `field` and
+  `value`; `create_many/3` records it.
+  """
+  def plan_many(%Scope{} = scope, subject, [_ | _] = fixes) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, level, releases} <- releases(subject),
+         {:ok, fixes} <- parse_fixes(level, fixes) do
+      locks = releases |> Enum.map(& &1.id) |> Locks.for_releases()
+      files = files(level, subject, releases)
+
+      {wanted, locked} =
+        Enum.reduce(fixes, {%{}, 0}, fn {field, value}, acc ->
+          files
+          |> for_field(field)
+          |> Enum.reduce(acc, fn file, {wanted, locked} ->
+            current = Tagging.file_values(file)
+
+            cond do
+              Tagging.same_value?(current[field], value) -> {wanted, locked}
+              locked?(locks, file, field) -> {wanted, locked + 1}
+              true -> {add_change(wanted, file, current, field, value), locked}
+            end
+          end)
+        end)
+
+      if wanted == %{} do
+        {:error, :unchanged}
+      else
+        entries =
+          wanted
+          |> Map.values()
+          |> Enum.map(fn {file, current, changes} ->
+            Tagging.build_entry(file, current, changes)
+          end)
+          |> Enum.sort_by(& &1.file.relative_path)
+
+        plan = Tagging.split_writable(entries)
+
+        notices =
+          if locked > 0,
+            do: plan.notices ++ ["#{locked} locked value(s) are kept as they are."],
+            else: plan.notices
+
+        {:ok,
+         Map.merge(plan, %{
+           fields: Enum.map(fixes, &elem(&1, 0)),
+           subject: subject,
+           locked: locked,
+           unchanged: 0,
+           notices: notices
+         })}
+      end
+    end
+  end
+
+  defp add_change(wanted, file, current, field, value) do
+    Map.update(
+      wanted,
+      file.id,
+      {file, current, %{field => value}},
+      fn {file, current, changes} -> {file, current, Map.put(changes, field, value)} end
+    )
+  end
+
+  defp parse_fixes(level, fixes) do
+    Enum.reduce_while(fixes, {:ok, []}, fn {field, value}, {:ok, acc} ->
+      with true <- field in fields(level) || {:error, :not_a_field},
+           {:ok, value} <- parse(field, value) do
+        {:cont, {:ok, acc ++ [{field, value}]}}
+      else
+        {:error, _} = error -> {:halt, error}
+      end
+    end)
+  end
+
+  @doc "Records approved fixes from `plan_many/3` as one Tag Change and queues writing it."
+  def create_many(%Scope{} = scope, subject, plan) do
+    {artist_id, release_id, label} = owner(subject)
+    names = Enum.map_join(plan.fields, ", ", &Fields.label/1)
+
+    Tagging.record_change(scope, plan,
+      kind: :bulk_edit,
+      summary: "#{String.capitalize(names)} set on #{label}",
+      artist_id: artist_id,
+      release_id: release_id,
+      details: %{
+        "fields" => Enum.map(plan.fields, &to_string/1),
+        "subject" => subject_detail(subject)
+      },
+      label: label
+    )
+  end
+
   @doc "Records an approved fix as one Tag Change and queues writing it."
   def create(%Scope{} = scope, subject, plan) do
     shown = Fields.shown(plan.field, plan.value) || "empty"
