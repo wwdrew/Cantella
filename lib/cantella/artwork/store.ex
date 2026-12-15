@@ -50,13 +50,31 @@ defmodule Cantella.Artwork.Store do
           sha
 
         %Image{width: w} when is_integer(w) ->
-          shrink(sha, size)
+          shrunk(sha, size)
 
         _ ->
           nil
       end
     else
       _ -> nil
+    end
+  end
+
+  # Shrinking takes ffmpeg a moment and gives the same copy every time, so
+  # it's done once per image and size: a plan over hundreds of files asks
+  # for it hundreds of times. The copy made is noted beside the original.
+  defp shrunk(sha, size) do
+    note = path(sha) <> ".#{size}"
+
+    with {:ok, made} <- File.read(note),
+         true <- File.exists?(path(made)) do
+      made
+    else
+      _ ->
+        with made when is_binary(made) <- shrink(sha, size) do
+          File.write(note, made)
+          made
+        end
     end
   end
 

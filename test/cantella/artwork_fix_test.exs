@@ -99,6 +99,22 @@ defmodule Cantella.ArtworkFixTest do
              Image.measure(File.read!(Path.join([dir, "Cowboys", "Cover.jpg"])))
   end
 
+  test "a big cover is shrunk for embedding once, then remembered", %{dir: dir} do
+    big = File.read!(image!(Path.join(dir, ".art/big.jpg"), "testsrc", 2400))
+    sha = Artwork.Store.put(big)
+
+    small = Artwork.Store.embeddable(sha, 600)
+    assert small != sha
+    assert %Image{width: 600} = Image.measure(File.read!(Artwork.Store.path(small)))
+    assert File.read!(Artwork.Store.path(sha) <> ".600") == small
+
+    # Asked again, it's the same copy, without shrinking the original again.
+    File.rm!(Artwork.Store.path(sha))
+    assert Artwork.Store.embeddable(sha, 600) == nil
+    File.write!(Artwork.Store.path(sha), big)
+    assert Artwork.Store.embeddable(sha, 600) == small
+  end
+
   test "a Release's own cover.jpg is offered as itself, not folded into a larger lookalike", %{
     dir: dir
   } do
