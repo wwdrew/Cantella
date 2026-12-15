@@ -35,6 +35,36 @@ defmodule Cantella.Catalogue.ArtistMergeTest do
            |> Enum.sort() == ["Killjoy", "Old Gods"]
   end
 
+  test "a split decision about the dropped Artist's name carries over, members and all" do
+    linked = artist!(%{musicbrainz_id: Ecto.UUID.generate()})
+    plain = artist!(%{})
+    other = artist!(%{name: "Someone", name_key: "someone"})
+
+    Repo.insert!(%Cantella.Catalogue.ArtistSplit{
+      artist_id: plain.id,
+      status: :split,
+      source: "tags",
+      parts: ["Shihad", "Someone"]
+    })
+
+    Repo.insert!(%Cantella.Catalogue.ArtistSplitMember{
+      split_id: plain.id,
+      member_id: other.id,
+      position: 1
+    })
+
+    ArtistMerge.merge!(linked.id, plain.id)
+
+    assert %{status: :split} = Repo.get!(Cantella.Catalogue.ArtistSplit, linked.id)
+
+    assert [other.id] ==
+             Repo.all(
+               from m in Cantella.Catalogue.ArtistSplitMember,
+                 where: m.split_id == ^linked.id,
+                 select: m.member_id
+             )
+  end
+
   test "finds same-named Artists, the one with a MusicBrainz ID first" do
     plain = artist!(%{})
     linked = artist!(%{musicbrainz_id: Ecto.UUID.generate()})

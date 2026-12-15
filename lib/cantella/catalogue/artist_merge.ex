@@ -19,7 +19,7 @@ defmodule Cantella.Catalogue.ArtistMerge do
 
   # At most one row per Artist: move `drop`'s only when `keep` has none.
   @one_each ~w(discogs_discographies musicbrainz_discographies discogs_searches
-               artist_acquisition artist_splits)
+               artist_acquisition)
 
   @doc "Merges `drop` into `keep` (Artist IDs). Returns the kept Artist."
   def merge!(keep_id, drop_id) when keep_id != drop_id do
@@ -30,6 +30,7 @@ defmodule Cantella.Catalogue.ArtistMerge do
       for table <- @moved, do: move!(table, keep_id, drop_id)
       for table <- @one_each, do: move_unless_held!(table, keep_id, drop_id)
       move_wanted!(keep_id, drop_id)
+      move_split!(keep_id, drop_id)
 
       # Whatever is left of `drop` (related artists, split members) goes with it.
       Repo.delete!(drop)
@@ -59,6 +60,42 @@ defmodule Cantella.Catalogue.ArtistMerge do
       "UPDATE #{table} SET artist_id = $1 WHERE artist_id = $2 " <>
         "AND NOT EXISTS (SELECT 1 FROM #{table} WHERE artist_id = $1)",
       [Ecto.UUID.dump!(keep_id), Ecto.UUID.dump!(drop_id)]
+    )
+  end
+
+  # What was decided about `drop`'s name moves to `keep` unless `keep` has its
+  # own. The split's key is the Artist itself (and its members point at that
+  # key), so it's copied rather than re-pointed; `drop`'s own copy goes with
+  # it. Splits that listed `drop` as a member list `keep` instead.
+  defp move_split!(keep_id, drop_id) do
+    args = [Ecto.UUID.dump!(keep_id), Ecto.UUID.dump!(drop_id)]
+
+    Repo.query!(
+      """
+      INSERT INTO artist_splits (artist_id, status, source, parts, user_id, inserted_at, updated_at)
+      SELECT $1, status, source, parts, user_id, inserted_at, updated_at
+      FROM artist_splits
+      WHERE artist_id = $2 AND NOT EXISTS (SELECT 1 FROM artist_splits WHERE artist_id = $1)
+      """,
+      args
+    )
+
+    Repo.query!(
+      """
+      INSERT INTO artist_split_members (split_id, member_id, position)
+      SELECT $1, member_id, position FROM artist_split_members
+      WHERE split_id = $2 AND $1 NOT IN (SELECT split_id FROM artist_split_members)
+      """,
+      args
+    )
+
+    Repo.query!(
+      """
+      UPDATE artist_split_members m SET member_id = $1
+      WHERE m.member_id = $2 AND NOT EXISTS (
+        SELECT 1 FROM artist_split_members k WHERE k.split_id = m.split_id AND k.member_id = $1)
+      """,
+      args
     )
   end
 
