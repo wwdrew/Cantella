@@ -974,73 +974,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         change={@change}
       />
 
-      <.live_component
-        :if={@panel && @panel.kind == :edit}
-        module={CantellaWeb.Catalogue.ReleaseEditorComponent}
-        id="release-editor"
-        scope={@current_scope}
-        release_id={@release.id}
-        use={@panel.use}
-        put_back={@panel.put_back}
-        focus_track={@panel.track}
-      />
-
-      <.live_component
-        :if={@panel && @panel.kind == :revert}
-        module={CantellaWeb.Catalogue.RevertComponent}
-        id="revert"
-        scope={@current_scope}
-        ref={{:release, @release.id}}
-        undo={@panel.undo}
-      />
-
-      <.live_component
-        :if={@panel && @panel.kind == :cover}
-        module={CantellaWeb.Catalogue.CoverComponent}
-        id="cover-panel"
-        scope={@current_scope}
-        release_id={@release.id}
-      />
-
-      <.live_component
-        :if={@panel && @panel.kind == :rename}
-        module={CantellaWeb.Catalogue.RenameComponent}
-        id="rename-panel-host"
-        scope={@current_scope}
-        release_id={@release.id}
-      />
-
-      <.live_component
-        :if={@panel && @panel.kind == :move}
-        module={CantellaWeb.Catalogue.MoveComponent}
-        id="move-panel-host"
-        scope={@current_scope}
-        release_id={@release.id}
-      />
-
-      <.live_component
-        :if={@panel && @panel.kind == :add}
-        module={CantellaWeb.Catalogue.AddFilesComponent}
-        id="add-files-host"
-        scope={@current_scope}
-        release_id={@release.id}
-      />
-
-      <.live_component
-        :if={@panel && @panel.kind == :discs}
-        module={CantellaWeb.Catalogue.DiscsComponent}
-        id="discs-host"
-        scope={@current_scope}
-        release_id={@release.id}
-      />
-
-      <.live_component
-        :if={@panel && @panel.kind == :convert}
-        module={CantellaWeb.Catalogue.ConvertComponent}
-        id="convert-panel-host"
-        scope={@current_scope}
-        release_ids={[@release.id]}
-      />
+      <.open_panel :if={@panel} panel={@panel} scope={@current_scope} release_id={@release.id} />
 
       <p
         :if={@accepted_missing != []}
@@ -1178,6 +1112,106 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   # Shown while it's written and for an hour after.
+  attr :panel, :map, required: true
+  attr :scope, :any, required: true
+  attr :release_id, :string, required: true
+
+  # The panel the Editor opened from the release's menu, in place of the page's top.
+  defp open_panel(%{panel: %{kind: :edit}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.ReleaseEditorComponent}
+      id="release-editor"
+      scope={@scope}
+      release_id={@release_id}
+      use={@panel.use}
+      put_back={@panel.put_back}
+      focus_track={@panel.track}
+    />
+    """
+  end
+
+  defp open_panel(%{panel: %{kind: :revert}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.RevertComponent}
+      id="revert"
+      scope={@scope}
+      ref={{:release, @release_id}}
+      undo={@panel.undo}
+    />
+    """
+  end
+
+  defp open_panel(%{panel: %{kind: :cover}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.CoverComponent}
+      id="cover-panel"
+      scope={@scope}
+      release_id={@release_id}
+    />
+    """
+  end
+
+  defp open_panel(%{panel: %{kind: :rename}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.RenameComponent}
+      id="rename-panel-host"
+      scope={@scope}
+      release_id={@release_id}
+    />
+    """
+  end
+
+  defp open_panel(%{panel: %{kind: :move}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.MoveComponent}
+      id="move-panel-host"
+      scope={@scope}
+      release_id={@release_id}
+    />
+    """
+  end
+
+  defp open_panel(%{panel: %{kind: :add}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.AddFilesComponent}
+      id="add-files-host"
+      scope={@scope}
+      release_id={@release_id}
+    />
+    """
+  end
+
+  defp open_panel(%{panel: %{kind: :discs}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.DiscsComponent}
+      id="discs-host"
+      scope={@scope}
+      release_id={@release_id}
+    />
+    """
+  end
+
+  defp open_panel(%{panel: %{kind: :convert}} = assigns) do
+    ~H"""
+    <.live_component
+      module={CantellaWeb.Catalogue.ConvertComponent}
+      id="convert-panel-host"
+      scope={@scope}
+      release_ids={[@release_id]}
+    />
+    """
+  end
+
+  # Any other panel kind has nothing to show here.
+  defp open_panel(assigns), do: ~H""
+
   defp recent(nil), do: nil
   defp recent(%{status: status} = change) when status in [:pending, :running], do: change
 
