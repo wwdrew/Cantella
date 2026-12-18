@@ -119,6 +119,9 @@ defmodule Cantella.Acquisition.Import.Place do
           length(Enum.uniq(dests)) < length(dests) ->
             {:error, "The Naming Pattern gives two files the same name."}
 
+          outside = Enum.find(dests, &(not inside?(root.path, &1))) ->
+            {:error, "#{outside} would land outside #{root.name}, so nothing was placed."}
+
           taken = Enum.find(dests, &File.exists?(Path.join(root.path, &1))) ->
             {:error, "#{taken} is already in #{root.name}, and nothing is ever overwritten."}
 
@@ -126,6 +129,13 @@ defmodule Cantella.Acquisition.Import.Place do
             {:ok, %{files: files, extras: extras(download, files)}}
         end
     end
+  end
+
+  # A destination must stay inside the Storage Root, whatever the tags said.
+  defp inside?(root, dest) do
+    root = Path.expand(root)
+    expanded = Path.expand(dest, root)
+    Path.type(dest) == :relative and String.starts_with?(expanded, root <> "/")
   end
 
   # The download's other files, into the folder its first audio file goes

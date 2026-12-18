@@ -81,16 +81,24 @@ defmodule Cantella.Acquisition.Import.State do
 
   # Every file under `path` (or `path` itself), sorted. Walked rather than
   # globbed: download folders are full of brackets, which globs read.
+  # Symbolic links are never followed: one could point at a file or folder
+  # outside the download (or back up into it), and copying it would pull
+  # that into the library.
   @doc false
   def all_paths(path) do
-    if File.dir?(path) do
-      path
-      |> File.ls!()
-      |> Enum.reject(&String.starts_with?(&1, "."))
-      |> Enum.flat_map(&all_paths(Path.join(path, &1)))
-      |> Enum.sort()
-    else
-      if File.regular?(path), do: [path], else: []
+    case File.lstat(path) do
+      {:ok, %File.Stat{type: :directory}} ->
+        path
+        |> File.ls!()
+        |> Enum.reject(&String.starts_with?(&1, "."))
+        |> Enum.flat_map(&all_paths(Path.join(path, &1)))
+        |> Enum.sort()
+
+      {:ok, %File.Stat{type: :regular}} ->
+        [path]
+
+      _ ->
+        []
     end
   end
 end
