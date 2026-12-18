@@ -28,7 +28,7 @@ defmodule Cantella.Release do
     load_app()
     Application.ensure_all_started(:jason)
 
-    python = Application.get_env(@app, :python, "python3")
+    python = Cantella.Config.python()
 
     checks = [
       {"EAC language tables", fn -> eac_tables() end},

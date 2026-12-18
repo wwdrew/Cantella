@@ -182,7 +182,7 @@ defmodule Cantella.Media.Mutagen do
   defp ensure_port(%{port: port} = state) when is_port(port), do: {:ok, state}
 
   defp ensure_port(state) do
-    python = Application.fetch_env!(:cantella, :python)
+    python = Cantella.Config.python()
     script = Application.app_dir(:cantella, "priv/python/cantella_tags.py")
 
     case System.find_executable(python) do
