@@ -43,6 +43,7 @@ defmodule Cantella.Tagging do
   defdelegate propose_change(scope, release, plan, opts), to: Changes
   defdelegate record_change(scope, plan, opts), to: Changes
   defdelegate perform_change(id), to: Changes
+  defdelegate resume_interrupted(started_before), to: Changes
 
   defdelegate unwritten(opts), to: Unwritten
   defdelegate attention(), to: Unwritten

@@ -50,6 +50,7 @@ defmodule Cantella.Application do
           {Task,
            fn ->
              Cantella.Activity.recover_interrupted(started_at)
+             Cantella.Tagging.resume_interrupted(started_at)
              Cantella.Library.fail_interrupted_scans(started_at)
              Cantella.Renaming.recover_interrupted(started_at)
              Cantella.Library.report_storage_access()

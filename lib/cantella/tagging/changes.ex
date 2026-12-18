@@ -158,6 +158,42 @@ defmodule Cantella.Tagging.Changes do
     })
   end
 
+  @doc """
+  Queues the writing of Tag Changes a restart cut off, so each carries on
+  with the files it hadn't reached. Run after `Activity.recover_interrupted/1`
+  has failed the jobs that were executing. Returns how many it queued.
+  """
+  def resume_interrupted(started_before) do
+    live = ~w(available scheduled executing retryable)
+
+    ids =
+      Repo.all(
+        from c in TagChange,
+          where: c.status == :running and c.updated_at < ^started_before,
+          select: c.id
+      )
+      |> Enum.reject(&live_job?(&1, live))
+
+    Enum.each(ids, fn id ->
+      {:ok, _job} =
+        %{tag_change_id: id}
+        |> TagWriteWorker.new(meta: %{label: "Write tags · picked up again after a restart"})
+        |> Oban.insert()
+    end)
+
+    if ids != [], do: Cantella.Activity.broadcast_change()
+    length(ids)
+  end
+
+  defp live_job?(id, states) do
+    Repo.exists?(
+      from j in Oban.Job,
+        where:
+          j.worker == "Cantella.Tagging.TagWriteWorker" and j.state in ^states and
+            fragment("?->>'tag_change_id' = ?", j.args, ^id)
+    )
+  end
+
   @doc "Writes a Tag Change's pending files, then catalogues its Release again."
   def perform_change(id) do
     case Repo.get(TagChange, id) do
