@@ -11,51 +11,92 @@ defmodule Cantella.Library do
   alias Cantella.Library.{
     Attention,
     AudioFile,
+    AudioFileVersion,
     FileHistory,
     InspectWorker,
     RootMoves,
     Roots,
+    Scan,
+    ScanProblem,
     Scans,
+    StorageCheck,
     StorageRoot
   }
 
   alias Cantella.Media.{FFprobe, Mutagen}
 
+  @typep scope :: Scope.t()
+  @typep unauthorized :: {:error, :unauthorized}
+  @typep saved(t) :: {:ok, t} | {:error, Ecto.Changeset.t() | :unauthorized}
+
   ## Storage Roots
 
+  @spec list_storage_roots(scope) :: {:ok, [StorageRoot.t()]} | unauthorized
   defdelegate list_storage_roots(scope), to: Roots
+
+  @spec list_removed_storage_roots(scope) ::
+          {:ok, [%{root: StorageRoot.t(), files: non_neg_integer()}]} | unauthorized
   defdelegate list_removed_storage_roots(scope), to: Roots
+  @spec subscribe_storage_roots() :: :ok | {:error, term()}
   defdelegate subscribe_storage_roots(), to: Roots
+  @spec get_storage_root!(Ecto.UUID.t()) :: StorageRoot.t()
   defdelegate get_storage_root!(id), to: Roots
+  @spec get_storage_root(Ecto.UUID.t()) :: StorageRoot.t() | nil
   defdelegate get_storage_root(id), to: Roots
+  @spec change_storage_root() :: Ecto.Changeset.t()
   defdelegate change_storage_root(), to: Roots
+  @spec change_storage_root(StorageRoot.t()) :: Ecto.Changeset.t()
   defdelegate change_storage_root(root), to: Roots
+  @spec change_storage_root(StorageRoot.t(), map()) :: Ecto.Changeset.t()
   defdelegate change_storage_root(root, attrs), to: Roots
+  @spec create_storage_root(scope, map()) :: saved(StorageRoot.t())
   defdelegate create_storage_root(scope, attrs), to: Roots
+  @spec rename_storage_root(scope, StorageRoot.t(), map()) :: saved(StorageRoot.t())
   defdelegate rename_storage_root(scope, root, attrs), to: Roots
   defdelegate remove_storage_root(scope, root), to: Roots
   defdelegate forget_storage_root(scope, root, typed_name), to: Roots
+  @spec check_storage_root(StorageRoot.t()) :: StorageCheck.t()
   defdelegate check_storage_root(root), to: Roots
   defdelegate report_storage_access(), to: Roots
+  @spec list_directories(scope, String.t()) :: {:ok, [String.t()]} | {:error, term()}
   defdelegate list_directories(scope, path), to: Roots
 
   ## Scans
 
+  @spec subscribe_scans() :: :ok | {:error, term()}
   defdelegate subscribe_scans(), to: Scans
+  @spec building_phase() :: :scanning | :reading | :cataloguing | nil
   defdelegate building_phase(), to: Scans
+
+  @spec start_scan(scope, StorageRoot.t()) ::
+          {:ok, Scan.t()} | {:error, :already_scanning | :removed | :unauthorized | term()}
   defdelegate start_scan(scope, root), to: Scans
+  @spec start_due_scans() :: :ok
   defdelegate start_due_scans(), to: Scans
+  @spec start_due_scans(DateTime.t()) :: :ok
   defdelegate start_due_scans(now), to: Scans
+  @spec change_rescan_interval(scope, StorageRoot.t(), map()) :: saved(StorageRoot.t())
   defdelegate change_rescan_interval(scope, root, attrs), to: Scans
+  @spec change_holds(scope, StorageRoot.t(), map()) :: saved(StorageRoot.t())
   defdelegate change_holds(scope, root, attrs), to: Scans
+  @spec queue_scan(StorageRoot.t()) :: {:ok, Scan.t()} | {:error, term()}
   defdelegate queue_scan(root), to: Scans
   defdelegate fail_interrupted_scans(started_before), to: Scans
+  @spec latest_scans(scope) :: {:ok, %{Ecto.UUID.t() => Scan.t()}} | unauthorized
   defdelegate latest_scans(scope), to: Scans
+  @spec list_scan_problems(scope, Scan.t()) :: {:ok, [ScanProblem.t()]} | unauthorized
   defdelegate list_scan_problems(scope, scan), to: Scans
+
+  @spec list_scan_problems(scope, Scan.t(), pos_integer()) ::
+          {:ok, [ScanProblem.t()]} | unauthorized
   defdelegate list_scan_problems(scope, scan, limit), to: Scans
   defdelegate perform_scan(scan_id), to: Scans
   defdelegate perform_scan(scan_id, on_progress), to: Scans
+  @spec moved_from_candidates(AudioFile.t()) :: [AudioFile.t()]
   defdelegate moved_from_candidates(file), to: Scans
+
+  @spec join_move(scope, AudioFile.t(), AudioFile.t()) ::
+          {:ok, AudioFile.t()} | {:error, :not_a_possible_move | :unauthorized}
   defdelegate join_move(scope, file, old), to: Scans
 
   ## Keeping roots to what they hold
@@ -74,6 +115,7 @@ defmodule Cantella.Library do
   @hash_readers 4
 
   @doc "Queues reading technical info and tags for files in the root that need it."
+  @spec start_inspection(StorageRoot.t()) :: :ok
   def start_inspection(%StorageRoot{} = root) do
     {:ok, _job} =
       %{storage_root_id: root.id}
@@ -268,6 +310,8 @@ defmodule Cantella.Library do
 
   ## Audio Files
 
+  @spec get_audio_file(scope, term()) ::
+          {:ok, AudioFile.t()} | {:error, :not_found | :unauthorized}
   def get_audio_file(%Scope{} = scope, id) do
     with :ok <- Authorization.authorize(scope, :view_library),
          {:ok, id} <- Ecto.UUID.cast(id),
@@ -280,6 +324,7 @@ defmodule Cantella.Library do
   end
 
   @doc "The Audio File's Versions, newest first."
+  @spec list_versions(scope, AudioFile.t()) :: {:ok, [AudioFileVersion.t()]} | unauthorized
   def list_versions(%Scope{} = scope, %AudioFile{} = file) do
     with :ok <- Authorization.authorize(scope, :view_library) do
       {:ok, FileHistory.list_versions(file)}
@@ -287,6 +332,7 @@ defmodule Cantella.Library do
   end
 
   @doc "Accepts the audio change a rescan found, clearing the review flag."
+  @spec accept_audio_change(scope, AudioFile.t()) :: {:ok, AudioFile.t()} | unauthorized
   def accept_audio_change(%Scope{} = scope, %AudioFile{} = file) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       Repo.transact(fn ->
