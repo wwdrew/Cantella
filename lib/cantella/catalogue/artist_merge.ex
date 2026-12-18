@@ -11,7 +11,8 @@ defmodule Cantella.Catalogue.ArtistMerge do
   """
   import Ecto.Query, only: [from: 2]
 
-  alias Cantella.Repo
+  alias Cantella.{Authorization, Repo}
+  alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Artist, ArtistNotDuplicate, Release}
 
   # Rows that simply change owner.
@@ -164,13 +165,21 @@ defmodule Cantella.Catalogue.ArtistMerge do
   end
 
   @doc "Says these Artists are different people, so they stop being flagged."
-  def not_duplicates!(name_key) do
-    Repo.insert!(%ArtistNotDuplicate{name_key: name_key}, on_conflict: :nothing)
-    :ok
+  def not_duplicates(%Scope{} = scope, name_key) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.insert!(%ArtistNotDuplicate{name_key: name_key}, on_conflict: :nothing)
+      :ok
+    end
   end
 
   @doc "Merges every other Artist in the group into `keep_id`."
-  def merge_group!(name_key, keep_id) do
+  def merge_group(%Scope{} = scope, name_key, keep_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      merge_group!(name_key, keep_id)
+    end
+  end
+
+  defp merge_group!(name_key, keep_id) do
     case Enum.find(duplicates(), &(hd(&1).name_key == name_key)) do
       nil ->
         {:error, :gone}

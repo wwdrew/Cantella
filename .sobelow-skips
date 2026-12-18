@@ -9,8 +9,8 @@ DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/cat
 DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/naming/pattern.ex:186,4AF432E
 DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/naming/pattern.ex:193,43CAF01
 DOS.Regex: Potential Resource Risk in Dynamic Regex Compilation,lib/cantella/title_case.ex:52,61E98F8
-SQL.Query: SQL injection,lib/cantella/catalogue/artist_merge.ex:52,25BC376
-SQL.Query: SQL injection,lib/cantella/catalogue/artist_merge.ex:59,1AE6BED
+SQL.Query: SQL injection,lib/cantella/catalogue/artist_merge.ex:53,6AF1ED1
+SQL.Query: SQL injection,lib/cantella/catalogue/artist_merge.ex:60,4BF33AF
 SQL.Query: SQL injection,lib/cantella/export.ex:157,441697B
 SQL.Stream: SQL injection,lib/cantella/export.ex:135,16D398B
 SQL.Stream: SQL injection,lib/cantella/export.ex:150,2225285

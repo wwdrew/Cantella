@@ -2,6 +2,7 @@ defmodule Cantella.Discogs.MastersTest do
   # The token is app-wide config, so these run apart from async tests.
   use Cantella.DataCase, async: false
 
+  import Cantella.AccountsFixtures
   import Cantella.DiscogsFixtures
 
   alias Cantella.Catalogue.{Artist, Recording, Release, Track}
@@ -73,6 +74,17 @@ defmodule Cantella.Discogs.MastersTest do
     refute Map.has_key?(facts, "label")
     refute Map.has_key?(facts, "catalog_number")
     refute Map.has_key?(facts, "barcode")
+  end
+
+  test "only an Editor can unlink a Master", %{artist: artist} do
+    release = release!(artist, "Facelift", 2)
+    assert :ok = Masters.perform(release.id, "500")
+
+    assert {:error, :unauthorized} = Masters.unlink(scope_fixture(:viewer), release.id)
+    assert Masters.linked(release.id)
+
+    assert :ok = Masters.unlink(scope_fixture(:editor), release.id)
+    assert Masters.linked(release.id) == nil
   end
 
   test "leaves the tracklist out when the Master lists a different number of tracks", %{

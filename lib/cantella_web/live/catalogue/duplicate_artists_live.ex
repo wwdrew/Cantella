@@ -22,7 +22,7 @@ defmodule CantellaWeb.Catalogue.DuplicateArtistsLive do
 
   @impl true
   def handle_event("merge", %{"key" => key, "keep" => keep}, socket) do
-    case ArtistMerge.merge_group!(key, keep) do
+    case ArtistMerge.merge_group(socket.assigns.current_scope, key, keep) do
       :ok -> {:noreply, socket |> put_flash(:info, "Merged into one artist.") |> load()}
       {:error, _} -> {:noreply, socket |> put_flash(:error, "That's already changed.") |> load()}
     end
@@ -32,8 +32,10 @@ defmodule CantellaWeb.Catalogue.DuplicateArtistsLive do
     do: {:noreply, put_flash(socket, :error, "Pick which one to keep first.")}
 
   def handle_event("different", %{"key" => key}, socket) do
-    ArtistMerge.not_duplicates!(key)
-    {:noreply, socket |> put_flash(:info, "Marked as different artists.") |> load()}
+    case ArtistMerge.not_duplicates(socket.assigns.current_scope, key) do
+      :ok -> {:noreply, socket |> put_flash(:info, "Marked as different artists.") |> load()}
+      {:error, _} -> {:noreply, put_flash(socket, :error, "You can't change that.")}
+    end
   end
 
   defp rows(group), do: group.artists

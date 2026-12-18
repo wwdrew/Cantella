@@ -120,4 +120,19 @@ defmodule Cantella.Catalogue.ArtistMergeTest do
              from r in Release, where: r.artist_id == ^linked.id, select: r.title
            )
   end
+
+  test "only an Editor can merge a group or mark it as different people" do
+    linked = artist!(%{musicbrainz_id: Ecto.UUID.generate()})
+    plain = artist!(%{})
+
+    viewer = scope_fixture(:viewer)
+    editor = scope_fixture(:editor)
+
+    assert {:error, :unauthorized} = ArtistMerge.merge_group(viewer, "shihad", linked.id)
+    assert {:error, :unauthorized} = ArtistMerge.not_duplicates(viewer, "shihad")
+    assert Repo.get(Artist, plain.id)
+
+    assert :ok = ArtistMerge.merge_group(editor, "shihad", linked.id)
+    refute Repo.get(Artist, plain.id)
+  end
 end

@@ -17,7 +17,8 @@ defmodule Cantella.Discogs.Masters do
 
   import Ecto.Query
 
-  alias Cantella.{Discogs, Editions, ExternalLink, Repo}
+  alias Cantella.{Authorization, Discogs, Editions, ExternalLink, Repo}
+  alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.Release
 
   @source "discogs_master"
@@ -131,14 +132,17 @@ defmodule Cantella.Discogs.Masters do
   end
 
   @doc "Removes a Release's Master link."
-  def unlink(release_id) do
-    Repo.delete_all(
-      from l in ExternalLink,
-        where: l.subject_type == "release" and l.subject_id == ^release_id and l.source == @source
-    )
+  def unlink(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.delete_all(
+        from l in ExternalLink,
+          where:
+            l.subject_type == "release" and l.subject_id == ^release_id and l.source == @source
+      )
 
-    Discogs.broadcast()
-    :ok
+      Discogs.broadcast()
+      :ok
+    end
   end
 
   @doc "The Master's page on Discogs."

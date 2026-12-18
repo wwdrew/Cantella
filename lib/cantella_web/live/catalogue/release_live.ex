@@ -302,7 +302,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     with :ok <- Authorization.authorize(scope, :edit_library),
          :ok <- remove_tags(scope, release, wanted),
          :ok <- MusicBrainz.unlink(scope, link.id) do
-      MusicBrainz.Albums.keep_album(link, release.id, scope.user.id)
+      MusicBrainz.Albums.keep_album(scope, link, release.id)
 
       message =
         if wanted == [],
@@ -320,13 +320,12 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   def handle_event("album-choose", %{"id" => group_id}, socket) do
     scope = socket.assigns.current_scope
 
-    with :ok <- Authorization.authorize(scope, :edit_library),
-         :ok <-
+    with :ok <-
            MusicBrainz.Albums.choose(
+             scope,
              socket.assigns.release.id,
              socket.assigns.musicbrainz_search,
-             group_id,
-             scope.user.id
+             group_id
            ) do
       {:noreply, socket |> put_flash(:info, "Linked to that album.") |> load_discogs()}
     else
@@ -335,10 +334,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   def handle_event("master-unlink", _params, socket) do
-    case Authorization.authorize(socket.assigns.current_scope, :edit_library) do
+    case Discogs.Masters.unlink(socket.assigns.current_scope, socket.assigns.release.id) do
       :ok ->
-        Discogs.Masters.unlink(socket.assigns.release.id)
-
         {:noreply,
          socket |> put_flash(:info, "Unlinked the album from Discogs.") |> load_discogs()}
 
@@ -348,9 +345,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   def handle_event("album-unlink", _params, socket) do
-    case Authorization.authorize(socket.assigns.current_scope, :edit_library) do
+    case MusicBrainz.Albums.unlink(socket.assigns.current_scope, socket.assigns.release.id) do
       :ok ->
-        MusicBrainz.Albums.unlink(socket.assigns.release.id)
         {:noreply, socket |> put_flash(:info, "Unlinked the album.") |> load_discogs()}
 
       _ ->

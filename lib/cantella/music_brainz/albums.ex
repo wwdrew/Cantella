@@ -14,7 +14,8 @@ defmodule Cantella.MusicBrainz.Albums do
 
   import Ecto.Query
 
-  alias Cantella.{ExternalLink, MusicBrainz, Repo}
+  alias Cantella.{Authorization, ExternalLink, MusicBrainz, Repo}
+  alias Cantella.Accounts.Scope
 
   @source "musicbrainz_album"
   @album_facts ~w(album album_artist album_artist_sort original_date release_type
@@ -152,9 +153,16 @@ defmodule Cantella.MusicBrainz.Albums do
 
   @doc """
   An Editor links the album they chose from `choices/1`. Returns `:ok`,
-  or `{:error, :not_found}` when that album isn't one of the choices.
+  `{:error, :not_found}` when that album isn't one of the choices, or
+  `{:error, :unauthorized}`.
   """
-  def choose(release_id, search, group_id, user_id) do
+  def choose(%Scope{} = scope, release_id, search, group_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      do_choose(release_id, search, group_id, scope.user.id)
+    end
+  end
+
+  defp do_choose(release_id, search, group_id, user_id) do
     case Enum.find(choices(search), &(&1.id == group_id)) do
       nil ->
         {:error, :not_found}
@@ -192,7 +200,13 @@ defmodule Cantella.MusicBrainz.Albums do
   from the edition's own facts (its release group). Does nothing when the
   edition doesn't say which album, or an album is already linked.
   """
-  def keep_album(%ExternalLink{details: details}, release_id, user_id) do
+  def keep_album(%Scope{} = scope, %ExternalLink{details: details}, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      keep_album!(details, release_id, scope.user.id)
+    end
+  end
+
+  defp keep_album!(details, release_id, user_id) do
     edition = get_in(details, ["facts"]) || %{}
     facts = edition |> album_facts() |> keep_tracks(edition)
     group = facts["release_group_mbid"]
@@ -219,14 +233,17 @@ defmodule Cantella.MusicBrainz.Albums do
   defp keep_tracks(facts, _edition), do: facts
 
   @doc "Removes a Release's album link."
-  def unlink(release_id) do
-    Repo.delete_all(
-      from l in ExternalLink,
-        where: l.subject_type == "release" and l.subject_id == ^release_id and l.source == @source
-    )
+  def unlink(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.delete_all(
+        from l in ExternalLink,
+          where:
+            l.subject_type == "release" and l.subject_id == ^release_id and l.source == @source
+      )
 
-    MusicBrainz.broadcast()
-    :ok
+      MusicBrainz.broadcast()
+      :ok
+    end
   end
 
   @doc "The album's page on MusicBrainz."
