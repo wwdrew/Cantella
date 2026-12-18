@@ -38,7 +38,12 @@ defmodule Cantella.Catalogue do
 
   alias Cantella.Library.{AudioFile, StorageRoot}
 
+  @typep scope :: Cantella.Accounts.Scope.t()
+  @typep unauthorized :: {:error, :unauthorized}
+  @typep not_found :: {:error, :not_found | :unauthorized}
+
   @doc "Queues cataloguing the root's Audio Files that need it."
+  @spec start_cataloguing(StorageRoot.t()) :: :ok
   def start_cataloguing(%StorageRoot{} = root) do
     {:ok, _job} =
       %{storage_root_id: root.id}
@@ -266,10 +271,12 @@ defmodule Cantella.Catalogue do
   end
 
   @doc "The Artist with this name (as catalogue names compare), or nil."
+  @spec artist_named(String.t() | nil) :: Artist.t() | nil
   def artist_named(nil), do: nil
   def artist_named(name), do: Repo.get_by(Artist, name_key: Names.key(name))
 
   @doc "An Artist on their own, or nil when they're gone or `id` isn't one."
+  @spec find_artist(term()) :: Artist.t() | nil
   def find_artist(id) do
     case Ecto.UUID.cast(id) do
       {:ok, id} -> Repo.get(Artist, id)
@@ -278,9 +285,11 @@ defmodule Cantella.Catalogue do
   end
 
   @doc "A Release on its own, without tracks or files, or nil when it's gone."
+  @spec find_release(Ecto.UUID.t()) :: Release.t() | nil
   def find_release(id), do: Repo.get(Release, id)
 
   @doc "How many listed Artists or Albums the library has, for the sidebar."
+  @spec count(:artists | :albums) :: non_neg_integer()
   def count(:artists), do: Repo.aggregate(listed_artists(), :count)
   def count(:albums), do: Repo.aggregate(Release, :count)
 
@@ -341,6 +350,10 @@ defmodule Cantella.Catalogue do
   # Browse/search/list live in `Cantella.Catalogue.Browse`. Kept here so
   # existing callers and the context façade stay stable.
 
+  @spec stats(scope) ::
+          {:ok,
+           %{tracks: non_neg_integer(), releases: non_neg_integer(), artists: non_neg_integer()}}
+          | unauthorized
   defdelegate stats(scope), to: Cantella.Catalogue.Browse
   defdelegate list_releases(scope), to: Cantella.Catalogue.Browse
   defdelegate list_releases(scope, opts), to: Cantella.Catalogue.Browse
@@ -349,12 +362,21 @@ defmodule Cantella.Catalogue do
   defdelegate browse_albums(scope), to: Cantella.Catalogue.Browse
   defdelegate browse_albums(scope, opts), to: Cantella.Catalogue.Browse
   defdelegate albums_before(scope, opts, letter), to: Cantella.Catalogue.Browse
+
+  @spec album_totals(scope) ::
+          {:ok, %{size: non_neg_integer(), duration_ms: non_neg_integer()}} | unauthorized
   defdelegate album_totals(scope), to: Cantella.Catalogue.Browse
   defdelegate album_families(scope), to: Cantella.Catalogue.Browse
   defdelegate by_release_group(releases), to: Cantella.Catalogue.Browse
+  @spec recent_releases(scope, pos_integer()) :: {:ok, [Release.t()]} | unauthorized
   defdelegate recent_releases(scope, limit), to: Cantella.Catalogue.Browse
   defdelegate added_per_week(scope, weeks), to: Cantella.Catalogue.Browse
+  @spec get_release(scope, term()) :: {:ok, Release.t()} | not_found
   defdelegate get_release(scope, id), to: Cantella.Catalogue.Browse
+
+  @spec get_album(scope, term()) ::
+          {:ok, %{group: Cantella.Catalogue.ReleaseGroup.t(), releases: [Release.t()]}}
+          | not_found
   defdelegate get_album(scope, id), to: Cantella.Catalogue.Browse
   defdelegate list_artists(scope), to: Cantella.Catalogue.Browse
   defdelegate list_artists(scope, opts), to: Cantella.Catalogue.Browse
@@ -362,8 +384,17 @@ defmodule Cantella.Catalogue do
   defdelegate browse_artists(scope, opts), to: Cantella.Catalogue.Browse
   defdelegate listed_artists(), to: Cantella.Catalogue.Browse
   defdelegate artists_before(scope, opts, letter), to: Cantella.Catalogue.Browse
+
+  @spec get_artist(scope, term()) ::
+          {:ok, %{optional(atom()) => term(), artist: Artist.t()}} | not_found
   defdelegate get_artist(scope, id), to: Cantella.Catalogue.Browse
+
+  @spec search(scope, String.t()) ::
+          {:ok, %{artists: list(), releases: list(), tracks: list()}} | unauthorized
   defdelegate search(scope, text), to: Cantella.Catalogue.Browse
+
+  @spec search(scope, String.t(), pos_integer()) ::
+          {:ok, %{artists: list(), releases: list(), tracks: list()}} | unauthorized
   defdelegate search(scope, text, limit), to: Cantella.Catalogue.Browse
   defdelegate choose_releases(scope, text), to: Cantella.Catalogue.Browse
   defdelegate choose_releases(scope, text, opts), to: Cantella.Catalogue.Browse
@@ -371,6 +402,7 @@ defmodule Cantella.Catalogue do
   defdelegate duplicate?(track), to: Cantella.Catalogue.Browse
 
   @doc "The Track an Audio File is on, with its Release and artists, or nil."
+  @spec track_for(AudioFile.t()) :: Track.t() | nil
   def track_for(%AudioFile{track_id: nil}), do: nil
 
   def track_for(%AudioFile{track_id: id}) do
