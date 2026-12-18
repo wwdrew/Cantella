@@ -9,6 +9,8 @@ defmodule Cantella.Acquisition.Download do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
+  @type t :: %__MODULE__{}
+
   # After :completed, an Import (#120): :checking its files against what
   # was wanted, :waiting for an Editor when it isn't a sure match,
   # :importing once placed in the library, then :imported; or :ignored.

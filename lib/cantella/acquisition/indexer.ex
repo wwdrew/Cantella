@@ -11,6 +11,8 @@ defmodule Cantella.Acquisition.Indexer do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
+  @type t :: %__MODULE__{}
+
   schema "acquisition_indexers" do
     field :prowlarr_id, :integer
     field :kind, :string, default: "prowlarr"
