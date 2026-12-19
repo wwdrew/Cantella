@@ -130,6 +130,7 @@ defmodule Cantella.Discogs do
     do: Editions.perform(id, args["asked"] == true)
 
   def perform(%{"task" => "release_details", "link_id" => id}), do: Editing.release_details(id)
+  def perform(%{"task" => "artist_details", "link_id" => id}), do: Editing.artist_details(id)
 
   def perform(%{"task" => "master_link", "release_id" => id, "master_id" => master}),
     do: Cantella.Discogs.Masters.perform(id, master)

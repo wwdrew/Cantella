@@ -229,6 +229,34 @@ defmodule Cantella.Discogs.Editing do
     end
   end
 
+  @doc false
+  # What Discogs says of an Artist a link is about, to show beside it when
+  # the tags and the link disagree: real name, profile and other names.
+  def artist_details(link_id) do
+    with %ExternalLink{subject_type: "artist"} = link <- Repo.get(ExternalLink, link_id),
+         {:ok, found} <- API.get("/artists/#{link.external_id}") do
+      profile =
+        %{
+          "name" => found["name"],
+          "real_name" => found["realname"],
+          "note" => found["profile"] && String.slice(found["profile"], 0, 400),
+          "names" =>
+            ((found["namevariations"] || []) ++ for(a <- found["aliases"] || [], do: a["name"]))
+            |> Enum.uniq()
+            |> Enum.take(12)
+        }
+        |> Map.reject(fn {_k, v} -> v in [nil, "", []] end)
+
+      link
+      |> Ecto.Changeset.change(details: Map.put(link.details, "profile", profile))
+      |> Repo.update!()
+
+      Connection.broadcast()
+    else
+      _ -> :ok
+    end
+  end
+
   @doc "Unlinks; the link is remembered as rejected, so nothing makes it again."
   def unlink(%Scope{} = scope, link_id) do
     with :ok <- Authorization.authorize(scope, :edit_library),

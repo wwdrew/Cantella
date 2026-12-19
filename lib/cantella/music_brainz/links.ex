@@ -144,5 +144,36 @@ defmodule Cantella.MusicBrainz.Links do
   end
 
   @doc false
+  # What MusicBrainz says of an Artist a link is about, to show beside it
+  # when the tags and the link disagree: kind, country, a note telling
+  # namesakes apart, and the other names it goes by.
+  def artist_details(link_id) do
+    with %ExternalLink{subject_type: "artist"} = link <- Repo.get(ExternalLink, link_id),
+         {:ok, found} <- Cantella.MusicBrainz.get("/artist/#{link.external_id}", inc: "aliases") do
+      profile =
+        %{
+          "name" => found["name"],
+          "type" => found["type"],
+          "country" => get_in(found, ["area", "name"]) || found["country"],
+          "note" => blank(found["disambiguation"]),
+          "since" => get_in(found, ["life-span", "begin"]),
+          "names" => for(a <- found["aliases"] || [], do: a["name"]) |> Enum.uniq()
+        }
+        |> Map.reject(fn {_k, v} -> v in [nil, "", []] end)
+
+      link
+      |> Ecto.Changeset.change(details: Map.put(link.details, "profile", profile))
+      |> Repo.update!()
+
+      Connection.broadcast()
+    else
+      _ -> :ok
+    end
+  end
+
+  defp blank(text) when text in [nil, ""], do: nil
+  defp blank(text), do: text
+
+  @doc false
   def subject(type, id), do: [subject_type: type, subject_id: id, source: @source]
 end

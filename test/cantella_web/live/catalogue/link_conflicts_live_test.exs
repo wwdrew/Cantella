@@ -101,6 +101,33 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     refute has_element?(view, "#conflict-#{c.id}-keep.btn-primary")
   end
 
+  test "an artist conflict says whose names they are and what each choice does", %{conn: conn} do
+    a = Repo.insert!(%Artist{name: "Foe", name_key: "foe"})
+
+    mk = fn status, name, profile ->
+      Repo.insert!(%ExternalLink{
+        subject_type: "artist",
+        subject_id: a.id,
+        source: "musicbrainz",
+        external_id: Ecto.UUID.generate(),
+        name: name,
+        status: status,
+        origin: :tags,
+        details: %{"profile" => profile}
+      })
+    end
+
+    mk.(:linked, "Foe", %{"names" => ["Hannah Lou Clark"], "type" => "Person"})
+    c = mk.(:conflict, "Hannah Lou Clark", %{"type" => "Person", "country" => "United Kingdom"})
+
+    {:ok, view, _} = live(conn, ~p"/releases/conflicts/musicbrainz")
+
+    assert has_element?(view, "#conflict-#{c.id}-detail-wrong", "can be linked to only one")
+    assert has_element?(view, "#conflict-#{c.id}-detail-alias", "same person")
+    assert has_element?(view, "#conflict-#{c.id}-detail-options", "Your files are not changed")
+    assert has_element?(view, "#conflict-#{c.id}-use", "artist")
+  end
+
   test "the Needs attention card opens the list", %{conn: conn} do
     r = album!("Blackjazz", "Shining")
     link!(r, :linked, Ecto.UUID.generate(), "Linked")

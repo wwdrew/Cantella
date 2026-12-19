@@ -45,6 +45,9 @@ defmodule Cantella.LinkConflicts do
     end
   end
 
+  defp waiting_profile?(link, current),
+    do: is_nil(link.details["profile"]) or (current != nil and is_nil(current.details["profile"]))
+
   # Details of either release still to be read from the source.
   defp waiting?(link, current),
     do: is_nil(link.details["facts"]) or (current != nil and is_nil(current.details["facts"]))
@@ -56,22 +59,28 @@ defmodule Cantella.LinkConflicts do
   """
   @spec request_details(String.t(), [row()]) :: :ok
   def request_details(source, rows) do
-    for %{type: "release"} = row <- rows,
-        link <- Enum.filter([row.link, row.current], &(&1 && is_nil(&1.details["facts"]))),
-        is_nil(link.details["facts_requested"]) do
+    for row <- rows,
+        {link, key, task} <- wanted(row),
+        link && is_nil(link.details[key]) && is_nil(link.details["requested_" <> key]) do
       link
-      |> Ecto.Changeset.change(details: Map.put(link.details, "facts_requested", true))
+      |> Ecto.Changeset.change(details: Map.put(link.details, "requested_" <> key, true))
       |> Repo.update!()
 
-      args = %{"task" => "release_details", "link_id" => link.id}
+      args = %{"task" => task, "link_id" => link.id}
 
       if source == "discogs",
-        do: Discogs.queue(args, "Discogs · read a release"),
-        else: MusicBrainz.queue(args, "MusicBrainz · read a release")
+        do: Discogs.queue(args, "Discogs · read a #{row.type}"),
+        else: MusicBrainz.queue(args, "MusicBrainz · read a #{row.type}")
     end
 
     :ok
   end
+
+  defp wanted(%{type: "release"} = row),
+    do: for(l <- [row.link, row.current], do: {l, "facts", "release_details"})
+
+  defp wanted(%{type: "artist"} = row),
+    do: for(l <- [row.link, row.current], do: {l, "profile", "artist_details"})
 
   @doc """
   The conflicts of one Release, one row per source that has one:
@@ -86,6 +95,20 @@ defmodule Cantella.LinkConflicts do
         link != nil do
       releases = %{release.id => release}
       {source, row(link, releases, %{}, mod)}
+    end
+  end
+
+  @doc "The conflict of one Artist in `source`, as a row, or nil."
+  @spec for_artist(Artist.t(), String.t()) :: row() | nil
+  def for_artist(%Artist{} = artist, source) when source in ["discogs", "musicbrainz"] do
+    mod = if source == "discogs", do: Discogs, else: MusicBrainz
+
+    with %ExternalLink{} = link <- mod.conflict("artist", artist.id),
+         %{} = row <- row(link, %{}, %{artist.id => artist}, mod) do
+      request_details(source, [row])
+      row
+    else
+      _ -> nil
     end
   end
 
@@ -118,9 +141,11 @@ defmodule Cantella.LinkConflicts do
 
   defp row(%{subject_type: "artist"} = link, _releases, artists, mod) do
     with %Artist{} = a <- artists[link.subject_id] do
+      current = mod.linked("artist", a.id)
+
       %{
         link: link,
-        current: mod.linked("artist", a.id),
+        current: current,
         type: "artist",
         id: a.id,
         name: a.name,
@@ -134,7 +159,7 @@ defmodule Cantella.LinkConflicts do
               order_by: r.title,
               limit: 8
           ),
-        waiting: false
+        waiting: waiting_profile?(link, current)
       }
     end
   end

@@ -15,7 +15,65 @@ defmodule CantellaWeb.LinkConflictComponents do
   slot :use_action, doc: "the button that takes the release the tags or rip log name"
   slot :keep_action, doc: "the button that keeps the link in place"
 
-  def conflict_detail(%{row: %{compare: nil}} = assigns), do: ~H""
+  def conflict_detail(%{row: %{type: "artist"}} = assigns) do
+    ~H"""
+    <div class="space-y-3 text-sm">
+      <section id={"#{@id}-wrong"} class="space-y-1">
+        <h4 class="font-semibold">What's wrong</h4>
+        <p>{artist_wrong(@row, @source)}</p>
+        <p :if={name_in_other?(@row)} id={"#{@id}-alias"} class="text-success">
+          {name_in_other_text(@row)}
+        </p>
+        <p :if={@row.waiting} id={"#{@id}-waiting"} class="text-muted">
+          Reading more details from {source_name(@source)}… this box fills in when they arrive.
+        </p>
+      </section>
+
+      <section id={"#{@id}-evidence"} class="space-y-2">
+        <h4 class="font-semibold">The evidence</h4>
+        <p :if={@row.albums != []}>
+          <span class="text-muted">Albums by “{@row.name}” in your library:</span>
+          {Enum.join(@row.albums, ", ")}.
+        </p>
+        <div class="grid gap-2 md:grid-cols-2">
+          <.artist_profile
+            title="Named by your tags"
+            source={@source}
+            link={@row.link}
+          />
+          <.artist_profile
+            :if={@row.current}
+            title="Currently linked"
+            source={@source}
+            link={@row.current}
+          />
+        </div>
+      </section>
+
+      <section id={"#{@id}-options"} class="space-y-2">
+        <h4 class="font-semibold">Your options</h4>
+        <p class="text-muted">Nothing is written to your files by this choice. Pick one:</p>
+        <div class="grid gap-2 md:grid-cols-2">
+          <div class="space-y-1 rounded-box border border-base-300 p-3">
+            {render_slot(@use_action)}
+            <p class="text-muted">
+              Cantella links “{@row.name}” to “{@row.link.name || @row.link.external_id}” instead,
+              and turns the other down so it isn't suggested again. Their discography is then read
+              from this one.
+            </p>
+          </div>
+          <div :if={@row.current} class="space-y-1 rounded-box border border-base-300 p-3">
+            {render_slot(@keep_action)}
+            <p class="text-muted">
+              Cantella keeps “{@row.current.name || @row.current.external_id}” and turns the tags'
+              one down so it isn't suggested again. Your files are not changed.
+            </p>
+          </div>
+        </div>
+      </section>
+    </div>
+    """
+  end
 
   def conflict_detail(assigns) do
     assigns = assign(assigns, :c, assigns.row.compare)
@@ -121,6 +179,66 @@ defmodule CantellaWeb.LinkConflictComponents do
       </details>
     </div>
     """
+  end
+
+  attr :title, :string, required: true
+  attr :source, :string, required: true
+  attr :link, :map, required: true
+
+  defp artist_profile(assigns) do
+    assigns = assign(assigns, :p, assigns.link.details["profile"] || %{})
+
+    ~H"""
+    <div class="space-y-1 rounded-box bg-base-200 p-3">
+      <p class="text-xs uppercase text-muted">{@title}</p>
+      <p class="font-medium">
+        {@link.name || @link.external_id}
+        <.link_out source={@source} link={@link} />
+      </p>
+      <p :if={@p["type"] || @p["country"]} class="text-muted">
+        {[@p["type"], @p["country"]] |> Enum.reject(&is_nil/1) |> Enum.join(" · ")}
+      </p>
+      <p :if={@p["real_name"]}>Real name: {@p["real_name"]}</p>
+      <p :if={@p["note"]}>{@p["note"]}</p>
+      <p :if={@p["names"]} class="text-muted">Also known as: {Enum.join(@p["names"], ", ")}</p>
+      <p :if={@p == %{}} class="text-muted">No more details yet.</p>
+    </div>
+    """
+  end
+
+  # The other artist is known by the name in this one's aliases: the same person.
+  defp name_in_other?(row), do: alias_hit(row) != nil
+
+  defp alias_hit(%{link: link, current: current}) when not is_nil(current) do
+    find_alias(link, current) || find_alias(current, link)
+  end
+
+  defp alias_hit(_row), do: nil
+
+  defp find_alias(a, b) do
+    names = get_in(a.details, ["profile", "names"]) || []
+    real = get_in(a.details, ["profile", "real_name"])
+    other = b.name
+
+    if other && Enum.any?([real | names], &(&1 && key(&1) == key(other))),
+      do: {a.name, b.name}
+  end
+
+  defp name_in_other_text(row) do
+    {x, y} = alias_hit(row)
+
+    "“#{x}” and “#{y}” are listed as names of the same artist, so these two are probably the same person under different names."
+  end
+
+  defp artist_wrong(row, source) do
+    name = source_name(source)
+    named = row.link.name || row.link.external_id
+    linked = row.current && (row.current.name || row.current.external_id)
+
+    if linked,
+      do:
+        "The #{name} artist your tags point to is “#{named}”, but Cantella has “#{row.name}” linked to “#{linked}”. An artist can be linked to only one, so they disagree.",
+      else: "The #{name} artist your tags point to is “#{named}”."
   end
 
   attr :cell, :map, required: true

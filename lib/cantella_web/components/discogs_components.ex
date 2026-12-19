@@ -122,6 +122,51 @@ defmodule CantellaWeb.DiscogsComponents do
     """
   end
 
+  attr :conflict, :any, required: true, doc: "a `Cantella.LinkConflicts` row"
+  attr :current, :any, required: true
+  attr :can_edit, :boolean, default: false
+
+  def discogs_artist_conflict(assigns) do
+    ~H"""
+    <div id="discogs-conflict" class="panel space-y-2 border-warning">
+      <p class="font-medium">
+        <.icon name="hero-exclamation-triangle" class="size-5 text-warning" />
+        Your tags and the Discogs link disagree
+      </p>
+      <CantellaWeb.LinkConflictComponents.conflict_detail
+        id="discogs-conflict-detail"
+        source="discogs"
+        row={@conflict}
+      >
+        <:use_action>
+          <button
+            :if={@can_edit}
+            id="discogs-use-tags"
+            phx-click="discogs-resolve"
+            phx-value-id={@conflict.link.id}
+            phx-value-choice="use"
+            class="btn btn-sm btn-primary"
+          >
+            Use the tags' artist: “{@conflict.link.name || @conflict.link.external_id}”
+          </button>
+        </:use_action>
+        <:keep_action>
+          <button
+            :if={@can_edit}
+            id="discogs-keep"
+            phx-click="discogs-resolve"
+            phx-value-id={@conflict.link.id}
+            phx-value-choice="keep"
+            class="btn btn-sm"
+          >
+            Keep the link: “{@current && (@current.name || @current.external_id)}”
+          </button>
+        </:keep_action>
+      </CantellaWeb.LinkConflictComponents.conflict_detail>
+    </div>
+    """
+  end
+
   attr :id, :string, required: true
   attr :artist, :any, required: true
   attr :release_count, :integer, required: true

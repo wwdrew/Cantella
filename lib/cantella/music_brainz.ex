@@ -117,6 +117,7 @@ defmodule Cantella.MusicBrainz do
   def perform(%{"task" => "sweep"}), do: sweep()
   def perform(%{"task" => "link_release", "release_id" => id}), do: Links.link_release(id)
   def perform(%{"task" => "release_details", "link_id" => id}), do: Links.release_details(id)
+  def perform(%{"task" => "artist_details", "link_id" => id}), do: Links.artist_details(id)
 
   def perform(%{"task" => "match_edition", "release_id" => id} = args),
     do: Editions.perform(id, args["asked"] == true)

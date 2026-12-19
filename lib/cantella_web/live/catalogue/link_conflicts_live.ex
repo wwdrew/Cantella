@@ -74,9 +74,6 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
   defp subject_path(%{type: "artist", id: id}), do: ~p"/artists/#{id}"
   defp subject_path(%{type: "release", id: id}), do: ~p"/releases/#{id}"
 
-  defp link_url(source, link),
-    do: if(source == "discogs", do: Discogs.url(link), else: MusicBrainz.url(link))
-
   attr :c, :map, required: true
 
   defp use_button(assigns) do
@@ -88,7 +85,7 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
       phx-value-choice="use"
       class={["btn btn-sm", favours(@c) != :current && "btn-primary"]}
     >
-      Use {if @c.link.origin == :disc_id, do: "the rip log's", else: "the tags'"} release: “{@c.link.name ||
+      Use {if @c.link.origin == :disc_id, do: "the rip log's", else: "the tags'"} {@c.type}: “{@c.link.name ||
         @c.link.external_id}”
     </button>
     """
@@ -146,7 +143,6 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
           </p>
 
           <.conflict_detail
-            :if={c.compare}
             id={"conflict-#{c.link.id}-detail"}
             source={@source}
             row={c}
@@ -154,33 +150,6 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
             <:use_action><.use_button c={c} /></:use_action>
             <:keep_action><.keep_button c={c} /></:keep_action>
           </.conflict_detail>
-
-          <div :if={!c.compare} class="space-y-2 text-sm">
-            <p>
-              Your tags name
-              <a href={link_url(@source, c.link)} target="_blank" rel="noopener" class="link">
-                {c.link.name || c.link.external_id}
-              </a>
-              <span :if={c.current}>
-                but it's linked to
-                <a
-                  href={link_url(@source, c.current)}
-                  target="_blank"
-                  rel="noopener"
-                  class="link"
-                >
-                  {c.current.name || c.current.external_id}
-                </a>
-              </span>.
-            </p>
-            <p :if={c.albums != []} class="text-muted">
-              Their albums in your library: {Enum.join(c.albums, ", ")}.
-            </p>
-            <div class="flex flex-wrap gap-2">
-              <.use_button c={c} />
-              <.keep_button c={c} />
-            </div>
-          </div>
         </li>
       </ul>
     </Layouts.app>

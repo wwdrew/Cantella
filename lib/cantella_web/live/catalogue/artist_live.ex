@@ -147,7 +147,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       musicbrainz_link: Cantella.MusicBrainz.linked("artist", id),
       discogs_configured: Discogs.configured?(),
       discogs_link: Discogs.linked("artist", id),
-      discogs_conflict: Discogs.conflict("artist", id),
+      discogs_conflict: Cantella.LinkConflicts.for_artist(socket.assigns.artist, "discogs"),
       discogs_search: Discogs.search_for(id),
       checklist:
         Cantella.Discogs.Checklist.checklist(
@@ -432,7 +432,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
       <.split_notice split={@split} can_edit={@can_edit} artist={@artist} />
 
-      <.discogs_conflict
+      <.discogs_artist_conflict
         :if={@discogs_conflict}
         conflict={@discogs_conflict}
         current={@discogs_link}
