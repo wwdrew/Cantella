@@ -7,6 +7,7 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
   use CantellaWeb, :live_view
 
   import CantellaWeb.MetadataComponents
+  import CantellaWeb.LinkConflictComponents
   import CantellaWeb.WorklistComponents
 
   alias Cantella.{Discogs, LinkConflicts, MusicBrainz}
@@ -27,10 +28,19 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
     {:ok,
      socket
      |> assign(source: source, source_name: name, page_title: "#{name} links to settle")
-     |> load()}
+     |> load()
+     |> ask_for_details()}
   end
 
   def mount(_params, _session, socket), do: {:ok, push_navigate(socket, to: ~p"/metadata")}
+
+  # Once connected, ask the source for whatever the rows still lack.
+  defp ask_for_details(socket) do
+    if connected?(socket),
+      do: LinkConflicts.request_details(socket.assigns.source, socket.assigns.conflicts)
+
+    socket
+  end
 
   defp load(socket) do
     assign(
@@ -67,6 +77,36 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
   defp link_url(source, link),
     do: if(source == "discogs", do: Discogs.url(link), else: MusicBrainz.url(link))
 
+  attr :c, :map, required: true
+  attr :source, :string, required: true
+
+  defp resolve_buttons(assigns) do
+    assigns = assign(assigns, :better, assigns.c.compare && assigns.c.compare.verdict.favours)
+
+    ~H"""
+    <button
+      id={"conflict-#{@c.link.id}-use"}
+      phx-click="resolve"
+      phx-value-id={@c.link.id}
+      phx-value-choice="use"
+      class={["btn btn-sm", (@better != :current && "btn-primary") || ""]}
+    >
+      Use {if @c.link.origin == :disc_id, do: "the rip log's", else: "the tags'"} release: “{@c.link.name ||
+        @c.link.external_id}”
+    </button>
+    <button
+      :if={@c.current}
+      id={"conflict-#{@c.link.id}-keep"}
+      phx-click="resolve"
+      phx-value-id={@c.link.id}
+      phx-value-choice="keep"
+      class={["btn btn-sm", (@better == :current && "btn-primary") || ""]}
+    >
+      Keep the link: “{@c.current.name || @c.current.external_id}”
+    </button>
+    """
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -77,13 +117,13 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
       <.help_panel
         id="conflicts-help"
         steps={[
-          "Each row below has tags that name one #{@source_name} entry while a different one is linked.",
-          "Press \"Use what the tags say\" if the tags are right, or \"Keep the link\" if the link is.",
-          "Click the album's name to open it first if you want to check."
+          "Each box shows your album's details beside the two releases in dispute, with a tick where they agree and a cross where they don't.",
+          "Cantella says which one fits your files better, and highlights that button.",
+          "Open \"Compare the tracks one by one\" if you want to check the track lists. Then press a button."
         ]}
       >
-        Your tags and Cantella's link can disagree about which {@source_name} entry an album or
-        artist is. Nothing changes until you press a button, and none of your files are touched.
+        Your tags (or a rip log) and Cantella's link disagree about which {@source_name} release an
+        album is. Nothing changes until you press a button, and none of your files are touched.
       </.help_panel>
 
       <p :if={@conflicts == []} id="conflicts-empty" class="text-sm text-muted">
@@ -92,45 +132,45 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
       </p>
 
       <ul id="conflicts" class="space-y-2">
-        <li :for={c <- @conflicts} id={"conflict-#{c.link.id}"} class="panel space-y-2">
+        <li :for={c <- @conflicts} id={"conflict-#{c.link.id}"} class="panel space-y-3">
           <p>
             <.link navigate={subject_path(c)} class="link font-medium">{c.name}</.link>
             <span :if={c.artist_name} class="text-sm text-muted">by {c.artist_name}</span>
           </p>
-          <p class="text-sm">
-            {if c.link.origin == :disc_id, do: "The disc in your rip log is", else: "Your tags say"}
-            <a href={link_url(@source, c.link)} target="_blank" rel="noopener" class="link">
-              {c.link.name || c.link.external_id}
-            </a>
-            <span :if={c.current}>
-              but it's linked to
-              <a href={link_url(@source, c.current)} target="_blank" rel="noopener" class="link">
-                {c.current.name || c.current.external_id}
+
+          <.conflict_detail
+            :if={c.compare}
+            id={"conflict-#{c.link.id}-detail"}
+            source={@source}
+            row={c}
+          >
+            <:actions>
+              <.resolve_buttons c={c} source={@source} />
+            </:actions>
+          </.conflict_detail>
+
+          <div :if={!c.compare} class="space-y-2 text-sm">
+            <p>
+              Your tags name
+              <a href={link_url(@source, c.link)} target="_blank" rel="noopener" class="link">
+                {c.link.name || c.link.external_id}
               </a>
-            </span>
-          </p>
-          <div class="flex flex-wrap gap-2">
-            <button
-              id={"conflict-#{c.link.id}-use"}
-              phx-click="resolve"
-              phx-value-id={c.link.id}
-              phx-value-choice="use"
-              class="btn btn-primary btn-sm"
-            >
-              {if c.link.origin == :disc_id,
-                do: "Use what the rip log says",
-                else: "Use what the tags say"}
-            </button>
-            <button
-              :if={c.current}
-              id={"conflict-#{c.link.id}-keep"}
-              phx-click="resolve"
-              phx-value-id={c.link.id}
-              phx-value-choice="keep"
-              class="btn btn-sm"
-            >
-              Keep the link
-            </button>
+              <span :if={c.current}>
+                but it's linked to
+                <a
+                  href={link_url(@source, c.current)}
+                  target="_blank"
+                  rel="noopener"
+                  class="link"
+                >
+                  {c.current.name || c.current.external_id}
+                </a>
+              </span>.
+            </p>
+            <p :if={c.albums != []} class="text-muted">
+              Their albums in your library: {Enum.join(c.albums, ", ")}.
+            </p>
+            <div class="flex flex-wrap gap-2"><.resolve_buttons c={c} source={@source} /></div>
           </div>
         </li>
       </ul>

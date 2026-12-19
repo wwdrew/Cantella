@@ -136,7 +136,7 @@ defmodule CantellaWeb.IssuesFixesLiveTest do
       conflict: conflict
     } do
       {view, body, card} = open_line(conn, release, :link_conflicts)
-      assert has_element?(view, body, "your tags say")
+      assert has_element?(view, body, "What the tags name")
       assert has_element?(view, ~s(#{body} a[href="https://www.discogs.com/release/111"]))
 
       view |> element("#{card}-discogs-use") |> render_click()

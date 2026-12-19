@@ -190,8 +190,8 @@ defmodule Cantella.Discogs.Editing do
 
   @doc false
   def release_details(link_id) do
-    with %ExternalLink{status: :linked, subject_type: "release"} = link <-
-           Repo.get(ExternalLink, link_id) do
+    with %ExternalLink{status: status, subject_type: "release"} = link
+         when status in [:linked, :conflict] <- Repo.get(ExternalLink, link_id) do
       case API.get("/releases/#{link.external_id}") do
         {:ok, discogs} ->
           link
@@ -205,15 +205,20 @@ defmodule Cantella.Discogs.Editing do
           )
           |> Repo.update!()
 
-          release = Repo.get(Release, link.subject_id) |> Repo.preload(:artist)
+          # A link only asked for, not in place, gives its facts and nothing else.
+          release = if status == :linked, do: Repo.get(Release, link.subject_id)
+          release = release && Repo.preload(release, :artist)
 
           if release,
             do: Links.link_credited_artist(release.artist, discogs["artists"] || [])
 
           Connection.broadcast()
 
-        {:error, :not_found} ->
+        {:error, :not_found} when status == :linked ->
           link |> Ecto.Changeset.change(status: :not_found) |> Repo.update!()
+          Connection.broadcast()
+
+        {:error, :not_found} ->
           Connection.broadcast()
 
         error ->

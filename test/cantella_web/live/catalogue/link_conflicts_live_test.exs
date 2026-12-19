@@ -55,6 +55,49 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     assert id == c2.external_id
   end
 
+  test "shows what's wrong: your details beside both releases, and which fits better",
+       %{conn: conn} do
+    r = album!("Blackjazz", "Shining")
+    r = r |> Ecto.Changeset.change(year: 2010, label: "Indie Recordings") |> Repo.update!()
+
+    linked = link!(r, :linked, Ecto.UUID.generate(), "Blackjazz (reissue)")
+
+    linked
+    |> Ecto.Changeset.change(
+      details: %{
+        "facts" => %{
+          "album" => "Blackjazz",
+          "album_artist" => "Shining",
+          "date" => "2015",
+          "label" => "Other"
+        }
+      }
+    )
+    |> Repo.update!()
+
+    c =
+      link!(r, :conflict, Ecto.UUID.generate(), "Blackjazz")
+      |> Ecto.Changeset.change(
+        details: %{
+          "facts" => %{
+            "album" => "Blackjazz",
+            "album_artist" => "Shining",
+            "date" => "2010-01-18",
+            "label" => "Indie Recordings"
+          }
+        }
+      )
+      |> Repo.update!()
+
+    {:ok, view, html} = live(conn, ~p"/releases/conflicts/musicbrainz")
+
+    assert html =~ "fits your files better"
+    assert has_element?(view, "#conflict-#{c.id}-detail-table", "Indie Recordings")
+    assert has_element?(view, "#conflict-#{c.id}-detail-table", "2015")
+    assert has_element?(view, "#conflict-#{c.id}-use.btn-primary")
+    refute has_element?(view, "#conflict-#{c.id}-keep.btn-primary")
+  end
+
   test "the Needs attention card opens the list", %{conn: conn} do
     r = album!("Blackjazz", "Shining")
     link!(r, :linked, Ecto.UUID.generate(), "Linked")

@@ -104,10 +104,11 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   end
 
   def load(:link_conflicts, _scope, release) do
-    for {source, mod} <- [{"discogs", Discogs}, {"musicbrainz", MusicBrainz}],
-        conflict = mod.conflict("release", release.id),
-        conflict != nil,
-        do: %{source: source, conflict: conflict, current: mod.linked("release", release.id)}
+    rows = Cantella.LinkConflicts.for_release(release)
+    for {source, row} <- rows, do: Cantella.LinkConflicts.request_details(source, [row])
+
+    for {source, row} <- rows,
+        do: %{source: source, conflict: row.link, current: row.current, row: row}
   end
 
   def load(:unlinked, _scope, release) do
@@ -494,42 +495,35 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   def body(%{kind: :link_conflicts} = assigns) do
     ~H"""
     <div :for={c <- @detail} class="space-y-1" data-source={c.source}>
-      <p>
-        {source_name(c.source)}: {if c.conflict.origin == :disc_id,
-          do: "the disc in your rip log is",
-          else: "your tags say"}
-        <a href={source_url(c.source, c.conflict)} target="_blank" rel="noopener" class="link">
-          {c.conflict.name || c.conflict.external_id}
-        </a>
-        <span :if={c.current}>
-          but it's linked to
-          <a href={source_url(c.source, c.current)} target="_blank" rel="noopener" class="link">
-            {c.current.name || c.current.external_id}
-          </a>
-        </span>
-      </p>
-      <div class="flex flex-wrap gap-2">
-        <.act_button
-          id={"#{@id}-#{c.source}-use"}
-          act="link-resolve"
-          values={%{source: c.source, id: c.conflict.id, choice: "use"}}
-          myself={@myself}
-          primary
-        >
-          {if c.conflict.origin == :disc_id,
-            do: "Use what the rip log says",
-            else: "Use what the tags say"}
-        </.act_button>
-        <.act_button
-          :if={c.current}
-          id={"#{@id}-#{c.source}-keep"}
-          act="link-resolve"
-          values={%{source: c.source, id: c.conflict.id, choice: "keep"}}
-          myself={@myself}
-        >
-          Keep the link
-        </.act_button>
-      </div>
+      <p class="font-medium">{source_name(c.source)}</p>
+      <CantellaWeb.LinkConflictComponents.conflict_detail
+        id={"#{@id}-#{c.source}"}
+        source={c.source}
+        row={c.row}
+      >
+        <:actions>
+          <.act_button
+            id={"#{@id}-#{c.source}-use"}
+            act="link-resolve"
+            values={%{source: c.source, id: c.conflict.id, choice: "use"}}
+            myself={@myself}
+            primary={c.row.compare.verdict.favours != :current}
+          >
+            Use {if c.conflict.origin == :disc_id, do: "the rip log's", else: "the tags'"} release: “{c.conflict.name ||
+              c.conflict.external_id}”
+          </.act_button>
+          <.act_button
+            :if={c.current}
+            id={"#{@id}-#{c.source}-keep"}
+            act="link-resolve"
+            values={%{source: c.source, id: c.conflict.id, choice: "keep"}}
+            myself={@myself}
+            primary={c.row.compare.verdict.favours == :current}
+          >
+            Keep the link: “{c.current.name || c.current.external_id}”
+          </.act_button>
+        </:actions>
+      </CantellaWeb.LinkConflictComponents.conflict_detail>
     </div>
     """
   end
