@@ -34,6 +34,22 @@ defmodule CantellaWeb.AcoustIDComponents do
         </.link>
       </p>
 
+      <div id={"#{@id}-file"} class="rounded-box bg-base-200 p-2 text-sm">
+        <p class="text-xs uppercase text-muted">Your file</p>
+        <p>
+          <span class="font-medium">{(@row.track && @row.track.title) || "No title tag"}</span>
+          <span :if={artist_name(@row)} class="text-muted">by {artist_name(@row)}</span>
+        </p>
+        <p :if={@row.release} class="text-muted">On “{@row.release.title}”</p>
+        <p :if={@row.file && @row.file.duration_ms} class="text-muted">
+          Length {CantellaWeb.Format.duration(@row.file.duration_ms)}
+        </p>
+      </div>
+      <p class="text-sm text-muted">
+        AcoustID listened to the audio and thinks it is one of these recordings. Pick the one that
+        is your song; the percentage is how sure it is.
+      </p>
+
       <ul class="space-y-2">
         <li
           :for={alt <- @row.fingerprint.alternatives}
@@ -52,6 +68,12 @@ defmodule CantellaWeb.AcoustIDComponents do
               </a>
             </p>
             <CantellaWeb.EditionComponents.match_badge score={score(alt["score"])} />
+            <p :if={alt["artists"] || alt["duration_ms"]} class="text-xs">
+              <span :if={alt["artists"]} class="text-muted">by {alt["artists"]}</span>
+              <span :if={alt["duration_ms"]} class={length_class(@row, alt)}>
+                · {CantellaWeb.Format.duration(alt["duration_ms"])}{length_note(@row, alt)}
+              </span>
+            </p>
             <p :if={release_titles(alt) != []} class="text-xs text-muted line-clamp-2">
               On {Enum.join(Enum.take(release_titles(alt), 3), ", ")}
               <span :if={length(release_titles(alt)) > 3}>
@@ -156,6 +178,32 @@ defmodule CantellaWeb.AcoustIDComponents do
   defp heading(%{release: %{title: album}}) when is_binary(album), do: album
   defp heading(%{file: %{relative_path: path}}) when is_binary(path), do: Path.basename(path)
   defp heading(_), do: "Unknown audio"
+
+  defp artist_name(%{release: %{artist: %{name: name}}}), do: name
+  defp artist_name(_row), do: nil
+
+  # A recording whose length is within five seconds of the file's fits.
+  defp length_gap(%{file: %{duration_ms: mine}}, %{"duration_ms" => theirs})
+       when is_integer(mine) and is_integer(theirs),
+       do: abs(mine - theirs)
+
+  defp length_gap(_row, _alt), do: nil
+
+  defp length_class(row, alt) do
+    case length_gap(row, alt) do
+      nil -> "text-muted"
+      gap when gap <= 5000 -> "text-success"
+      _ -> "text-warning"
+    end
+  end
+
+  defp length_note(row, alt) do
+    case length_gap(row, alt) do
+      nil -> ""
+      gap when gap <= 5000 -> " (same length as your file)"
+      gap -> " (#{div(gap, 1000)}s different from your file)"
+    end
+  end
 
   defp release_titles(%{"releases" => releases}) when is_list(releases),
     do: for(%{"title" => title} <- releases, is_binary(title), do: title)

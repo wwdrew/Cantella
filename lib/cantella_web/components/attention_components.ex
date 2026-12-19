@@ -192,7 +192,7 @@ defmodule CantellaWeb.AttentionComponents do
       icon="hero-link"
       count={@discogs.conflicts.count}
       title="Discogs link conflicts"
-      detail="Tags name a different Discogs entry from the one linked."
+      detail="Your tags name one Discogs entry but Cantella linked another. Open the list to see what differs and pick the right one."
       navigate={~p"/releases/conflicts/discogs"}
     />
     """
@@ -208,7 +208,7 @@ defmodule CantellaWeb.AttentionComponents do
       icon="hero-link"
       count={@musicbrainz.conflicts.count}
       title="MusicBrainz link conflicts"
-      detail="Tags name a different MusicBrainz release from the one linked."
+      detail="Your tags name one MusicBrainz entry but Cantella linked another. Open the list to see what differs and pick the right one."
       navigate={~p"/releases/conflicts/musicbrainz"}
     />
     """

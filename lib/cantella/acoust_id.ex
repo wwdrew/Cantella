@@ -326,6 +326,8 @@ defmodule Cantella.AcoustID do
             Map.put(acc, id, %{
               "recording_id" => id,
               "title" => recording["title"],
+              "artists" => artists(recording),
+              "duration_ms" => duration_ms(recording),
               "score" => score,
               "acoustid_id" => result["id"],
               "releases" => releases(recording)
@@ -335,6 +337,16 @@ defmodule Cantella.AcoustID do
     |> Map.values()
     |> Enum.sort_by(&(-&1["score"]))
   end
+
+  defp artists(recording) do
+    case for(%{"name" => name} <- recording["artists"] || [], is_binary(name), do: name) do
+      [] -> nil
+      names -> Enum.join(names, ", ")
+    end
+  end
+
+  defp duration_ms(%{"duration" => seconds}) when is_number(seconds), do: round(seconds * 1000)
+  defp duration_ms(_recording), do: nil
 
   # The MusicBrainz releases holding the recording, with where on each it
   # sits, for matching editions.

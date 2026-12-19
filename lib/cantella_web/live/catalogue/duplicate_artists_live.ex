@@ -40,6 +40,17 @@ defmodule CantellaWeb.Catalogue.DuplicateArtistsLive do
 
   defp rows(group), do: group.artists
 
+  # Why they were told apart, in a sentence.
+  defp why_split(rows) do
+    linked = Enum.count(rows, & &1.artist.musicbrainz_id)
+
+    cond do
+      linked == 0 -> "None of them is linked to MusicBrainz."
+      linked == length(rows) -> "Each is linked to MusicBrainz, to a different artist ID."
+      true -> "#{linked} of them is linked to MusicBrainz and the rest are not."
+    end
+  end
+
   @impl true
   def render(assigns) do
     assigns =
@@ -88,6 +99,14 @@ defmodule CantellaWeb.Catalogue.DuplicateArtistsLive do
             class="space-y-3"
           >
             <input type="hidden" name="key" value={fold.key} />
+            <div id={"duplicates-why-#{:erlang.phash2(fold.key)}"} class="space-y-1 text-sm">
+              <p class="font-semibold">What's wrong</p>
+              <p>
+                “{fold.name}” is in your library {length(fold.rows)} times, so their albums are
+                split between the entries below. {why_split(fold.rows)}
+              </p>
+              <p class="font-semibold">Your options</p>
+            </div>
             <label
               :for={{row, i} <- Enum.with_index(fold.rows)}
               class="flex cursor-pointer items-start gap-3 rounded-box border border-base-200 p-3"
@@ -125,6 +144,11 @@ defmodule CantellaWeb.Catalogue.DuplicateArtistsLive do
                 These are different artists
               </button>
             </div>
+            <p class="text-sm text-muted">
+              Merge: every album moves under the entry you ticked and the others disappear. Your
+              music files aren't touched. These are different artists: they are left alone and this
+              stops being flagged.
+            </p>
           </form>
         </.artist_fold>
       </div>
