@@ -40,9 +40,57 @@ defmodule Cantella.LinkConflicts.Compare do
       current: linked,
       rows: rows(ours, tags, linked),
       tracklist: tracklist(ours, tags, linked),
-      verdict: verdict(tags, linked)
+      verdict: verdict(tags, linked),
+      relation: relation(tags, linked),
+      differences: differences(tags, linked)
     }
   end
+
+  # Whether the two releases in dispute are the same album (two editions)
+  # or different albums, by their titles and artists.
+  defp relation(%{facts: %{} = a}, %{facts: %{} = b}) do
+    cond do
+      a["album"] in [nil, ""] or b["album"] in [nil, ""] ->
+        :unknown
+
+      key_of(a["album"]) != key_of(b["album"]) ->
+        :different_albums
+
+      a["album_artist"] && b["album_artist"] &&
+          key_of(a["album_artist"]) != key_of(b["album_artist"]) ->
+        :different_albums
+
+      true ->
+        :same_album
+    end
+  end
+
+  defp relation(_tags, _linked), do: :unknown
+
+  # What differs between the two releases themselves: `[{label, a, b}]`.
+  defp differences(%{facts: %{} = a}, %{facts: %{} = b}) do
+    pairs = [
+      {"Year", a["date"] && String.slice(a["date"], 0, 4),
+       b["date"] && String.slice(b["date"], 0, 4)},
+      {"Label", a["label"], b["label"]},
+      {"Catalogue no.", a["catalog_number"], b["catalog_number"]},
+      {"Barcode", a["barcode"], b["barcode"]},
+      {"Format", a["media"], b["media"]},
+      {"Country", a["country"], b["country"]},
+      {"Tracks", count(a), count(b)}
+    ]
+
+    for {label, x, y} <- pairs,
+        x not in [nil, ""],
+        y not in [nil, ""],
+        to_string(x) != to_string(y),
+        do: {label, to_string(x), to_string(y)}
+  end
+
+  defp differences(_tags, _linked), do: []
+
+  defp count(facts),
+    do: facts["tracks"] |> List.wrap() |> length() |> then(&if(&1 == 0, do: nil, else: &1))
 
   defp side(ours, link, opts) do
     facts = link.details["facts"]

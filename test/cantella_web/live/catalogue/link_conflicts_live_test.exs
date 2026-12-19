@@ -92,6 +92,9 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     {:ok, view, html} = live(conn, ~p"/releases/conflicts/musicbrainz")
 
     assert html =~ "fits your files better"
+    assert has_element?(view, "#conflict-#{c.id}-detail-wrong", "linked to")
+    assert has_element?(view, "#conflict-#{c.id}-detail-wrong", "two editions")
+    assert has_element?(view, "#conflict-#{c.id}-detail-options", "Suggested")
     assert has_element?(view, "#conflict-#{c.id}-detail-table", "Indie Recordings")
     assert has_element?(view, "#conflict-#{c.id}-detail-table", "2015")
     assert has_element?(view, "#conflict-#{c.id}-use.btn-primary")

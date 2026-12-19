@@ -78,34 +78,41 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
     do: if(source == "discogs", do: Discogs.url(link), else: MusicBrainz.url(link))
 
   attr :c, :map, required: true
-  attr :source, :string, required: true
 
-  defp resolve_buttons(assigns) do
-    assigns = assign(assigns, :better, assigns.c.compare && assigns.c.compare.verdict.favours)
-
+  defp use_button(assigns) do
     ~H"""
     <button
       id={"conflict-#{@c.link.id}-use"}
       phx-click="resolve"
       phx-value-id={@c.link.id}
       phx-value-choice="use"
-      class={["btn btn-sm", (@better != :current && "btn-primary") || ""]}
+      class={["btn btn-sm", favours(@c) != :current && "btn-primary"]}
     >
       Use {if @c.link.origin == :disc_id, do: "the rip log's", else: "the tags'"} release: “{@c.link.name ||
         @c.link.external_id}”
     </button>
+    """
+  end
+
+  attr :c, :map, required: true
+
+  defp keep_button(assigns) do
+    ~H"""
     <button
       :if={@c.current}
       id={"conflict-#{@c.link.id}-keep"}
       phx-click="resolve"
       phx-value-id={@c.link.id}
       phx-value-choice="keep"
-      class={["btn btn-sm", (@better == :current && "btn-primary") || ""]}
+      class={["btn btn-sm", favours(@c) == :current && "btn-primary"]}
     >
       Keep the link: “{@c.current.name || @c.current.external_id}”
     </button>
     """
   end
+
+  defp favours(%{compare: %{verdict: %{favours: favours}}}), do: favours
+  defp favours(_row), do: nil
 
   @impl true
   def render(assigns) do
@@ -144,9 +151,8 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
             source={@source}
             row={c}
           >
-            <:actions>
-              <.resolve_buttons c={c} source={@source} />
-            </:actions>
+            <:use_action><.use_button c={c} /></:use_action>
+            <:keep_action><.keep_button c={c} /></:keep_action>
           </.conflict_detail>
 
           <div :if={!c.compare} class="space-y-2 text-sm">
@@ -170,7 +176,10 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
             <p :if={c.albums != []} class="text-muted">
               Their albums in your library: {Enum.join(c.albums, ", ")}.
             </p>
-            <div class="flex flex-wrap gap-2"><.resolve_buttons c={c} source={@source} /></div>
+            <div class="flex flex-wrap gap-2">
+              <.use_button c={c} />
+              <.keep_button c={c} />
+            </div>
           </div>
         </li>
       </ul>

@@ -12,7 +12,8 @@ defmodule CantellaWeb.LinkConflictComponents do
   attr :id, :string, required: true
   attr :source, :string, required: true, values: ["discogs", "musicbrainz"]
   attr :row, :map, required: true, doc: "a `Cantella.LinkConflicts` row"
-  slot :actions, doc: "the buttons that settle it"
+  slot :use_action, doc: "the button that takes the release the tags or rip log name"
+  slot :keep_action, doc: "the button that keeps the link in place"
 
   def conflict_detail(%{row: %{compare: nil}} = assigns), do: ~H""
 
@@ -21,12 +22,54 @@ defmodule CantellaWeb.LinkConflictComponents do
 
     ~H"""
     <div class="space-y-3 text-sm">
-      <p class="font-medium">{headline(@row, @c, @source)}</p>
-      <p :if={@row.waiting} id={"#{@id}-waiting"} class="text-muted">
-        Reading the details from {source_name(@source)}…
-      </p>
-      <p :for={line <- reasons(@c, @source)} class="text-muted">{line}</p>
+      <section id={"#{@id}-wrong"} class="space-y-1">
+        <h4 class="font-semibold">What's wrong</h4>
+        <p>{whats_wrong(@row, @c, @source)}</p>
+        <p :if={@c.relation == :same_album}>
+          Both are “{@row.name}”, so they are most likely two editions (pressings) of the same
+          album. Choosing only decides which edition's details Cantella uses: its year, label,
+          catalogue number and track list.
+        </p>
+        <p :if={@c.relation == :different_albums}>
+          They are different albums, so one of them is a mistake.
+        </p>
+        <p :if={@c.differences != []}>
+          They differ in:
+          <span :for={{label, a, b} <- @c.differences} class="mr-2 whitespace-nowrap">
+            <span class="text-muted">{label}</span> {a} vs {b};
+          </span>
+        </p>
+        <p :if={@row.waiting} id={"#{@id}-waiting"} class="text-muted">
+          Reading more details from {source_name(@source)}… this box fills in when they arrive.
+        </p>
+      </section>
 
+      <section id={"#{@id}-which"} class="space-y-1">
+        <h4 class="font-semibold">Which fits your files</h4>
+        <p>{headline(@row, @c, @source)}</p>
+        <p :for={line <- reasons(@c, @source)} class="text-muted">{line}</p>
+      </section>
+
+      <section id={"#{@id}-options"} class="space-y-2">
+        <h4 class="font-semibold">Your options</h4>
+        <p class="text-muted">
+          Nothing is written to your files by this choice. Pick one:
+        </p>
+        <div class="grid gap-2 md:grid-cols-2">
+          <div class="space-y-1 rounded-box border border-base-300 p-3">
+            <p :if={recommended(@c) == :tags} class="badge badge-primary badge-sm">Suggested</p>
+            {render_slot(@use_action)}
+            <p class="text-muted">{use_effect(@row, @source)}</p>
+          </div>
+          <div :if={@c.current} class="space-y-1 rounded-box border border-base-300 p-3">
+            <p :if={recommended(@c) == :current} class="badge badge-primary badge-sm">Suggested</p>
+            {render_slot(@keep_action)}
+            <p class="text-muted">{keep_effect(@row, @source)}</p>
+          </div>
+        </div>
+      </section>
+
+      <h4 class="font-semibold">The evidence</h4>
       <div class="overflow-x-auto">
         <table id={"#{@id}-table"} class="table table-sm">
           <thead>
@@ -76,8 +119,6 @@ defmodule CantellaWeb.LinkConflictComponents do
           </table>
         </div>
       </details>
-
-      <div class="flex flex-wrap gap-2">{render_slot(@actions)}</div>
     </div>
     """
   end
@@ -132,6 +173,41 @@ defmodule CantellaWeb.LinkConflictComponents do
       _ ->
         "Not enough is known yet to say which #{name} release is right."
     end
+  end
+
+  defp whats_wrong(row, c, source) do
+    name = source_name(source)
+    linked = c.current && (c.current.link.name || c.current.link.external_id)
+    named = row.link.name || row.link.external_id
+
+    asked =
+      if row.link.origin == :disc_id,
+        do: "The disc in your rip log matches the #{name} release “#{named}”",
+        else: "The #{name} release ID in your files' tags is “#{named}”"
+
+    if linked,
+      do:
+        "#{asked}, but Cantella has this album linked to “#{linked}”. An album can be linked to only one, so they disagree.",
+      else: "#{asked}."
+  end
+
+  defp recommended(%{verdict: %{favours: favours}}), do: favours
+
+  defp use_effect(row, source) do
+    name = source_name(source)
+    from = if row.link.origin == :disc_id, do: "the rip log's", else: "the tags'"
+
+    "Cantella links this album to #{from} #{name} release and turns the other one down, so it isn't suggested again. " <>
+      "From then on, Cantella takes its suggestions (year, label, track list…) from this release."
+  end
+
+  defp keep_effect(row, source) do
+    name = source_name(source)
+    from = if row.link.origin == :disc_id, do: "the rip log's", else: "the tags'"
+
+    "Cantella keeps the current link and turns #{from} #{name} release down, so it isn't suggested again. " <>
+      "Your files still name the other release, so Cantella will then offer, under Suggested values, " <>
+      "to change that ID in your files' tags. Nothing is written unless you approve it."
   end
 
   # Why, in plain sentences, from what disagrees.

@@ -501,7 +501,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
         source={c.source}
         row={c.row}
       >
-        <:actions>
+        <:use_action>
           <.act_button
             id={"#{@id}-#{c.source}-use"}
             act="link-resolve"
@@ -512,6 +512,8 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
             Use {if c.conflict.origin == :disc_id, do: "the rip log's", else: "the tags'"} release: “{c.conflict.name ||
               c.conflict.external_id}”
           </.act_button>
+        </:use_action>
+        <:keep_action>
           <.act_button
             :if={c.current}
             id={"#{@id}-#{c.source}-keep"}
@@ -522,7 +524,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
           >
             Keep the link: “{c.current.name || c.current.external_id}”
           </.act_button>
-        </:actions>
+        </:keep_action>
       </CantellaWeb.LinkConflictComponents.conflict_detail>
     </div>
     """
