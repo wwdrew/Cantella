@@ -193,7 +193,7 @@ defmodule CantellaWeb.AttentionComponents do
       count={@discogs.conflicts.count}
       title="Discogs link conflicts"
       detail="Tags name a different Discogs entry from the one linked."
-      navigate={subject_path(hd(@discogs.conflicts.examples))}
+      navigate={~p"/releases/conflicts/discogs"}
     />
     """
   end
@@ -209,7 +209,7 @@ defmodule CantellaWeb.AttentionComponents do
       count={@musicbrainz.conflicts.count}
       title="MusicBrainz link conflicts"
       detail="Tags name a different MusicBrainz release from the one linked."
-      navigate={subject_path(hd(@musicbrainz.conflicts.examples))}
+      navigate={~p"/releases/conflicts/musicbrainz"}
     />
     """
   end
@@ -482,7 +482,4 @@ defmodule CantellaWeb.AttentionComponents do
     do: Path.basename(path)
 
   defp doubtful_label(_), do: "unknown audio"
-
-  defp subject_path(%{subject_type: "artist", subject_id: id}), do: ~p"/artists/#{id}"
-  defp subject_path(%{subject_type: "release", subject_id: id}), do: ~p"/releases/#{id}"
 end

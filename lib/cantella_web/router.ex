@@ -73,6 +73,7 @@ defmodule CantellaWeb.Router do
       live "/releases/discogs", Catalogue.EditionsLive, :discogs
       live "/releases/musicbrainz", Catalogue.EditionsLive, :musicbrainz
       live "/releases/suggestions", Catalogue.SuggestedValuesLive
+      live "/releases/conflicts/:source", Catalogue.LinkConflictsLive
       live "/releases/artwork", Catalogue.ArtworkLive
       live "/releases/rips", Catalogue.RipsLive
       live "/releases/replaygain", Catalogue.ReplayGainLive
