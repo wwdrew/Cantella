@@ -538,7 +538,7 @@ defmodule CantellaWeb.ReleaseComponents do
     <div :if={@can_edit and @candidates != []} id="merge-candidates" class="alert text-sm">
       <.icon name="hero-arrows-pointing-in" class="size-5" />
       <div class="space-y-2">
-        <p class="font-medium">Is this one album that got split in two?</p>
+        <p class="font-medium">Has this album been split up?</p>
         <p :for={c <- @candidates} id={"merge-candidate-#{c.release.id}"}>
           <.link navigate={~p"/releases/#{c.release.id}"} class="link">{c.release.title}</.link>
           <span class="text-muted">· {edition_line(c.release)} · {c.tracks} tracks</span>
@@ -551,11 +551,27 @@ defmodule CantellaWeb.ReleaseComponents do
             Merge them
           </button>
         </p>
+        <button
+          :if={length(@candidates) > 1}
+          type="button"
+          id="merge-all"
+          phx-click="merge-preview"
+          phx-value-other="all"
+          class="btn btn-xs btn-primary"
+        >
+          Merge all into one
+        </button>
         <div :if={@merge} id="merge-preview" class="space-y-2 rounded-box bg-base-200 p-3">
-          <p>
+          <p :if={!is_map_key(@merge, :merges)}>
             {@merge.files} {if @merge.files == 1, do: "file", else: "files"} of “{@merge.drop.title}”
             will have their MusicBrainz album ID changed to the one on “{@merge.keep.title}”,
             so they join it as one release. You can undo it from the tag changes.
+          </p>
+          <p :if={is_map_key(@merge, :merges)}>
+            {Enum.sum(Enum.map(@merge.merges, & &1.files))} files across {length(@merge.merges)} other
+            parts will have their MusicBrainz album ID changed to the one on
+            “{@merge.keep.title}” ({edition_line(@merge.keep)}), so they all join it as one
+            release. You can undo each from the tag changes.
           </p>
           <div class="flex gap-2">
             <button

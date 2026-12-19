@@ -426,7 +426,18 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   end
 
   def handle_event("merge-preview", %{"other" => other}, socket) do
-    case ReleaseMerge.plan(socket.assigns.current_scope, socket.assigns.release.id, other) do
+    scope = socket.assigns.current_scope
+    release_id = socket.assigns.release.id
+
+    result =
+      if other == "all" do
+        ids = [release_id | Enum.map(socket.assigns.merge_candidates, & &1.release.id)]
+        ReleaseMerge.plan_many(scope, ids)
+      else
+        ReleaseMerge.plan(scope, release_id, other)
+      end
+
+    case result do
       {:ok, merge} ->
         {:noreply, assign(socket, :merge, merge)}
 
@@ -449,18 +460,21 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   def handle_event("merge-cancel", _params, socket), do: {:noreply, assign(socket, :merge, nil)}
 
   def handle_event("merge-confirm", _params, %{assigns: %{merge: %{} = merge}} = socket) do
-    case ReleaseMerge.merge(socket.assigns.current_scope, merge) do
-      {:ok, _change} ->
-        {:noreply,
-         socket
-         |> assign(:merge, nil)
-         |> put_flash(
-           :info,
-           "Merging: the tags are being written. This page may move to the merged album when it finishes."
-         )}
+    result =
+      if is_map_key(merge, :merges),
+        do: ReleaseMerge.merge_many(socket.assigns.current_scope, merge),
+        else: ReleaseMerge.merge(socket.assigns.current_scope, merge)
 
-      _ ->
-        {:noreply, put_flash(socket, :error, "That couldn't be merged.")}
+    if result == :ok or match?({:ok, _}, result) do
+      {:noreply,
+       socket
+       |> assign(:merge, nil)
+       |> put_flash(
+         :info,
+         "Merging: the tags are being written. This page may move to the merged album when it finishes."
+       )}
+    else
+      {:noreply, put_flash(socket, :error, "That couldn't be merged.")}
     end
   end
 

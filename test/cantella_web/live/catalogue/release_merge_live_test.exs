@@ -36,6 +36,31 @@ defmodule CantellaWeb.Catalogue.ReleaseMergeLiveTest do
     refute has_element?(view, "#merge-preview")
   end
 
+  test "a set split into four parts asks if it was split and offers to merge them all", %{
+    conn: conn
+  } do
+    artist = Repo.insert!(%Artist{name: "Hans Zimmer", name_key: "hans zimmer"})
+
+    parts =
+      for n <- 1..4 do
+        Repo.insert!(%Release{
+          title: "A Thousand Names For Joy",
+          artist_id: artist.id,
+          musicbrainz_id: Ecto.UUID.generate(),
+          grouping_key: "mb:part#{n}"
+        })
+      end
+
+    {:ok, view, html} = live(conn, ~p"/releases/#{hd(parts).id}")
+
+    assert html =~ "Has this album been split up?"
+    assert has_element?(view, "#merge-all", "Merge all into one")
+
+    # No files to retag, so there is nothing to merge yet, but it must not crash.
+    view |> element("#merge-all") |> render_click()
+    assert render(view) =~ "Their files already agree" or render(view) =~ "couldn't be merged"
+  end
+
   describe "from the Albums page" do
     @describetag :tmp_dir
 
