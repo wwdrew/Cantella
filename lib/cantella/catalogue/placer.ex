@@ -37,6 +37,7 @@ defmodule Cantella.Catalogue.Placer do
       |> peel_folder_catalog(file)
       |> one_year(file, run)
       |> in_box(file)
+      |> one_set(file, run)
 
   # A disc ripped as one file often has no tags of its own: its cue sheet
   # holds the album, performer, date and genre (#206). Those place it, so
@@ -210,6 +211,112 @@ defmodule Cantella.Catalogue.Placer do
         fn {_, path, f} -> Names.key(track_title(f, %{relative_path: path})) end
       )
       |> Enum.all?(fn {_place, titles} -> length(Enum.uniq(titles)) == 1 end)
+  end
+
+  # Discs of one set share a folder: "Absolute Dissent (0602527366425)"
+  # holds disc 1 as that album and disc 2 tagged as its own bonus album.
+  # When a folder's differently named albums by one album artist take
+  # different disc numbers, they are one Release, as the folder says, and
+  # the discs after the first take the album, year, IDs and edition
+  # details of the one that carries a MusicBrainz ID (else the first
+  # disc). Their tags are not touched; each disc keeps its own name.
+  defp one_set(%{box_key: _} = fields, _file, _run), do: fields
+  defp one_set(%{album: nil} = fields, _file, _run), do: fields
+
+  defp one_set(fields, file, run) do
+    case Map.get(folder_sets(file, run), Names.key(Names.peel_album(fields.album))) do
+      nil -> fields
+      lead -> Map.merge(fields, lead)
+    end
+  end
+
+  @lead_fields [
+    :album,
+    :year,
+    :date,
+    :release_mbid,
+    :release_group_mbid,
+    :discogs_master_id,
+    :catalog_number,
+    :barcode,
+    :media
+  ]
+
+  # album key => the lead disc's values, for the albums in `file`'s folder
+  # that are discs of another album there; empty when it is not a set.
+  defp folder_sets(file, run) do
+    dir = album_folder(file.relative_path)
+
+    Run.memo(run, {:sets, file.storage_root_id, dir}, fn ->
+      from(f in folder_files(file.storage_root_id, dir), select: {f.id, f.tags})
+      |> Repo.all()
+      |> Enum.map(fn {id, tags} ->
+        (tags || %{}) |> TagFields.extract() |> TagFields.apply_edits(Pending.edits(id))
+      end)
+      |> Enum.filter(& &1.album)
+      |> Enum.group_by(&Names.key(Names.peel_album(&1.album)))
+      |> disc_set(Path.basename(dir))
+    end)
+  end
+
+  defp disc_set(albums, _folder) when map_size(albums) < 2, do: %{}
+
+  defp disc_set(albums, folder) do
+    discs =
+      Map.new(albums, fn {key, files} ->
+        {key, files |> Enum.map(&(&1.disc_number || 1)) |> MapSet.new()}
+      end)
+
+    artists =
+      albums
+      |> Map.values()
+      |> List.flatten()
+      |> Enum.map(&(&1.album_artist && Names.key(&1.album_artist)))
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq()
+
+    disjoint? =
+      discs
+      |> Map.values()
+      |> Enum.reduce_while(MapSet.new(), fn set, seen ->
+        if MapSet.disjoint?(set, seen), do: {:cont, MapSet.union(set, seen)}, else: {:halt, nil}
+      end)
+      |> Kernel.!=(nil)
+
+    if length(artists) <= 1 and disjoint? do
+      lead_set(albums, discs, folder)
+    else
+      %{}
+    end
+  end
+
+  # The lead disc's values for every other album, only when the catalogue
+  # number says they are one product: the lead names it (tag, or folder
+  # name) and no other disc names a different one.
+  defp lead_set(albums, discs, folder) do
+    {lead_key, lead_files} =
+      Enum.min_by(albums, fn {key, files} ->
+        {Enum.all?(files, &is_nil(&1.release_mbid)), discs[key] |> Enum.min()}
+      end)
+
+    lead =
+      (Enum.find(lead_files, & &1.release_mbid) || hd(lead_files)) |> Map.take(@lead_fields)
+
+    catno = lead.catalog_number || folder_catalog(folder, lead.album)
+
+    others =
+      for {key, files} <- albums, key != lead_key, f <- files, f.catalog_number, do: f
+
+    if catno && Enum.all?(others, &(comparable(&1.catalog_number) == comparable(catno))),
+      do: for({key, _} <- albums, key != lead_key, into: %{}, do: {key, lead}),
+      else: %{}
+  end
+
+  defp folder_catalog(folder, album) do
+    case Names.peel_catalog(folder) do
+      {base, catno} when is_binary(catno) -> if album_matches_folder?(album, base), do: catno
+      _ -> nil
+    end
   end
 
   defp in_box(%{album: album} = fields, file) when is_binary(album) do
