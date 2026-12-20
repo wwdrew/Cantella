@@ -251,10 +251,13 @@ defmodule Cantella.Catalogue.Placer do
       from(f in folder_files(file.storage_root_id, dir), select: {f.id, f.tags})
       |> Repo.all()
       |> Enum.map(fn {id, tags} ->
-        (tags || %{}) |> TagFields.extract() |> TagFields.apply_edits(Pending.edits(id))
+        (tags || %{})
+        |> TagFields.extract()
+        |> TagFields.apply_edits(Pending.edits(id))
+        |> peel_album_catalog()
       end)
       |> Enum.filter(& &1.album)
-      |> Enum.group_by(&Names.key(Names.peel_album(&1.album)))
+      |> Enum.group_by(&Names.key(&1.album))
       |> disc_set(Path.basename(dir))
     end)
   end

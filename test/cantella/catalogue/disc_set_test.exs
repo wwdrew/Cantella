@@ -55,14 +55,15 @@ defmodule Cantella.Catalogue.DiscSetTest do
        %{admin: admin, root: root, dir: dir} do
     folder = "Killing Joke/Absolute Dissent (0602527366425)"
 
-    disc!(dir, folder, 1, "Absolute Dissent", %{
+    disc!(dir, folder, 1, "Absolute Dissent (0602527366425)", %{
       "MUSICBRAINZ_ALBUMID" => "6ad7ea05-a1bb-4e95-993e-8e18d101c90d"
     })
 
     disc!(dir, folder, 2, "Absolute Respect", %{})
     scan!(admin, root)
 
-    assert [%Release{title: "Absolute Dissent"} = release] = Repo.all(Release)
+    assert [%Release{title: "Absolute Dissent", catalog_number: "0602527366425"} = release] =
+             Repo.all(Release)
 
     assert Repo.aggregate(
              from(t in Cantella.Catalogue.Track, where: t.release_id == ^release.id),
