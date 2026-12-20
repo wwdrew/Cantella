@@ -383,6 +383,10 @@ defmodule CantellaWeb.CatalogueComponents do
   attr :show_artist, :boolean, default: true
   attr :media, :list, default: [], doc: "Discogs collection media for the cover"
 
+  attr :released, :string,
+    default: nil,
+    doc: "This copy's own release date, when the tags give only the original year"
+
   def release_card(assigns) do
     ~H"""
     <.link navigate={~p"/releases/#{@release.id}"} class="group block min-w-0">
@@ -397,8 +401,12 @@ defmodule CantellaWeb.CatalogueComponents do
       <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@release.title}</p>
       <p class="truncate text-xs text-muted">
         <span :if={@show_artist}>{artist_name(@release.artist)}</span>
-        <span :if={@show_artist && @release.year}>·</span>
-        <span :if={@release.year}>{@release.year}</span>
+        <span :if={@show_artist && (@released || @release.year)}>·</span>
+        <span :if={@released}>{@released}</span>
+        <span :if={@released && @release.year && !String.starts_with?(@released, "#{@release.year}")}>
+          · orig. {@release.year}
+        </span>
+        <span :if={!@released && @release.year}>{@release.year}</span>
       </p>
     </.link>
     """

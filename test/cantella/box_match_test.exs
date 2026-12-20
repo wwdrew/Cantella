@@ -118,6 +118,17 @@ defmodule Cantella.BoxMatchTest do
     refute fields =~ "Oh By The Way"
   end
 
+  test "a matched box's albums show its release date, and their own year as the original",
+       %{conn: conn, editor: editor, box: box} do
+    Repo.update_all(from(r in Release, where: r.title == "Meddle"), set: [year: 1971])
+    :ok = BoxSets.link(editor, box, "https://www.discogs.com/release/999")
+
+    {:ok, page, _} = live(conn, ~p"/box-sets/#{box.id}")
+    html = page |> element("#box-albums") |> render()
+    assert html =~ "2007-12-10"
+    assert html =~ "orig. 1971"
+  end
+
   test "Viewers can't match it", %{box: box} do
     assert {:error, :unauthorized} =
              BoxSets.link(scope_fixture(:viewer), box, "https://www.discogs.com/release/999")

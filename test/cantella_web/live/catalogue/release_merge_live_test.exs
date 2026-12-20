@@ -41,7 +41,12 @@ defmodule CantellaWeb.Catalogue.ReleaseMergeLiveTest do
     conn: conn
   } do
     artist = Repo.insert!(%Artist{name: "Killing Joke", name_key: "killing joke"})
-    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music/kj"})
+
+    root =
+      Repo.insert!(%StorageRoot{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: "/music/#{System.unique_integer([:positive])}"
+      })
 
     disc1 =
       Repo.insert!(%Release{
@@ -99,7 +104,12 @@ defmodule CantellaWeb.Catalogue.ReleaseMergeLiveTest do
 
   test "a disc tagged with its own album name shows that name inside the release", %{conn: conn} do
     artist = Repo.insert!(%Artist{name: "Killing Joke", name_key: "killing joke"})
-    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music/kj2"})
+
+    root =
+      Repo.insert!(%StorageRoot{
+        name: "Music #{System.unique_integer([:positive])}",
+        path: "/music/#{System.unique_integer([:positive])}"
+      })
 
     release =
       Repo.insert!(%Release{

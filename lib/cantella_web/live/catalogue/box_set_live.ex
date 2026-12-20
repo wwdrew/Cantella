@@ -264,7 +264,11 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
         </ul>
       </section>
       <.cover_grid id="box-albums">
-        <.release_card :for={release <- @releases} release={release} />
+        <.release_card
+          :for={release <- @releases}
+          release={release}
+          released={@box.facts["date"]}
+        />
       </.cover_grid>
     </Layouts.app>
     """
