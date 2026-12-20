@@ -128,6 +128,32 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     assert has_element?(view, "#conflict-#{c.id}-use", "artist")
   end
 
+  test "two artist pages MusicBrainz merged into one say so", %{conn: conn} do
+    a = Repo.insert!(%Artist{name: "Foe", name_key: "foe"})
+    merged = %{"id" => Ecto.UUID.generate(), "name" => "Hannah Lou Clark", "names" => ["Foe"]}
+
+    mk = fn status, name ->
+      Repo.insert!(%ExternalLink{
+        subject_type: "artist",
+        subject_id: a.id,
+        source: "musicbrainz",
+        external_id: Ecto.UUID.generate(),
+        name: name,
+        status: status,
+        origin: :tags,
+        details: %{"profile" => merged}
+      })
+    end
+
+    mk.(:linked, "Foe")
+    c = mk.(:conflict, "Hannah Lou Clark")
+
+    {:ok, view, _} = live(conn, ~p"/releases/conflicts/musicbrainz")
+
+    assert has_element?(view, "#conflict-#{c.id}-detail-merged", "merged these two pages")
+    refute has_element?(view, "#conflict-#{c.id}-detail-alias")
+  end
+
   test "the Needs attention card opens the list", %{conn: conn} do
     r = album!("Blackjazz", "Shining")
     link!(r, :linked, Ecto.UUID.generate(), "Linked")

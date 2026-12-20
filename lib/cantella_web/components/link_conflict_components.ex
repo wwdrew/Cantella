@@ -21,7 +21,12 @@ defmodule CantellaWeb.LinkConflictComponents do
       <section id={"#{@id}-wrong"} class="space-y-1">
         <h4 class="font-semibold">What's wrong</h4>
         <p>{artist_wrong(@row, @source)}</p>
-        <p :if={name_in_other?(@row)} id={"#{@id}-alias"} class="text-success">
+        <p :if={merged?(@row)} id={"#{@id}-merged"} class="text-success">
+          {source_name(@source)} has merged these two pages into one artist (“{@row.link.name}” is the
+          page it now keeps). They are the same person, so nothing is really in conflict: take the
+          page your tags name.
+        </p>
+        <p :if={!merged?(@row) and name_in_other?(@row)} id={"#{@id}-alias"} class="text-success">
           {name_in_other_text(@row)}
         </p>
         <p :if={@row.waiting} id={"#{@id}-waiting"} class="text-muted">
@@ -205,6 +210,14 @@ defmodule CantellaWeb.LinkConflictComponents do
     </div>
     """
   end
+
+  # Both pages answer with one ID: the source merged them.
+  defp merged?(%{link: link, current: current}) when not is_nil(current) do
+    id = get_in(link.details, ["profile", "id"])
+    id != nil and id == get_in(current.details, ["profile", "id"])
+  end
+
+  defp merged?(_row), do: false
 
   # The other artist is known by the name in this one's aliases: the same person.
   defp name_in_other?(row), do: alias_hit(row) != nil

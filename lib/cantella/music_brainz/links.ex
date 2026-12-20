@@ -152,6 +152,9 @@ defmodule Cantella.MusicBrainz.Links do
          {:ok, found} <- Cantella.MusicBrainz.get("/artist/#{link.external_id}", inc: "aliases") do
       profile =
         %{
+          # The page that answered: MusicBrainz serves a merged artist's old
+          # ID from the page it was merged into.
+          "id" => found["id"],
           "name" => found["name"],
           "type" => found["type"],
           "country" => get_in(found, ["area", "name"]) || found["country"],
