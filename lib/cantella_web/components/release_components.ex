@@ -253,6 +253,13 @@ defmodule CantellaWeb.ReleaseComponents do
     <section :for={{disc, tracks} <- @discs} id={"disc-#{disc}"} class="space-y-1">
       <h2 :if={length(@discs) > 1} class="pt-2 text-sm font-semibold text-subtle">
         Disc {disc}
+        <span
+          :if={name = Cantella.Catalogue.DiscNames.of(@release.title, tracks)}
+          id={"disc-#{disc}-name"}
+          class="font-normal"
+        >
+          · {name}
+        </span>
       </h2>
       <ol class="row-list">
         <li

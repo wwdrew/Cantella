@@ -97,6 +97,47 @@ defmodule CantellaWeb.Catalogue.ReleaseMergeLiveTest do
     refute has_element?(view, "#merge-candidate-#{elsewhere.id}")
   end
 
+  test "a disc tagged with its own album name shows that name inside the release", %{conn: conn} do
+    artist = Repo.insert!(%Artist{name: "Killing Joke", name_key: "killing joke"})
+    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music/kj2"})
+
+    release =
+      Repo.insert!(%Release{
+        title: "Absolute Dissent",
+        artist_id: artist.id,
+        grouping_key: "mb:named-discs"
+      })
+
+    for {disc, album} <- [{1, "Absolute Dissent"}, {2, "Absolute Respect"}] do
+      recording = Repo.insert!(%Recording{title: "T#{disc}"})
+
+      track =
+        Repo.insert!(%Track{
+          release_id: release.id,
+          recording_id: recording.id,
+          title: "T#{disc}",
+          disc_number: disc,
+          track_number: 1,
+          position_key: "#{disc}-1"
+        })
+
+      Repo.insert!(%AudioFile{
+        storage_root_id: root.id,
+        track_id: track.id,
+        relative_path: "KJ/AD/0#{disc} 01 T.flac",
+        format: :flac,
+        size: 1,
+        tags: %{"album" => [album]},
+        mtime: DateTime.utc_now(:second),
+        last_seen_at: DateTime.utc_now()
+      })
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/releases/#{release.id}")
+    assert has_element?(view, "#disc-2-name", "Absolute Respect")
+    refute has_element?(view, "#disc-1-name")
+  end
+
   test "a set split into four parts asks if it was split and offers to merge them all", %{
     conn: conn
   } do
