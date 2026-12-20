@@ -111,8 +111,13 @@ defmodule Cantella.Catalogue.Placer do
     album = Names.key(Names.peel_album(album))
     base = Names.key(base)
 
-    base == album or String.ends_with?(base, " - " <> album)
+    base == album or String.ends_with?(base, " - " <> album) or
+      (letters(album) != "" and letters(base) == letters(album))
   end
+
+  # Folder names swap characters a path can't hold ("/" becomes "／", a
+  # trailing "?" goes), so compare letters and digits only.
+  defp letters(text), do: String.replace(text, ~r/[^\p{L}\p{N}]+/u, "")
 
   @doc "Places one Audio File in the catalogue from its tags."
   def catalogue_file!(%AudioFile{} = file, run \\ nil) do

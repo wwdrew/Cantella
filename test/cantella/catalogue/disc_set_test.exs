@@ -26,7 +26,7 @@ defmodule Cantella.Catalogue.DiscSetTest do
   end
 
   defp disc!(dir, folder, disc, album, extra) do
-    audio_file!(Path.join([dir, folder, "#{disc}-#{album}.flac"]),
+    audio_file!(Path.join([dir, folder, "#{disc}-#{System.unique_integer([:positive])}.flac"]),
       tags:
         Map.merge(
           %{
@@ -99,6 +99,18 @@ defmodule Cantella.Catalogue.DiscSetTest do
              from(t in Cantella.Catalogue.Track, where: t.release_id == ^two.id),
              :count
            ) == 2
+  end
+
+  test "folder names that swap a slash or drop a question mark still give their catalogue number",
+       %{admin: admin, root: root, dir: dir} do
+    disc!(dir, "Singles/R.S.V.P. ／ Familus (d11594)", 1, "R.S.V.P. / Familus", %{})
+    disc!(dir, "Singles/R.S.V.P. ／ Familus (infect 1cdx)", 1, "R.S.V.P. / Familus", %{})
+    scan!(admin, root)
+
+    assert [{"d11594", _}, {"infect 1cdx", _}] =
+             Repo.all(
+               from r in Release, select: {r.catalog_number, r.id}, order_by: r.catalog_number
+             )
   end
 
   test "differently named albums that both claim disc 1 stay apart",
