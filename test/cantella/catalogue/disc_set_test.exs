@@ -81,6 +81,26 @@ defmodule Cantella.Catalogue.DiscSetTest do
     assert length(Repo.all(Release)) == 2
   end
 
+  test "two editions sharing one MusicBrainz ID stay two releases, bonus disc with its own",
+       %{admin: admin, root: root, dir: dir} do
+    mbid = "660f35b6-9ab5-3cda-a8c8-163df61a9a3e"
+    single = "Shihad/The General Electric (3984296842)"
+    double = "Shihad/The General Electric (8573-85505-2)"
+
+    disc!(dir, single, 1, "The General Electric", %{"MUSICBRAINZ_ALBUMID" => mbid})
+    disc!(dir, double, 1, "The General Electric", %{"MUSICBRAINZ_ALBUMID" => mbid})
+    disc!(dir, double, 2, "Big Day Out 2000 Bootleg", %{})
+    scan!(admin, root)
+
+    releases = Repo.all(from r in Release, order_by: r.catalog_number)
+    assert [%{catalog_number: "3984296842"}, %{catalog_number: "8573-85505-2"} = two] = releases
+
+    assert Repo.aggregate(
+             from(t in Cantella.Catalogue.Track, where: t.release_id == ^two.id),
+             :count
+           ) == 2
+  end
+
   test "differently named albums that both claim disc 1 stay apart",
        %{admin: admin, root: root, dir: dir} do
     folder = "Killing Joke/Mixed"

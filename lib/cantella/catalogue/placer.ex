@@ -306,6 +306,7 @@ defmodule Cantella.Catalogue.Placer do
       (Enum.find(lead_files, & &1.release_mbid) || hd(lead_files)) |> Map.take(@lead_fields)
 
     catno = lead.catalog_number || folder_catalog(folder, lead.album)
+    lead = Map.put(lead, :catalog_number, catno)
 
     others =
       for {key, files} <- albums, key != lead_key, f <- files, f.catalog_number, do: f
@@ -584,13 +585,26 @@ defmodule Cantella.Catalogue.Placer do
 
       if own && Repo.exists?(from r in Release, where: r.grouping_key == ^own),
         do: own,
-        else: "mb:#{mbid}"
+        else: mb_key(mbid, fields.catalog_number)
     else
       base =
         "tags:#{album_artist && album_artist.name_key}|#{Names.key(fields.album)}|#{fields.year}"
 
       edition_key(base, edition(fields))
     end
+  end
+
+  # Two editions can carry one MusicBrainz release ID (a single disc and a
+  # two-disc set, ripped from different pressings). When the Release holding
+  # the ID names another catalogue number, this one is its own edition,
+  # keyed "mb:…|ed:…". A file that names none joins the plain Release.
+  defp mb_key(mbid, catno) do
+    base = "mb:#{mbid}"
+    held = Repo.one(from r in Release, where: r.grouping_key == ^base, select: r.catalog_number)
+
+    if comparable(catno) && comparable(held) && comparable(catno) != comparable(held),
+      do: "#{base}|ed:#{comparable(catno)}",
+      else: base
   end
 
   defp album_key(mbid, album), do: "mb:#{mbid}|album:#{Names.key(album)}"
