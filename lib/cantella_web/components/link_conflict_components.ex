@@ -25,6 +25,9 @@ defmodule CantellaWeb.LinkConflictComponents do
           {source_name(@source)} has merged these two pages into one artist (“{@row.link.name}” is the
           page it now keeps). They are the same person, so nothing is really in conflict: take the
           page your tags name.
+          <span :if={merged_names(@row) != []} id={"#{@id}-merged-names"}>
+            That page lists the names {Enum.join(merged_names(@row), ", ")}.
+          </span>
         </p>
         <p :if={!merged?(@row) and name_in_other?(@row)} id={"#{@id}-alias"} class="text-success">
           {name_in_other_text(@row)}
@@ -218,6 +221,14 @@ defmodule CantellaWeb.LinkConflictComponents do
   end
 
   defp merged?(_row), do: false
+
+  # The names the merged page goes by, so "Foe" and "Hannah Lou Clark" both show.
+  defp merged_names(%{link: link, current: current}) do
+    ([link.name, current && current.name] ++
+       (get_in(link.details, ["profile", "names"]) || []))
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.uniq_by(&key/1)
+  end
 
   # The other artist is known by the name in this one's aliases: the same person.
   defp name_in_other?(row), do: alias_hit(row) != nil

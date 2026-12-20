@@ -151,6 +151,7 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     {:ok, view, _} = live(conn, ~p"/releases/conflicts/musicbrainz")
 
     assert has_element?(view, "#conflict-#{c.id}-detail-merged", "merged these two pages")
+    assert has_element?(view, "#conflict-#{c.id}-detail-merged-names", "Foe")
     refute has_element?(view, "#conflict-#{c.id}-detail-alias")
   end
 
