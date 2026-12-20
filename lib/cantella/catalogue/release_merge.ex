@@ -11,25 +11,43 @@ defmodule Cantella.Catalogue.ReleaseMerge do
   alias Cantella.{Authorization, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.{Release, Track}
+  alias Cantella.Library.AudioFile
   alias Cantella.Tagging.BulkFields
 
   @doc """
-  Other Releases of the same Artist with the same title, each
-  `%{release, tracks}`: likely the same album split in two.
+  Other Releases of the same Artist that are likely the same album split
+  in two, each `%{release, tracks}`: those with the same title, and those
+  whose files sit in the same folder (a second disc tagged with its own
+  album name).
   """
   def candidates(%Release{artist_id: nil}), do: []
 
   def candidates(%Release{} = release) do
     key = normal(release.title)
+    folders = folders(release.id)
 
     for other <-
           Repo.all(
             from r in Release,
               where: r.artist_id == ^release.artist_id and r.id != ^release.id
           ),
-        normal(other.title) == key do
+        normal(other.title) == key or shares_folder?(other.id, folders) do
       %{release: other, tracks: track_count(other.id)}
     end
+  end
+
+  defp shares_folder?(id, folders), do: not MapSet.disjoint?(folders(id), folders)
+
+  # The folders a Release's files are in, as {storage root, folder}.
+  defp folders(release_id) do
+    Repo.all(
+      from f in AudioFile,
+        join: t in Track,
+        on: t.id == f.track_id,
+        where: t.release_id == ^release_id and is_nil(f.missing_since),
+        select: {f.storage_root_id, f.relative_path}
+    )
+    |> MapSet.new(fn {root, path} -> {root, Path.dirname(path)} end)
   end
 
   @doc """

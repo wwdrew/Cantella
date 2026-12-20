@@ -3,7 +3,8 @@ defmodule CantellaWeb.Catalogue.ReleaseMergeLiveTest do
 
   import Phoenix.LiveViewTest
 
-  alias Cantella.Catalogue.{Artist, Release}
+  alias Cantella.Catalogue.{Artist, Recording, Release, Track}
+  alias Cantella.Library.{AudioFile, StorageRoot}
   alias Cantella.Repo
 
   setup :log_in_editor
@@ -34,6 +35,66 @@ defmodule CantellaWeb.Catalogue.ReleaseMergeLiveTest do
     view |> element("#merge-candidate-#{big.id} button", "Merge them") |> render_click()
     assert render(view) =~ "Their files already agree"
     refute has_element?(view, "#merge-preview")
+  end
+
+  test "a second disc tagged with its own title, in the same folder, is offered too", %{
+    conn: conn
+  } do
+    artist = Repo.insert!(%Artist{name: "Killing Joke", name_key: "killing joke"})
+    root = Repo.insert!(%StorageRoot{name: "Music", path: "/music/kj"})
+
+    disc1 =
+      Repo.insert!(%Release{
+        title: "Absolute Dissent",
+        artist_id: artist.id,
+        musicbrainz_id: Ecto.UUID.generate(),
+        grouping_key: "mb:dissent"
+      })
+
+    disc2 =
+      Repo.insert!(%Release{
+        title: "Absolute Respect",
+        artist_id: artist.id,
+        grouping_key: "tags:respect"
+      })
+
+    elsewhere =
+      Repo.insert!(%Release{
+        title: "Pandemonium",
+        artist_id: artist.id,
+        grouping_key: "tags:pandemonium"
+      })
+
+    for {release, path} <- [
+          {disc1, "KJ/Absolute Dissent/01 01 A.flac"},
+          {disc2, "KJ/Absolute Dissent/02 01 B.flac"},
+          {elsewhere, "KJ/Pandemonium/01 01 C.flac"}
+        ] do
+      recording = Repo.insert!(%Recording{title: "T"})
+
+      track =
+        Repo.insert!(%Track{
+          release_id: release.id,
+          recording_id: recording.id,
+          title: "T",
+          track_number: 1,
+          position_key: "1-1"
+        })
+
+      Repo.insert!(%AudioFile{
+        storage_root_id: root.id,
+        track_id: track.id,
+        relative_path: path,
+        format: :flac,
+        size: 1,
+        mtime: DateTime.utc_now(:second),
+        last_seen_at: DateTime.utc_now()
+      })
+    end
+
+    {:ok, view, _html} = live(conn, ~p"/releases/#{disc1.id}")
+    assert has_element?(view, "#merge-candidate-#{disc2.id}", "Absolute Respect")
+    refute has_element?(view, "#merge-candidate-#{elsewhere.id}")
   end
 
   test "a set split into four parts asks if it was split and offers to merge them all", %{
