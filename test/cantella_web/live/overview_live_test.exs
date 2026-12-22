@@ -206,6 +206,34 @@ defmodule CantellaWeb.OverviewLiveTest do
     end
   end
 
+  describe "as an Editor" do
+    setup :log_in_editor
+
+    test "says what to do first, quickest jobs ahead of the rest", %{conn: conn} do
+      release = Repo.insert!(%Cantella.Catalogue.Release{title: "Spawn", grouping_key: "spawn"})
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+      refute has_element?(view, "#start-here")
+
+      Repo.insert!(%Cantella.ExternalLink{
+        subject_type: "release",
+        subject_id: release.id,
+        source: "musicbrainz",
+        external_id: Ecto.UUID.generate(),
+        name: "Spawn",
+        status: :conflict,
+        origin: :tags
+      })
+
+      {:ok, view, _html} = live(conn, ~p"/")
+      render_async(view, 5_000)
+
+      assert has_element?(view, "#start-here", "MusicBrainz link conflicts (1)")
+      assert has_element?(view, ~s(#start-here-open[href="/releases/conflicts/musicbrainz"]))
+    end
+  end
+
   describe "as an Admin" do
     setup :log_in_admin
 

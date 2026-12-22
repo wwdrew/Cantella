@@ -297,6 +297,7 @@ defmodule CantellaWeb.OverviewLive do
       </div>
 
       <div :if={@overview} class="space-y-6">
+        <.start_here step={@checked? && next_step(assigns)} total={@attention_total} />
         <%!-- One row that scrolls sideways, however many widgets there are. --%>
         <.widgets_row
           attention_total={@attention_total}
@@ -733,6 +734,57 @@ defmodule CantellaWeb.OverviewLive do
   defp scan_summary(%{status: :completed} = scan) do
     files = ngettext("1 Audio File", "%{count} Audio Files", scan.files_seen)
     "Scanned #{Format.datetime(scan.finished_at)} · #{files}"
+  end
+
+  # The one thing to do first: the quickest jobs ahead of the slow ones, each a
+  # button or two. Nil when none of them is waiting.
+  defp next_step(assigns) do
+    [
+      {assigns.musicbrainz.conflicts.count, "MusicBrainz link conflicts",
+       "Each one is a single button: pick the release that matches your files.",
+       ~p"/releases/conflicts/musicbrainz"},
+      {assigns.discogs.conflicts.count, "Discogs link conflicts",
+       "Each one is a single button: pick the entry that matches your files.",
+       ~p"/releases/conflicts/discogs"},
+      {length(assigns.grouping), "Editions to sort out",
+       "Cantella isn't sure which albums these are. Open the first and say.",
+       assigns.grouping |> List.first() |> grouping_path()},
+      {assigns.missing_tracks, "Albums with tracks missing",
+       "Add the files, or say that's all you have.", ~p"/releases?check=missing_tracks"},
+      {length(assigns.suggestions.values), "Suggested tag fixes",
+       "Cantella has worked out better values. Nothing changes until you approve.",
+       ~p"/releases/suggestions"}
+    ]
+    |> Enum.find(fn {count, _title, _hint, path} -> count > 0 and path end)
+  end
+
+  defp grouping_path(nil), do: nil
+  defp grouping_path(%{releases: releases}), do: ~p"/releases/#{elem(releases, 0).id}"
+
+  attr :step, :any, required: true, doc: "`next_step/1`, nil, or false while checking"
+  attr :total, :any, required: true
+
+  defp start_here(assigns) do
+    ~H"""
+    <div
+      :if={@step}
+      id="start-here"
+      class="flex flex-wrap items-center gap-3 rounded-box border border-primary/30 bg-primary/5 p-4"
+    >
+      <.icon name="hero-arrow-right-circle" class="size-6 shrink-0 text-primary" />
+      <div class="min-w-0">
+        <p class="font-semibold">
+          Start here: {elem(@step, 1)} ({elem(@step, 0)})
+        </p>
+        <p class="text-sm text-muted">
+          {elem(@step, 2)} Then come back: the number goes down as you go ({@total} things in all).
+        </p>
+      </div>
+      <.link id="start-here-open" navigate={elem(@step, 3)} class="btn btn-primary btn-sm ml-auto">
+        Open
+      </.link>
+    </div>
+    """
   end
 
   defp attention_total(assigns) do
