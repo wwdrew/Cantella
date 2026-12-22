@@ -9,6 +9,9 @@ defmodule Cantella.Catalogue.TitleClashTest do
 
     assert TitleClash.name_of("A/01 01 Make Your Stash.flac") == "01 Make Your Stash"
     assert TitleClash.name_of("A/02-05 Home.flac") == "Home"
+    assert TitleClash.name_of("A/track1.flac") == nil
+    assert TitleClash.name_of("A/05 Audio Track 05.flac") == nil
+    assert TitleClash.name_of("A/03 Track Of My Tears.flac") == "Track Of My Tears"
   end
 
   test "a title tag that names another song clashes" do

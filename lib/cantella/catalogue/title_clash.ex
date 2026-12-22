@@ -53,9 +53,13 @@ defmodule Cantella.Catalogue.TitleClash do
     |> String.replace(~r/^\s*\d+(\s*[-._]\s*\d+)?\s*[-._ ]\s*/u, "")
     |> case do
       "" -> nil
-      name -> name
+      name -> if generic?(name), do: nil, else: name
     end
   end
+
+  # "track1", "Audio Track 05": a number, not a title, so nothing to compare.
+  defp generic?(name),
+    do: Regex.match?(~r/^(audio\s*)?(track|disc|cd)\s*\d*$/iu, String.trim(name))
 
   defp letters(text) do
     text
