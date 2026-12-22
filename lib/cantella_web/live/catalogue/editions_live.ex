@@ -95,7 +95,7 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
             score != nil,
             do: {score, c}
           ),
-        [{best, candidate} | rest] = Enum.sort_by(scored, &elem(&1, 0), :desc),
+        [{best, candidate} | rest] <- [Enum.sort_by(scored, &elem(&1, 0), :desc)],
         Editions.match_level(best) == :likely,
         Enum.all?(rest, fn {score, _} -> Editions.match_level(score) == :unlikely end),
         do: {row, candidate}
