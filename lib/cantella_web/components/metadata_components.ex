@@ -16,6 +16,7 @@ defmodule CantellaWeb.MetadataComponents do
     recordings: {"Recordings", "/library/acoustid"},
     artwork: {"Artwork", "/releases/artwork"},
     replaygain: {"ReplayGain", "/releases/replaygain"},
+    rename: {"Rename", "/releases/rename"},
     rips: {"Rips", "/releases/rips"}
   ]
 

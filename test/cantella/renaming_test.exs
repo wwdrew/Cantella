@@ -221,6 +221,26 @@ defmodule Cantella.RenamingTest do
     assert Renaming.mismatched(release!(editor, "Blackjazz")) == 0
   end
 
+  test "bulk: lists every Release with files to rename, and renames them together", %{
+    admin: admin,
+    editor: editor,
+    root: root
+  } do
+    blackjazz!(root)
+    catalogue!(admin, root)
+
+    assert {:ok, [%{release: %{title: "Blackjazz"}, plan: %{files: files}}]} =
+             Renaming.Bulk.needing(editor)
+
+    assert length(files) == 2
+
+    assert {:ok, 1} = Renaming.Bulk.start(editor, [Repo.get_by!(Release, title: "Blackjazz").id])
+    Oban.drain_queue(queue: :tags, with_safety: false)
+
+    assert Renaming.mismatched(release!(editor, "Blackjazz")) == 0
+    assert {:ok, []} = Renaming.Bulk.needing(editor)
+  end
+
   test "a name differing only in capitals is renamed", %{
     admin: admin,
     editor: editor,

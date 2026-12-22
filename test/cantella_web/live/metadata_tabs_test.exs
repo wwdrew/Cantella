@@ -16,6 +16,7 @@ defmodule CantellaWeb.MetadataTabsTest do
           {"/library/acoustid", "recordings"},
           {"/releases/artwork", "artwork"},
           {"/releases/replaygain", "replaygain"},
+          {"/releases/rename", "rename"},
           {"/releases/rips", "rips"}
         ] do
       {:ok, page, _html} = live(conn, path)

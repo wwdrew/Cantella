@@ -28,6 +28,7 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
     {:ok,
      socket
      |> assign(:source, source)
+     |> assign(:confirm_sure?, false)
      |> assign(:page_title, "Find your releases on #{Editions.source_name(source)}")
      |> init()
      |> load()}
@@ -50,6 +51,28 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
      )}
   end
 
+  def handle_event("ask-link-sure", _params, socket),
+    do: {:noreply, assign(socket, :confirm_sure?, true)}
+
+  def handle_event("cancel-link-sure", _params, socket),
+    do: {:noreply, assign(socket, :confirm_sure?, false)}
+
+  # Each release with one clear match is linked to it, as if its button was pressed.
+  def handle_event("link-sure", _params, socket) do
+    scope = socket.assigns.current_scope
+
+    linked =
+      for {_row, candidate} <- sure_ones(socket.assigns.waiting),
+          match?({:ok, _}, Editions.choose(scope, candidate.id)),
+          do: candidate.id
+
+    {:noreply,
+     socket
+     |> assign(:confirm_sure?, false)
+     |> put_flash(:info, "Linked #{length(linked)}. The rest are yours to look at.")
+     |> load()}
+  end
+
   def handle_event("edition-" <> _ = event, params, socket) do
     {kind, message} = handle_edition_event(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load()}
@@ -58,6 +81,25 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
   @impl true
   def handle_info({source, :changed}, socket) when source in [:discogs, :musicbrainz],
     do: {:noreply, load(socket)}
+
+  # Releases with exactly one candidate that's a sure match and no other
+  # that's even possible, each with that candidate.
+  defp sure_ones(waiting) do
+    for %{search: %{searched_at: %DateTime{}, dismissed_at: nil, candidates: candidates}} = row <-
+          waiting,
+        scored =
+          for(
+            c <- candidates,
+            is_nil(c.rejection),
+            score = Editions.score(c),
+            score != nil,
+            do: {score, c}
+          ),
+        [{best, candidate} | rest] = Enum.sort_by(scored, &elem(&1, 0), :desc),
+        Editions.match_level(best) == :likely,
+        Enum.all?(rest, fn {score, _} -> Editions.match_level(score) == :unlikely end),
+        do: {row, candidate}
+  end
 
   defp likely?(%{search: search}) do
     case best_score(search) do
@@ -107,6 +149,56 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
           album where it can tell, and takes the track list and year from it.
         </span>
       </div>
+
+      <section
+        :if={length(sure_ones(@waiting)) >= 2}
+        id={"#{@source}-link-sure"}
+        class="panel space-y-2"
+      >
+        <p class="font-medium">
+          {length(sure_ones(@waiting))} of these have one clear match and nothing else close.
+        </p>
+        <ul class="list-disc pl-5 text-sm text-muted">
+          <li :for={{row, c} <- sure_ones(@waiting)}>
+            {row.release.title}: “{c.title}”{if c.year, do: " (#{c.year})"}
+          </li>
+        </ul>
+        <button
+          :if={!@confirm_sure?}
+          id={"#{@source}-link-sure-ask"}
+          type="button"
+          phx-click="ask-link-sure"
+          class="btn btn-sm btn-primary"
+        >
+          Link these {length(sure_ones(@waiting))} to their match
+        </button>
+        <div
+          :if={@confirm_sure?}
+          id={"#{@source}-link-sure-confirm"}
+          class="flex flex-wrap items-center gap-2"
+        >
+          <span class="text-sm">
+            Link all {length(sure_ones(@waiting))} as listed? Your files aren't changed, and
+            you can unlink any of them afterwards.
+          </span>
+          <button
+            id={"#{@source}-link-sure-yes"}
+            type="button"
+            phx-click="link-sure"
+            class="btn btn-sm btn-primary"
+          >
+            Yes, link them
+          </button>
+          <button
+            id={"#{@source}-link-sure-no"}
+            type="button"
+            phx-click="cancel-link-sure"
+            class="btn btn-sm"
+          >
+            Cancel
+          </button>
+        </div>
+      </section>
 
       <p :if={@waiting == []} id={"#{@source}-editions-empty"} class="text-sm text-muted">
         All done: nothing is waiting for you here.
