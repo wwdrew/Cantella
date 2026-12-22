@@ -194,4 +194,57 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     assert has_element?(view, "#conflict-#{c.id}-detail-coverage", "doesn't know 1 of the 2")
     refute has_element?(view, "#conflict-#{c.id}-detail-coverage", "only 2 had a rip log")
   end
+
+  test "settles every conflict Cantella is sure about, after asking", %{conn: conn} do
+    clear = fn title, artist ->
+      r = album!(title, artist)
+      r = r |> Ecto.Changeset.change(year: 2010, label: "Indie Recordings") |> Repo.update!()
+
+      linked = link!(r, :linked, Ecto.UUID.generate(), "#{title} (reissue)")
+
+      linked
+      |> Ecto.Changeset.change(
+        details: %{
+          "facts" => %{
+            "album" => title,
+            "album_artist" => artist,
+            "date" => "2015",
+            "label" => "Other"
+          }
+        }
+      )
+      |> Repo.update!()
+
+      c =
+        link!(r, :conflict, Ecto.UUID.generate(), title)
+        |> Ecto.Changeset.change(
+          details: %{
+            "facts" => %{
+              "album" => title,
+              "album_artist" => artist,
+              "date" => "2010-01-18",
+              "label" => "Indie Recordings"
+            }
+          }
+        )
+        |> Repo.update!()
+
+      {r, c}
+    end
+
+    {r1, c1} = clear.("Blackjazz", "Shining")
+    {_r2, c2} = clear.("Spawn", "Pyrrhon")
+
+    {:ok, view, _} = live(conn, ~p"/releases/conflicts/musicbrainz")
+
+    assert has_element?(view, "#settle-clear", "sure about 2")
+    view |> element("#settle-clear-ask") |> render_click()
+    assert has_element?(view, "#settle-clear-confirm", "Settle all 2")
+    view |> element("#settle-clear-yes") |> render_click()
+
+    assert has_element?(view, "#conflicts-empty")
+    assert %ExternalLink{external_id: id} = MusicBrainz.linked("release", r1.id)
+    assert id == c1.external_id
+    refute is_nil(c2)
+  end
 end
