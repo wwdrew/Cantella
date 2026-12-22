@@ -172,4 +172,26 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     assert {:error, {:live_redirect, %{to: "/metadata"}}} =
              live(conn, ~p"/releases/conflicts/nonsense")
   end
+
+  test "a rip log answer from only some of the discs says so", %{conn: conn} do
+    r = album!("Baptism", "Def FX")
+    link!(r, :linked, Ecto.UUID.generate(), "Two-disc Baptism")
+
+    c =
+      Repo.insert!(%ExternalLink{
+        subject_type: "release",
+        subject_id: r.id,
+        source: "musicbrainz",
+        external_id: Ecto.UUID.generate(),
+        name: "One-disc Baptism",
+        status: :conflict,
+        origin: :disc_id,
+        details: %{"disc_check" => %{"discs" => 2, "logs" => 2, "known" => 1}}
+      })
+
+    {:ok, view, _} = live(conn, ~p"/releases/conflicts/musicbrainz")
+
+    assert has_element?(view, "#conflict-#{c.id}-detail-coverage", "doesn't know 1 of the 2")
+    refute has_element?(view, "#conflict-#{c.id}-detail-coverage", "only 2 had a rip log")
+  end
 end

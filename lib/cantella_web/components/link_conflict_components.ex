@@ -105,6 +105,9 @@ defmodule CantellaWeb.LinkConflictComponents do
             <span class="text-muted">{label}</span> {a} vs {b};
           </span>
         </p>
+        <p :if={coverage_note(@row.link)} id={"#{@id}-coverage"} class="text-warning">
+          {coverage_note(@row.link)}
+        </p>
         <p :if={@row.waiting} id={"#{@id}-waiting"} class="text-muted">
           Reading more details from {source_name(@source)}… this box fills in when they arrive.
         </p>
@@ -213,6 +216,29 @@ defmodule CantellaWeb.LinkConflictComponents do
     </div>
     """
   end
+
+  # How much of the set the rip logs could vouch for, when it's only part.
+  defp coverage_note(%{origin: :disc_id, details: %{"disc_check" => check}}) do
+    discs = check["discs"] || 0
+    logs = check["logs"] || 0
+    known = check["known"] || 0
+
+    gaps =
+      [
+        discs > logs and
+          "Your files have #{discs} discs but only #{logs} had a rip log to check.",
+        logs > known and
+          "MusicBrainz doesn't know #{logs - known} of the #{logs} logged discs by their disc ID, so those weren't checked."
+      ]
+      |> Enum.filter(& &1)
+
+    if gaps != [],
+      do:
+        Enum.join(gaps, " ") <>
+          " This answer rests on the discs that could be checked, so it is weaker evidence than it looks."
+  end
+
+  defp coverage_note(_link), do: nil
 
   # Both pages answer with one ID: the source merged them.
   defp merged?(%{link: link, current: current}) when not is_nil(current) do

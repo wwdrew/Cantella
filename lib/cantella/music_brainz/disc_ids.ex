@@ -28,6 +28,17 @@ defmodule Cantella.MusicBrainz.DiscIds do
     * `{:error, :unavailable}`
   """
   def for_release(release_id) do
+    with {:ok, found, _coverage} <- survey(release_id), do: {:ok, found}
+  end
+
+  @doc """
+  `for_release/1` with how much of the set it could check: `{:ok, found,
+  %{"discs" => files' discs, "logs" => discs with a rip log, "known" =>
+  discs MusicBrainz knows by ID}`. A disc without a log, or one MusicBrainz
+  doesn't know, is left out of the answer, so the answer may cover only part
+  of the set.
+  """
+  def survey(release_id) do
     tocs =
       from(l in Log,
         where: l.release_id == ^release_id and fragment("cardinality(?) > 0", l.toc),
@@ -46,8 +57,19 @@ defmodule Cantella.MusicBrainz.DiscIds do
       end
     end)
     |> case do
-      {:ok, found} -> {:ok, decide(Enum.reverse(found))}
-      error -> error
+      {:ok, found} ->
+        found = Enum.reverse(found)
+
+        coverage = %{
+          "discs" => local_discs(release_id),
+          "logs" => length(tocs),
+          "known" => Enum.count(found, & &1.exact)
+        }
+
+        {:ok, decide(found), coverage}
+
+      error ->
+        error
     end
   end
 
@@ -79,7 +101,7 @@ defmodule Cantella.MusicBrainz.DiscIds do
   """
   def check(release_id) do
     with %ExternalLink{} = link <- MusicBrainz.linked("release", release_id),
-         {:ok, found} <- for_release(release_id) do
+         {:ok, found, coverage} <- survey(release_id) do
       case found do
         {:exact, [%{"id" => id} = other]} when id != link.external_id ->
           unless Repo.get_by(
@@ -87,14 +109,19 @@ defmodule Cantella.MusicBrainz.DiscIds do
                    MusicBrainz.subject("release", release_id) ++ [external_id: id]
                  ) ||
                    covers_fewer_discs?(other, link, local_discs(release_id)) do
-            MusicBrainz.insert_link!(
-              "release",
-              release_id,
-              id,
-              other["title"],
-              :conflict,
-              :disc_id
-            )
+            conflict =
+              MusicBrainz.insert_link!(
+                "release",
+                release_id,
+                id,
+                other["title"],
+                :conflict,
+                :disc_id
+              )
+
+            conflict
+            |> Ecto.Changeset.change(details: Map.put(conflict.details, "disc_check", coverage))
+            |> Repo.update!()
 
             MusicBrainz.broadcast()
           end
