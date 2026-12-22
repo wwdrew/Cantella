@@ -19,12 +19,14 @@ defmodule CantellaWeb.Catalogue.RenameAllLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Rename to the pattern", rows: nil, confirm?: false)
+     |> assign(page_title: "Rename to the pattern", rows: nil, held: 0, confirm?: false)
      |> start_async(:rows, fn -> elem(Bulk.needing(scope), 1) end)}
   end
 
   @impl true
-  def handle_async(:rows, {:ok, rows}, socket), do: {:noreply, assign(socket, :rows, rows)}
+  def handle_async(:rows, {:ok, %{ready: rows, held: held}}, socket),
+    do: {:noreply, assign(socket, rows: rows, held: held)}
+
   def handle_async(:rows, _failed, socket), do: {:noreply, assign(socket, :rows, :failed)}
 
   @impl true
@@ -56,7 +58,7 @@ defmodule CantellaWeb.Catalogue.RenameAllLive do
       <.help_panel
         id="rename-help"
         steps={[
-          "Each release below has files whose names differ from what your Naming Pattern gives.",
+          "Each release below has finished its file and tag checks, and its files are named differently from what your Naming Pattern gives.",
           "Look down the list. Each line shows one file's old and new path.",
           "Press the button to rename all of them. Each release is one rename you can undo."
         ]}
@@ -76,7 +78,22 @@ defmodule CantellaWeb.Catalogue.RenameAllLive do
       </p>
 
       <p :if={@rows == []} id="rename-empty" class="text-sm text-muted">
-        All done: every file is named by the pattern.
+        Nothing is ready to rename. {if @held > 0,
+          do:
+            "The #{@held} releases that don't match the pattern still have tag or file problems to settle first."}
+      </p>
+
+      <p
+        :if={is_list(@rows) and @rows != [] and @held > 0}
+        id="rename-held"
+        class="text-sm text-muted"
+      >
+        {ngettext("1 more release doesn't", "%{count} more releases don't", @held)} match the pattern but
+        still {ngettext("has", "have", @held)} tag or file problems to settle first, so {ngettext(
+          "it isn't",
+          "they aren't",
+          @held
+        )} listed. Names are built from the tags, so those wait.
       </p>
 
       <section :if={is_list(@rows) and @rows != []} id="rename-all" class="panel space-y-2">

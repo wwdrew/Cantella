@@ -229,7 +229,7 @@ defmodule Cantella.RenamingTest do
     blackjazz!(root)
     catalogue!(admin, root)
 
-    assert {:ok, [%{release: %{title: "Blackjazz"}, plan: %{files: files}}]} =
+    assert {:ok, %{ready: [%{release: %{title: "Blackjazz"}, plan: %{files: files}}], held: 0}} =
              Renaming.Bulk.needing(editor)
 
     assert length(files) == 2
@@ -238,7 +238,36 @@ defmodule Cantella.RenamingTest do
     Oban.drain_queue(queue: :tags, with_safety: false)
 
     assert Renaming.mismatched(release!(editor, "Blackjazz")) == 0
-    assert {:ok, []} = Renaming.Bulk.needing(editor)
+    assert {:ok, %{ready: [], held: 0}} = Renaming.Bulk.needing(editor)
+  end
+
+  test "bulk: a Release with tag problems still to settle is held back, not listed", %{
+    admin: admin,
+    editor: editor,
+    root: root
+  } do
+    # Two files of one album that disagree on the genre: a tags fix first.
+    for {n, genre} <- [{"1", "Metal"}, {"2", "Jazz"}] do
+      audio_file!(Path.join([root.path, "rips", "grind", "track#{n}.flac"]),
+        tags: %{
+          artist: "Shining",
+          album_artist: "Shining",
+          album: "Grindstone",
+          date: "2007",
+          genre: genre,
+          title: "Song #{n}",
+          track: n
+        },
+        seconds: 0.1 * String.to_integer(n)
+      )
+    end
+
+    catalogue!(admin, root)
+
+    assert {:ok, %{ready: [], held: 1}} = Renaming.Bulk.needing(editor)
+
+    assert {:ok, 0} =
+             Renaming.Bulk.start(editor, [Repo.get_by!(Release, title: "Grindstone").id])
   end
 
   test "a name differing only in capitals is renamed", %{
