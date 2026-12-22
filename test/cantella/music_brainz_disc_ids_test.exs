@@ -45,6 +45,17 @@ defmodule Cantella.MusicBrainz.DiscIdsTest do
     assert {b["id"], b["matched_media"]} == {"b", [1]}
   end
 
+  test "a one-disc release isn't a reason to swap a link that holds both discs" do
+    one_disc = %{"id" => "single", "media" => [%{"position" => 1}]}
+    two_disc = %{details: %{"facts" => %{"tracks" => [%{"disc" => 1}, %{"disc" => 2}]}}}
+    one_disc_link = %{details: %{"facts" => %{"tracks" => [%{"disc" => 1}]}}}
+
+    assert DiscIds.covers_fewer_discs?(one_disc, two_disc, 2)
+    refute DiscIds.covers_fewer_discs?(one_disc, one_disc_link, 2)
+    refute DiscIds.covers_fewer_discs?(one_disc, two_disc, 1)
+    refute DiscIds.covers_fewer_discs?(%{"id" => "x"}, two_disc, 2)
+  end
+
   test "a near match by layout isn't exact", %{toc: toc} do
     stub_musicbrainz(fn conn ->
       Req.Test.json(conn, %{

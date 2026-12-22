@@ -85,7 +85,8 @@ defmodule Cantella.MusicBrainz.DiscIds do
           unless Repo.get_by(
                    ExternalLink,
                    MusicBrainz.subject("release", release_id) ++ [external_id: id]
-                 ) do
+                 ) ||
+                   covers_fewer_discs?(other, link, local_discs(release_id)) do
             MusicBrainz.insert_link!(
               "release",
               release_id,
@@ -111,6 +112,35 @@ defmodule Cantella.MusicBrainz.DiscIds do
       nil -> :ok
       error -> error
     end
+  end
+
+  @doc """
+  Whether the disc ID's release is only part of what's linked: it has fewer
+  discs than the files do, and the linked release has as many as the files.
+  A rip log covers one disc, and a disc in a two-disc edition is often the
+  same pressing as the single-disc one, so its ID can't tell them apart
+  and isn't a reason to swap the link.
+  """
+  def covers_fewer_discs?(other, link, local_discs) do
+    theirs = length(other["media"] || [])
+
+    linked =
+      link.details
+      |> get_in(["facts", "tracks"])
+      |> List.wrap()
+      |> Enum.map(& &1["disc"])
+      |> Enum.uniq()
+      |> length()
+
+    theirs > 0 and theirs < local_discs and linked >= local_discs
+  end
+
+  defp local_discs(release_id) do
+    Repo.one(
+      from t in Cantella.Catalogue.Track,
+        where: t.release_id == ^release_id,
+        select: count(t.disc_number, :distinct)
+    ) || 0
   end
 
   defp decide(found) do
