@@ -40,7 +40,8 @@ defmodule Cantella.Catalogue.TitleClash do
     a = letters(title)
     b = letters(name)
 
-    a != "" and b != "" and not String.contains?(a, b) and not String.contains?(b, a)
+    a != "" and b != "" and not String.contains?(a, b) and not String.contains?(b, a) and
+      overlap(title, name) < 0.5
   end
 
   def clash?(_title, _name), do: false
@@ -60,6 +61,29 @@ defmodule Cantella.Catalogue.TitleClash do
   # "track1", "Audio Track 05": a number, not a title, so nothing to compare.
   defp generic?(name),
     do: Regex.match?(~r/^(audio\s*)?(track|disc|cd)\s*\d*$/iu, String.trim(name))
+
+  # The share of the shorter title's words that the other also has, so
+  # "fix_me_up-fwyh" matches "Fix Me Up" and "&" matches "and", but one
+  # song's words never match another's.
+  defp overlap(a, b) do
+    {x, y} = {words(a), words(b)}
+    smaller = min(MapSet.size(x), MapSet.size(y))
+
+    if smaller == 0,
+      do: 1.0,
+      else: MapSet.size(MapSet.intersection(x, y)) / smaller
+  end
+
+  defp words(text) do
+    text
+    |> String.normalize(:nfd)
+    |> String.replace(~r/\p{Mn}/u, "")
+    |> String.downcase()
+    |> String.replace("&", " and ")
+    |> then(&Regex.scan(~r/[\p{L}\p{N}]+/u, &1))
+    |> List.flatten()
+    |> MapSet.new()
+  end
 
   defp letters(text) do
     text

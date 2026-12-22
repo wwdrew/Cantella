@@ -34,6 +34,19 @@ defmodule Cantella.Catalogue.TitleClashTest do
     refute TitleClash.clash?("Is It Me?", "Is It Me")
   end
 
+  test "scene-style names, & for and, and small spelling differences do not clash" do
+    refute TitleClash.clash?("01-Fix Me Up", "fix_me_up-fwyh")
+    refute TitleClash.clash?("stars & stripes", "stars_and_stripes-radial")
+    refute TitleClash.clash?("Familus Horribilus", "Familius Horribilus")
+
+    refute TitleClash.clash?(
+             "Can You Dig It? (Justin Strauss House mix)",
+             "Can U Dig It? (Justin Strauss House Mix)"
+           )
+
+    assert TitleClash.clash?("Bulletproof! (7\" Adrian Sherwood mix)", "Karmadrome (remix)")
+  end
+
   test "a name that only adds to the title is not a clash, and nothing to compare is not either" do
     refute TitleClash.clash?("Home", "Home (Live)")
     refute TitleClash.clash?("Make Your Stash", "01 Make Your Stash")
