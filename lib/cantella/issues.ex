@@ -29,6 +29,7 @@ defmodule Cantella.Issues do
     duplicates: "files holding a track that's already here in the same format and quality",
     unlinked: "not linked to MusicBrainz or Discogs yet",
     link_conflicts: "links that disagree with the tags or the rip log",
+    title_clash: "tracks whose title tag and file name name different songs",
     track_tags: "track tags MusicBrainz or Discogs would fill or change",
     locked_changed: "locked values the files no longer match",
     waiting_tags: "tag changes waiting to be written",
@@ -43,7 +44,7 @@ defmodule Cantella.Issues do
   # the tags. A later Stage's issues wait for the earlier ones.
   @stages [
     shape: [:compilation, :damaged, :missing_tracks, :disc_image, :grouping, :duplicates, :rips],
-    tags: [:unlinked, :link_conflicts, :track_tags, :locked_changed, :waiting_tags],
+    tags: [:unlinked, :link_conflicts, :title_clash, :track_tags, :locked_changed, :waiting_tags],
     finishing: [:file_names, :unnameable, :artwork, :replaygain]
   ]
 
@@ -145,6 +146,7 @@ defmodule Cantella.Issues do
       locked_changed:
         release |> Cantella.Tagging.release_value_rows() |> Enum.count(&(&1.changed != nil)),
       track_tags: track_suggestions,
+      title_clash: length(Cantella.Catalogue.TitleClash.for_release(id)),
       file_names: Cantella.Renaming.mismatched(release),
       unnameable: Cantella.Renaming.unnameable(release),
       replaygain:

@@ -9,7 +9,8 @@ defmodule Cantella.Catalogue.Health do
     * `"links"`: linked to MusicBrainz or Discogs, the edition or the album:
       one source is enough (ADR-0015). Uncatalogued Releases have none to
       link to, so the check skips them
-    * `"artwork"`: no art problems (Artwork), once checked and not kept
+    * `"artwork"`: no cover, or covers that disagree (Artwork), once checked and not kept; a
+      cover only in the folder, or only embedded, is fine
     * `"replaygain"`: ReplayGain written and current, unless it's switched off
     * `"rips"`: no file differs from its rip log, for Releases with rip logs
 
@@ -126,7 +127,10 @@ defmodule Cantella.Catalogue.Health do
   end
 
   defp artwork_failing do
-    for %{release: release, problems: [_ | _]} <- Artwork.list(),
+    # A cover in the folder only, or embedded only, is how most libraries
+    # are: players read either. Only no cover, or covers that disagree, fail.
+    for %{release: release, problems: problems} <- Artwork.list(),
+        Enum.any?(problems, &(&1 not in ["folder_only", "embedded_only"])),
         into: MapSet.new(),
         do: release.id
   end

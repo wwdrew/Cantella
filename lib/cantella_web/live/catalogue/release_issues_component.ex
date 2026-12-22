@@ -744,6 +744,29 @@ defmodule CantellaWeb.Catalogue.ReleaseIssuesComponent do
     """
   end
 
+  defp problem_body(%{kind: :title_clash} = assigns) do
+    assigns =
+      assign(assigns, :clashes, Cantella.Catalogue.TitleClash.for_release(assigns.release.id))
+
+    ~H"""
+    <div id={"#{@id}-title-clash"} class="space-y-1">
+      <p class="text-subtle">
+        The title tag says one song and the file name another, so one of them is wrong. Cantella
+        reads the tag, so the track shows under that title and the real one can look missing.
+      </p>
+      <ul class="space-y-1">
+        <li :for={c <- @clashes} class="text-xs">
+          <span class="text-muted">Tag:</span> {c.title}
+          <span class="text-muted">· File name:</span> {c.name}
+        </li>
+      </ul>
+      <.link :if={@can_edit} navigate={~p"/releases/#{@release.id}?tab=metadata"} class="btn btn-xs">
+        Open the tag suggestions
+      </.link>
+    </div>
+    """
+  end
+
   defp problem_body(%{kind: :unnameable} = assigns) do
     ~H"""
     <div id={"#{@id}-unnameable-why"} class="space-y-1">
