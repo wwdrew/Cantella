@@ -35,6 +35,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       ListenBrainz.subscribe()
       LastFm.subscribe()
       Deezer.subscribe()
+      Cantella.ArtistProfiles.subscribe()
       Tidal.subscribe()
       AppleMusic.subscribe()
       Activity.subscribe()
@@ -50,6 +51,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
   def handle_info({:listenbrainz, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:lastfm, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:deezer, :changed}, socket), do: {:noreply, load(socket)}
+  def handle_info({:artist_profiles, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:tidal, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info({:apple_music, :changed}, socket), do: {:noreply, load(socket)}
   def handle_info(:activity_changed, socket), do: {:noreply, load(socket)}
@@ -70,6 +72,7 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       listenbrainz: ListenBrainz.status(),
       lastfm: LastFm.status(),
       deezer: Deezer.status(),
+      artist_profiles: Cantella.ArtistProfiles.status(),
       tidal: Tidal.status(),
       apple_music: AppleMusic.status(),
       country: Similar.country(),
@@ -89,6 +92,11 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
       :ok -> {:noreply, socket |> put_flash(:info, "Catalogue country saved.") |> load()}
       _ -> {:noreply, put_flash(socket, :error, "Use a two-letter country code, such as GB.")}
     end
+  end
+
+  def handle_event("artist-profiles", %{"enabled" => enabled}, socket) do
+    :ok = Cantella.ArtistProfiles.set_enabled(socket.assigns.current_scope, enabled == "true")
+    {:noreply, load(socket)}
   end
 
   def handle_event("deezer", %{"enabled" => enabled}, socket) do
@@ -190,6 +198,22 @@ defmodule CantellaWeb.Settings.IntegrationsLive do
           account has Pro (needed from 1 December 2026), then restart Cantella. Last.fm isn't
           asked until then.
         </:refused>
+      </.source_card>
+
+      <.source_card
+        id="artist-profiles"
+        name="Wikipedia and Wikimedia Commons"
+        toggle={%{event: "artist-profiles", on: @artist_profiles.enabled}}
+        last_ok_at={@artist_profiles.last_ok_at}
+        failing_since={@artist_profiles.failing_since}
+      >
+        <:about>
+          Artist photos and summaries. No key needed. MusicBrainz's link to Wikidata leads to
+          the artist's Wikipedia summary and a Commons photo, kept with its credit and licence.
+          Deezer's picture stands in when there isn't one, by an exact name match. Only
+          Cantella's own records change; no file does.
+        </:about>
+        <:switch>Look up artist photos and summaries</:switch>
       </.source_card>
 
       <.source_card

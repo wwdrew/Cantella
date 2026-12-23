@@ -1,0 +1,96 @@
+defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
+  use CantellaWeb.ConnCase, async: false
+  use Oban.Testing, repo: Cantella.Repo
+
+  import Phoenix.LiveViewTest
+
+  alias Cantella.Repo
+  alias Cantella.ArtistProfiles.Profile
+  alias Cantella.Catalogue.{Artist, Release}
+
+  setup do
+    artist = Repo.insert!(%Artist{name: "Shining", sort_name: "Shining", name_key: "shining"})
+
+    Repo.insert!(%Release{
+      artist_id: artist.id,
+      title: "Blackjazz",
+      year: 2010,
+      grouping_key: "bj"
+    })
+
+    %{artist: artist}
+  end
+
+  defp profile!(artist, attrs) do
+    Repo.insert!(
+      struct(
+        Profile,
+        Map.merge(
+          %{artist_id: artist.id, checked_at: DateTime.utc_now(:second), facts: %{}},
+          attrs
+        )
+      )
+    )
+  end
+
+  describe "as an Editor" do
+    setup :log_in_editor
+
+    test "the artist page shows the summary, facts and the photo's credit", %{
+      conn: conn,
+      artist: artist
+    } do
+      profile!(artist, %{
+        summary: "A Norwegian avant-garde metal band.",
+        summary_url: "https://en.wikipedia.org/wiki/Shining_(Norwegian_band)",
+        facts: %{
+          "type" => "Group",
+          "country" => "Norway",
+          "begin" => "2000",
+          "genres" => ["metal"]
+        },
+        photo_hash: String.duplicate("a", 64),
+        photo_source: "Wikimedia Commons",
+        photo_credit: "Jane Photographer",
+        photo_license: "CC BY-SA 2.0"
+      })
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+
+      assert has_element?(page, "#artist-summary", "A Norwegian avant-garde metal band.")
+      assert has_element?(page, "#artist-facts", "Group · Norway · since 2000 · metal")
+      assert has_element?(page, "#artist-photo-credit", "Jane Photographer")
+      assert has_element?(page, "#artist-photo-credit", "CC BY-SA 2.0")
+      assert has_element?(page, "#artist-hero img[src$='#{String.duplicate("a", 64)}']")
+    end
+
+    test "with nothing found yet, an Editor can ask for a look-up", %{conn: conn, artist: artist} do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      refute has_element?(page, "#artist-summary")
+      assert has_element?(page, "#refresh-profile", "Look up a photo and summary")
+
+      page |> element("#refresh-profile") |> render_click()
+      assert_enqueued(worker: Cantella.ArtistProfiles.Worker, args: %{"artist_id" => artist.id})
+    end
+
+    test "the Artists page shows the photo in place of the cover", %{conn: conn, artist: artist} do
+      Repo.update_all(Release, set: [artwork_hash: String.duplicate("c", 64)])
+      profile!(artist, %{photo_hash: String.duplicate("b", 64), photo_source: "Deezer"})
+
+      {:ok, page, _html} = live(conn, ~p"/artists")
+
+      assert has_element?(page, "#artist-#{artist.id} img[src$='#{String.duplicate("b", 64)}']")
+      refute has_element?(page, "#artist-#{artist.id} img[src$='#{String.duplicate("c", 64)}']")
+    end
+  end
+
+  describe "as a Viewer" do
+    setup :log_in_viewer
+
+    test "a Viewer sees nothing to ask for when nothing was found", %{conn: conn, artist: artist} do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      refute has_element?(page, "#artist-about")
+      refute has_element?(page, "#refresh-profile")
+    end
+  end
+end

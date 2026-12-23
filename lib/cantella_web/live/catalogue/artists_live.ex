@@ -1,7 +1,7 @@
 defmodule CantellaWeb.Catalogue.ArtistsLive do
   @moduledoc """
   Artists (#169), as BookOrbit lays out its authors: round portraits from
-  each artist's latest cover, or their initials on a colour of their own,
+  each artist's photo, or their latest cover, or their initials on a colour of their own,
   ringed by how many of their studio albums you hold. Letter by letter
   with an A–Z rail, a toolbar to search, sort and narrow, and more loading
   as you scroll.
@@ -26,6 +26,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
       Cantella.Library.subscribe_scans()
       Cantella.Catalogue.Grouping.subscribe()
       Cantella.Activity.subscribe()
+      Cantella.ArtistProfiles.subscribe()
     end
 
     %{candidates: %{count: waiting}} = Cantella.Discogs.attention(socket.assigns.current_scope)
@@ -37,6 +38,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
        discogs_waiting: waiting,
        limit: @step,
        scores: %{},
+       photos: %{},
        can_edit: Cantella.Authorization.can?(socket.assigns.current_scope, :edit_library),
        refresh?: false
      )}
@@ -45,6 +47,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
   @impl true
   def handle_info({:release_groups, :changed}, socket), do: {:noreply, soft_reload(socket)}
 
+  def handle_info({:artist_profiles, :changed}, socket), do: schedule_reload(socket)
   def handle_info({:scan, _}, socket), do: schedule_reload(socket)
   def handle_info(:activity_changed, socket), do: schedule_reload(socket)
   def handle_info({:progress, _, _}, socket), do: schedule_reload(socket)
@@ -107,6 +110,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
 
     assign(socket,
       entries: result.entries,
+      photos: Cantella.ArtistProfiles.photos(Enum.map(result.entries, & &1.artist.id)),
       total: result.total,
       letters: result.letters,
       scores: scores
@@ -219,6 +223,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
             view={@view}
             count={@letter_counts[letter]}
             scores={@scores}
+            photos={@photos}
             can_edit={@can_edit}
           />
 
@@ -369,6 +374,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
   attr :view, :atom, required: true
   attr :count, :integer, default: nil
   attr :scores, :map, required: true
+  attr :photos, :map, default: %{}
   attr :can_edit, :boolean, default: false
 
   # One letter's artists, as a grid of portraits or a list of rows.
@@ -403,7 +409,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
           >
             <.artist_portrait
               name={entry.artist.name}
-              hash={entry.artwork_hash}
+              hash={@photos[entry.artist.id] || entry.artwork_hash}
               score={@scores[entry.artist.id]}
               count={entry.releases}
               class="size-24 sm:size-28"
@@ -433,7 +439,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
           >
             <.artist_portrait
               name={entry.artist.name}
-              hash={entry.artwork_hash}
+              hash={@photos[entry.artist.id] || entry.artwork_hash}
               class="size-10"
               text="text-sm"
             />

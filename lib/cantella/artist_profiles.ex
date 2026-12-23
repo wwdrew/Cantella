@@ -1,0 +1,251 @@
+defmodule Cantella.ArtistProfiles do
+  @moduledoc """
+  An Artist's photo, summary and facts, from sources that need no key:
+  MusicBrainz (kind, country, dates, genres, and the link to Wikidata),
+  Wikipedia (the summary), Wikimedia Commons (a photo, with its credit and
+  licence) and Deezer (a picture when Commons has none, by exact name).
+
+  Only an Artist MusicBrainz links gets Wikidata's answers, so a namesake
+  is never mistaken for them; Deezer is asked by exact name alone. Nothing
+  here touches a file. Looked at again each month, and when the Artist's
+  MusicBrainz link changes.
+  """
+
+  import Ecto.Query
+
+  alias Cantella.{Authorization, Discogs, MusicBrainz, Repo, Settings, SourceStatus}
+  alias Cantella.Accounts.Scope
+  alias Cantella.ArtistProfiles.{Profile, Wikimedia}
+  alias Cantella.Catalogue.{Artist, Release}
+
+  @setting "artist_profiles_enabled"
+  @status "artist_profiles_status"
+  @topic "artist_profiles"
+  @months 30
+  @batch 25
+
+  def subscribe, do: Cantella.Events.subscribe(@topic)
+
+  @doc false
+  def broadcast, do: Cantella.Events.broadcast(@topic, {:artist_profiles, :changed})
+
+  @doc "Whether Cantella asks for artist photos and summaries."
+  def enabled?, do: Settings.get(@setting, true)
+
+  @doc "Turns it on or off."
+  def set_enabled(%Scope{} = scope, enabled?) when is_boolean(enabled?) do
+    with :ok <- Authorization.authorize(scope, :manage_settings) do
+      Settings.put(@setting, enabled?)
+      broadcast()
+    end
+  end
+
+  @doc "The connection as last seen: `%{enabled, last_ok_at, failing_since}`."
+  def status, do: Map.put(SourceStatus.get(@status), :enabled, enabled?())
+
+  ## Reading
+
+  @doc "An Artist's profile, or nil."
+  def get(artist_id), do: Repo.get_by(Profile, artist_id: artist_id)
+
+  @doc "The stored photos of these Artists, `%{artist_id => hash}`."
+  def photos(artist_ids) do
+    Repo.all(
+      from p in Profile,
+        where: p.artist_id in ^artist_ids and not is_nil(p.photo_hash),
+        select: {p.artist_id, p.photo_hash}
+    )
+    |> Map.new()
+  end
+
+  ## Fetching
+
+  @doc """
+  Looks an Artist up again and keeps the answer: `{:ok, profile}`, or
+  `{:error, :unavailable}` when a source isn't answering (nothing is kept,
+  so it's tried again).
+  """
+  def refresh(artist_id) do
+    case Repo.get(Artist, artist_id) do
+      nil -> {:error, :not_found}
+      artist -> artist |> fetch() |> record()
+    end
+  end
+
+  defp record({:ok, _} = result) do
+    status_ok()
+    broadcast()
+    result
+  end
+
+  defp record(error) do
+    SourceStatus.record(@status, error, &broadcast/0)
+    error
+  end
+
+  defp status_ok, do: SourceStatus.record(@status, :ok, &broadcast/0)
+
+  defp fetch(artist) do
+    link = MusicBrainz.linked("artist", artist.id)
+
+    with {:ok, mb} <- musicbrainz(link),
+         {:ok, wiki} <- wikipedia(mb.wikidata_id),
+         {:ok, photo} <- photo(artist, wiki.photo_file) do
+      attrs =
+        %{
+          artist_id: artist.id,
+          musicbrainz_id: link && link.external_id,
+          wikidata_id: mb.wikidata_id,
+          summary: wiki.summary && wiki.summary.text,
+          summary_url: wiki.summary && wiki.summary.url,
+          facts: mb.facts,
+          checked_at: DateTime.utc_now(:second)
+        }
+        |> Map.merge(photo)
+
+      {:ok,
+       Repo.insert!(struct(Profile, attrs),
+         on_conflict: {:replace_all_except, [:id, :artist_id, :inserted_at]},
+         conflict_target: :artist_id,
+         returning: true
+       )}
+    end
+  end
+
+  defp musicbrainz(nil), do: {:ok, %{wikidata_id: nil, facts: %{}}}
+
+  defp musicbrainz(%{external_id: mbid}) do
+    case MusicBrainz.get("/artist/#{mbid}", inc: "url-rels+genres") do
+      {:ok, found} ->
+        {:ok, %{wikidata_id: Wikimedia.wikidata_id(found["relations"]), facts: facts(found)}}
+
+      {:error, :not_found} ->
+        {:ok, %{wikidata_id: nil, facts: %{}}}
+
+      error ->
+        error
+    end
+  end
+
+  defp facts(found) do
+    span = found["life-span"] || %{}
+
+    genres =
+      for %{"name" => name} <- Enum.sort_by(found["genres"] || [], &(-(&1["count"] || 0))),
+          do: name
+
+    %{
+      "type" => found["type"],
+      "country" => get_in(found, ["area", "name"]),
+      "begin" => span["begin"],
+      "end" => span["end"],
+      "ended" => span["ended"] == true,
+      "note" => blank(found["disambiguation"]),
+      "genres" => Enum.take(genres, 6)
+    }
+    |> Map.reject(fn {_k, v} -> v in [nil, "", [], false] end)
+  end
+
+  defp blank(""), do: nil
+  defp blank(value), do: value
+
+  defp wikipedia(nil), do: {:ok, %{photo_file: nil, summary: nil}}
+
+  defp wikipedia(id) do
+    case Wikimedia.entity(id) do
+      {:ok, %{photo: file, wikipedia: title}} ->
+        case title && Wikimedia.summary(title) do
+          {:ok, summary} -> {:ok, %{photo_file: file, summary: summary}}
+          {:error, :unavailable} -> {:error, :unavailable}
+          _ -> {:ok, %{photo_file: file, summary: nil}}
+        end
+
+      {:error, :not_found} ->
+        {:ok, %{photo_file: nil, summary: nil}}
+
+      error ->
+        error
+    end
+  end
+
+  @none %{
+    photo_hash: nil,
+    photo_source: nil,
+    photo_credit: nil,
+    photo_license: nil,
+    photo_page_url: nil
+  }
+
+  defp photo(artist, file) do
+    with {:commons, file} when is_binary(file) <- {:commons, file},
+         {:ok, found} <- Wikimedia.photo(file),
+         hash when is_binary(hash) <- Cantella.Catalogue.Artwork.store(found.bytes) do
+      {:ok,
+       %{
+         @none
+         | photo_hash: hash,
+           photo_source: "Wikimedia Commons",
+           photo_credit: found.credit,
+           photo_license: found.license,
+           photo_page_url: found.page
+       }}
+    else
+      {:error, :unavailable} -> {:error, :unavailable}
+      _ -> deezer(artist)
+    end
+  end
+
+  defp deezer(artist) do
+    with true <- Cantella.Deezer.enabled?(),
+         {:ok, %{"data" => found}} <- Cantella.Deezer.Client.get("/search/artist", q: artist.name),
+         %{"picture_xl" => url} when is_binary(url) <- best(found, artist.name),
+         {:ok, bytes} <- Cantella.Artwork.Client.download(url),
+         hash when is_binary(hash) <- Cantella.Catalogue.Artwork.store(bytes) do
+      {:ok, %{@none | photo_hash: hash, photo_source: "Deezer"}}
+    else
+      {:error, :unavailable} -> {:error, :unavailable}
+      _ -> {:ok, @none}
+    end
+  end
+
+  defp best(found, name) do
+    key = Discogs.name_key(name)
+
+    found
+    |> Enum.filter(&(Discogs.name_key(&1["name"]) == key))
+    |> Enum.max_by(&(&1["nb_fan"] || 0), fn -> nil end)
+  end
+
+  ## Keeping up
+
+  @doc "Queues the Artists in the library with no profile, an old one, or a new MusicBrainz link."
+  def queue_due do
+    if enabled?() do
+      cutoff = DateTime.add(DateTime.utc_now(), -@months * 86_400)
+
+      ids =
+        Repo.all(
+          from a in Artist,
+            as: :a,
+            left_join: p in Profile,
+            on: p.artist_id == a.id,
+            left_join: l in Cantella.ExternalLink,
+            on:
+              l.subject_id == a.id and l.subject_type == "artist" and l.source == "musicbrainz" and
+                l.status == :linked,
+            where: exists(from r in Release, where: r.artist_id == parent_as(:a).id),
+            where:
+              is_nil(p.id) or p.checked_at < ^cutoff or
+                fragment("? IS DISTINCT FROM ?", p.musicbrainz_id, l.external_id),
+            order_by: [asc_nulls_first: p.checked_at],
+            limit: @batch,
+            select: a.id
+        )
+
+      Oban.insert_all(Enum.map(ids, &Cantella.ArtistProfiles.Worker.new(%{"artist_id" => &1})))
+      length(ids)
+    else
+      0
+    end
+  end
+end

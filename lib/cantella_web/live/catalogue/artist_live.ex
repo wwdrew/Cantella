@@ -29,6 +29,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           Discogs.subscribe()
           Cantella.MusicBrainz.subscribe()
           Cantella.Acquisition.subscribe()
+          Cantella.ArtistProfiles.subscribe()
         end
 
         {:ok,
@@ -44,6 +45,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          |> assign(:tab, :albums)
          |> assign(selecting: false, selected: MapSet.new())
          |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
+         |> assign(:profile, Cantella.ArtistProfiles.get(result.artist.id))
          |> load_boxes()
          |> load_discogs()
          |> load_acquisition()
@@ -240,6 +242,14 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
      socket |> put_flash(:info, "Wanted: searching for #{wanted.title}.") |> load_acquisition()}
   end
 
+  def handle_event("refresh-profile", _params, %{assigns: %{can_edit: true}} = socket) do
+    id = socket.assigns.artist.id
+    Oban.insert(Cantella.ArtistProfiles.Worker.new(%{"artist_id" => id}))
+
+    {:noreply,
+     put_flash(socket, :info, "Looking for a photo and a summary. They'll appear here shortly.")}
+  end
+
   def handle_event("unsplit", _params, socket) do
     :ok =
       Cantella.Catalogue.Collaborations.unsplit(
@@ -375,6 +385,10 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   def handle_info({:musicbrainz, :changed}, socket), do: {:noreply, load_discogs(socket)}
   def handle_info({:acquisition, :changed}, socket), do: {:noreply, load_acquisition(socket)}
 
+  def handle_info({:artist_profiles, :changed}, socket),
+    do:
+      {:noreply, assign(socket, :profile, Cantella.ArtistProfiles.get(socket.assigns.artist.id))}
+
   def handle_info({:release_groups, :changed}, socket) do
     case Catalogue.get_artist(socket.assigns.current_scope, socket.assigns.artist.id) do
       {:ok, result} -> {:noreply, socket |> assign(result) |> load_boxes() |> load_discogs()}
@@ -418,6 +432,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.artist_header
         hero={@hero}
+        photo={@profile && @profile.photo_hash}
         artist={@artist}
         score={@score}
         releases={@releases}
@@ -429,6 +444,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         can_edit={@can_edit}
         split={@split}
       />
+
+      <.about profile={@profile} can_edit={@can_edit} />
 
       <.split_notice split={@split} can_edit={@can_edit} artist={@artist} />
 
@@ -637,7 +654,86 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   defp mode_note(%ArtistSetting{wanted_mode: "latest"}),
     do: "The latest album is Wanted while it's missing."
 
+  attr :profile, :any, default: nil
+  attr :can_edit, :boolean, default: false
+
+  # What outside sources say of the artist, with the photo's credit.
+  defp about(assigns) do
+    assigns = assign(assigns, :facts, facts_line(assigns.profile))
+
+    ~H"""
+    <section
+      :if={@can_edit or (@profile && (@profile.summary || @facts != [] || @profile.photo_source))}
+      id="artist-about"
+      class="mt-6 space-y-3 rounded-2xl border border-base-300 bg-base-200/40 p-5 text-sm"
+    >
+      <div class="flex items-center justify-between gap-3">
+        <h2 class="text-sm font-semibold uppercase tracking-wider text-muted">About</h2>
+        <button
+          :if={@can_edit}
+          id="refresh-profile"
+          type="button"
+          phx-click="refresh-profile"
+          class="btn btn-ghost btn-xs"
+        >
+          <.icon name="hero-arrow-path" class="size-3.5" />
+          {if @profile, do: "Look up again", else: "Look up a photo and summary"}
+        </button>
+      </div>
+      <p :if={@facts != []} id="artist-facts" class="text-subtle">{Enum.join(@facts, " · ")}</p>
+      <p :if={@profile && @profile.summary} id="artist-summary" class="max-w-3xl leading-relaxed">
+        {@profile.summary}
+        <a
+          :if={@profile.summary_url}
+          href={@profile.summary_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="link text-muted"
+        >
+          Wikipedia
+        </a>
+      </p>
+      <p :if={@profile && @profile.photo_source} id="artist-photo-credit" class="text-xs text-muted">
+        Photo: {@profile.photo_credit || @profile.photo_source}
+        <span :if={@profile.photo_license}>({@profile.photo_license})</span>
+        <a
+          :if={@profile.photo_page_url}
+          href={@profile.photo_page_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="link"
+        >
+          via {@profile.photo_source}
+        </a>
+        <span :if={!@profile.photo_page_url}>via {@profile.photo_source}</span>
+      </p>
+    </section>
+    """
+  end
+
+  defp facts_line(nil), do: []
+
+  defp facts_line(%{facts: facts}) do
+    began = facts["begin"]
+    ended = facts["end"]
+
+    span =
+      cond do
+        began && ended -> "#{began} to #{ended}"
+        began && facts["ended"] -> "from #{began}"
+        began -> "since #{began}"
+        true -> nil
+      end
+
+    [facts["type"], facts["country"], span, facts["note"], genres(facts["genres"])]
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp genres([_ | _] = genres), do: Enum.join(genres, ", ")
+  defp genres(_), do: nil
+
   attr :hero, :any, required: true
+  attr :photo, :any, default: nil
   attr :artist, :any, required: true
   attr :score, :any, required: true
   attr :releases, :any, required: true
@@ -669,7 +765,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       <div class="flex flex-col items-center gap-6 text-center sm:flex-row sm:items-end sm:text-left">
         <.artist_portrait
           name={@artist.name}
-          hash={@hero}
+          hash={@photo || @hero}
           score={@score}
           class="size-36 sm:size-44"
           text="text-5xl"
