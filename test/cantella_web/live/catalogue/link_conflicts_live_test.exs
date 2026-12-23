@@ -101,6 +101,53 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLiveTest do
     refute has_element?(view, "#conflict-#{c.id}-keep.btn-primary")
   end
 
+  test "two releases with one title are told apart by their details", %{conn: conn} do
+    r = album!("Contraband", "Veruca Salt")
+
+    linked = link!(r, :linked, Ecto.UUID.generate(), "Contraband")
+
+    linked
+    |> Ecto.Changeset.change(
+      details: %{
+        "facts" => %{
+          "media" => "Digital Media",
+          "date" => "2013",
+          "country" => "XW",
+          "tracks" => [%{"disc" => 1, "number" => 1}, %{"disc" => 1, "number" => 2}]
+        }
+      }
+    )
+    |> Repo.update!()
+
+    c =
+      link!(r, :conflict, Ecto.UUID.generate(), "Contraband")
+      |> Ecto.Changeset.change(
+        details: %{
+          "facts" => %{
+            "media" => "CD",
+            "date" => "2004",
+            "country" => "US",
+            "label" => "Rykodisc",
+            "catalog_number" => "RCD 10001",
+            "barcode" => "014431000123"
+          }
+        }
+      )
+      |> Repo.update!()
+
+    {:ok, view, _} = live(conn, ~p"/releases/conflicts/musicbrainz")
+
+    wrong = "#conflict-#{c.id}-detail-wrong"
+
+    assert has_element?(
+             view,
+             wrong,
+             "“Contraband” (CD, 2004, US, Rykodisc RCD 10001, barcode 014431000123)"
+           )
+
+    assert has_element?(view, wrong, "“Contraband” (Digital Media, 2013, XW, 2 tracks)")
+  end
+
   test "an artist conflict says whose names they are and what each choice does", %{conn: conn} do
     a = Repo.insert!(%Artist{name: "Foe", name_key: "foe"})
 

@@ -345,18 +345,48 @@ defmodule CantellaWeb.LinkConflictComponents do
 
   defp whats_wrong(row, c, source) do
     name = source_name(source)
-    linked = c.current && (c.current.link.name || c.current.link.external_id)
-    named = row.link.name || row.link.external_id
+    linked = c.current && describe(c.current.link)
+    named = describe(row.link)
 
     asked =
       if row.link.origin == :disc_id,
-        do: "The disc in your rip log matches the #{name} release “#{named}”",
-        else: "The #{name} release ID in your files' tags is “#{named}”"
+        do: "The disc in your rip log matches the #{name} release #{named}",
+        else: "The #{name} release ID in your files' tags is #{named}"
 
     if linked,
       do:
-        "#{asked}, but Cantella has this album linked to “#{linked}”. An album can be linked to only one, so they disagree.",
+        "#{asked}, but Cantella has this album linked to #{linked}. An album can be linked to only one, so they disagree.",
       else: "#{asked}."
+  end
+
+  # A release by its title and what tells editions apart, so two releases with
+  # the same title can be told apart: “Contraband” (CD, 2004, US, Label CAT1, 12 tracks).
+  defp describe(link) do
+    title = "“#{link.name || link.external_id}”"
+    facts = link.details["facts"]
+
+    if is_map(facts) do
+      tracks = facts["tracks"]
+
+      parts =
+        [
+          facts["media"],
+          facts["date"],
+          facts["country"],
+          Enum.join(
+            Enum.reject([facts["label"], facts["catalog_number"]], &(&1 in [nil, ""])),
+            " "
+          ),
+          facts["barcode"] && "barcode #{facts["barcode"]}",
+          is_list(tracks) && tracks != [] &&
+            ngettext("1 track", "%{count} tracks", length(tracks))
+        ]
+        |> Enum.reject(&(&1 in [nil, false, ""]))
+
+      if parts == [], do: title, else: "#{title} (#{Enum.join(parts, ", ")})"
+    else
+      "#{title} (details not read yet)"
+    end
   end
 
   defp recommended(%{verdict: %{favours: favours}}), do: favours
