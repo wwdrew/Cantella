@@ -64,6 +64,30 @@ defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
       assert has_element?(page, "#artist-hero img[src$='#{String.duplicate("a", 64)}']")
     end
 
+    test "a name MusicBrainz lists as another name for an artist opens that artist's page", %{
+      conn: conn,
+      artist: artist
+    } do
+      profile!(artist, %{facts: %{"aliases" => ["Pacifier"]}})
+      other = Repo.insert!(%Artist{name: "Pacifier", sort_name: "Pacifier", name_key: "pacifier"})
+
+      {:error, {:live_redirect, %{to: to}}} = live(conn, ~p"/artists/#{other.id}")
+      assert to == "/artists/#{artist.id}"
+
+      {:ok, page, _html} = live(conn, to)
+      assert has_element?(page, "#artist-aliases", "Also known as")
+      assert has_element?(page, "#artist-aliases", "Pacifier")
+    end
+
+    test "a namesake with albums of its own keeps its page", %{conn: conn, artist: artist} do
+      profile!(artist, %{facts: %{"aliases" => ["Pacifier"]}})
+      other = Repo.insert!(%Artist{name: "Pacifier", sort_name: "Pacifier", name_key: "pacifier"})
+      Repo.insert!(%Release{artist_id: other.id, title: "Own", year: 2000, grouping_key: "own"})
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{other.id}")
+      assert has_element?(page, "#artist-hero h1", "Pacifier")
+    end
+
     test "an artist listed under an old name leads with the name now used", %{
       conn: conn,
       artist: artist

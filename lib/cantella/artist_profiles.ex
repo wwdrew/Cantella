@@ -51,6 +51,24 @@ defmodule Cantella.ArtistProfiles do
   @doc "An Artist's profile, or nil."
   def get(artist_id), do: Repo.get_by(Profile, artist_id: artist_id)
 
+  @doc """
+  The Artist whose profile lists this one's name as another name for them
+  (Pacifier, for Shihad), when this Artist has no albums of its own; else nil.
+  Names are compared as the catalogue does, ignoring case and punctuation.
+  """
+  def main_artist_of(%Artist{id: id, name: name}) do
+    key = Cantella.Catalogue.key(name)
+
+    Repo.all(
+      from p in Profile,
+        where: p.artist_id != ^id and fragment("jsonb_typeof(?->'aliases') = 'array'", p.facts),
+        select: {p.artist_id, p.facts}
+    )
+    |> Enum.find_value(fn {artist_id, facts} ->
+      if Enum.any?(facts["aliases"], &(Cantella.Catalogue.key(&1) == key)), do: artist_id
+    end)
+  end
+
   @doc "The stored photos of these Artists, `%{artist_id => hash}`."
   def photos(artist_ids) do
     Repo.all(

@@ -22,35 +22,14 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     case Catalogue.get_artist(socket.assigns.current_scope, id) do
-      {:ok, result} ->
-        if connected?(socket) do
-          Cantella.Tagging.subscribe_artist(result.artist.id)
-          Cantella.Catalogue.Grouping.subscribe()
-          Discogs.subscribe()
-          Cantella.MusicBrainz.subscribe()
-          Cantella.Acquisition.subscribe()
-          Cantella.ArtistProfiles.subscribe()
+      {:ok, %{releases: []} = result} ->
+        case Cantella.ArtistProfiles.main_artist_of(result.artist) do
+          nil -> {:ok, open_page(socket, result)}
+          main_id -> {:ok, push_navigate(socket, to: ~p"/artists/#{main_id}")}
         end
 
-        {:ok,
-         socket
-         |> assign(:can_edit, Authorization.can?(socket.assigns.current_scope, :edit_library))
-         |> assign(
-           :can_search,
-           Authorization.can?(socket.assigns.current_scope, :edit_library) and
-             Cantella.Acquisition.configured?()
-         )
-         |> assign(result)
-         |> assign(:tab, :albums)
-         |> assign(selecting: false, selected: MapSet.new())
-         |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
-         |> assign(:profile, Cantella.ArtistProfiles.get(result.artist.id))
-         |> put_title()
-         |> load_boxes()
-         |> load_discogs()
-         |> load_acquisition()
-         |> load_related()
-         |> assign(:issues, nil)}
+      {:ok, result} ->
+        {:ok, open_page(socket, result)}
 
       {:error, _} ->
         {:ok,
@@ -58,6 +37,36 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          |> put_flash(:error, "That Artist isn't in the catalogue.")
          |> push_navigate(to: ~p"/artists")}
     end
+  end
+
+  defp open_page(socket, result) do
+    if connected?(socket) do
+      Cantella.Tagging.subscribe_artist(result.artist.id)
+      Cantella.Catalogue.Grouping.subscribe()
+      Discogs.subscribe()
+      Cantella.MusicBrainz.subscribe()
+      Cantella.Acquisition.subscribe()
+      Cantella.ArtistProfiles.subscribe()
+    end
+
+    socket
+    |> assign(:can_edit, Authorization.can?(socket.assigns.current_scope, :edit_library))
+    |> assign(
+      :can_search,
+      Authorization.can?(socket.assigns.current_scope, :edit_library) and
+        Cantella.Acquisition.configured?()
+    )
+    |> assign(result)
+    |> assign(:tab, :albums)
+    |> assign(selecting: false, selected: MapSet.new())
+    |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
+    |> assign(:profile, Cantella.ArtistProfiles.get(result.artist.id))
+    |> put_title()
+    |> load_boxes()
+    |> load_discogs()
+    |> load_acquisition()
+    |> load_related()
+    |> assign(:issues, nil)
   end
 
   # An artist is listed under the name on the albums; their own page leads
@@ -445,7 +454,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       <.artist_header
         hero={@hero}
         title={shown_name(@artist, @profile)}
-        aliases={(@profile && @profile.facts["now"] && @profile.facts["aliases"]) || []}
+        aliases={(@profile && @profile.facts["aliases"]) || []}
         photo={@profile && @profile.photo_hash}
         artist={@artist}
         score={@score}
