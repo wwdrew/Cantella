@@ -34,7 +34,6 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
         {:ok,
          socket
-         |> assign(:page_title, result.artist.name)
          |> assign(:can_edit, Authorization.can?(socket.assigns.current_scope, :edit_library))
          |> assign(
            :can_search,
@@ -46,6 +45,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          |> assign(selecting: false, selected: MapSet.new())
          |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
          |> assign(:profile, Cantella.ArtistProfiles.get(result.artist.id))
+         |> put_title()
          |> load_boxes()
          |> load_discogs()
          |> load_acquisition()
@@ -59,6 +59,18 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
          |> push_navigate(to: ~p"/artists")}
     end
   end
+
+  # An artist is listed under the name on the albums; their own page leads
+  # with the name MusicBrainz uses for them now, when it differs.
+  defp shown_name(artist, profile), do: (profile && profile.facts["now"]) || artist.name
+
+  defp put_title(socket),
+    do:
+      assign(
+        socket,
+        :page_title,
+        shown_name(socket.assigns.artist, socket.assigns.profile)
+      )
 
   # Boxed albums are shown inside their box, not among the albums.
   defp load_boxes(socket) do
@@ -403,8 +415,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       {:ok, result} ->
         {:noreply,
          socket
-         |> assign(:page_title, result.artist.name)
          |> assign(result)
+         |> put_title()
          |> load_boxes()
          |> load_discogs()}
 
@@ -432,6 +444,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     <Layouts.app flash={@flash} current_scope={@current_scope} socket={@socket} nav={assigns[:nav]}>
       <.artist_header
         hero={@hero}
+        title={shown_name(@artist, @profile)}
+        aliases={(@profile && @profile.facts["now"] && @profile.facts["aliases"]) || []}
         photo={@profile && @profile.photo_hash}
         artist={@artist}
         score={@score}
@@ -665,8 +679,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     <section
       :if={
         @can_edit or
-          (@profile &&
-             (@profile.summary || @facts != [] || @profile.photo_source || @profile.facts["now"]))
+          (@profile && (@profile.summary || @facts != [] || @profile.photo_source))
       }
       id="artist-about"
       class="mt-6 space-y-3 rounded-2xl border border-base-300 bg-base-200/40 p-5 text-sm"
@@ -684,13 +697,6 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           {if @profile, do: "Look up again", else: "Look up a photo and summary"}
         </button>
       </div>
-      <p :if={@profile && @profile.facts["now"]} id="artist-now" class="font-medium">
-        Now credited as {@profile.facts["now"]}
-      </p>
-      <p :if={@profile && @profile.facts["aliases"] not in [nil, []]} id="artist-aliases">
-        <span class="text-muted">Also known as</span>
-        {Enum.join(@profile.facts["aliases"], ", ")}
-      </p>
       <p :if={@facts != []} id="artist-facts" class="text-subtle">{Enum.join(@facts, " · ")}</p>
       <p :if={@profile && @profile.summary} id="artist-summary" class="max-w-3xl leading-relaxed">
         {@profile.summary}
@@ -745,6 +751,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
   attr :hero, :any, required: true
   attr :photo, :any, default: nil
+  attr :title, :string, required: true
+  attr :aliases, :list, default: []
   attr :artist, :any, required: true
   attr :score, :any, required: true
   attr :releases, :any, required: true
@@ -784,8 +792,12 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         <div class="min-w-0 flex-1 space-y-2">
           <p class="text-xs font-semibold uppercase tracking-wider text-muted">Artist</p>
           <h1 class="text-3xl font-semibold leading-tight tracking-tight sm:text-5xl">
-            {@artist.name}
+            {@title}
           </h1>
+          <p :if={@aliases != []} id="artist-aliases" class="text-sm text-subtle">
+            <span class="text-muted">Also known as</span>
+            {Enum.join(@aliases, ", ")}
+          </p>
           <p class="text-sm text-subtle">
             {ngettext("1 album", "%{count} albums", length(@releases))}
             <span :if={@appears_on != []}>

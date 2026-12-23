@@ -64,17 +64,27 @@ defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
       assert has_element?(page, "#artist-hero img[src$='#{String.duplicate("a", 64)}']")
     end
 
-    test "an artist under an old name shows the name now used, and the others", %{
+    test "an artist listed under an old name leads with the name now used", %{
       conn: conn,
       artist: artist
     } do
-      profile!(artist, %{facts: %{"now" => "Hannah Lou Clark", "aliases" => ["Hannah Clark"]}})
+      profile!(artist, %{
+        facts: %{"now" => "Hannah Lou Clark", "aliases" => ["Shining", "Hannah Clark"]}
+      })
 
       {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
 
-      assert has_element?(page, "#artist-now", "Now credited as Hannah Lou Clark")
+      assert has_element?(page, "#artist-hero h1", "Hannah Lou Clark")
+      refute has_element?(page, "#artist-hero h1", "Shining")
       assert has_element?(page, "#artist-aliases", "Also known as")
-      assert has_element?(page, "#artist-aliases", "Hannah Clark")
+      assert has_element?(page, "#artist-aliases", "Shining, Hannah Clark")
+      # Their albums are still there, and the Artists list keeps the tagged name.
+      assert has_element?(page, "a", "Blackjazz")
+      assert page_title(page) =~ "Hannah Lou Clark"
+
+      {:ok, list, _html} = live(conn, ~p"/artists")
+      assert has_element?(list, "#artist-#{artist.id}", "Shining")
+      refute has_element?(list, "#artist-#{artist.id}", "Hannah Lou Clark")
     end
 
     test "with nothing found yet, an Editor can ask for a look-up", %{conn: conn, artist: artist} do
