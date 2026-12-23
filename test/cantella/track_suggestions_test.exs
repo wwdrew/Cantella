@@ -73,6 +73,11 @@ defmodule Cantella.TrackSuggestionsTest do
              Enum.find(Suggestions.for_release(cd), &(&1.field == :original_date))
   end
 
+  test "under the year style a source's full date has nothing to add to a year", %{cd: cd} do
+    :ok = Cantella.Settings.put("date_style", "year")
+    refute Enum.find(Suggestions.for_release(cd), &(&1.field == :date))
+  end
+
   test "each Track's title, artist and number, matched by place", %{cd: cd} do
     changes = changes(cd)
 

@@ -46,6 +46,18 @@ defmodule CantellaWeb.Settings.MetadataRulesLiveTest do
       assert Cantella.Suggestions.MainSource.get() == "musicbrainz"
     end
 
+    test "chooses how precise dates are kept", %{conn: conn} do
+      {:ok, page, _html} = live(conn, ~p"/settings/metadata-rules")
+      assert has_element?(page, "#date-style-form input[value=fullest][checked]")
+
+      page |> form("#date-style-form", style: "year") |> render_change()
+      assert Cantella.Suggestions.DateStyle.get() == "year"
+      assert has_element?(page, "#date-style-form input[value=year][checked]")
+
+      page |> form("#date-style-form", style: "fullest") |> render_change()
+      assert Cantella.Suggestions.DateStyle.get() == "fullest"
+    end
+
     test "chooses Title Case and its exceptions, and tries a title", %{conn: conn} do
       {:ok, page, _html} = live(conn, ~p"/settings/metadata-rules")
       assert has_element?(page, "#nav-metadata-rules")

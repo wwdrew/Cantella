@@ -40,6 +40,7 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
       style: Casing.style(),
       the_first: SortName.the_first?(),
       main_source: Cantella.Suggestions.MainSource.get(),
+      date_style: Cantella.Suggestions.DateStyle.get(),
       exceptions: Enum.join(Casing.exceptions(), "\n"),
       policies: Policies.list()
     )
@@ -48,6 +49,12 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
   @impl true
   def handle_event("style", %{"style" => style}, socket) when style in ["title", "as_is"] do
     :ok = Casing.set_style(socket.assigns.current_scope, String.to_existing_atom(style))
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
+  end
+
+  def handle_event("date-style", %{"style" => style}, socket)
+      when style in ~w(fullest source year) do
+    :ok = Cantella.Suggestions.DateStyle.set(socket.assigns.current_scope, style)
     {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
@@ -179,6 +186,45 @@ defmodule CantellaWeb.Settings.MetadataRulesLive do
               class="radio radio-sm"
               checked={@main_source == "discogs"}
             /> Discogs
+          </label>
+        </form>
+      </section>
+
+      <section id="date-style" class="mt-8 space-y-3">
+        <h2 class="text-lg font-semibold">How precise dates are</h2>
+        <p class="text-sm text-muted">
+          When a source gives a date with less detail than your files hold, or the other way
+          round. A difference is only ever suggested; nothing in a file changes by itself.
+        </p>
+        <form id="date-style-form" phx-change="date-style" class="space-y-2 text-sm">
+          <label class="flex items-center gap-2">
+            <input
+              type="radio"
+              name="style"
+              value="fullest"
+              class="radio radio-sm"
+              checked={@date_style == "fullest"}
+            /> Keep the fullest date
+            <span class="text-muted">(recommended: 1990-08-28 is never cut back to 1990)</span>
+          </label>
+          <label class="flex items-center gap-2">
+            <input
+              type="radio"
+              name="style"
+              value="source"
+              class="radio radio-sm"
+              checked={@date_style == "source"}
+            /> Follow the Main source
+            <span class="text-muted">(its 1990 can replace a fuller 1990-08-28 in your files)</span>
+          </label>
+          <label class="flex items-center gap-2">
+            <input
+              type="radio"
+              name="style"
+              value="year"
+              class="radio radio-sm"
+              checked={@date_style == "year"}
+            /> Year only <span class="text-muted">(1990-08-28 is suggested as 1990)</span>
           </label>
         </form>
       </section>

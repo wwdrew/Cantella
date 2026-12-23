@@ -145,8 +145,8 @@ defmodule Cantella.SuggestionsTest do
     on_exit(fn -> :telemetry.detach(handler) end)
 
     assert %{values: [_, _, _]} = Suggestions.attention(editor)
-    # 12, and one for the Main source (ADR-0015).
-    assert count_queries(0) <= 14
+    # 12, one for the Main source (ADR-0015), one for the date style.
+    assert count_queries(0) <= 15
   end
 
   test "accepting writes the standard tags through a Tag Change, and the suggestion goes", %{

@@ -214,6 +214,7 @@ defmodule Cantella.Suggestions.Reading do
     %{
       links: links,
       casing: Casing.styler(),
+      date_style: Cantella.Suggestions.DateStyle.get(),
       files: Enum.group_by(files, & &1.track.release_id),
       identified:
         files
@@ -288,9 +289,10 @@ defmodule Cantella.Suggestions.Reading do
             not is_nil(value),
             do: {source, value}
 
-      held = with_files(field, held, files)
+      style = if field in [:date, :original_date], do: context.date_style, else: "fullest"
+      held = held |> with_files_for(style, field, files) |> in_style(style)
 
-      case lead(field, held, &Editions.same?(field, &1, &2)) do
+      case lead(field, held, &Editions.same?(field, &1, &2), style) do
         nil ->
           []
 
@@ -300,13 +302,13 @@ defmodule Cantella.Suggestions.Reading do
           differing =
             for {source, v} <- held,
                 not Editions.same?(field, ours, v),
-                not vaguer_date?(field, ours, v),
+                not (style == "fullest" and vaguer_date?(field, ours, v)),
                 do: {source, v}
 
           suggestion =
             with false <- Editions.same?(field, ours, value),
-                 false <- vaguer_date?(field, ours, value),
-                 false <- less_precise?(field, ours, value),
+                 false <- style == "fullest" and vaguer_date?(field, ours, value),
+                 false <- style == "fullest" and less_precise?(field, ours, value),
                  false <- contradicts_files?(field, ours, value, local),
                  %{} = suggestion <- kind(field, ours, value, sources),
                  false <- kept?(kept[{release.id, to_string(field)}], ours, differing) do
@@ -332,6 +334,21 @@ defmodule Cantella.Suggestions.Reading do
       end
     end)
   end
+
+  # Under "source" the files' own date only stands in while no source has one.
+  defp with_files_for(held, "source", field, _files)
+       when held != [] and field in [:date, :original_date],
+       do: held
+
+  defp with_files_for(held, _style, field, files), do: with_files(field, held, files)
+
+  defp in_style(held, "year"),
+    do:
+      Enum.map(held, fn {source, v} ->
+        {source, Cantella.Suggestions.DateStyle.apply_to("year", v)}
+      end)
+
+  defp in_style(held, _style), do: held
 
   # The files are one more source for their media. A linked edition saying
   # the same in more detail ("12\" Vinyl") leads; one saying another kind
@@ -366,16 +383,18 @@ defmodule Cantella.Suggestions.Reading do
   # order): the first source's, joined by every source that agrees, and for
   # a date the fullest of the agreeing ones ("1990" and "1990-08-28" agree).
   # `others` are the values that disagree, by value.
-  def lead(_field, [], _same?), do: nil
+  def lead(field, held, same?, style \\ "fullest")
 
-  def lead(field, [{_source, first} | _] = held, same?) do
+  def lead(_field, [], _same?, _style), do: nil
+
+  def lead(field, [{_source, first} | _] = held, same?, style) do
     {agree, disagree} =
       Enum.split_with(held, fn {_source, value} ->
         same?.(first, value) or dates_agree?(field, first, value)
       end)
 
     value =
-      if field in [:date, :original_date],
+      if field in [:date, :original_date] and style == "fullest",
         do: agree |> Enum.map(&elem(&1, 1)) |> Enum.max_by(&String.length(to_string(&1))),
         else: first
 

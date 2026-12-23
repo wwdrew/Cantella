@@ -31,4 +31,19 @@ defmodule Cantella.Suggestions.DatesTest do
     assert length(Reading.join_dates(options, :date)) == 2
     assert Reading.join_dates(options, :label) == options
   end
+
+  test "the year style keeps a date as its year, and nothing else" do
+    alias Cantella.Suggestions.DateStyle
+    assert DateStyle.apply_to("year", "1990-08-28") == "1990"
+    assert DateStyle.apply_to("year", "1990") == "1990"
+    assert DateStyle.apply_to("fullest", "1990-08-28") == "1990-08-28"
+    assert DateStyle.apply_to("source", "1990-08-28") == "1990-08-28"
+  end
+
+  test "under the source style the first source's date leads, however vague" do
+    held = [{"musicbrainz", "1990"}, {"discogs", "1990-08-28"}]
+    same? = &(&1 == &2)
+    assert %{value: "1990-08-28"} = Reading.lead(:date, held, same?)
+    assert %{value: "1990"} = Reading.lead(:date, held, same?, "source")
+  end
 end
