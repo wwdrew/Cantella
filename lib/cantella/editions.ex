@@ -221,6 +221,8 @@ defmodule Cantella.Editions do
       label: release.label,
       country: release.country,
       media: release.media,
+      # A rip log is a disc ripped, so no download is its edition.
+      ripped: Repo.exists?(from l in Cantella.RipLogs.Log, where: l.release_id == ^release.id),
       year: release.year,
       tracks: length(tracklist),
       tracklist: tracklist,
@@ -247,6 +249,7 @@ defmodule Cantella.Editions do
       {"country", agree(country(ours.country), [country(candidate.country)])},
       {"year", agree(ours.year, [candidate.year])},
       {"media", agree(media(ours.media), Enum.map(candidate.formats, &media/1))},
+      {"ripped", ripped_agree(ours[:ripped], candidate.formats)},
       {"tracks", agree(ours.tracks, [candidate.tracks])},
       {"tracklist", tracklist_agree(ours[:tracklist] || [], candidate[:tracklist])},
       {"lengths", lengths_agree(ours[:tracklist] || [], candidate[:tracklist])}
@@ -260,6 +263,15 @@ defmodule Cantella.Editions do
       disagrees: for({field, :disagree} <- checks, do: field)
     })
   end
+
+  # Ripped from a disc: a release that is only ever a download or file can't
+  # be it. Otherwise nothing is said.
+  defp ripped_agree(true, formats) do
+    kinds = formats |> Enum.map(&media/1) |> Enum.reject(&is_nil/1)
+    if kinds != [] and Enum.all?(kinds, &(&1 == "file")), do: :disagree, else: :unknown
+  end
+
+  defp ripped_agree(_ripped, _formats), do: :unknown
 
   # A rip log's disc ID that MusicBrainz knows ("disc_id"), or only a
   # nearly matching layout ("disc_layout").
@@ -278,6 +290,7 @@ defmodule Cantella.Editions do
     "label" => 2,
     "tracks" => 2,
     "media" => 1,
+    "ripped" => 40,
     "country" => 1,
     "year" => 1
   }

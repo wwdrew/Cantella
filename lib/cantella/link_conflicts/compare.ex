@@ -283,6 +283,7 @@ defmodule Cantella.LinkConflicts.Compare do
   def field_name("year"), do: "year"
   def field_name("catalog_number"), do: "catalogue number"
   def field_name("media"), do: "format"
+  def field_name("ripped"), do: "being a download, when you have a rip log of a disc"
   def field_name("tracks"), do: "track count"
   def field_name("tracklist"), do: "track titles"
   def field_name("lengths"), do: "track lengths"
