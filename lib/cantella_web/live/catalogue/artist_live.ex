@@ -663,7 +663,11 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
     ~H"""
     <section
-      :if={@can_edit or (@profile && (@profile.summary || @facts != [] || @profile.photo_source))}
+      :if={
+        @can_edit or
+          (@profile &&
+             (@profile.summary || @facts != [] || @profile.photo_source || @profile.facts["now"]))
+      }
       id="artist-about"
       class="mt-6 space-y-3 rounded-2xl border border-base-300 bg-base-200/40 p-5 text-sm"
     >
@@ -680,6 +684,13 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           {if @profile, do: "Look up again", else: "Look up a photo and summary"}
         </button>
       </div>
+      <p :if={@profile && @profile.facts["now"]} id="artist-now" class="font-medium">
+        Now credited as {@profile.facts["now"]}
+      </p>
+      <p :if={@profile && @profile.facts["aliases"] not in [nil, []]} id="artist-aliases">
+        <span class="text-muted">Also known as</span>
+        {Enum.join(@profile.facts["aliases"], ", ")}
+      </p>
       <p :if={@facts != []} id="artist-facts" class="text-subtle">{Enum.join(@facts, " · ")}</p>
       <p :if={@profile && @profile.summary} id="artist-summary" class="max-w-3xl leading-relaxed">
         {@profile.summary}

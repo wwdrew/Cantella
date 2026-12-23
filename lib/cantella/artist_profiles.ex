@@ -3,19 +3,22 @@ defmodule Cantella.ArtistProfiles do
   An Artist's photo, summary and facts, from sources that need no key:
   MusicBrainz (kind, country, dates, genres, and the link to Wikidata),
   Wikipedia (the summary), Wikimedia Commons (a photo, with its credit and
-  licence) and Deezer (a picture when Commons has none, by exact name).
+  licence) and Deezer (a picture when Commons has none).
 
-  Only an Artist MusicBrainz links gets Wikidata's answers, so a namesake
-  is never mistaken for them; Deezer is asked by exact name alone. Nothing
+  Only an Artist MusicBrainz links gets answers, and Deezer only through
+  the Deezer page MusicBrainz itself lists for them, so a namesake is
+  never mistaken for them. An Artist with nothing to go on gets no photo
+  rather than a guess. Nothing
   here touches a file. Looked at again each month, and when the Artist's
   MusicBrainz link changes.
   """
 
   import Ecto.Query
 
-  alias Cantella.{Authorization, Discogs, MusicBrainz, Repo, Settings, SourceStatus}
+  alias Cantella.{Authorization, MusicBrainz, Repo, Settings, SourceStatus}
   alias Cantella.Accounts.Scope
   alias Cantella.ArtistProfiles.{Profile, Wikimedia}
+  alias Cantella.Discover.Similar
   alias Cantella.Catalogue.{Artist, Release}
 
   @setting "artist_profiles_enabled"
@@ -88,9 +91,9 @@ defmodule Cantella.ArtistProfiles do
   defp fetch(artist) do
     link = MusicBrainz.linked("artist", artist.id)
 
-    with {:ok, mb} <- musicbrainz(link),
+    with {:ok, mb} <- musicbrainz(link, artist.name),
          {:ok, wiki} <- wikipedia(mb.wikidata_id),
-         {:ok, photo} <- photo(artist, wiki.photo_file) do
+         {:ok, photo} <- photo(wiki.photo_file, mb.deezer_id) do
       attrs =
         %{
           artist_id: artist.id,
@@ -112,29 +115,53 @@ defmodule Cantella.ArtistProfiles do
     end
   end
 
-  defp musicbrainz(nil), do: {:ok, %{wikidata_id: nil, facts: %{}}}
+  defp musicbrainz(nil, _name), do: {:ok, %{wikidata_id: nil, deezer_id: nil, facts: %{}}}
 
-  defp musicbrainz(%{external_id: mbid}) do
-    case MusicBrainz.get("/artist/#{mbid}", inc: "url-rels+genres") do
+  defp musicbrainz(%{external_id: mbid}, name) do
+    case MusicBrainz.get("/artist/#{mbid}", inc: "url-rels+genres+aliases") do
       {:ok, found} ->
-        {:ok, %{wikidata_id: Wikimedia.wikidata_id(found["relations"]), facts: facts(found)}}
+        {:ok,
+         %{
+           wikidata_id: Wikimedia.wikidata_id(found["relations"]),
+           deezer_id: found["relations"] |> Kernel.||([]) |> Similar.links() |> Map.get(:deezer),
+           facts: facts(found, name)
+         }}
 
       {:error, :not_found} ->
-        {:ok, %{wikidata_id: nil, facts: %{}}}
+        {:ok, %{wikidata_id: nil, deezer_id: nil, facts: %{}}}
 
       error ->
         error
     end
   end
 
-  defp facts(found) do
+  # `name` is what the Artist is called here (from the tags). When MusicBrainz
+  # calls them something else now, that's kept as `"now"`; their other names
+  # as `"aliases"`.
+  defp facts(found, name) do
     span = found["life-span"] || %{}
 
     genres =
       for %{"name" => name} <- Enum.sort_by(found["genres"] || [], &(-(&1["count"] || 0))),
           do: name
 
+    now = found["name"]
+    now = if now && Cantella.Discogs.name_key(now) != Cantella.Discogs.name_key(name), do: now
+
+    others =
+      for(%{"name" => alias_name} <- found["aliases"] || [], do: alias_name)
+      |> Enum.uniq_by(&Cantella.Discogs.name_key/1)
+      |> Enum.reject(
+        &(Cantella.Discogs.name_key(&1) in [
+            Cantella.Discogs.name_key(name),
+            now && Cantella.Discogs.name_key(now)
+          ])
+      )
+      |> Enum.take(8)
+
     %{
+      "now" => now,
+      "aliases" => others,
       "type" => found["type"],
       "country" => get_in(found, ["area", "name"]),
       "begin" => span["begin"],
@@ -176,7 +203,7 @@ defmodule Cantella.ArtistProfiles do
     photo_page_url: nil
   }
 
-  defp photo(artist, file) do
+  defp photo(file, deezer_id) do
     with {:commons, file} when is_binary(file) <- {:commons, file},
          {:ok, found} <- Wikimedia.photo(file),
          hash when is_binary(hash) <- Cantella.Catalogue.Artwork.store(found.bytes) do
@@ -191,14 +218,16 @@ defmodule Cantella.ArtistProfiles do
        }}
     else
       {:error, :unavailable} -> {:error, :unavailable}
-      _ -> deezer(artist)
+      _ -> deezer(deezer_id)
     end
   end
 
-  defp deezer(artist) do
+  defp deezer(nil), do: {:ok, @none}
+
+  defp deezer(id) do
     with true <- Cantella.Deezer.enabled?(),
-         {:ok, %{"data" => found}} <- Cantella.Deezer.Client.get("/search/artist", q: artist.name),
-         %{"picture_xl" => url} when is_binary(url) <- best(found, artist.name),
+         {:ok, %{"picture_xl" => url}} when is_binary(url) <-
+           Cantella.Deezer.Client.get("/artist/#{id}"),
          {:ok, bytes} <- Cantella.Artwork.Client.download(url),
          hash when is_binary(hash) <- Cantella.Catalogue.Artwork.store(bytes) do
       {:ok, %{@none | photo_hash: hash, photo_source: "Deezer"}}
@@ -206,14 +235,6 @@ defmodule Cantella.ArtistProfiles do
       {:error, :unavailable} -> {:error, :unavailable}
       _ -> {:ok, @none}
     end
-  end
-
-  defp best(found, name) do
-    key = Discogs.name_key(name)
-
-    found
-    |> Enum.filter(&(Discogs.name_key(&1["name"]) == key))
-    |> Enum.max_by(&(&1["nb_fan"] || 0), fn -> nil end)
   end
 
   ## Keeping up

@@ -64,6 +64,19 @@ defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
       assert has_element?(page, "#artist-hero img[src$='#{String.duplicate("a", 64)}']")
     end
 
+    test "an artist under an old name shows the name now used, and the others", %{
+      conn: conn,
+      artist: artist
+    } do
+      profile!(artist, %{facts: %{"now" => "Hannah Lou Clark", "aliases" => ["Hannah Clark"]}})
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+
+      assert has_element?(page, "#artist-now", "Now credited as Hannah Lou Clark")
+      assert has_element?(page, "#artist-aliases", "Also known as")
+      assert has_element?(page, "#artist-aliases", "Hannah Clark")
+    end
+
     test "with nothing found yet, an Editor can ask for a look-up", %{conn: conn, artist: artist} do
       {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
       refute has_element?(page, "#artist-summary")

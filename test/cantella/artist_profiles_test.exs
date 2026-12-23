@@ -25,6 +25,7 @@ defmodule Cantella.ArtistProfilesTest do
         "area" => %{"name" => "United Kingdom"},
         "life-span" => %{"begin" => "1986", "end" => nil, "ended" => false},
         "disambiguation" => "",
+        "aliases" => [%{"name" => "PWEI"}, %{"name" => "Pop Will Eat Itself"}],
         "genres" => [%{"name" => "grebo", "count" => 3}, %{"name" => "industrial", "count" => 9}],
         "relations" => [
           %{"type" => "wikidata", "url" => %{"resource" => "https://www.wikidata.org/wiki/Q42"}}
@@ -128,23 +129,29 @@ defmodule Cantella.ArtistProfilesTest do
     # Most-used genre first.
     assert profile.facts["genres"] == ["industrial", "grebo"]
 
+    # Called here what MusicBrainz calls them: only the other names are kept.
+    assert profile.facts["aliases"] == ["PWEI"]
+    refute Map.has_key?(profile.facts, "now")
+
     assert ArtistProfiles.photos([artist.id]) == %{artist.id => profile.photo_hash}
   end
 
-  test "Deezer's picture stands in when there's no Commons photo, by exact name only" do
-    artist = artist("Foe", false)
+  test "Deezer's picture stands in only through the page MusicBrainz lists" do
+    artist = artist()
 
-    Req.Test.stub(Cantella.Deezer.Client, fn conn ->
+    Req.Test.stub(Cantella.MusicBrainz.Client, fn conn ->
       Req.Test.json(conn, %{
-        "data" => [
-          %{
-            "name" => "Foe Fighters",
-            "nb_fan" => 999,
-            "picture_xl" => "https://cdn.example.com/no.jpg"
-          },
-          %{"name" => "Foe", "nb_fan" => 5, "picture_xl" => "https://cdn.example.com/yes.jpg"}
+        "id" => @mbid,
+        "name" => "Foe",
+        "relations" => [
+          %{"type" => "streaming", "url" => %{"resource" => "https://www.deezer.com/artist/777"}}
         ]
       })
+    end)
+
+    Req.Test.stub(Cantella.Deezer.Client, fn conn ->
+      assert conn.request_path == "/artist/777"
+      Req.Test.json(conn, %{"picture_xl" => "https://cdn.example.com/yes.jpg"})
     end)
 
     assert {:ok, profile} = ArtistProfiles.refresh(artist.id)
@@ -153,12 +160,30 @@ defmodule Cantella.ArtistProfilesTest do
     assert profile.summary == nil
   end
 
-  test "no exact name match means no photo, never a guess" do
+  test "an artist tagged with an old name keeps it, and shows the name now used" do
+    artist = artist("Foe")
+
+    Req.Test.stub(Cantella.MusicBrainz.Client, fn conn ->
+      Req.Test.json(conn, %{
+        "id" => @mbid,
+        "name" => "Hannah Lou Clark",
+        "aliases" => [%{"name" => "Foe"}, %{"name" => "Hannah Clark"}],
+        "relations" => []
+      })
+    end)
+
+    assert {:ok, profile} = ArtistProfiles.refresh(artist.id)
+    assert profile.facts["now"] == "Hannah Lou Clark"
+    assert profile.facts["aliases"] == ["Hannah Clark"]
+    assert Repo.get!(Cantella.Catalogue.Artist, artist.id).name == "Foe"
+  end
+
+  test "an artist MusicBrainz doesn't link gets no photo, never a name-match guess" do
     artist = artist("Foe", false)
 
     Req.Test.stub(Cantella.Deezer.Client, fn conn ->
       Req.Test.json(conn, %{
-        "data" => [%{"name" => "Foe Fighters", "picture_xl" => "https://cdn.example.com/no.jpg"}]
+        "data" => [%{"name" => "Foe", "picture_xl" => "https://cdn.example.com/no.jpg"}]
       })
     end)
 
