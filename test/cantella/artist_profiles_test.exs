@@ -174,7 +174,7 @@ defmodule Cantella.ArtistProfilesTest do
 
     assert {:ok, profile} = ArtistProfiles.refresh(artist.id)
     assert profile.facts["now"] == "Hannah Lou Clark"
-    assert profile.facts["aliases"] == ["Hannah Clark"]
+    assert profile.facts["aliases"] == ["Foe", "Hannah Clark"]
     assert Repo.get!(Cantella.Catalogue.Artist, artist.id).name == "Foe"
   end
 

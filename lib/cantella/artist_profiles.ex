@@ -136,8 +136,8 @@ defmodule Cantella.ArtistProfiles do
   end
 
   # `name` is what the Artist is called here (from the tags). When MusicBrainz
-  # calls them something else now, that's kept as `"now"`; their other names
-  # as `"aliases"`.
+  # calls them something else now, that's kept as `"now"`, and `"aliases"`
+  # starts with the name used here; otherwise it's their other names.
   defp facts(found, name) do
     span = found["life-span"] || %{}
 
@@ -148,20 +148,19 @@ defmodule Cantella.ArtistProfiles do
     now = found["name"]
     now = if now && Cantella.Discogs.name_key(now) != Cantella.Discogs.name_key(name), do: now
 
+    keys = [Cantella.Discogs.name_key(name), now && Cantella.Discogs.name_key(now)]
+
     others =
       for(%{"name" => alias_name} <- found["aliases"] || [], do: alias_name)
       |> Enum.uniq_by(&Cantella.Discogs.name_key/1)
-      |> Enum.reject(
-        &(Cantella.Discogs.name_key(&1) in [
-            Cantella.Discogs.name_key(name),
-            now && Cantella.Discogs.name_key(now)
-          ])
-      )
-      |> Enum.take(8)
+      |> Enum.reject(&(Cantella.Discogs.name_key(&1) in keys))
+
+    # Called something else now, the name used here is one of their names too.
+    others = if now, do: [name | others], else: others
 
     %{
       "now" => now,
-      "aliases" => others,
+      "aliases" => Enum.take(others, 8),
       "type" => found["type"],
       "country" => get_in(found, ["area", "name"]),
       "begin" => span["begin"],
