@@ -14,6 +14,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
   alias Cantella.{Authorization, Catalogue, Discogs}
   alias Cantella.Acquisition.{ArtistSetting, Rules, Wanting}
+  alias Cantella.Catalogue.ArtistMerge
 
   import CantellaWeb.BoxSetComponents
 
@@ -58,6 +59,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     )
     |> assign(result)
     |> assign(:tab, :albums)
+    |> assign(merge: nil, merge_error: nil)
     |> assign(selecting: false, selected: MapSet.new())
     |> assign(:split, Cantella.Catalogue.Collaborations.split_of(result.artist.id))
     |> assign(:profile, Cantella.ArtistProfiles.get(result.artist.id))
@@ -317,6 +319,51 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
   end
 
+  def handle_event("open-merge", _params, socket),
+    do: {:noreply, assign(socket, merge: %{name: "", other: nil}, merge_error: nil)}
+
+  def handle_event("cancel-merge", _params, socket),
+    do: {:noreply, assign(socket, merge: nil, merge_error: nil)}
+
+  def handle_event("find-merge", %{"name" => name}, socket) do
+    case ArtistMerge.find_other(name, socket.assigns.artist) do
+      {:ok, other} ->
+        {:noreply,
+         assign(socket,
+           merge: %{name: name, other: other, moves: ArtistMerge.preview(other)},
+           merge_error: nil
+         )}
+
+      :error ->
+        {:noreply,
+         assign(socket,
+           merge: %{name: name, other: nil},
+           merge_error: "No other artist is called that."
+         )}
+    end
+  end
+
+  def handle_event("do-merge", _params, %{assigns: %{merge: %{other: other}}} = socket)
+      when not is_nil(other) do
+    case ArtistMerge.merge(socket.assigns.current_scope, socket.assigns.artist.id, other.id) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> put_flash(:info, "Merged #{other.name} into #{socket.assigns.artist.name}.")
+         |> push_navigate(to: ~p"/artists/#{socket.assigns.artist.id}")}
+
+      {:error, :different_people} ->
+        {:noreply,
+         assign(socket,
+           merge_error:
+             "MusicBrainz knows these as two different artists, so Cantella won't join them."
+         )}
+
+      {:error, _} ->
+        {:noreply, assign(socket, merge_error: "That didn't work.")}
+    end
+  end
+
   defp selected_entries(%{assigns: %{checklist: nil}}), do: []
 
   defp selected_entries(%{assigns: %{checklist: checklist, selected: selected}}) do
@@ -468,6 +515,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         split={@split}
       />
 
+      <.merge_panel :if={@can_edit and @merge} merge={@merge} error={@merge_error} artist={@artist} />
       <.about profile={@profile} can_edit={@can_edit} />
 
       <.split_notice split={@split} can_edit={@can_edit} artist={@artist} />
@@ -758,6 +806,49 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   defp genres([_ | _] = genres), do: Enum.join(genres, ", ")
   defp genres(_), do: nil
 
+  attr :merge, :map, required: true
+  attr :error, :string, default: nil
+  attr :artist, :any, required: true
+
+  defp merge_panel(assigns) do
+    ~H"""
+    <section id="merge-panel" class="panel space-y-3">
+      <p class="font-medium">Merge another artist into {@artist.name}</p>
+      <p class="text-sm text-muted">
+        Type the name of the other artist. Their albums and tracks become {@artist.name}'s and
+        the other artist goes. Your files and tags are not touched.
+      </p>
+      <form id="merge-form" phx-submit="find-merge" class="flex flex-wrap items-center gap-2">
+        <input
+          type="text"
+          name="name"
+          value={@merge.name}
+          placeholder="The other artist's name"
+          autocomplete="off"
+          class="input input-sm w-72"
+        />
+        <button class="btn btn-sm">Find them</button>
+        <button type="button" id="cancel-merge" phx-click="cancel-merge" class="btn btn-sm btn-ghost">
+          Cancel
+        </button>
+      </form>
+      <p :if={@error} id="merge-error" class="text-sm text-error">{@error}</p>
+      <div :if={@merge[:other]} id="merge-confirm" class="flex flex-wrap items-center gap-2">
+        <span class="text-sm">
+          Merge “{@merge.other.name}” ({ngettext("1 album", "%{count} albums", @merge.moves.releases)}, {ngettext(
+            "1 track",
+            "%{count} tracks",
+            @merge.moves.tracks
+          )}) into {@artist.name}?
+        </span>
+        <button id="do-merge" phx-click="do-merge" class="btn btn-sm btn-primary">
+          Yes, merge them
+        </button>
+      </div>
+    </section>
+    """
+  end
+
   attr :hero, :any, required: true
   attr :photo, :any, default: nil
   attr :title, :string, required: true
@@ -863,6 +954,11 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
               tabindex="0"
               class="dropdown-content menu z-30 mt-2 w-52 rounded-box border border-base-300 bg-base-200 p-2 shadow-lg"
             >
+              <li>
+                <button id="open-merge" phx-click="open-merge">
+                  <.icon name="hero-arrows-pointing-in" class="size-4" /> Merge another artist in…
+                </button>
+              </li>
               <li :if={!split?(@split)}>
                 <.link navigate={~p"/artists/#{@artist.id}/split"} id="split-artist">
                   <.icon name="hero-scissors" class="size-4" /> Split artist…

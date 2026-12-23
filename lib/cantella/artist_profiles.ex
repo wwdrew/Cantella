@@ -69,6 +69,30 @@ defmodule Cantella.ArtistProfiles do
     end)
   end
 
+  @doc """
+  For each of these Artists that `main_artist_of/1` would send elsewhere
+  by name, the name of the Artist they're another name for:
+  `%{artist_id => name}`. One look at the profiles, however many are asked.
+  """
+  def main_names(artists) do
+    profiles =
+      Repo.all(
+        from p in Profile,
+          join: a in Artist,
+          on: a.id == p.artist_id,
+          where: fragment("jsonb_typeof(?->'aliases') = 'array'", p.facts),
+          select: {p.artist_id, a.name, p.facts["aliases"]}
+      )
+
+    for artist <- artists,
+        key = Cantella.Catalogue.key(artist.name),
+        {id, name, aliases} <- profiles,
+        id != artist.id,
+        Enum.any?(aliases, &(Cantella.Catalogue.key(&1) == key)),
+        into: %{},
+        do: {artist.id, name}
+  end
+
   @doc "The stored photos of these Artists, `%{artist_id => hash}`."
   def photos(artist_ids) do
     Repo.all(

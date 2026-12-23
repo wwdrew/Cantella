@@ -75,6 +75,33 @@ defmodule Cantella.Catalogue.ArtistMergeTest do
     assert second.id == plain.id
   end
 
+  test "a leading The doesn't hide a duplicate" do
+    linked =
+      artist!(%{
+        name: "The Dandy Warhols",
+        name_key: "the dandy warhols",
+        musicbrainz_id: Ecto.UUID.generate()
+      })
+
+    plain = artist!(%{name: "Dandy Warhols", name_key: "dandy warhols"})
+
+    assert [[first, second]] = ArtistMerge.duplicates()
+    assert {first.id, second.id} == {linked.id, plain.id}
+    assert [%{key: "dandy warhols"}] = ArtistMerge.review()
+    assert {:ok, found} = ArtistMerge.find_other("the DANDY warhols", plain)
+    assert found.id == linked.id
+    assert :error = ArtistMerge.find_other("Nobody Here", plain)
+  end
+
+  test "two Artists MusicBrainz knows by different IDs are never merged by hand" do
+    admin = scope_fixture(:admin)
+    one = artist!(%{name: "A", name_key: "a", musicbrainz_id: Ecto.UUID.generate()})
+    two = artist!(%{name: "B", name_key: "b", musicbrainz_id: Ecto.UUID.generate()})
+
+    assert {:error, :different_people} = ArtistMerge.merge(admin, one.id, two.id)
+    assert Repo.get(Artist, two.id)
+  end
+
   @moduletag :tmp_dir
 
   test "cataloguing a file with a MusicBrainz ID folds in a same-named Artist without one",

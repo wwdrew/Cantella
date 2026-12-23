@@ -115,6 +115,12 @@ defmodule Cantella.Catalogue.ArtistMerge do
   end
 
   @doc """
+  The key Artists are compared by to find one made twice: their name key
+  without a leading "the", so "Dandy Warhols" and "The Dandy Warhols" meet.
+  """
+  def same_key(name_key), do: String.replace(name_key || "", ~r/^the\s+/, "")
+
+  @doc """
   Artists that look like one Artist made more than once, as groups of
   `[keep, drop, ...]`: the same name, where at most one of them has a
   MusicBrainz ID (two different IDs are two real Artists). The one with an
@@ -126,11 +132,11 @@ defmodule Cantella.Catalogue.ArtistMerge do
 
     from(a in Artist, order_by: [asc: a.inserted_at])
     |> Repo.all()
-    |> Enum.group_by(& &1.name_key)
+    |> Enum.group_by(&same_key(&1.name_key))
     |> Map.values()
     |> Enum.filter(fn group ->
       match?([_, _ | _], group) and
-        not MapSet.member?(said_different, hd(group).name_key) and
+        not MapSet.member?(said_different, same_key(hd(group).name_key)) and
         length(Enum.uniq(for %{musicbrainz_id: id} when not is_nil(id) <- group, do: id)) <= 1
     end)
     |> Enum.map(fn group ->
@@ -146,7 +152,7 @@ defmodule Cantella.Catalogue.ArtistMerge do
   def review do
     for [first | _] = group <- duplicates() do
       %{
-        key: first.name_key,
+        key: same_key(first.name_key),
         name: first.name,
         artists:
           for artist <- group do
@@ -161,6 +167,50 @@ defmodule Cantella.Catalogue.ArtistMerge do
             %{artist: artist, releases: length(titles), titles: titles}
           end
       }
+    end
+  end
+
+  @doc """
+  The other Artist an Editor means by a typed name, ignoring case,
+  punctuation and a leading "the": `{:ok, artist}` or `:error`.
+  """
+  def find_other(name, %Artist{id: id}) do
+    key = same_key(Cantella.Catalogue.key(name || ""))
+
+    Repo.all(from a in Artist, where: a.id != ^id)
+    |> Enum.find(&(same_key(&1.name_key) == key))
+    |> case do
+      nil -> :error
+      artist -> {:ok, artist}
+    end
+  end
+
+  @doc "What merging `drop` into `keep` moves: `%{releases: n, tracks: n}`."
+  def preview(%Artist{id: drop_id}) do
+    %{
+      releases: Repo.aggregate(from(r in Release, where: r.artist_id == ^drop_id), :count),
+      tracks:
+        Repo.aggregate(
+          from(t in Cantella.Catalogue.Track, where: t.artist_id == ^drop_id),
+          :count
+        )
+    }
+  end
+
+  @doc """
+  An Editor's merge of `drop` into `keep`. Two Artists that MusicBrainz
+  knows by different IDs are two real people, so they aren't joined.
+  """
+  def merge(%Scope{} = scope, keep_id, drop_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Artist{} = keep <- Repo.get(Artist, keep_id),
+         %Artist{} = drop <- Repo.get(Artist, drop_id) do
+      if keep.musicbrainz_id && drop.musicbrainz_id && keep.musicbrainz_id != drop.musicbrainz_id,
+        do: {:error, :different_people},
+        else: {:ok, merge!(keep_id, drop_id)}
+    else
+      nil -> {:error, :gone}
+      error -> error
     end
   end
 
@@ -180,7 +230,7 @@ defmodule Cantella.Catalogue.ArtistMerge do
   end
 
   defp merge_group!(name_key, keep_id) do
-    case Enum.find(duplicates(), &(hd(&1).name_key == name_key)) do
+    case Enum.find(duplicates(), &(same_key(hd(&1).name_key) == name_key)) do
       nil ->
         {:error, :gone}
 

@@ -79,6 +79,68 @@ defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
       assert has_element?(page, "#artist-aliases", "Pacifier")
     end
 
+    test "the Artists list says a bare other name is another name for the main artist", %{
+      conn: conn,
+      artist: artist
+    } do
+      profile!(artist, %{facts: %{"aliases" => ["Pacifier"]}})
+
+      pacifier =
+        Repo.insert!(%Artist{name: "Pacifier", sort_name: "Pacifier", name_key: "pacifier"})
+
+      nobody = Repo.insert!(%Artist{name: "Nobody", sort_name: "Nobody", name_key: "nobody"})
+      release = Repo.get_by!(Release, artist_id: artist.id)
+
+      for {who, n} <- [{pacifier, 1}, {nobody, 2}] do
+        recording =
+          Repo.insert!(%Cantella.Catalogue.Recording{title: "Song #{n}", artist_id: who.id})
+
+        Repo.insert!(%Cantella.Catalogue.Track{
+          release_id: release.id,
+          recording_id: recording.id,
+          artist_id: who.id,
+          title: "Song #{n}",
+          track_number: n,
+          position_key: "1-#{n}"
+        })
+      end
+
+      {:ok, _page, html} = live(conn, ~p"/artists")
+
+      assert html =~ "Another name for Shining"
+      assert html =~ "On other artists&#39; albums"
+      refute html =~ "On compilations"
+    end
+
+    test "another artist can be merged in from the artist page", %{conn: conn, artist: artist} do
+      other =
+        Repo.insert!(%Artist{name: "The Shining", sort_name: "Shining", name_key: "the shining"})
+
+      Repo.insert!(%Release{artist_id: other.id, title: "Extra", year: 2001, grouping_key: "x"})
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      page |> element("#open-merge") |> render_click()
+      page |> form("#merge-form", %{name: "the shining"}) |> render_submit()
+
+      assert has_element?(page, "#merge-confirm", "The Shining")
+      assert has_element?(page, "#merge-confirm", "1 album")
+
+      page |> element("#do-merge") |> render_click()
+      assert_redirect(page, ~p"/artists/#{artist.id}")
+
+      assert Repo.get(Artist, other.id) == nil
+      assert Repo.get_by(Release, title: "Extra").artist_id == artist.id
+    end
+
+    test "a name nobody has says so", %{conn: conn, artist: artist} do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      page |> element("#open-merge") |> render_click()
+      page |> form("#merge-form", %{name: "Nobody"}) |> render_submit()
+
+      assert has_element?(page, "#merge-error", "No other artist")
+      refute has_element?(page, "#do-merge")
+    end
+
     test "a namesake with albums of its own keeps its page", %{conn: conn, artist: artist} do
       profile!(artist, %{facts: %{"aliases" => ["Pacifier"]}})
       other = Repo.insert!(%Artist{name: "Pacifier", sort_name: "Pacifier", name_key: "pacifier"})

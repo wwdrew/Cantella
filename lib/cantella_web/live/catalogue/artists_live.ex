@@ -108,8 +108,12 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
     scores = Map.merge(socket.assigns.scores, Map.new(new, &{&1, nil}))
     scores = Map.merge(scores, Discover.album_scores(scope, new))
 
+    bare = for e <- result.entries, e.releases == 0, do: e.artist
+    mains = Cantella.ArtistProfiles.main_names(bare)
+    entries = Enum.map(result.entries, &Map.put(&1, :main_name, mains[&1.artist.id]))
+
     assign(socket,
-      entries: result.entries,
+      entries: entries,
       photos: Cantella.ArtistProfiles.photos(Enum.map(result.entries, & &1.artist.id)),
       total: result.total,
       letters: result.letters,
@@ -555,7 +559,10 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
       <span :if={@entry.releases > 0}>
         {ngettext("1 album", "%{count} albums", @entry.releases)}
       </span>
-      <span :if={@entry.releases == 0}>On compilations</span>
+      <span :if={@entry.releases == 0 and @entry.main_name}>
+        Another name for {@entry.main_name}
+      </span>
+      <span :if={@entry.releases == 0 and !@entry.main_name}>On other artists' albums</span>
       <span
         :if={@score}
         id={"score-#{@entry.artist.id}"}
