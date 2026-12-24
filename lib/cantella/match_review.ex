@@ -23,6 +23,7 @@ defmodule Cantella.MatchReview do
 
   @type reason :: %{kind: atom(), text: String.t()}
   @type row :: %{
+          fix: :match | :tags,
           release: Release.t(),
           link: ExternalLink.t(),
           reasons: [reason()],
@@ -39,9 +40,10 @@ defmodule Cantella.MatchReview do
       links = linked()
       shared = shared(links)
       aliases = aliases(links)
+      discogs = discogs_numbers(links)
 
       for {link, release} <- links,
-          row = row(link, release, shared, aliases),
+          row = row(link, release, shared, aliases, discogs),
           do: row
     else
       []
@@ -51,6 +53,7 @@ defmodule Cantella.MatchReview do
   @doc "What the kinds of reason are called, for a summary."
   def kind_name(:ripped), do: "A ripped disc linked to a download, record or tape"
   def kind_name(:catalog_number), do: "A different catalogue number"
+  def kind_name(:tags), do: "The right release, but your catalogue number differs (fix the tag)"
   def kind_name(:barcode), do: "A different barcode"
   def kind_name(:shared), do: "One MusicBrainz release linked to several of your albums"
   def kind_name(:size), do: "A very different number of tracks"
@@ -99,7 +102,27 @@ defmodule Cantella.MatchReview do
     end)
   end
 
-  defp row(link, release, shared, aliases) do
+  # Release id => the catalogue numbers its linked Discogs release gives.
+  defp discogs_numbers(links) do
+    ids = for {_l, r} <- links, do: r.id
+
+    Repo.all(
+      from l in ExternalLink,
+        where: l.subject_type == "release" and l.source == "discogs" and l.status == :linked,
+        where: l.subject_id in ^ids,
+        select: {l.subject_id, l.details}
+    )
+    |> Map.new(fn {id, details} ->
+      numbers =
+        (get_in(details, ["facts", "catalog_number"]) || "")
+        |> List.wrap()
+        |> Enum.flat_map(&String.split(to_string(&1), ","))
+
+      {id, numbers}
+    end)
+  end
+
+  defp row(link, release, shared, aliases, discogs) do
     ours = Editions.ours(release)
     side = if link.details["facts"], do: Compare.check(ours, link)
     facts = link.details["facts"] || %{}
@@ -107,13 +130,14 @@ defmodule Cantella.MatchReview do
     reasons =
       [
         side && ripped(side, ours, facts),
-        side && catalog_number(side, ours, facts),
+        side && !number_confirmed?(ours, facts, discogs[release.id]) &&
+          catalog_number(side, ours, facts),
         side && barcode(side, ours, facts),
         shared(link, release, shared),
         side && size(ours, facts),
         side && artist(release, facts, aliases)
       ]
-      |> Enum.reject(&is_nil/1)
+      |> Enum.filter(&is_map/1)
 
     if reasons != [] do
       {state, better} = look(link, release, side && side.score)
@@ -121,6 +145,7 @@ defmodule Cantella.MatchReview do
       %{
         release: release,
         link: link,
+        fix: if(Enum.all?(reasons, &(&1.kind == :tags)), do: :tags, else: :match),
         reasons: reasons,
         score: side && side.score,
         origin: origin(link.origin),
@@ -145,13 +170,35 @@ defmodule Cantella.MatchReview do
 
   defp catalog_number(side, ours, facts) do
     if "catalog_number" in side.disagrees do
-      %{
-        kind: :catalog_number,
-        text:
-          "Your catalogue number is #{ours.catalog_number}, but the linked release is " <>
-            "#{join(facts["catalog_number"], "another")}."
-      }
+      numbers =
+        "Your catalogue number is #{ours.catalog_number}, but the linked release's is " <>
+          "#{join(facts["catalog_number"], "another")}."
+
+      if "barcode" in side.agrees do
+        # One barcode is one pressing: it is the right release, and the
+        # tag is what differs.
+        %{
+          kind: :tags,
+          text: "The barcode matches, so this is the right release. " <> numbers
+        }
+      else
+        %{kind: :catalog_number, text: numbers}
+      end
     end
+  end
+
+  # The tags' number is not in doubt when Discogs gives the same one, or
+  # MusicBrainz's is only theirs without a prefix ("3443-0" for "NB 3443-0").
+  defp number_confirmed?(%{catalog_number: nil}, _facts, _discogs), do: false
+
+  defp number_confirmed?(ours, facts, discogs) do
+    mine = Editions.comparable(:catalog_number, ours.catalog_number)
+
+    Enum.any?(List.wrap(discogs), &(Editions.comparable(:catalog_number, &1) == mine)) or
+      Enum.any?(String.split(to_string(facts["catalog_number"] || ""), ","), fn theirs ->
+        theirs = Editions.comparable(:catalog_number, theirs)
+        is_binary(theirs) and byte_size(theirs) >= 4 and String.ends_with?(mine || "", theirs)
+      end)
   end
 
   defp barcode(side, ours, facts) do
@@ -260,7 +307,7 @@ defmodule Cantella.MatchReview do
   def look_for_better(%Scope{} = scope, :all) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       ids =
-        for row <- list(scope), row.state == :idle, do: row.release.id
+        for row <- list(scope), row.fix == :match, row.state == :idle, do: row.release.id
 
       Enum.each(ids, &queue_look(&1))
       {:ok, length(ids)}

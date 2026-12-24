@@ -166,13 +166,16 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
           <li :for={{kind, n} <- summary(@rows)}>{n} · {MatchReview.kind_name(kind)}</li>
         </ul>
         <button
-          :if={Enum.any?(@rows, &(&1.state == :idle))}
+          :if={Enum.any?(@rows, &(&1.fix == :match and &1.state == :idle))}
           id="look-all"
           type="button"
           phx-click="look-all"
           class="btn btn-sm btn-primary"
         >
-          Look for better matches for all {Enum.count(@rows, &(&1.state == :idle))}
+          Look for better matches for all {Enum.count(
+            @rows,
+            &(&1.fix == :match and &1.state == :idle)
+          )}
         </button>
         <p class="text-xs text-muted">
           This only searches. MusicBrainz is asked at its own pace, so a long list takes a while.
@@ -214,11 +217,24 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
           </ul>
           <p class="text-xs text-muted">{row.origin}</p>
 
-          <p :if={row.state == :looking} id={"looking-#{row.release.id}"} class="text-sm text-muted">
+          <p :if={row.fix == :tags} id={"tags-#{row.release.id}"} class="text-sm">
+            Only a tag differs. Check the number printed on your disc, then fix whichever is wrong in
+            <.link navigate={~p"/releases/suggestions"} class="link">Suggestions</.link>
+            or on the album's page.
+          </p>
+
+          <p
+            :if={row.fix == :match and row.state == :looking}
+            id={"looking-#{row.release.id}"}
+            class="text-sm text-muted"
+          >
             Looking on MusicBrainz…
           </p>
 
-          <div :if={row.state == :looked and row.better == []} id={"nothing-#{row.release.id}"}>
+          <div
+            :if={row.fix == :match and row.state == :looked and row.better == []}
+            id={"nothing-#{row.release.id}"}
+          >
             <p class="text-sm text-muted">
               MusicBrainz has nothing that fits this album better than the link in place.
             </p>
@@ -272,7 +288,7 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
 
           <div class="flex flex-wrap gap-2">
             <button
-              :if={row.state != :looking}
+              :if={row.fix == :match and row.state != :looking}
               id={"look-#{row.release.id}"}
               type="button"
               phx-click="look"

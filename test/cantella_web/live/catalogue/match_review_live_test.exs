@@ -55,6 +55,50 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
     refute has_element?(view, "#match-#{fine.id}")
   end
 
+  test "the right release with a different catalogue number is a tag to fix, not a bad match",
+       %{conn: conn} do
+    r =
+      album!("Remedy", "Basement Jaxx", catalog_number: "XLCD 129", barcode: "5021456097043")
+
+    link!(r, %{
+      "album_artist" => "Basement Jaxx",
+      "catalog_number" => "ADDCD053",
+      "barcode" => "5021456097043"
+    })
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+
+    assert has_element?(view, "#reason-#{r.id}-tags", "barcode matches")
+    assert has_element?(view, "#reason-#{r.id}-tags", "ADDCD053")
+    assert has_element?(view, "#tags-#{r.id}", "Only a tag differs")
+    refute has_element?(view, "#look-#{r.id}")
+    refute has_element?(view, "#look-all")
+  end
+
+  test "a catalogue number Discogs confirms, or MusicBrainz gives without its prefix, is not flagged",
+       %{conn: conn} do
+    r = album!("Surgical Remission / Surplus Steel", "Carcass", catalog_number: "NB 3443-0")
+    link!(r, %{"album_artist" => "Carcass", "catalog_number" => "3443-0"})
+
+    other = album!("Heartwork", "Carcass", catalog_number: "CDVUS 32")
+    link!(other, %{"album_artist" => "Carcass", "catalog_number" => "CDVUS 99"})
+
+    Repo.insert!(%ExternalLink{
+      subject_type: "release",
+      subject_id: other.id,
+      source: "discogs",
+      external_id: "1",
+      status: :linked,
+      origin: :confirmed,
+      details: %{"facts" => %{"catalog_number" => "CDVUS 32"}}
+    })
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+
+    refute has_element?(view, "#match-#{r.id}")
+    refute has_element?(view, "#match-#{other.id}")
+  end
+
   test "flags one MusicBrainz release linked to two albums", %{conn: conn} do
     id = Ecto.UUID.generate()
     one = album!("The Wall", "Pink Floyd")
