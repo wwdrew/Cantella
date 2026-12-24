@@ -70,15 +70,15 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
 
     assert has_element?(view, "#reason-#{r.id}-tags", "barcode matches")
     assert has_element?(view, "#reason-#{r.id}-tags", "ADDCD053")
-    assert has_element?(view, "#tags-#{r.id}", "Only a tag differs")
+    assert has_element?(view, "#tags-#{r.id}", "only a detail differs")
     refute has_element?(view, "#look-#{r.id}")
     refute has_element?(view, "#look-all")
   end
 
-  test "a catalogue number Discogs confirms, or MusicBrainz gives without its prefix, is not flagged",
+  test "a number Discogs confirms, or MusicBrainz gives without its prefix, is a warning to acknowledge",
        %{conn: conn} do
     r = album!("Surgical Remission / Surplus Steel", "Carcass", catalog_number: "NB 3443-0")
-    link!(r, %{"album_artist" => "Carcass", "catalog_number" => "3443-0"})
+    link = link!(r, %{"album_artist" => "Carcass", "catalog_number" => "3443-0"})
 
     other = album!("Heartwork", "Carcass", catalog_number: "CDVUS 32")
     link!(other, %{"album_artist" => "Carcass", "catalog_number" => "CDVUS 99"})
@@ -95,8 +95,30 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
 
     {:ok, view, _} = live(conn, ~p"/releases/matches")
 
+    assert has_element?(view, "#level-#{r.id}", "Warning")
+    assert has_element?(view, "#reason-#{r.id}-number_confirmed", "without its prefix")
+    assert has_element?(view, "#reason-#{other.id}-number_confirmed", "Discogs gives CDVUS 32")
+    refute has_element?(view, "#look-#{r.id}")
+
+    # Acknowledged, it goes; something worse that turns up later would not.
+    view |> element("#fine-#{r.id}") |> render_click()
     refute has_element?(view, "#match-#{r.id}")
-    refute has_element?(view, "#match-#{other.id}")
+
+    link = Repo.get!(ExternalLink, link.id)
+
+    link
+    |> Ecto.Changeset.change(
+      details:
+        Map.put(link.details, "facts", %{
+          "album_artist" => "Someone Else",
+          "catalog_number" => "3443-0"
+        })
+    )
+    |> Repo.update!()
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+    assert has_element?(view, "#level-#{r.id}", "Wrong match?")
+    refute has_element?(view, "#reason-#{r.id}-number_confirmed")
   end
 
   test "flags one MusicBrainz release linked to two albums", %{conn: conn} do

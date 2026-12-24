@@ -89,7 +89,10 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
   end
 
   def handle_event("fine", %{"id" => id}, socket) do
-    MatchReview.mark_fine(socket.assigns.current_scope, id)
+    kinds =
+      for row <- socket.assigns.rows, row.link.id == id, reason <- row.reasons, do: reason.kind
+
+    MatchReview.mark_fine(socket.assigns.current_scope, id, kinds)
     {:noreply, socket |> put_flash(:info, "Left as it is.") |> load()}
   end
 
@@ -161,7 +164,12 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
       </.help_panel>
 
       <section :if={@rows != []} id="matches-summary" class="panel space-y-2">
-        <p class="font-medium">{length(@rows)} to look at</p>
+        <p class="font-medium">
+          {length(@rows)} to look at: {Enum.count(@rows, &(&1.level == :error))} possible wrong matches, {Enum.count(
+            @rows,
+            &(&1.level == :warning)
+          )} warnings
+        </p>
         <ul class="list-disc pl-5 text-sm text-muted">
           <li :for={{kind, n} <- summary(@rows)}>{n} · {MatchReview.kind_name(kind)}</li>
         </ul>
@@ -189,6 +197,15 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
       <ul id="matches" class="space-y-2">
         <li :for={row <- @rows} id={"match-#{row.release.id}"} class="panel space-y-3">
           <p>
+            <span
+              id={"level-#{row.release.id}"}
+              class={[
+                "badge badge-sm",
+                if(row.level == :error, do: "badge-error", else: "badge-warning")
+              ]}
+            >
+              {if row.level == :error, do: "Wrong match?", else: "Warning"}
+            </span>
             <.link navigate={~p"/releases/#{row.release.id}"} class="link font-medium">
               {row.release.title}
             </.link>
@@ -218,9 +235,10 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
           <p class="text-xs text-muted">{row.origin}</p>
 
           <p :if={row.fix == :tags} id={"tags-#{row.release.id}"} class="text-sm">
-            Only a tag differs. Check the number printed on your disc, then fix whichever is wrong in
+            The link looks right; only a detail differs. Check what is printed on your disc. If your
+            tag is wrong, fix it in
             <.link navigate={~p"/releases/suggestions"} class="link">Suggestions</.link>
-            or on the album's page.
+            or on the album's page. If MusicBrainz is the one that's off, acknowledge it.
           </p>
 
           <p
@@ -304,7 +322,7 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
               phx-value-id={row.link.id}
               class="btn btn-sm"
             >
-              This is fine
+              {if row.level == :error, do: "This is fine", else: "Acknowledge"}
             </button>
           </div>
         </li>
