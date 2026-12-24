@@ -11,6 +11,7 @@ defmodule CantellaWeb.MetadataComponents do
     fill: {"Fill gaps", "/metadata/fill"},
     discogs: {"Discogs", "/releases/discogs"},
     musicbrainz: {"MusicBrainz", "/releases/musicbrainz"},
+    matches: {"Matches", "/releases/matches"},
     artists: {"Artists", "/artists/discogs"},
     duplicates: {"Duplicates", "/artists/duplicates"},
     recordings: {"Recordings", "/library/acoustid"},

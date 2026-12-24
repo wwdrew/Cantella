@@ -148,6 +148,45 @@ defmodule Cantella.Editions do
     end
   end
 
+  @doc """
+  Looks for releases in a source that may fit a linked Release better than
+  its link, and keeps them as Candidates beside it. Never links anything.
+  """
+  def review(source, release_id, find) do
+    with %Release{} = release <- Repo.get(Release, release_id) |> Repo.preload(:artist),
+         %ExternalLink{} = current <- module(source).linked("release", release_id) do
+      search =
+        Repo.get_by(Search, release_id: release_id, source: source) ||
+          Repo.insert!(%Search{release_id: release_id, source: source, outcome: :linked})
+
+      ours = Map.put(ours(release), :query, nil)
+
+      with {:ok, found} <- find.(release, ours) do
+        ranked =
+          found
+          |> Enum.reject(&(&1.external_id == current.external_id))
+          |> Enum.map(&compare(&1, ours))
+          |> rank(rejected(release_id, source))
+
+        searched!(search, :linked, ranked)
+
+        current
+        |> Ecto.Changeset.change(
+          details:
+            current.details
+            |> Map.delete("reviewing")
+            |> Map.put("reviewed_at", DateTime.to_iso8601(DateTime.utc_now(:second)))
+        )
+        |> Repo.update!()
+
+        module(source).broadcast()
+        :ok
+      end
+    else
+      nil -> :ok
+    end
+  end
+
   @doc "Whether nothing about the found release rules it out, track lengths aside."
   def clear?(candidate), do: blocking_disagrees(candidate) == []
 
@@ -264,11 +303,14 @@ defmodule Cantella.Editions do
     })
   end
 
-  # Ripped from a disc: a release that is only ever a download or file can't
-  # be it. Otherwise nothing is said.
+  # Ripped from a disc: a release that is only ever a download, file, record
+  # or tape can't be it. Otherwise nothing is said.
   defp ripped_agree(true, formats) do
     kinds = formats |> Enum.map(&media/1) |> Enum.reject(&is_nil/1)
-    if kinds != [] and Enum.all?(kinds, &(&1 == "file")), do: :disagree, else: :unknown
+
+    if kinds != [] and Enum.all?(kinds, &(&1 in ["file", "vinyl", "cassette"])),
+      do: :disagree,
+      else: :unknown
   end
 
   defp ripped_agree(_ripped, _formats), do: :unknown
@@ -295,6 +337,10 @@ defmodule Cantella.Editions do
     "year" => 1
   }
 
+  # A different catalogue number is nearly always a different pressing, so
+  # it counts against a match far more than a matching one counts for it.
+  @disagree_weights Map.merge(@weights, %{"catalog_number" => 8})
+
   @doc """
   How well a found release matches, 0 to 100, from the details that agree
   and disagree: a barcode, catalogue number or matching recordings count
@@ -303,8 +349,11 @@ defmodule Cantella.Editions do
   probability. Nil when nothing could be compared.
   """
   def score(%{agrees: agrees, disagrees: disagrees}) do
-    weight = fn fields -> Enum.sum(for f <- fields || [], do: Map.get(@weights, f, 1)) end
-    {yes, no} = {weight.(agrees), weight.(disagrees) * 1.5}
+    weight = fn fields, weights ->
+      Enum.sum(for f <- fields || [], do: Map.get(weights, f, 1))
+    end
+
+    {yes, no} = {weight.(agrees, @weights), weight.(disagrees, @disagree_weights) * 1.5}
 
     if yes + no == 0, do: nil, else: round(100 * yes / (yes + no + 2))
   end

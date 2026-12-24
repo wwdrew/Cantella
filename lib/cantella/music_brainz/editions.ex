@@ -54,6 +54,11 @@ defmodule Cantella.MusicBrainz.Editions do
         &link!/2
       )
 
+  @doc false
+  # Looks for releases that may fit better than the one linked, and keeps
+  # them for an Editor to see. Nothing is linked.
+  def review(release_id), do: Editions.review(@source, release_id, &find/2)
+
   defp link!(release, candidate) do
     link =
       Repo.insert!(%ExternalLink{

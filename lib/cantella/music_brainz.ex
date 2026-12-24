@@ -122,6 +122,8 @@ defmodule Cantella.MusicBrainz do
   def perform(%{"task" => "match_edition", "release_id" => id} = args),
     do: Editions.perform(id, args["asked"] == true)
 
+  def perform(%{"task" => "review_edition", "release_id" => id}), do: Editions.review(id)
+
   def perform(%{"task" => "check_disc", "release_id" => id}), do: DiscIds.check(id)
 
   def perform(%{"task" => "discography", "artist_id" => id}), do: Discographies.refresh(id)

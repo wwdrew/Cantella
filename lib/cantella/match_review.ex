@@ -1,0 +1,406 @@
+defmodule Cantella.MatchReview do
+  @moduledoc """
+  Matches worth a second look: every Release linked to a MusicBrainz release
+  whose details disagree with its own, however the link was made (the files'
+  own tags, a rip log, Cantella's search, or an Editor).
+
+  Each row says why it was flagged, in the album's own terms, and can look
+  for a release that fits better. Switching a link changes the database
+  only, never a file, and can be put back.
+  """
+  import Ecto.Query
+
+  alias Cantella.{Authorization, Editions, ExternalLink, MusicBrainz, Repo}
+  alias Cantella.Accounts.Scope
+  alias Cantella.ArtistProfiles.Profile
+  alias Cantella.Catalogue.{Credits, Release}
+  alias Cantella.Editions.Candidate
+  alias Cantella.LinkConflicts.Compare
+
+  @various_artists "variousartists"
+  # A linked release this many times bigger (or smaller) than the files.
+  @size_ratio 1.5
+
+  @type reason :: %{kind: atom(), text: String.t()}
+  @type row :: %{
+          release: Release.t(),
+          link: ExternalLink.t(),
+          reasons: [reason()],
+          score: non_neg_integer() | nil,
+          origin: String.t(),
+          state: :idle | :looking | :looked,
+          better: [Candidate.t()]
+        }
+
+  @doc "The albums to look at again, by artist and title; none unless the user can edit."
+  @spec list(Scope.t()) :: [row()]
+  def list(%Scope{} = scope) do
+    if Authorization.can?(scope, :edit_library) do
+      links = linked()
+      shared = shared(links)
+      aliases = aliases(links)
+
+      for {link, release} <- links,
+          row = row(link, release, shared, aliases),
+          do: row
+    else
+      []
+    end
+  end
+
+  @doc "What the kinds of reason are called, for a summary."
+  def kind_name(:ripped), do: "A ripped disc linked to a download, record or tape"
+  def kind_name(:catalog_number), do: "A different catalogue number"
+  def kind_name(:barcode), do: "A different barcode"
+  def kind_name(:shared), do: "One MusicBrainz release linked to several of your albums"
+  def kind_name(:size), do: "A very different number of tracks"
+  def kind_name(:artist), do: "A different artist"
+
+  defp linked do
+    Repo.all(
+      from l in ExternalLink,
+        join: r in Release,
+        on: r.id == l.subject_id,
+        where: l.subject_type == "release" and l.source == "musicbrainz" and l.status == :linked,
+        where: is_nil(r.uncatalogued_kind),
+        where: not fragment("coalesce((? ->> 'review_ok'), 'false') = 'true'", l.details),
+        select: {l, r}
+    )
+    |> Enum.map(fn {l, r} -> {l, Repo.preload(r, :artist)} end)
+    |> Enum.sort_by(fn {_l, r} ->
+      {String.downcase((r.artist && r.artist.name) || ""), r.title}
+    end)
+  end
+
+  # MusicBrainz release id => the albums linked to it, when several are.
+  defp shared(links) do
+    ids = for {l, _r} <- links, do: l.external_id
+
+    Repo.all(
+      from l in ExternalLink,
+        join: r in Release,
+        on: r.id == l.subject_id,
+        where: l.subject_type == "release" and l.source == "musicbrainz" and l.status == :linked,
+        where: l.external_id in ^ids,
+        select: {l.external_id, r.id, r.title}
+    )
+    |> Enum.group_by(&elem(&1, 0), fn {_, id, title} -> {id, title} end)
+    |> Enum.filter(fn {_id, releases} -> length(releases) > 1 end)
+    |> Map.new()
+  end
+
+  # Artist id => the other names MusicBrainz gives it.
+  defp aliases(links) do
+    ids = for {_l, r} <- links, r.artist_id, uniq: true, do: r.artist_id
+
+    Repo.all(from p in Profile, where: p.artist_id in ^ids, select: {p.artist_id, p.facts})
+    |> Map.new(fn {id, facts} ->
+      {id, List.wrap(facts["aliases"]) ++ List.wrap(facts["now"])}
+    end)
+  end
+
+  defp row(link, release, shared, aliases) do
+    ours = Editions.ours(release)
+    side = if link.details["facts"], do: Compare.check(ours, link)
+    facts = link.details["facts"] || %{}
+
+    reasons =
+      [
+        side && ripped(side, ours, facts),
+        side && catalog_number(side, ours, facts),
+        side && barcode(side, ours, facts),
+        shared(link, release, shared),
+        side && size(ours, facts),
+        side && artist(release, facts, aliases)
+      ]
+      |> Enum.reject(&is_nil/1)
+
+    if reasons != [] do
+      {state, better} = look(link, release, side && side.score)
+
+      %{
+        release: release,
+        link: link,
+        reasons: reasons,
+        score: side && side.score,
+        origin: origin(link.origin),
+        state: state,
+        better: better
+      }
+    end
+  end
+
+  ## Why a row was flagged
+
+  defp ripped(side, ours, facts) do
+    if "ripped" in side.disagrees do
+      %{
+        kind: :ripped,
+        text:
+          "You have a rip log for “#{ours.title}”, so it was ripped from a disc, but the linked " <>
+            "release is #{join(facts["media"], "a different format")}."
+      }
+    end
+  end
+
+  defp catalog_number(side, ours, facts) do
+    if "catalog_number" in side.disagrees do
+      %{
+        kind: :catalog_number,
+        text:
+          "Your catalogue number is #{ours.catalog_number}, but the linked release is " <>
+            "#{join(facts["catalog_number"], "another")}."
+      }
+    end
+  end
+
+  defp barcode(side, ours, facts) do
+    if "barcode" in side.disagrees do
+      %{
+        kind: :barcode,
+        text:
+          "Your barcode is #{ours.barcode}, but the linked release's is " <>
+            "#{join(facts["barcode"], "another")}."
+      }
+    end
+  end
+
+  defp shared(link, release, shared) do
+    with [_, _ | _] = all <- shared[link.external_id] do
+      others = for {id, title} <- all, id != release.id, do: "“#{title}”"
+
+      %{
+        kind: :shared,
+        text:
+          "#{Enum.join(others, ", ")} " <>
+            if(length(others) == 1, do: "is", else: "are") <>
+            " linked to this same MusicBrainz release, and it can only be one of them."
+      }
+    end
+  end
+
+  defp size(ours, facts) do
+    theirs = length(List.wrap(facts["tracks"]))
+
+    if ours.tracks > 0 and theirs > 0 and
+         max(ours.tracks, theirs) / min(ours.tracks, theirs) >= @size_ratio do
+      %{
+        kind: :size,
+        text:
+          "The linked release lists #{theirs} #{plural(theirs, "track")}; your files have #{ours.tracks}."
+      }
+    end
+  end
+
+  # An album artist that is really another artist: by name, then by the
+  # other names MusicBrainz gives your artist.
+  defp artist(%Release{artist: nil}, _facts, _aliases), do: nil
+
+  defp artist(release, facts, aliases) do
+    theirs = facts["album_artist"]
+    names = [release.artist.name | Map.get(aliases, release.artist.id, [])]
+
+    if is_binary(theirs) and theirs != "" and Credits.loose(theirs) != @various_artists and
+         Credits.loose(release.artist.name) != @various_artists and
+         Enum.all?(names, &(Credits.loose(&1) != Credits.loose(theirs))) do
+      %{
+        kind: :artist,
+        text:
+          "The linked release is by #{theirs}; this album is filed under #{release.artist.name}."
+      }
+    end
+  end
+
+  defp origin(:tags), do: "Your files' own MusicBrainz tag chose this link."
+  defp origin(:matched), do: "Cantella chose this link from the album's details."
+  defp origin(:disc_id), do: "Cantella chose this link from the rip log's disc ID."
+  defp origin(:confirmed), do: "You chose this link."
+  defp origin(:added), do: "You pasted this link."
+  defp origin(_), do: "This link was made by Cantella."
+
+  defp join(value, fallback) do
+    case value |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) do
+      [] -> fallback
+      list -> Enum.map_join(list, ", ", &to_string/1)
+    end
+  end
+
+  defp plural(1, word), do: word
+  defp plural(_, word), do: word <> "s"
+
+  ## Better matches
+
+  # Where a row's search for something better stands, and what it found that
+  # fits better than the link in place.
+  defp look(link, release, score) do
+    cond do
+      link.details["reviewing"] ->
+        {:looking, []}
+
+      link.details["reviewed_at"] ->
+        search = Editions.search_for(release.id, "musicbrainz")
+
+        better =
+          for c <- (search && search.candidates) || [],
+              is_nil(c.rejection),
+              s = Editions.score(c),
+              s > (score || 0),
+              do: c
+
+        {:looked, Enum.sort_by(better, &(-Editions.score(&1)))}
+
+      true ->
+        {:idle, []}
+    end
+  end
+
+  @doc "Starts looking for better matches for one album (or `:all` that haven't been looked at)."
+  @spec look_for_better(Scope.t(), Ecto.UUID.t() | :all) ::
+          {:ok, non_neg_integer()} | {:error, term()}
+  def look_for_better(%Scope{} = scope, :all) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      ids =
+        for row <- list(scope), row.state == :idle, do: row.release.id
+
+      Enum.each(ids, &queue_look(&1))
+      {:ok, length(ids)}
+    end
+  end
+
+  def look_for_better(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %ExternalLink{} <- MusicBrainz.linked("release", release_id) do
+      queue_look(release_id)
+      {:ok, 1}
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp queue_look(release_id) do
+    with %ExternalLink{} = link <- MusicBrainz.linked("release", release_id),
+         %Release{title: title} <- Repo.get(Release, release_id) do
+      link
+      |> Ecto.Changeset.change(
+        details: link.details |> Map.put("reviewing", true) |> Map.delete("reviewed_at")
+      )
+      |> Repo.update!()
+
+      MusicBrainz.queue(
+        %{"task" => "review_edition", "release_id" => release_id},
+        "MusicBrainz · look for a better match for #{title}",
+        3
+      )
+    end
+  end
+
+  ## Changing a link, and putting it back
+
+  @doc """
+  Links an album to one of the better matches found for it, in place of its
+  current link, which is remembered as turned down and can be put back.
+  """
+  @spec switch(Scope.t(), Ecto.UUID.t()) :: {:ok, ExternalLink.t()} | {:error, term()}
+  def switch(%Scope{} = scope, candidate_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Candidate{} = candidate <- Repo.get(Candidate, candidate_id) |> Repo.preload(:search),
+         release_id = candidate.search.release_id,
+         %ExternalLink{} = old <- MusicBrainz.linked("release", release_id) do
+      Repo.transaction(fn ->
+        old |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id) |> Repo.update!()
+
+        case MusicBrainz.link_release_by_user(
+               scope,
+               release_id,
+               candidate.external_id,
+               candidate.title,
+               :confirmed
+             ) do
+          {:ok, new} ->
+            old
+            |> Ecto.Changeset.change(
+              details: old.details |> Map.put("replaced_by", new.id) |> Map.delete("reviewed_at")
+            )
+            |> Repo.update!()
+
+            Repo.delete_all(from c in Candidate, where: c.search_id == ^candidate.search_id)
+            new
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      end)
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  @doc "The links switched by hand that can be put back, newest first: `%{release, old, new}`."
+  @spec switched(Scope.t()) :: [map()]
+  def switched(%Scope{} = scope) do
+    if Authorization.can?(scope, :edit_library) do
+      Repo.all(
+        from o in ExternalLink,
+          join: n in ExternalLink,
+          on: n.id == type(fragment("(? ->> 'replaced_by')", o.details), :binary_id),
+          join: r in Release,
+          on: r.id == o.subject_id,
+          where: o.status == :rejected and n.status == :linked,
+          order_by: [desc: o.updated_at],
+          select: %{release: r, old: o, new: n}
+      )
+    else
+      []
+    end
+  end
+
+  @doc "Puts a switched album back on its old link; the one switched to is turned down."
+  @spec put_back(Scope.t(), Ecto.UUID.t()) :: :ok | {:error, term()}
+  def put_back(%Scope{} = scope, old_link_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %ExternalLink{status: :rejected} = old <- Repo.get(ExternalLink, old_link_id),
+         new_id when is_binary(new_id) <- old.details["replaced_by"],
+         %ExternalLink{status: :linked} = new <- Repo.get(ExternalLink, new_id) do
+      {:ok, _} =
+        Repo.transaction(fn ->
+          new
+          |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id)
+          |> Repo.update!()
+
+          old
+          |> Ecto.Changeset.change(
+            status: :linked,
+            user_id: scope.user.id,
+            details: Map.delete(old.details, "replaced_by")
+          )
+          |> Repo.update!()
+        end)
+
+      MusicBrainz.broadcast()
+      :ok
+    else
+      nil -> {:error, :not_found}
+      {:error, _} = error -> error
+      _ -> {:error, :not_found}
+    end
+  end
+
+  @doc "Says a flagged album's link is right as it is: it leaves the list."
+  @spec mark_fine(Scope.t(), Ecto.UUID.t()) :: :ok | {:error, term()}
+  def mark_fine(%Scope{} = scope, link_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %ExternalLink{status: :linked, source: "musicbrainz"} = link <-
+           Repo.get(ExternalLink, link_id) do
+      link
+      |> Ecto.Changeset.change(details: Map.put(link.details, "review_ok", true))
+      |> Repo.update!()
+
+      MusicBrainz.broadcast()
+      :ok
+    else
+      _ -> {:error, :not_found}
+    end
+  end
+end

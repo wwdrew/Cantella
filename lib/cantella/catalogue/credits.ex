@@ -68,5 +68,6 @@ defmodule Cantella.Catalogue.Credits do
 
   defp other?(name, own), do: is_binary(name) and name != "" and loose(name) != own
 
-  defp loose(name), do: name |> Names.key() |> ArtistMerge.same_key()
+  @doc "A name as compared loosely: case, punctuation and a leading The set aside."
+  def loose(name), do: name |> Names.key() |> ArtistMerge.same_key()
 end

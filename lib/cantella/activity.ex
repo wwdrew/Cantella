@@ -60,6 +60,7 @@ defmodule Cantella.Activity do
     {"MusicBrainz", "related"} => "Finding related artists on MusicBrainz",
     {"MusicBrainz", "link_release"} => "Linking Releases to MusicBrainz",
     {"MusicBrainz", "match_edition"} => "Matching editions on MusicBrainz",
+    {"MusicBrainz", "review_edition"} => "Looking for better matches on MusicBrainz",
     {"MusicBrainz", "refresh_due"} => "Refreshing discographies from MusicBrainz",
     {"MusicBrainz", "release_details"} => "Reading releases from MusicBrainz",
     {"MusicBrainz", "sweep"} => "Looking for new MusicBrainz links",

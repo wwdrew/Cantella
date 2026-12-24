@@ -92,6 +92,10 @@ defmodule Cantella.LinkConflicts.Compare do
   defp count(facts),
     do: facts["tracks"] |> List.wrap() |> length() |> then(&if(&1 == 0, do: nil, else: &1))
 
+  @doc "One linked release's details compared with `ours`: the side of a comparison."
+  @spec check(map(), Cantella.ExternalLink.t()) :: side()
+  def check(ours, link), do: side(ours, link, [])
+
   defp side(ours, link, opts) do
     facts = link.details["facts"]
 
