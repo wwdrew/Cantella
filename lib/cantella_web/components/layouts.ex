@@ -669,6 +669,7 @@ defmodule CantellaWeb.Layouts do
           @view in [
             CantellaWeb.Library.AudioFilesLive,
             CantellaWeb.Library.AudioFileLive,
+            CantellaWeb.Library.ImportLive,
             CantellaWeb.RecycleBinLive,
             CantellaWeb.Renaming.RenamesLive,
             CantellaWeb.Renaming.RenameLive,
@@ -677,6 +678,16 @@ defmodule CantellaWeb.Layouts do
         }
       >
         Files
+      </.nav_item>
+      <.nav_item
+        :if={can?(@current_scope, :edit_library)}
+        label="Import"
+        id="nav-import"
+        icon="hero-arrow-up-tray"
+        navigate={~p"/library/import"}
+        active={@view == CantellaWeb.Library.ImportLive}
+      >
+        Import
       </.nav_item>
       <.nav_item
         label="Tag History"

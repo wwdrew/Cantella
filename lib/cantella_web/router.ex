@@ -60,6 +60,7 @@ defmodule CantellaWeb.Router do
       live "/downloads/search", Downloads.SearchLive
       live "/downloads/:id", Downloads.DownloadLive
       live "/settings/you", Settings.YourSettingsLive
+      live "/library/import", Library.ImportLive
       live "/library/files", Library.AudioFilesLive
       live "/library/files/:id", Library.AudioFileLive
       live "/library/acoustid", Catalogue.AcoustIDDoubtfulLive
