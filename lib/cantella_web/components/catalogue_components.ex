@@ -11,6 +11,10 @@ defmodule CantellaWeb.CatalogueComponents do
   attr :linked, :list, default: [], doc: "the sources it's linked to, marked top right"
   attr :dimmed, :boolean, default: false, doc: "grey out when not held"
 
+  attr :state, :map,
+    default: nil,
+    doc: "`Severity.Releases` state: a border from yellow to red when there is work to do"
+
   @doc """
   A square cover: local artwork, a remote thumb, or a placeholder. Bottom
   right clusters what's held — collection media on the right, file types
@@ -18,7 +22,11 @@ defmodule CantellaWeb.CatalogueComponents do
   """
   def cover(assigns) do
     ~H"""
-    <div class={["relative aspect-square overflow-hidden rounded-box bg-base-300", @class]}>
+    <div
+      class={["relative aspect-square overflow-hidden rounded-box bg-base-300", @class]}
+      style={Cantella.Severity.ring(@state)}
+      title={Cantella.Severity.tip(@state)}
+    >
       <img
         :if={@hash}
         src={~p"/artwork/#{@hash}"}
@@ -309,6 +317,10 @@ defmodule CantellaWeb.CatalogueComponents do
   attr :class, :any, default: "size-32"
   attr :text, :any, default: "text-4xl"
 
+  attr :state, :map,
+    default: nil,
+    doc: "`Severity.Releases.artists/1` state: a border when there is work"
+
   @doc """
   An artist as a round portrait (#169): their latest cover, or their
   initials on a colour of their own. A ring round it shows how many of
@@ -333,7 +345,15 @@ defmodule CantellaWeb.CatalogueComponents do
       </svg>
       <div
         class="cover-lift relative grid size-full place-items-center overflow-hidden rounded-full shadow-lg ring-1 ring-white/10"
-        style={!@hash && "background: #{portrait_colour(@name)}"}
+        style={
+          [
+            !@hash && "background: #{portrait_colour(@name)};",
+            Cantella.Severity.ring(@state, if(@score, do: 6, else: 0))
+          ]
+          |> Enum.filter(& &1)
+          |> Enum.join(" ")
+        }
+        title={Cantella.Severity.tip(@state)}
       >
         <img
           :if={@hash}
@@ -382,6 +402,7 @@ defmodule CantellaWeb.CatalogueComponents do
   attr :release, :map, required: true
   attr :show_artist, :boolean, default: true
   attr :media, :list, default: [], doc: "Discogs collection media for the cover"
+  attr :states, :map, default: %{}, doc: "`Severity.Releases.states/1`"
 
   attr :released, :string,
     default: nil,
@@ -396,6 +417,7 @@ defmodule CantellaWeb.CatalogueComponents do
         file_types={@release.file_types}
         media={@media}
         linked={@release.linked}
+        state={@states[@release.id]}
         class="cover-lift"
       />
       <p class="mt-2 truncate text-sm font-medium group-hover:underline">{@release.title}</p>
@@ -414,6 +436,7 @@ defmodule CantellaWeb.CatalogueComponents do
 
   attr :entry, :map, required: true, doc: "`%{group, releases}`, releases earliest first"
   attr :show_artist, :boolean, default: true
+  attr :states, :map, default: %{}, doc: "`Severity.Releases.states/1`"
 
   @doc """
   A Release Group in a grid: its one Release as a plain card, or, with
@@ -429,7 +452,7 @@ defmodule CantellaWeb.CatalogueComponents do
     assigns = assign(assigns, :release, release)
 
     ~H"""
-    <.release_card release={@release} show_artist={@show_artist} />
+    <.release_card release={@release} show_artist={@show_artist} states={@states} />
     """
   end
 
@@ -446,7 +469,8 @@ defmodule CantellaWeb.CatalogueComponents do
           releases
           |> Enum.flat_map(& &1.file_types)
           |> Enum.uniq_by(&CantellaWeb.Format.file_type/1),
-        path: ~p"/albums/#{first.release_group_id}"
+        path: ~p"/albums/#{first.release_group_id}",
+        state: Cantella.Severity.Releases.merge(for r <- releases, do: assigns.states[r.id])
       )
 
     ~H"""
@@ -462,6 +486,7 @@ defmodule CantellaWeb.CatalogueComponents do
           alt={@first.title}
           file_types={@types}
           linked={@entry.releases |> Enum.flat_map(& &1.linked) |> Enum.uniq() |> Enum.sort()}
+          state={@state}
           class="cover-lift"
         />
         <span class="badge badge-sm badge-neutral absolute left-1.5 top-1.5">

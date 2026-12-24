@@ -173,6 +173,31 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   def handle_async(:issues, _failed, socket), do: {:noreply, assign(socket, :issues, :failed)}
 
   @impl true
+  def handle_event("acknowledge", %{"kind" => kind}, socket) do
+    with %{} = reason <-
+           Enum.find(socket.assigns.state.reasons, &(Atom.to_string(&1.kind) == kind)),
+         :ok <-
+           Cantella.Severity.Releases.acknowledge(
+             socket.assigns.current_scope,
+             socket.assigns.release.id,
+             reason.kind
+           ) do
+      {:noreply, load_state(socket)}
+    else
+      _ -> {:noreply, put_flash(socket, :error, "That can't be acknowledged.")}
+    end
+  end
+
+  def handle_event("unacknowledge", %{"kind" => kind}, socket) do
+    Cantella.Severity.Releases.unacknowledge(
+      socket.assigns.current_scope,
+      socket.assigns.release.id,
+      kind
+    )
+
+    {:noreply, load_state(socket)}
+  end
+
   def handle_event(event, %{"ids" => ids}, socket)
       when event in ["write-unwritten", "discard-unwritten"] do
     message = handle_unwritten(event, ids, socket.assigns.current_scope)
@@ -706,7 +731,15 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> assign(:expanded_track_id, nil)
     |> assign(:expanded_detail, nil)
     |> load_upgrade()
+    |> load_state()
     |> refresh_fixes()
+  end
+
+  defp load_state(%{assigns: %{release: release, current_scope: scope}} = socket) do
+    assign(socket,
+      state: Cantella.Severity.Releases.states(scope)[release.id],
+      acknowledged: Cantella.Severity.Releases.acknowledged(release.id)
+    )
   end
 
   defp refresh_fixes(socket),
@@ -958,6 +991,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         edition_count={@edition_count}
         group_path={@group_path}
         title_path={@title_path}
+        state={@state}
       >
         <:badges :if={@completionist}>
           <.completionist_pill
@@ -980,6 +1014,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
           </.link>
         </:badges>
       </.release_header>
+
+      <.release_state_panel state={@state} acknowledged={@acknowledged} can_edit={@can_edit} />
 
       <.box_notice release={@release} />
 

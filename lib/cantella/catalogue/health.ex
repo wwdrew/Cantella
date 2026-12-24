@@ -13,6 +13,12 @@ defmodule Cantella.Catalogue.Health do
       cover only in the folder, or only embedded, is fine
     * `"replaygain"`: ReplayGain written and current, unless it's switched off
     * `"rips"`: no file differs from its rip log, for Releases with rip logs
+    * `"matches"`: no link that looks wrong (`Cantella.MatchReview`), for
+      Releases linked to MusicBrainz; only Editors can see these
+
+  The checks don't weigh alike (`Cantella.Severity`): a file that differs from
+  its rip log or a link that looks wrong counts for most, a missing tag or a
+  cover problem for less, a missing link or ReplayGain for least.
 
   Nothing here is stored or written: it's read from what the other checks
   already hold.
@@ -27,7 +33,17 @@ defmodule Cantella.Catalogue.Health do
   alias Cantella.ReplayGain.Set
   alias Cantella.RipLogs.Verification
 
-  @checks ~w(tags links artwork replaygain rips)
+  @checks ~w(tags links artwork replaygain rips matches)
+
+  # How much each check counts in a Release's score.
+  @weights %{
+    "rips" => 3.0,
+    "matches" => 3.0,
+    "tags" => 1.5,
+    "artwork" => 1.5,
+    "links" => 0.5,
+    "replaygain" => 0.5
+  }
 
   # The tags every Release should have. Original date is left out: it's
   # not tagged on most, and wanting it isn't a fault.
@@ -54,10 +70,12 @@ defmodule Cantella.Catalogue.Health do
           {"links", catalogued, links_failing(completeness)},
           {"artwork", all, artwork_failing()},
           {"replaygain", all, replaygain_failing()},
-          {"rips", ripped(), rips_failing()}
+          {"rips", ripped(), rips_failing()},
+          {"matches", matched(scope), wrong_matches(scope)}
         ]
-        |> Enum.reject(fn {check, _applies, _failing} ->
-          check == "replaygain" and !ReplayGain.enabled?()
+        |> Enum.reject(fn {check, applies, _failing} ->
+          (check == "replaygain" and !ReplayGain.enabled?()) or
+            (check == "matches" and MapSet.size(applies) == 0)
         end)
         |> Enum.map(fn {check, applies, failing} ->
           %{check: check, applies: applies, failing: MapSet.intersection(failing, applies)}
@@ -86,8 +104,13 @@ defmodule Cantella.Catalogue.Health do
   @doc "One Release's score, 0–100, from a report's checks."
   def release_score(id, checks) do
     applicable = Enum.filter(checks, &MapSet.member?(&1.applies, id))
-    failed = Enum.count(applicable, &MapSet.member?(&1.failing, id))
-    percent(length(applicable) - failed, length(applicable))
+    weight = fn check -> Map.get(@weights, check.check, 1.0) end
+    total = applicable |> Enum.map(weight) |> Enum.sum()
+
+    failed =
+      applicable |> Enum.filter(&MapSet.member?(&1.failing, id)) |> Enum.map(weight) |> Enum.sum()
+
+    percent(total - failed, total)
   end
 
   defp score(all, checks) do
@@ -97,7 +120,7 @@ defmodule Cantella.Catalogue.Health do
     end
   end
 
-  defp percent(_part, 0), do: 100
+  defp percent(_part, whole) when whole == 0, do: 100
   defp percent(part, whole), do: round(part * 100 / whole)
 
   defp tags_failing(%{fields: fields}) do
@@ -153,6 +176,27 @@ defmodule Cantella.Catalogue.Health do
         select: v.release_id
     )
     |> MapSet.new()
+  end
+
+  # Releases linked to MusicBrainz, so there is a match to question.
+  defp matched(scope) do
+    if Authorization.can?(scope, :edit_library) do
+      Repo.all(
+        from l in ExternalLink,
+          where:
+            l.subject_type == "release" and l.source == "musicbrainz" and l.status == :linked,
+          select: l.subject_id
+      )
+      |> MapSet.new()
+    else
+      MapSet.new()
+    end
+  end
+
+  defp wrong_matches(scope) do
+    for %{level: :error, release: release} <- Cantella.MatchReview.list(scope),
+        into: MapSet.new(),
+        do: release.id
   end
 
   # Files that have gone missing leave their verdicts behind.

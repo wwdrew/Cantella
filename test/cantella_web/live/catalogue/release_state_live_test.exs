@@ -1,0 +1,71 @@
+defmodule CantellaWeb.Catalogue.ReleaseStateLiveTest do
+  use CantellaWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+
+  alias Cantella.Catalogue.{Artist, Release}
+  alias Cantella.{ExternalLink, Repo}
+
+  setup :log_in_editor
+
+  defp remedy! do
+    a = Repo.insert!(%Artist{name: "Basement Jaxx", name_key: "basement jaxx"})
+
+    r =
+      Repo.insert!(%Release{
+        title: "Remedy",
+        grouping_key: "remedy",
+        artist_id: a.id,
+        catalog_number: "XLCD 129",
+        barcode: "5021456097043"
+      })
+
+    Repo.insert!(%ExternalLink{
+      subject_type: "release",
+      subject_id: r.id,
+      source: "musicbrainz",
+      external_id: Ecto.UUID.generate(),
+      name: "Remedy",
+      status: :linked,
+      origin: :tags,
+      details: %{
+        "facts" => %{
+          "album_artist" => "Basement Jaxx",
+          "catalog_number" => "ADDCD053",
+          "barcode" => "5021456097043"
+        }
+      }
+    })
+
+    r
+  end
+
+  test "an album page grades what it needs and lets a detail be acknowledged", %{conn: conn} do
+    r = remedy!()
+
+    {:ok, view, _} = live(conn, ~p"/releases/#{r.id}")
+
+    assert has_element?(view, "#release-state-level", "Differs")
+    assert has_element?(view, "#state-match_differs", "A detail differs")
+    assert has_element?(view, "#state-no_genre", "No genre")
+
+    view |> element("#acknowledge-match_differs") |> render_click()
+
+    refute has_element?(view, "#state-match_differs")
+    assert has_element?(view, "#acknowledged", "Match differs")
+
+    view |> element("#unacknowledge-match_differs") |> render_click()
+    assert has_element?(view, "#state-match_differs")
+  end
+
+  test "a wrong match can't be waved through", %{conn: conn} do
+    r = remedy!()
+    Repo.update_all(ExternalLink, set: [details: %{"facts" => %{"catalog_number" => "ZZ 9"}}])
+
+    {:ok, view, _} = live(conn, ~p"/releases/#{r.id}")
+
+    assert has_element?(view, "#release-state-level", "Wrong")
+    assert has_element?(view, "#state-match_wrong")
+    refute has_element?(view, "#acknowledge-match_wrong")
+  end
+end

@@ -142,3 +142,6 @@ config :cantella, :resolver, &Cantella.TestResolver.getaddrs/2
 
 # Pages' remembered answers are app-wide: tests would see each other's.
 config :cantella, :recent_results, false
+
+# Severity answers are kept for a minute in the running app; tests ask afresh.
+config :cantella, :severity_ttl_ms, 0

@@ -13,11 +13,28 @@ defmodule CantellaWeb.AttentionComponents do
   attr :navigate, :any, required: true, doc: "where to see them all, or false"
   attr :files, :list, default: [], doc: "a few of the Audio Files, linked directly"
   attr :unit, :any, default: nil, doc: "what the count counts, as {one, many}"
-  attr :tone, :string, default: "text-warning", doc: "the icon's colour class"
+  attr :tone, :string, default: nil, doc: "the icon's colour class; by level when not given"
 
+  @doc """
+  One row of Needs you, graded by `Cantella.Severity` from its id: the rows are
+  shown wrong first, then differing details, then notes.
+  """
   def attention(assigns) do
+    level = Cantella.Severity.of_id(assigns.id)
+
+    assigns =
+      assigns
+      |> assign(:level, level)
+      |> assign(:order, Cantella.Severity.rank(level) * 10 + 1)
+      |> assign(:tone, assigns.tone || tone_of(level))
+
     ~H"""
-    <li id={@id} class="py-2.5">
+    <li
+      id={@id}
+      data-level={@level}
+      style={"order: #{@order}"}
+      class="border-b border-base-300 py-2.5 last:border-b-0"
+    >
       <.link :if={@navigate} navigate={@navigate} class="group flex items-center gap-3">
         <.attention_row {assigns} />
       </.link>
@@ -56,6 +73,10 @@ defmodule CantellaWeb.AttentionComponents do
     </span>
     """
   end
+
+  defp tone_of(:wrong), do: "text-error"
+  defp tone_of(:differs), do: "text-warning"
+  defp tone_of(:note), do: "text-muted"
 
   defp unit_label({one, _many}, 1), do: one
   defp unit_label({_one, many}, _count), do: many

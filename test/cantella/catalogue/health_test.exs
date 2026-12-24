@@ -64,10 +64,11 @@ defmodule Cantella.Catalogue.HealthTest do
     # Nothing is measured or ripped yet, so those checks have nothing to fail.
     assert check(report, "rips").applies == MapSet.new()
 
-    # Vulgar fails 1 of 4 checks (links); Spawn fails 2 of 4 (tags, links).
-    assert Health.release_score(vulgar.id, report.checks) == 75
+    # The checks weigh unequally: tags and artwork 1.5, links and ReplayGain 0.5.
+    # Vulgar fails links (0.5 of 4), so 88; Spawn fails tags and links (2 of 4), so 50.
+    assert Health.release_score(vulgar.id, report.checks) == 88
     assert Health.release_score(spawn.id, report.checks) == 50
-    assert report.score == 63
+    assert report.score == 69
   end
 
   test "one source is enough to count as linked", %{admin: admin, vulgar: vulgar, spawn: spawn} do
@@ -135,7 +136,7 @@ defmodule Cantella.Catalogue.HealthTest do
     {:ok, page, _html} = live(conn, ~p"/metadata")
     render_async(page)
 
-    assert has_element?(page, "#health-score", "63")
+    assert has_element?(page, "#health-score", "69")
     assert has_element?(page, "#health-tags-failing", "1 to fix")
     refute has_element?(page, "#health-rips-failing")
 

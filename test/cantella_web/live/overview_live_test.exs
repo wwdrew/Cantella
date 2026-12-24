@@ -163,6 +163,13 @@ defmodule CantellaWeb.OverviewLiveTest do
       assert has_element?(view, "#attention-scan-problems", "4")
       refute has_element?(view, "#attention-scan-problems a[href]")
 
+      # Graded: what is wrong comes first, then the details that differ.
+      assert has_element?(view, "#attention-level-wrong", "Wrong")
+      assert has_element?(view, "#attention-level-differs", "Differs")
+      assert has_element?(view, ~s(#attention-missing[data-level="wrong"]))
+      assert has_element?(view, ~s(#attention-no-snapshot[data-level="differs"]))
+      assert has_element?(view, "#attention-split", "wrong")
+
       assert has_element?(
                view,
                ~s(#latest-scan-#{root.id}[data-status="completed"][title*="2 Audio Files"])

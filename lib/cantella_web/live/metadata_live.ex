@@ -134,7 +134,7 @@ defmodule CantellaWeb.MetadataLive do
           <ul
             :if={@from_sources or hinted(@hinted) > 0}
             id="review-from-sources"
-            class="divide-y divide-base-200"
+            class="flex flex-col"
           >
             <.fill_empty gaps={Cantella.Suggestions.gaps(@suggestions.values)} />
             <.suggested_values suggestions={@suggestions} />
@@ -153,7 +153,7 @@ defmodule CantellaWeb.MetadataLive do
             :if={@your_tags}
             id="review-your-tags"
             class={[
-              "divide-y divide-base-200",
+              "flex flex-col",
               (@from_sources or hinted(@hinted) > 0) && "border-t border-base-200"
             ]}
           >
@@ -259,6 +259,7 @@ defmodule CantellaWeb.MetadataLive do
   defp check_name("artwork"), do: "Artwork without problems"
   defp check_name("replaygain"), do: "ReplayGain current"
   defp check_name("rips"), do: "Files match their rip log"
+  defp check_name("matches"), do: "Links that look right"
 
   attr :report, :map, required: true
 

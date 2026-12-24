@@ -246,6 +246,9 @@ defmodule CantellaWeb.OverviewLive do
         if Authorization.can?(scope, :manage_settings), do: Cantella.Backup.attention()
       end,
       missing_tracks: fn -> length(Cantella.Catalogue.MissingTracks.release_ids()) end,
+      matches: fn ->
+        scope |> Cantella.MatchReview.list() |> Enum.frequencies_by(& &1.level)
+      end,
       box_suggestions: fn -> length(Cantella.BoxSets.suggestions()) end,
       upgrades: fn -> Cantella.Acquisition.Upgrades.notices() end,
       recycle_waiting: fn -> Cantella.Library.RecycleBin.waiting() end
@@ -260,12 +263,12 @@ defmodule CantellaWeb.OverviewLive do
   @impl true
   def render(assigns) do
     # Only once the checks are in: the count reads what they found.
+    ready? = assigns.overview && assigns.checked?
+
     assigns =
-      assign(
-        assigns,
-        :attention_total,
-        assigns.overview && assigns.checked? && attention_total(assigns)
-      )
+      assigns
+      |> assign(:attention_total, ready? && attention_total(assigns))
+      |> assign(:attention_levels, ready? && attention_levels(assigns))
 
     ~H"""
     <Layouts.app
@@ -297,10 +300,14 @@ defmodule CantellaWeb.OverviewLive do
       </div>
 
       <div :if={@overview} class="space-y-6">
-        <.start_here step={@checked? && next_step(assigns)} total={@attention_total} />
+        <.start_here
+          step={@checked? && next_step(assigns)}
+          total={@attention_levels && @attention_levels.wrong + @attention_levels.differs}
+        />
         <%!-- One row that scrolls sideways, however many widgets there are. --%>
         <.widgets_row
           attention_total={@attention_total}
+          attention_levels={@attention_levels}
           added={@added}
           catalogue={@catalogue}
           checked?={@checked?}
@@ -316,6 +323,8 @@ defmodule CantellaWeb.OverviewLive do
         <.needs_attention
           :if={@checked?}
           attention_total={@attention_total}
+          attention_levels={@attention_levels}
+          matches={assigns[:matches] || %{}}
           acoustid={@acoustid}
           apple_music={@apple_music}
           artwork={@artwork}
@@ -531,6 +540,7 @@ defmodule CantellaWeb.OverviewLive do
   defp health_check("artwork"), do: "Art problems"
   defp health_check("replaygain"), do: "ReplayGain out of date"
   defp health_check("rips"), do: "Differ from rip log"
+  defp health_check("matches"), do: "Links that look wrong"
 
   attr :id, :string, required: true
   attr :icon, :string, required: true
@@ -736,27 +746,45 @@ defmodule CantellaWeb.OverviewLive do
     "Scanned #{Format.datetime(scan.finished_at)} · #{files}"
   end
 
-  # The one thing to do first: the quickest jobs ahead of the slow ones, each a
-  # button or two. Nil when none of them is waiting.
+  # The one thing to do first: the worst level before the others, and within a
+  # level the quickest jobs ahead of the slow ones, each a button or two. Nil
+  # when none of them is waiting.
   defp next_step(assigns) do
+    matches = assigns[:matches] || %{}
+
     [
-      {assigns.musicbrainz.conflicts.count, "MusicBrainz link conflicts",
+      {"musicbrainz-conflicts", assigns.musicbrainz.conflicts.count, "MusicBrainz link conflicts",
        "Each one is a single button: pick the release that matches your files.",
        ~p"/releases/conflicts/musicbrainz"},
-      {assigns.discogs.conflicts.count, "Discogs link conflicts",
+      {"discogs-conflicts", assigns.discogs.conflicts.count, "Discogs link conflicts",
        "Each one is a single button: pick the entry that matches your files.",
        ~p"/releases/conflicts/discogs"},
-      {length(assigns.grouping), "Editions to sort out",
+      {"matches-wrong", Map.get(matches, :error, 0), "Matches that look wrong",
+       "An album is linked to a release that disagrees with it. Look for a better one.",
+       ~p"/releases/matches"},
+      {"grouping", length(assigns.grouping), "Editions to sort out",
        "Cantella isn't sure which albums these are. Open the first and say.",
        assigns.grouping |> List.first() |> grouping_path()},
-      {assigns.missing_tracks, "Albums with tracks missing",
+      {"missing-tracks", assigns.missing_tracks, "Albums with tracks missing",
        "Add the files, or say that's all you have.", ~p"/releases?check=missing_tracks"},
-      {length(assigns.suggestions.values), "Suggested tag fixes",
+      {"suggested-values", length(assigns.suggestions.values), "Suggested tag fixes",
        "Cantella has worked out better values. Nothing changes until you approve.",
        ~p"/releases/suggestions"}
     ]
-    |> Enum.find(fn {count, _title, _hint, path} -> count > 0 and path end)
+    |> Enum.filter(fn {_id, count, _title, _hint, path} -> count > 0 and path end)
+    |> Enum.sort_by(fn {id, _count, _title, _hint, _path} ->
+      Cantella.Severity.rank(Cantella.Severity.of_id(id))
+    end)
+    |> List.first()
+    |> case do
+      nil -> nil
+      {_id, count, title, hint, path} -> {count, title, hint, path}
+    end
   end
+
+  defp level_text(:wrong), do: "text-error"
+  defp level_text(:differs), do: "text-warning"
+  defp level_text(:note), do: "text-muted"
 
   defp grouping_path(nil), do: nil
   defp grouping_path(%{releases: releases}), do: ~p"/releases/#{elem(releases, 0).id}"
@@ -787,35 +815,78 @@ defmodule CantellaWeb.OverviewLive do
     """
   end
 
-  defp attention_total(assigns) do
+  # Every Needs you row's count, by the id of its row, so they can be
+  # graded: `{id, count}`.
+  defp attention_counts(assigns) do
     o = assigns.overview
-
     t = assigns.tagging
     d = assigns.discogs
     mb = assigns.musicbrainz
+    flag = fn on? -> if(on?, do: 1, else: 0) end
+    matches = Map.get(assigns, :matches) || %{}
 
-    o.missing + o.unreadable + o.no_snapshot + o.audio_changed + o.damaged_audio +
-      o.possible_moves + o.duplicates +
-      o.misplaced + o.not_in_album +
-      t.unwritten.count + t.ready.count + t.conflicts.count + assigns.locked.count +
-      assigns.renames.count +
-      assigns.scan_problems + d.candidates.count + d.editions.count + d.conflicts.count +
-      length(assigns.grouping) + length(assigns.suggestions.values) +
-      length(assigns.suggestions.grouping) + if(d.failing, do: 1, else: 0) +
-      mb.editions.count + mb.conflicts.count + if(mb.failing, do: 1, else: 0) +
-      assigns.acoustid.doubtful.count + Map.get(assigns.acoustid, :unplaced, %{count: 0}).count +
-      if(assigns.acoustid.failing, do: 1, else: 0) +
-      if(assigns.lastfm.refused, do: 1, else: 0) +
-      if(assigns.tidal.refused, do: 1, else: 0) +
-      if(assigns.apple_music.refused, do: 1, else: 0) +
-      assigns.artwork.count + assigns.copies +
-      assigns.rips.count + assigns.rips.mismatches +
-      assigns.rips.disagreements + assigns.rips.unread + length(assigns.replaygain.missing) +
-      length(assigns.replaygain.outdated) + length(assigns.waiting_downloads) +
-      if(assigns.backup, do: 1, else: 0) +
-      length(assigns.upgrades) + length(assigns.recycle_waiting) + assigns.missing_tracks +
-      assigns.box_suggestions +
-      length(assigns.duplicate_artists)
+    [
+      {"missing", o.missing},
+      {"unreadable", o.unreadable},
+      {"no-snapshot", o.no_snapshot},
+      {"audio-changed", o.audio_changed},
+      {"damaged-audio", o.damaged_audio},
+      {"possible-moves", o.possible_moves},
+      {"duplicates", o.duplicates},
+      {"misplaced", o.misplaced},
+      {"not-in-album", o.not_in_album},
+      {"unwritten", t.unwritten.count},
+      {"ready-to-write", t.ready.count},
+      {"tag-conflicts", t.conflicts.count},
+      {"locked-changed", assigns.locked.count},
+      {"interrupted-renames", assigns.renames.count},
+      {"scan-problems", assigns.scan_problems},
+      {"discogs-candidates", d.candidates.count},
+      {"discogs-editions", d.editions.count},
+      {"discogs-conflicts", d.conflicts.count},
+      {"grouping", length(assigns.grouping)},
+      {"suggested-values",
+       length(assigns.suggestions.values) + length(assigns.suggestions.grouping)},
+      {"discogs-failing", flag.(d.failing)},
+      {"musicbrainz-editions", mb.editions.count},
+      {"musicbrainz-conflicts", mb.conflicts.count},
+      {"musicbrainz-failing", flag.(mb.failing)},
+      {"acoustid-doubtful",
+       assigns.acoustid.doubtful.count + Map.get(assigns.acoustid, :unplaced, %{count: 0}).count},
+      {"acoustid-failing", flag.(assigns.acoustid.failing)},
+      {"lastfm-refused", flag.(assigns.lastfm.refused)},
+      {"tidal-refused", flag.(assigns.tidal.refused)},
+      {"apple-music-refused", flag.(assigns.apple_music.refused)},
+      {"artwork", assigns.artwork.count},
+      {"copies", assigns.copies},
+      {"rips", assigns.rips.count},
+      {"rip-mismatches", assigns.rips.mismatches},
+      {"rip-disagreements", assigns.rips.disagreements},
+      {"rips-unread", assigns.rips.unread},
+      {"replaygain-missing", length(assigns.replaygain.missing)},
+      {"replaygain-outdated", length(assigns.replaygain.outdated)},
+      {"downloads", length(assigns.waiting_downloads)},
+      {"backup", flag.(assigns.backup)},
+      {"upgraded-", length(assigns.upgrades)},
+      {"recycle-bin", length(assigns.recycle_waiting)},
+      {"missing-tracks", assigns.missing_tracks},
+      {"matches-wrong", Map.get(matches, :error, 0)},
+      {"matches-differs", Map.get(matches, :warning, 0)},
+      {"box-sets", assigns.box_suggestions},
+      {"duplicate-artists", length(assigns.duplicate_artists)}
+    ]
+  end
+
+  defp attention_total(assigns),
+    do: assigns |> attention_counts() |> Enum.sum_by(&elem(&1, 1))
+
+  # How many of the things to look at are of each level.
+  defp attention_levels(assigns) do
+    counts = Enum.group_by(attention_counts(assigns), &Cantella.Severity.of_id(elem(&1, 0)))
+
+    Map.new(Cantella.Severity.levels(), fn level ->
+      {level, counts |> Map.get(level, []) |> Enum.sum_by(&elem(&1, 1))}
+    end)
   end
 
   defp widgets_row(assigns) do
@@ -862,7 +933,11 @@ defmodule CantellaWeb.OverviewLive do
 
         <.added_widget added={@added} />
 
-        <.attention_widget attention_total={@attention_total} checked?={@checked?} />
+        <.attention_widget
+          attention_total={@attention_total}
+          attention_levels={@attention_levels}
+          checked?={@checked?}
+        />
       </div>
     </div>
     """
@@ -930,7 +1005,21 @@ defmodule CantellaWeb.OverviewLive do
       <p :if={@attention_total == 0} class="text-sm text-muted">
         Nothing needs your attention.
       </p>
-      <ul class="divide-y divide-base-300">
+      <ul class="flex flex-col">
+        <li
+          :for={level <- Cantella.Severity.levels()}
+          :if={@attention_levels[level] > 0}
+          id={"attention-level-#{level}"}
+          style={"order: #{Cantella.Severity.rank(level) * 10}"}
+          class="pt-3 pb-1 first:pt-0"
+        >
+          <p class="flex flex-wrap items-baseline gap-2">
+            <span class={["font-semibold", level_text(level)]}>
+              {Cantella.Severity.label(level)} · {@attention_levels[level]}
+            </span>
+            <span class="text-xs text-muted">{Cantella.Severity.meaning(level)}</span>
+          </p>
+        </li>
         <.file_attention overview={@overview} wrong_roots={@wrong_roots} />
         <.tagging_attention
           tagging={@tagging}
@@ -942,6 +1031,7 @@ defmodule CantellaWeb.OverviewLive do
           suggestions={@suggestions}
         />
         <.upkeep_attention
+          matches={assigns[:matches] || %{}}
           artwork={@artwork}
           rips={@rips}
           upgrades={@upgrades}
@@ -1151,6 +1241,14 @@ defmodule CantellaWeb.OverviewLive do
   end
 
   defp attention_widget(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :actionable,
+        assigns.attention_levels &&
+          assigns.attention_levels.wrong + assigns.attention_levels.differs
+      )
+
     ~H"""
     <.widget id="widget-attention" icon="hero-bell-alert" title="Needs you" i={5}>
       <p :if={!@checked?} id="needs-you-checking" class="text-sm text-muted">
@@ -1165,14 +1263,23 @@ defmodule CantellaWeb.OverviewLive do
       >
         <p class={[
           "text-4xl font-semibold tabular-nums",
-          @attention_total > 0 && "text-warning"
+          @attention_levels && @attention_levels.wrong > 0 && "text-error",
+          @attention_levels && @attention_levels.wrong == 0 && @actionable > 0 && "text-warning"
         ]}>
-          <.count_up id="count-attention" value={@attention_total} />
+          <.count_up id="count-attention" value={@actionable} />
         </p>
         <p class="text-sm text-muted">
-          {if @attention_total == 0,
-            do: "All clear",
-            else: ngettext("thing to look at", "things to look at", @attention_total)}
+          {cond do
+            @actionable == 0 and @attention_total == 0 -> "All clear"
+            @actionable == 0 -> "Nothing needs action"
+            true -> ngettext("thing to look at", "things to look at", @actionable)
+          end}
+        </p>
+        <p :if={@attention_levels && @actionable > 0} id="attention-split" class="text-xs text-muted">
+          {@attention_levels.wrong} wrong · {@attention_levels.differs} differ
+        </p>
+        <p :if={@attention_levels && @attention_levels.note > 0} class="text-xs text-faint">
+          and {@attention_levels.note} {ngettext("note", "notes", @attention_levels.note)}
         </p>
         <p
           :if={@attention_total > 0}
@@ -1360,9 +1467,30 @@ defmodule CantellaWeb.OverviewLive do
   attr :box_suggestions, :any, required: true
   attr :missing_tracks, :any, required: true
   attr :copies, :any, required: true
+  attr :matches, :map, default: %{}
 
   defp upkeep_attention(assigns) do
     ~H"""
+    <.attention
+      :if={Map.get(@matches, :error, 0) > 0}
+      id="attention-matches-wrong"
+      icon="hero-magnifying-glass"
+      count={Map.get(@matches, :error, 0)}
+      unit={{"album", "albums"}}
+      title="Matches that look wrong"
+      detail="An album is linked to a MusicBrainz release that disagrees with it. Look for a better one."
+      navigate={~p"/releases/matches"}
+    />
+    <.attention
+      :if={Map.get(@matches, :warning, 0) > 0}
+      id="attention-matches-differs"
+      icon="hero-magnifying-glass"
+      count={Map.get(@matches, :warning, 0)}
+      unit={{"album", "albums"}}
+      title="Match details that differ"
+      detail="The link looks right but a detail, such as a catalogue number, differs. Fix the tag or say it's fine."
+      navigate={~p"/releases/matches"}
+    />
     <.attention
       :if={@artwork.count > 0}
       id="attention-artwork"

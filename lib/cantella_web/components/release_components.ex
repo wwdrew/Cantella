@@ -22,6 +22,7 @@ defmodule CantellaWeb.ReleaseComponents do
   attr :edition_count, :integer, default: 1, doc: "held editions in this Release Group"
   attr :group_path, :string, default: nil, doc: "overview path when edition_count > 1"
   attr :title_path, :string, default: nil, doc: "where the title leads: the album's editions"
+  attr :state, :map, default: nil, doc: "`Severity.Releases` state, as a border on the cover"
   slot :badges, doc: "more badges beside the editions count"
 
   @doc "Calm hero: cover, title, Edit tags."
@@ -47,6 +48,7 @@ defmodule CantellaWeb.ReleaseComponents do
           alt={@release.title}
           file_types={@release.file_types}
           media={@collection_media}
+          state={@state}
           class="size-32 shrink-0 shadow-md sm:size-40"
         />
         <div class="min-w-0 flex-1 space-y-1.5">
@@ -831,4 +833,79 @@ defmodule CantellaWeb.ReleaseComponents do
   # Anything else opens Revert in place, on this page.
   defp undo_link(change),
     do: %{patch: ~p"/releases/#{change.release_id}?#{[panel: "revert", undo: change.id]}"}
+
+  attr :state, :map, default: nil, doc: "`Severity.Releases` state"
+  attr :acknowledged, :list, default: [], doc: "kinds an Editor has said are fine"
+  attr :can_edit, :boolean, default: false
+
+  @doc """
+  What this album still needs, graded: wrong things first, then details that
+  differ, then notes. A detail or note can be acknowledged ("this is fine")
+  and comes back if it changes.
+  """
+  def release_state_panel(assigns) do
+    ~H"""
+    <section
+      :if={@state != nil or @acknowledged != []}
+      id="release-state"
+      class="panel space-y-2"
+    >
+      <p :if={@state} class="flex flex-wrap items-center gap-2 font-medium">
+        <span
+          id="release-state-level"
+          class={["badge badge-sm", level_badge(@state.level)]}
+        >
+          {Cantella.Severity.label(@state.level)}
+        </span>
+        <span>
+          {if @state.level == :note, do: "Only notes", else: "This album needs a look"}
+        </span>
+      </p>
+
+      <ul :if={@state} class="space-y-1 text-sm">
+        <li
+          :for={reason <- @state.reasons}
+          id={"state-#{reason.kind}"}
+          class="flex flex-wrap items-center gap-2"
+        >
+          <span class={["badge badge-xs", level_badge(reason.level)]}>
+            {Cantella.Severity.label(reason.level)}
+          </span>
+          <span>{reason.title}</span>
+          <button
+            :if={@can_edit and reason.level != :wrong}
+            id={"acknowledge-#{reason.kind}"}
+            type="button"
+            phx-click="acknowledge"
+            phx-value-kind={reason.kind}
+            class="btn btn-ghost btn-xs"
+          >
+            This is fine
+          </button>
+        </li>
+      </ul>
+
+      <p :if={@acknowledged != []} id="acknowledged" class="text-xs text-muted">
+        Said to be fine:
+        <span :for={kind <- @acknowledged} class="mr-2">
+          {kind |> String.replace("_", " ") |> String.capitalize()}
+          <button
+            :if={@can_edit}
+            id={"unacknowledge-#{kind}"}
+            type="button"
+            phx-click="unacknowledge"
+            phx-value-kind={kind}
+            class="link"
+          >
+            show again
+          </button>
+        </span>
+      </p>
+    </section>
+    """
+  end
+
+  defp level_badge(:wrong), do: "badge-error"
+  defp level_badge(:differs), do: "badge-warning"
+  defp level_badge(:note), do: "badge-ghost"
 end

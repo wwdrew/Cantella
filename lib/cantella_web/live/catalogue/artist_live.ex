@@ -98,10 +98,14 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
     releases = Enum.reject(result.releases, & &1.box_set_id)
 
+    states = Cantella.Severity.Releases.states(socket.assigns.current_scope)
+
     assign(socket,
       boxes: boxes,
       box_suggestions: suggestions,
       releases: releases,
+      states: states,
+      artist_state: Cantella.Severity.Releases.merge(for r <- result.releases, do: states[r.id]),
       credits:
         Cantella.Catalogue.Credits.other_names(
           Enum.map(releases, & &1.id),
@@ -524,6 +528,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         musicbrainz_link={@musicbrainz_link}
         can_edit={@can_edit}
         split={@split}
+        state={@artist_state}
       />
 
       <.merge_panel :if={@can_edit and @merge} merge={@merge} error={@merge_error} artist={@artist} />
@@ -575,6 +580,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         boxes={@boxes}
         checklist={@checklist}
         artist={@artist}
+        states={@states}
       />
 
       <.issues_tab tab={@tab} current_scope={@current_scope} artist={@artist} issues={@issues} />
@@ -875,6 +881,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   attr :musicbrainz_link, :any, required: true
   attr :can_edit, :any, required: true
   attr :split, :any, required: true
+  attr :state, :map, default: nil
 
   defp artist_header(assigns) do
     ~H"""
@@ -898,6 +905,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           name={@artist.name}
           hash={@photo || @hero}
           score={@score}
+          state={@state}
           class="size-36 sm:size-44"
           text="text-5xl"
         />
@@ -1055,6 +1063,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   attr :boxes, :any, required: true
   attr :checklist, :any, required: true
   attr :artist, :any, required: true
+  attr :states, :map, default: %{}
 
   defp albums_tab(assigns) do
     {others, own} = Enum.split_with(assigns.releases, &Map.has_key?(assigns.credits, &1.id))
@@ -1086,6 +1095,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           <.release_group_card
             :for={entry <- Catalogue.by_release_group(@own_releases)}
             entry={entry}
+            states={@states}
             show_artist={false}
           />
         </.cover_grid>
@@ -1101,6 +1111,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           <.release_group_card
             :for={entry <- Catalogue.by_release_group(releases)}
             entry={entry}
+            states={@states}
             show_artist={false}
           />
         </.cover_grid>

@@ -37,11 +37,18 @@ defmodule CantellaWeb.SuggestionComponents do
     {gaps, differs} = Enum.split_with(assigns.suggestions, &(&1.kind == :gap))
     {ids, gaps} = Enum.split_with(gaps, &(&1.field in @id_fields))
 
+    # What differs, by how much it matters: what the album is, then details,
+    # then wording.
+    by_level = Enum.group_by(differs, &Cantella.Severity.field_level(&1.field))
+
     assigns =
       assign(assigns,
         gaps: gaps,
         ids: ids,
         differs: differs,
+        identity: by_level[:wrong] || [],
+        details: by_level[:differs] || [],
+        wording: by_level[:note] || [],
         track_rows: track_rows(assigns.tracks),
         columns: @columns,
         # What's being previewed stays ticked.
@@ -82,10 +89,38 @@ defmodule CantellaWeb.SuggestionComponents do
 
         <.dates_note :if={dated?(@differs ++ @gaps)} />
 
-        <div :if={@differs != []} class="space-y-1">
-          <.group_title>Different from your files · tick to replace yours</.group_title>
+        <div :if={@identity != []} id={"#{@id}-identity"} class="space-y-1">
+          <.group_title>
+            Would change what the album is · check these first, tick to replace yours
+          </.group_title>
           <.value_row
-            :for={s <- @differs}
+            :for={s <- @identity}
+            id={"#{@id}-#{s.field}"}
+            release={@release}
+            suggestion={s}
+            names={[to_string(s.field)]}
+            preview={@preview}
+            wanted={@wanted}
+          />
+        </div>
+
+        <div :if={@details != []} id={"#{@id}-details"} class="space-y-1">
+          <.group_title>Details that differ from your files · tick to replace yours</.group_title>
+          <.value_row
+            :for={s <- @details}
+            id={"#{@id}-#{s.field}"}
+            release={@release}
+            suggestion={s}
+            names={[to_string(s.field)]}
+            preview={@preview}
+            wanted={@wanted}
+          />
+        </div>
+
+        <div :if={@wording != []} id={"#{@id}-wording"} class="space-y-1">
+          <.group_title>Small differences · tick to replace yours</.group_title>
+          <.value_row
+            :for={s <- @wording}
             id={"#{@id}-#{s.field}"}
             release={@release}
             suggestion={s}

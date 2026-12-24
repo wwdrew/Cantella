@@ -71,7 +71,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
               do: {:stage, stage}
 
           {:check, check} when is_binary(check) ->
-            if check in ["any", "missing_tracks" | Health.checks()], do: {:check, check}
+            if check in ["any", "missing_tracks", "wrong", "differs" | Health.checks()],
+              do: {:check, check}
 
           {which, field} when is_binary(field) and which in [:missing, :mixed] ->
             if field in Completeness.field_names(), do: {which, field}
@@ -243,7 +244,13 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     scope = socket.assigns.current_scope
     {:ok, ids} = filtered_ids(scope, which, field)
     {:ok, result} = Catalogue.list_releases(scope, page: 1, per_page: 500, ids: ids)
-    assign(socket, entries: result.entries, total: result.total, letters: [])
+
+    assign(socket,
+      entries: result.entries,
+      total: result.total,
+      letters: [],
+      states: Cantella.Severity.Releases.states(scope)
+    )
   end
 
   defp load(socket) do
@@ -263,7 +270,12 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         Keyword.put(socket.assigns.opts, :limit, socket.assigns.limit)
       )
 
-    assign(socket, entries: result.entries, total: result.total, letters: result.letters)
+    assign(socket,
+      entries: result.entries,
+      total: result.total,
+      letters: result.letters,
+      states: Cantella.Severity.Releases.states(socket.assigns.current_scope)
+    )
   end
 
   # Boxes show whole; a search matches the box, its artist or an album in it.
@@ -306,6 +318,17 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
   defp filtered_ids(_scope, :check, "missing_tracks"),
     do: {:ok, Cantella.Catalogue.MissingTracks.release_ids()}
+
+  defp filtered_ids(scope, :check, check) when check in ["wrong", "differs"] do
+    level = String.to_existing_atom(check)
+
+    {:ok,
+     for(
+       {id, %{reasons: reasons}} <- Cantella.Severity.Releases.states(scope),
+       Enum.any?(reasons, &(&1.level == level)),
+       do: id
+     )}
+  end
 
   defp filtered_ids(scope, :check, check), do: Health.release_ids(scope, check)
   defp filtered_ids(scope, which, field), do: Completeness.release_ids(scope, which, field)
@@ -405,6 +428,12 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   defp filter_title({:check, "artwork"}), do: "Releases with art problems"
   defp filter_title({:check, "replaygain"}), do: "Releases with ReplayGain missing or out of date"
   defp filter_title({:check, "missing_tracks"}), do: "Releases with tracks missing"
+
+  defp filter_title({:check, "matches"}),
+    do: "Releases linked to a MusicBrainz release that looks wrong"
+
+  defp filter_title({:check, "wrong"}), do: "Releases with something wrong"
+  defp filter_title({:check, "differs"}), do: "Releases with a detail that differs"
   defp filter_title({:check, "rips"}), do: "Releases with files that differ from their rip log"
 
   defp filter_title({:missing, "musicbrainz"}), do: "Releases with no MusicBrainz release"
@@ -436,7 +465,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       </.header>
 
       <.cover_grid id="filtered-releases">
-        <.release_card :for={release <- @entries} release={release} />
+        <.release_card :for={release <- @entries} release={release} states={@states} />
       </.cover_grid>
     </Layouts.app>
     """
@@ -482,6 +511,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         selecting={@selecting}
         selected={@selected}
         letters={@letters}
+        states={@states}
       />
     </Layouts.app>
 
@@ -563,6 +593,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   end
 
   attr :entry, :map, required: true
+  attr :states, :map, default: %{}
 
   # One album as a line of the list view.
   defp album_row(assigns) do
@@ -581,7 +612,12 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
 
     ~H"""
     <.link navigate={@path} class="flex min-w-0 flex-1 items-center gap-3">
-      <.cover hash={@first.artwork_hash} alt={@first.title} class="size-12 shrink-0" />
+      <.cover
+        hash={@first.artwork_hash}
+        alt={@first.title}
+        state={Cantella.Severity.Releases.merge(for r <- @entry.releases, do: @states[r.id])}
+        class="size-12 shrink-0"
+      />
       <div class="min-w-0 flex-1">
         <p class="truncate font-medium">{@first.title}</p>
         <p class="truncate text-xs text-muted">
@@ -925,6 +961,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   attr :selecting, :any, required: true
   attr :selected, :any, required: true
   attr :letters, :any, required: true
+  attr :states, :map, default: %{}
 
   defp album_results(assigns) do
     ~H"""
@@ -948,7 +985,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
             class="animate-rise relative min-w-0 scroll-mt-24"
             style={"--i: #{rem(i, 24)}"}
           >
-            <.release_group_card entry={entry} />
+            <.release_group_card entry={entry} states={@states} />
             <.select_box :if={@selecting} entry={entry} selected={@selected} />
           </div>
         </div>
@@ -959,7 +996,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
             id={letter_anchor(@entries, i)}
             class="relative flex items-center gap-3 px-3 py-2 scroll-mt-24"
           >
-            <.album_row entry={entry} />
+            <.album_row entry={entry} states={@states} />
             <.select_box :if={@selecting} entry={entry} selected={@selected} list />
           </li>
         </ul>
