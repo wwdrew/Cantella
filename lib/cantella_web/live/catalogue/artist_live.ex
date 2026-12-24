@@ -93,10 +93,17 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
     {:ok, result} = Catalogue.get_artist(socket.assigns.current_scope, id)
 
+    releases = Enum.reject(result.releases, & &1.box_set_id)
+
     assign(socket,
       boxes: boxes,
       box_suggestions: suggestions,
-      releases: Enum.reject(result.releases, & &1.box_set_id)
+      releases: releases,
+      credits:
+        Cantella.Catalogue.Credits.other_names(
+          Enum.map(releases, & &1.id),
+          socket.assigns.artist.name
+        )
     )
   end
 
@@ -559,6 +566,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         box_suggestions={@box_suggestions}
         can_edit={@can_edit}
         releases={@releases}
+        credits={@credits}
         appears_on={@appears_on}
         boxes={@boxes}
         checklist={@checklist}
@@ -1038,12 +1046,24 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   attr :box_suggestions, :any, required: true
   attr :can_edit, :any, required: true
   attr :releases, :any, required: true
+  attr :credits, :map, default: %{}
   attr :appears_on, :any, required: true
   attr :boxes, :any, required: true
   attr :checklist, :any, required: true
   attr :artist, :any, required: true
 
   defp albums_tab(assigns) do
+    {others, own} = Enum.split_with(assigns.releases, &Map.has_key?(assigns.credits, &1.id))
+
+    assigns =
+      assign(assigns,
+        own_releases: own,
+        other_names:
+          others
+          |> Enum.group_by(&assigns.credits[&1.id])
+          |> Enum.sort_by(fn {name, _} -> String.downcase(name) end)
+      )
+
     ~H"""
     <%!-- Every tab is rendered, the others hidden, so switching is instant. --%>
     <div id="artist-albums" class={["space-y-8", @tab != :albums && "hidden"]}>
@@ -1054,13 +1074,33 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           See their Discography
         </.link>
       </.empty>
-      <.cover_grid :if={@releases != []} id="artist-releases">
-        <.release_group_card
-          :for={entry <- Catalogue.by_release_group(@releases)}
-          entry={entry}
-          show_artist={false}
-        />
-      </.cover_grid>
+      <section :if={@own_releases != [] or @other_names != []} class="space-y-3">
+        <h2 :if={@other_names != []} id="credited-as-own" class="font-semibold">
+          As {@artist.name}
+        </h2>
+        <.cover_grid :if={@own_releases != []} id="artist-releases">
+          <.release_group_card
+            :for={entry <- Catalogue.by_release_group(@own_releases)}
+            entry={entry}
+            show_artist={false}
+          />
+        </.cover_grid>
+      </section>
+
+      <section
+        :for={{name, releases} <- @other_names}
+        id={"credited-as-#{Cantella.Catalogue.key(name) |> String.replace(~r/[^a-z0-9]+/, "-")}"}
+        class="space-y-3"
+      >
+        <h2 class="font-semibold">As {name}</h2>
+        <.cover_grid id={"artist-releases-as-#{Cantella.Catalogue.key(name) |> String.replace(~r/[^a-z0-9]+/, "-")}"}>
+          <.release_group_card
+            :for={entry <- Catalogue.by_release_group(releases)}
+            entry={entry}
+            show_artist={false}
+          />
+        </.cover_grid>
+      </section>
 
       <section :if={@boxes != []} id="artist-box-sets" class="space-y-2">
         <h2 class="font-semibold">Box sets</h2>

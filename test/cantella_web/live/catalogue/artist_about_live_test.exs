@@ -141,6 +141,59 @@ defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
       refute has_element?(page, "#do-merge")
     end
 
+    test "albums credited under another name are listed under their own heading", %{
+      conn: conn,
+      artist: artist
+    } do
+      root = Repo.insert!(%Cantella.Library.StorageRoot{name: "Music", path: "/music"})
+      own = Repo.get_by!(Release, artist_id: artist.id)
+
+      other =
+        Repo.insert!(%Release{
+          artist_id: artist.id,
+          title: "Odd",
+          year: 2003,
+          grouping_key: "odd"
+        })
+
+      for {release, album_artist, n} <- [{own, "Shining", 1}, {other, "Pacifier", 2}] do
+        recording =
+          Repo.insert!(%Cantella.Catalogue.Recording{title: "S#{n}", artist_id: artist.id})
+
+        track =
+          Repo.insert!(%Cantella.Catalogue.Track{
+            release_id: release.id,
+            recording_id: recording.id,
+            title: "S#{n}",
+            track_number: 1,
+            position_key: "1-1"
+          })
+
+        Repo.insert!(%Cantella.Library.AudioFile{
+          storage_root_id: root.id,
+          relative_path: "f#{n}.flac",
+          format: :flac,
+          size: 1,
+          mtime: ~U[2026-01-01 00:00:00Z],
+          last_seen_at: DateTime.utc_now(),
+          track_id: track.id,
+          tags: %{"ALBUMARTIST" => [album_artist]}
+        })
+      end
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+
+      assert has_element?(page, "#credited-as-own", "As Shining")
+      assert has_element?(page, "#credited-as-pacifier h2", "As Pacifier")
+      assert has_element?(page, "#credited-as-pacifier", "Odd")
+      refute has_element?(page, "#credited-as-pacifier", "Blackjazz")
+    end
+
+    test "an artist credited under one name has no headings", %{conn: conn, artist: artist} do
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      refute has_element?(page, "#credited-as-own")
+    end
+
     test "a namesake with albums of its own keeps its page", %{conn: conn, artist: artist} do
       profile!(artist, %{facts: %{"aliases" => ["Pacifier"]}})
       other = Repo.insert!(%Artist{name: "Pacifier", sort_name: "Pacifier", name_key: "pacifier"})
