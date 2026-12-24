@@ -63,4 +63,48 @@ defmodule Cantella.Library.IntakeTest do
     viewer = scope_fixture(:viewer)
     assert {:error, :unauthorized} = Intake.keep(viewer, c.upload, "a.flac")
   end
+
+  describe "leaving files out" do
+    test "lossy files can be left out, and lossless ones stay", c do
+      assert {:skipped, "lossy"} = Intake.keep(c.admin, c.upload, "02 Song.mp3", skip: [:lossy])
+      refute File.exists?(Path.join(c.lossy, "Incoming"))
+
+      assert {:ok, %{kind: "lossless"}} =
+               Intake.keep(c.admin, c.upload, "01 Song.flac", skip: [:lossy])
+
+      assert {:ok, %{kind: "lossy"}} = Intake.keep(c.admin, c.upload, "02 Song.mp3", skip: [])
+    end
+
+    test "a file name that says vinyl is left out", c do
+      assert {:skipped, why} =
+               Intake.keep(c.admin, c.upload, "Abbey Road LP side A.flac", skip: [:vinyl])
+
+      assert why =~ "vinyl"
+      assert {:ok, _} = Intake.keep(c.admin, c.upload, "Abbey Road LP side A.flac", skip: [])
+    end
+
+    test "a media tag that says vinyl is left out, a CD's is not", c do
+      vinyl =
+        Cantella.AudioFixtures.audio_file!(Path.join(c.masters, "v.flac"),
+          tags: %{media: "12\" Vinyl"}
+        )
+
+      cd =
+        Cantella.AudioFixtures.audio_file!(Path.join(c.masters, "cd.flac"), tags: %{media: "CD"})
+
+      assert {:skipped, why} = Intake.keep(c.admin, vinyl, "01 Track.flac", skip: [:vinyl])
+      assert why =~ "tags give the media as 12\" Vinyl"
+      assert {:ok, _} = Intake.keep(c.admin, cd, "01 Track.flac", skip: [:vinyl])
+    end
+
+    test "names alone settle what can be settled before uploading" do
+      assert Intake.precheck("a.mp3", [:lossy]) == "lossy (mp3)"
+      assert Intake.precheck("a.mp3", []) == nil
+      assert Intake.precheck("a.flac", [:lossy]) == nil
+      # An .m4a may be lossless ALAC: judged once uploaded.
+      assert Intake.precheck("a.m4a", [:lossy]) == nil
+      assert Intake.precheck("Vinyl rip - track 1.flac", [:vinyl]) =~ "vinyl"
+      assert Intake.precheck("Vinyl rip - track 1.flac", [:lossy]) == nil
+    end
+  end
 end
