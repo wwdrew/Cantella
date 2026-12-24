@@ -12,12 +12,16 @@ defmodule Cantella.Catalogue.Credits do
   alias Cantella.Library.AudioFile
 
   @doc """
-  `%{release_id => credited name}` for the Releases whose files carry an
-  album artist tag that is a different name from `artist_name`, ignoring
-  case, punctuation and a leading "the".
+  `%{release_id => credited name}` for the Releases credited to another
+  name than `artist_name`, ignoring case, punctuation and a leading "the".
+  A Release is credited to the album artist its files name, when that's
+  another name; or else to the track artist its files name, when that's
+  one of the artist's `aliases` (the files of Shihad's Pacifier name Shihad
+  as album artist but Pacifier on every track).
   """
-  def other_names(release_ids, artist_name) do
+  def other_names(release_ids, artist_name, aliases \\ []) do
     own = loose(artist_name)
+    known = MapSet.new(aliases, &loose/1)
 
     Repo.all(
       from t in Track,
@@ -29,16 +33,40 @@ defmodule Cantella.Catalogue.Credits do
         select: {t.release_id, f.tags}
     )
     |> Enum.flat_map(fn {release_id, tags} ->
-      case TagFields.extract(tags).album_artist do
-        name when is_binary(name) and name != "" ->
-          if loose(name) == own, do: [], else: [{release_id, name}]
+      fields = TagFields.extract(tags)
 
-        _ ->
+      cond do
+        other?(fields.album_artist, own) ->
+          [{release_id, fields.album_artist}]
+
+        other?(fields.artist, own) and MapSet.member?(known, loose(fields.artist)) ->
+          [{release_id, fields.artist}]
+
+        true ->
           []
       end
     end)
     |> Map.new()
   end
+
+  @doc """
+  How many of an artist's albums are credited under one of their other
+  names (`other`), as `other_names/3` reads them.
+  """
+  def count_as(artist_id, artist_name, aliases, other) do
+    key = loose(other)
+
+    ids =
+      Repo.all(
+        from r in Cantella.Catalogue.Release, where: r.artist_id == ^artist_id, select: r.id
+      )
+
+    ids
+    |> other_names(artist_name, aliases)
+    |> Enum.count(fn {_release, name} -> loose(name) == key end)
+  end
+
+  defp other?(name, own), do: is_binary(name) and name != "" and loose(name) != own
 
   defp loose(name), do: name |> Names.key() |> ArtistMerge.same_key()
 end

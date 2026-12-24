@@ -189,6 +189,45 @@ defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
       refute has_element?(page, "#credited-as-pacifier", "Blackjazz")
     end
 
+    test "an edition whose tracks name a known other name is listed under it, and counted", %{
+      conn: conn,
+      artist: artist
+    } do
+      profile!(artist, %{facts: %{"aliases" => ["Pacifier"]}})
+      root = Repo.insert!(%Cantella.Library.StorageRoot{name: "Music", path: "/music"})
+      release = Repo.get_by!(Release, artist_id: artist.id)
+      bare = Repo.insert!(%Artist{name: "Pacifier", sort_name: "Pacifier", name_key: "pacifier"})
+      recording = Repo.insert!(%Cantella.Catalogue.Recording{title: "S", artist_id: bare.id})
+
+      track =
+        Repo.insert!(%Cantella.Catalogue.Track{
+          release_id: release.id,
+          recording_id: recording.id,
+          artist_id: bare.id,
+          title: "S",
+          track_number: 1,
+          position_key: "1-1"
+        })
+
+      Repo.insert!(%Cantella.Library.AudioFile{
+        storage_root_id: root.id,
+        relative_path: "p.flac",
+        format: :flac,
+        size: 1,
+        mtime: ~U[2026-01-01 00:00:00Z],
+        last_seen_at: DateTime.utc_now(),
+        track_id: track.id,
+        tags: %{"ALBUMARTIST" => ["Shining"], "ARTIST" => ["Pacifier"]}
+      })
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      assert has_element?(page, "#credited-as-pacifier", "Blackjazz")
+
+      {:ok, _list, html} = live(conn, ~p"/artists")
+      assert html =~ "1 album"
+      assert html =~ "Another name for Shining"
+    end
+
     test "an artist credited under one name has no headings", %{conn: conn, artist: artist} do
       {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
       refute has_element?(page, "#credited-as-own")

@@ -84,6 +84,9 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       )
 
   # Boxed albums are shown inside their box, not among the albums.
+  defp aliases(%{facts: %{"aliases" => aliases}}) when is_list(aliases), do: aliases
+  defp aliases(_profile), do: []
+
   defp load_boxes(socket) do
     id = socket.assigns.artist.id
     boxes = Cantella.BoxSets.for_artist(id)
@@ -102,7 +105,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       credits:
         Cantella.Catalogue.Credits.other_names(
           Enum.map(releases, & &1.id),
-          socket.assigns.artist.name
+          socket.assigns.artist.name,
+          aliases(socket.assigns[:profile])
         )
     )
   end

@@ -72,7 +72,8 @@ defmodule Cantella.ArtistProfiles do
   @doc """
   For each of these Artists that `main_artist_of/1` would send elsewhere
   by name, the name of the Artist they're another name for:
-  `%{artist_id => name}`. One look at the profiles, however many are asked.
+  `%{artist_id => %{id, name, aliases}}`. One look at the profiles,
+  however many are asked.
   """
   def main_names(artists) do
     profiles =
@@ -90,7 +91,7 @@ defmodule Cantella.ArtistProfiles do
         id != artist.id,
         Enum.any?(aliases, &(Cantella.Catalogue.key(&1) == key)),
         into: %{},
-        do: {artist.id, name}
+        do: {artist.id, %{id: id, name: name, aliases: aliases}}
   end
 
   @doc "The stored photos of these Artists, `%{artist_id => hash}`."

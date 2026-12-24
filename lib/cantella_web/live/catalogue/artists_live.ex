@@ -110,7 +110,15 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
 
     bare = for e <- result.entries, e.releases == 0, do: e.artist
     mains = Cantella.ArtistProfiles.main_names(bare)
-    entries = Enum.map(result.entries, &Map.put(&1, :main_name, mains[&1.artist.id]))
+
+    entries =
+      Enum.map(result.entries, fn e ->
+        main = mains[e.artist.id]
+
+        e
+        |> Map.put(:main_name, main && main.name)
+        |> Map.put(:credited_albums, main && credited_albums(main, e.artist))
+      end)
 
     assign(socket,
       entries: entries,
@@ -163,6 +171,9 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
 
     ~p"/artists?#{params}"
   end
+
+  defp credited_albums(main, artist),
+    do: Cantella.Catalogue.Credits.count_as(main.id, main.name, main.aliases, artist.name)
 
   @impl true
   def render(assigns) do
@@ -560,6 +571,9 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
         {ngettext("1 album", "%{count} albums", @entry.releases)}
       </span>
       <span :if={@entry.releases == 0 and @entry.main_name}>
+        <span :if={@entry.credited_albums > 0}>
+          {ngettext("1 album", "%{count} albums", @entry.credited_albums)} ·
+        </span>
         Another name for {@entry.main_name}
       </span>
       <span :if={@entry.releases == 0 and !@entry.main_name}>On other artists' albums</span>
