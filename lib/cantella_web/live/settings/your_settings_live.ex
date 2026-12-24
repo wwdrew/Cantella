@@ -22,6 +22,7 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
 
     socket
     |> assign(:settings, Completionist.settings(scope))
+    |> assign(:borders, Cantella.Severity.borders?(scope))
     |> assign(:discogs, Collection.account(scope))
     |> assign(:discogs_configured, Discogs.configured?())
   end
@@ -44,6 +45,11 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
       {:error, _} ->
         {:noreply, put_flash(socket, :error, "The new password needs 10 to 72 characters.")}
     end
+  end
+
+  def handle_event("borders", params, socket) do
+    :ok = Cantella.Severity.set_borders(socket.assigns.current_scope, params["on"] == "true")
+    {:noreply, socket |> put_flash(:info, "Saved.") |> load()}
   end
 
   def handle_event("completionist", params, socket) do
@@ -101,6 +107,32 @@ defmodule CantellaWeb.Settings.YourSettingsLive do
           </.info>
         </p>
       </.form>
+
+      <section id="covers" class="mt-10 space-y-3">
+        <h2 class="text-lg font-semibold">Covers</h2>
+        <.form for={%{}} id="borders-form" phx-change="borders" class="space-y-1">
+          <input type="hidden" name="on" value="false" />
+          <label class="label cursor-pointer gap-3">
+            <input
+              type="checkbox"
+              id="cover-borders"
+              name="on"
+              value="true"
+              checked={@borders}
+              class="toggle"
+            />
+            <span class="font-medium text-base-content">Show what needs doing as a border</span>
+          </label>
+          <p class="text-sm text-muted">
+            A border round an album's cover or an artist's portrait, from yellow (a little to do) to
+            red (a lot). Albums with nothing to do have none.
+            <.info>
+              Only your own view changes. What each album needs is still listed on its page, and
+              in Needs you.
+            </.info>
+          </p>
+        </.form>
+      </section>
 
       <section id="accessibility" class="mt-10 space-y-3">
         <h2 class="text-lg font-semibold">Accessibility</h2>

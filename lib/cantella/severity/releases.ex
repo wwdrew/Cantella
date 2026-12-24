@@ -45,12 +45,21 @@ defmodule Cantella.Severity.Releases do
   end
 
   @doc """
-  Each Artist's state, `%{artist_id => state}`: the worst of their albums, and
-  how much work there is across them.
+  The states to draw as borders on covers: all of them, or none when the
+  user has turned borders off (`Severity.borders?/1`).
+  """
+  @spec cover_states(Scope.t()) :: %{Ecto.UUID.t() => state()}
+  def cover_states(%Scope{} = scope),
+    do: if(Severity.borders?(scope), do: states(scope), else: %{})
+
+  @doc """
+  Each Artist's state, `%{artist_id => state}`, for the border on their
+  portrait: the worst of their albums, and how much work there is across
+  them. None when the user has turned borders off.
   """
   @spec artists(Scope.t()) :: %{Ecto.UUID.t() => state()}
   def artists(%Scope{} = scope) do
-    states = states(scope)
+    states = cover_states(scope)
 
     if states == %{} do
       %{}

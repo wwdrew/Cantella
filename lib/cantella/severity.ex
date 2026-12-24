@@ -22,6 +22,22 @@ defmodule Cantella.Severity do
   # The work at which the border is fully red.
   @full 6.0
 
+  @doc """
+  Whether a user wants borders on covers: their own choice, in Your settings,
+  on unless they turn it off. Only the borders: what each album needs is
+  still listed on its page.
+  """
+  @spec borders?(Cantella.Accounts.Scope.t()) :: boolean()
+  def borders?(%Cantella.Accounts.Scope{user: user}),
+    do: Cantella.Settings.get(borders_key(user), true) != false
+
+  @doc "Turns a user's cover borders on or off."
+  @spec set_borders(Cantella.Accounts.Scope.t(), boolean()) :: :ok
+  def set_borders(%Cantella.Accounts.Scope{user: user}, on?) when is_boolean(on?),
+    do: Cantella.Settings.put(borders_key(user), on?)
+
+  defp borders_key(user), do: "cover_borders:#{user.id}"
+
   @doc "The levels, worst first."
   def levels, do: @levels
 

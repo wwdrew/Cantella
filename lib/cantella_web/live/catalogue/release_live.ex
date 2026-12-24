@@ -738,6 +738,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
   defp load_state(%{assigns: %{release: release, current_scope: scope}} = socket) do
     assign(socket,
       state: Cantella.Severity.Releases.states(scope)[release.id],
+      borders: Cantella.Severity.borders?(scope),
       acknowledged: Cantella.Severity.Releases.acknowledged(release.id)
     )
   end
@@ -991,7 +992,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
         edition_count={@edition_count}
         group_path={@group_path}
         title_path={@title_path}
-        state={@state}
+        state={if @borders, do: @state}
       >
         <:badges :if={@completionist}>
           <.completionist_pill

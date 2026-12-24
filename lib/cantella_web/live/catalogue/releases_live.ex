@@ -249,7 +249,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       entries: result.entries,
       total: result.total,
       letters: [],
-      states: Cantella.Severity.Releases.states(scope)
+      states: Cantella.Severity.Releases.cover_states(scope)
     )
   end
 
@@ -274,7 +274,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       entries: result.entries,
       total: result.total,
       letters: result.letters,
-      states: Cantella.Severity.Releases.states(socket.assigns.current_scope)
+      states: Cantella.Severity.Releases.cover_states(socket.assigns.current_scope)
     )
   end
 

@@ -98,7 +98,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
     releases = Enum.reject(result.releases, & &1.box_set_id)
 
-    states = Cantella.Severity.Releases.states(socket.assigns.current_scope)
+    states = Cantella.Severity.Releases.cover_states(socket.assigns.current_scope)
 
     assign(socket,
       boxes: boxes,

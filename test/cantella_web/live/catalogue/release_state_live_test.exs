@@ -58,6 +58,24 @@ defmodule CantellaWeb.Catalogue.ReleaseStateLiveTest do
     assert has_element?(view, "#state-match_differs")
   end
 
+  test "the cover's border follows the user's setting, the panel doesn't", %{
+    conn: conn,
+    user: user
+  } do
+    r = remedy!()
+    scope = Cantella.Accounts.Scope.for_user(user)
+
+    {:ok, view, _} = live(conn, ~p"/releases/#{r.id}")
+    assert has_element?(view, ~s(#release-hero [style*="box-shadow"]))
+
+    :ok = Cantella.Severity.set_borders(scope, false)
+    {:ok, view, _} = live(conn, ~p"/releases/#{r.id}")
+    refute has_element?(view, ~s(#release-hero [style*="box-shadow"]))
+    assert has_element?(view, "#release-state-level", "Differs")
+    assert Cantella.Severity.Releases.cover_states(scope) == %{}
+    assert Cantella.Severity.Releases.artists(scope) == %{}
+  end
+
   test "a wrong match can't be waved through", %{conn: conn} do
     r = remedy!()
     Repo.update_all(ExternalLink, set: [details: %{"facts" => %{"catalog_number" => "ZZ 9"}}])
