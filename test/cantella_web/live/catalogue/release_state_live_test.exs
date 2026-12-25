@@ -77,7 +77,10 @@ defmodule CantellaWeb.Catalogue.ReleaseStateLiveTest do
 
   test "a wrong match can't be waved through", %{conn: conn} do
     r = remedy!()
-    Repo.update_all(ExternalLink, set: [details: %{"facts" => %{"catalog_number" => "ZZ 9"}}])
+    # Cantella's own guess, with another number: not a link anyone vouched for.
+    Repo.update_all(ExternalLink,
+      set: [origin: :matched, details: %{"facts" => %{"catalog_number" => "ZZ 9"}}]
+    )
 
     {:ok, view, _} = live(conn, ~p"/releases/#{r.id}")
 

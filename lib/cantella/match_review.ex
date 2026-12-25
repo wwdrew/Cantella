@@ -60,13 +60,17 @@ defmodule Cantella.MatchReview do
   end
 
   @doc "What the kinds of reason are called, for a summary."
+  @spec kind_name(atom()) :: String.t()
   def kind_name(:ripped), do: "A ripped disc linked to a download, record or tape"
   def kind_name(:catalog_number), do: "A different catalogue number"
 
   def kind_name(:number_confirmed),
     do: "A catalogue number that Discogs or a prefix suggests MusicBrainz has wrong"
 
-  def kind_name(:tags), do: "The right release, but your catalogue number differs (fix the tag)"
+  def kind_name(:tags),
+    do:
+      "Most likely the right release, but your catalogue number differs (fix the tag, or it is another pressing)"
+
   def kind_name(:barcode), do: "A different barcode"
   def kind_name(:shared), do: "One MusicBrainz release linked to several of your albums"
   def kind_name(:size), do: "A very different number of tracks"
@@ -142,7 +146,7 @@ defmodule Cantella.MatchReview do
     reasons =
       [
         side && ripped(side, ours, facts),
-        side && catalog_number(side, ours, facts, discogs[release.id]),
+        side && catalog_number(side, link, ours, facts, discogs[release.id]),
         side && barcode(side, ours, facts),
         shared(link, release, shared),
         side && size(ours, facts),
@@ -183,7 +187,7 @@ defmodule Cantella.MatchReview do
     end
   end
 
-  defp catalog_number(side, ours, facts, discogs) do
+  defp catalog_number(side, link, ours, facts, discogs) do
     if "catalog_number" in side.disagrees do
       theirs = join(facts["catalog_number"], "another")
 
@@ -212,11 +216,30 @@ defmodule Cantella.MatchReview do
         "barcode" in side.agrees ->
           %{kind: :tags, text: "The barcode matches, so this is the right release. " <> numbers}
 
+        # Chosen by your files' own MusicBrainz tag or by you, and the number is
+        # the only thing that differs: most likely the right album, so either
+        # the tag is off or this is another pressing of it. Never "wrong".
+        trusted_link?(link) and only_number_differs?(side) ->
+          %{
+            kind: :tags,
+            text:
+              "Nothing else disagrees, and the link comes from #{chose(link)}, so this is " <>
+                "most likely the right album. " <>
+                numbers <> " Either the tag is off, or this is another pressing of it."
+          }
+
         true ->
           %{kind: :catalog_number, text: numbers}
       end
     end
   end
+
+  defp trusted_link?(link), do: link.origin in [:tags, :confirmed, :added]
+
+  defp only_number_differs?(side), do: side.disagrees -- ["lengths"] == ["catalog_number"]
+
+  defp chose(%{origin: :tags}), do: "your files' own MusicBrainz tag"
+  defp chose(_link), do: "your own choice"
 
   # What backs the tags' number up: Discogs giving the same one, or
   # MusicBrainz's being only theirs without a prefix ("3443-0" for "NB 3443-0").

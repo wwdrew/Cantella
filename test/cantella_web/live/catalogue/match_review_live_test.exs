@@ -49,10 +49,42 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
     {:ok, view, _} = live(conn, ~p"/releases/matches")
 
     assert has_element?(view, "#match-#{churn.id}", "Churn")
-    assert has_element?(view, "#reason-#{churn.id}-catalog_number", "D30968")
-    assert has_element?(view, "#reason-#{churn.id}-catalog_number", "N 0249-2")
+    # The link is your own tag's, and only the number differs: a tag to fix or
+    # another pressing, never a wrong match.
+    assert has_element?(view, "#level-#{churn.id}", "Warning")
+    assert has_element?(view, "#reason-#{churn.id}-tags", "D30968")
+    assert has_element?(view, "#reason-#{churn.id}-tags", "N 0249-2")
+    assert has_element?(view, "#reason-#{churn.id}-tags", "another pressing")
     assert has_element?(view, "#match-#{churn.id}", "own MusicBrainz tag chose")
     refute has_element?(view, "#match-#{fine.id}")
+  end
+
+  test "a link Cantella chose itself, with another catalogue number, is still a bad match",
+       %{conn: conn} do
+    r = album!("Churn", "Shihad", catalog_number: "D30968")
+    link!(r, %{"album_artist" => "Shihad", "catalog_number" => "N 0249-2"}, origin: :matched)
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+
+    assert has_element?(view, "#level-#{r.id}", "Wrong")
+    assert has_element?(view, "#reason-#{r.id}-catalog_number", "N 0249-2")
+  end
+
+  test "another catalogue number alongside other differences is still a bad match",
+       %{conn: conn} do
+    r = album!("Churn", "Shihad", catalog_number: "D30968", barcode: "111")
+
+    link!(r, %{
+      "album_artist" => "Shihad",
+      "catalog_number" => "N 0249-2",
+      "barcode" => "222"
+    })
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+
+    assert has_element?(view, "#level-#{r.id}", "Wrong")
+    assert has_element?(view, "#reason-#{r.id}-catalog_number")
+    assert has_element?(view, "#reason-#{r.id}-barcode")
   end
 
   test "the right release with a different catalogue number is a tag to fix, not a bad match",

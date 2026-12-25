@@ -20,7 +20,7 @@ defmodule Cantella.SeverityTest do
     )
   end
 
-  defp link!(release, facts) do
+  defp link!(release, facts, origin \\ :tags) do
     Repo.insert!(%ExternalLink{
       subject_type: "release",
       subject_id: release.id,
@@ -28,7 +28,7 @@ defmodule Cantella.SeverityTest do
       external_id: Ecto.UUID.generate(),
       name: release.title,
       status: :linked,
-      origin: :tags,
+      origin: origin,
       details: %{"facts" => facts}
     })
   end
@@ -76,7 +76,7 @@ defmodule Cantella.SeverityTest do
       scope: scope
     } do
       wrong = album!("Churn", "Shihad", catalog_number: "D30968")
-      link!(wrong, %{"album_artist" => "Shihad", "catalog_number" => "N 0249-2"})
+      link!(wrong, %{"album_artist" => "Shihad", "catalog_number" => "N 0249-2"}, :matched)
 
       differs =
         album!("Remedy", "Basement Jaxx", catalog_number: "XLCD 129", barcode: "5021456097043")
@@ -115,7 +115,7 @@ defmodule Cantella.SeverityTest do
       })
 
       wrong = album!("Churn", "Shihad", catalog_number: "D30968")
-      link!(wrong, %{"album_artist" => "Shihad", "catalog_number" => "N 0249-2"})
+      link!(wrong, %{"album_artist" => "Shihad", "catalog_number" => "N 0249-2"}, :matched)
 
       assert :ok = Releases.acknowledge(scope, differs.id, :match_differs)
 
