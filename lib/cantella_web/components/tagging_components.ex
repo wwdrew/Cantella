@@ -103,21 +103,6 @@ defmodule CantellaWeb.TaggingComponents do
   defp status_text(_cf, true), do: "Ready to write"
   defp status_text(%{error: error}, false), do: "Not written: #{error}"
 
-  @doc "Handles the shared events; returns the flash message."
-  def handle_unwritten(event, ids, scope) do
-    ids = String.split(ids, ",", trim: true)
-
-    case event do
-      "write-unwritten" ->
-        {:ok, n} = Tagging.write_unwritten(scope, ids)
-        ngettext("Writing 1 file.", "Writing %{count} files.", n)
-
-      "discard-unwritten" ->
-        {:ok, n} = Tagging.discard(scope, ids)
-        ngettext("Discarded 1 edit.", "Discarded %{count} edits.", n)
-    end
-  end
-
   attr :plan, :map, required: true
   attr :target, :any, default: nil, doc: "a LiveComponent to send Back and Write to"
   attr :back, :string, default: "Back"

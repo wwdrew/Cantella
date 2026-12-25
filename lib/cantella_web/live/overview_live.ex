@@ -126,7 +126,9 @@ defmodule CantellaWeb.OverviewLive do
       socket
       |> assign(checking?: true, dirty?: false)
       |> start_async(:attention, fn ->
-        Cantella.Recent.run({:attention, scope.user.id}, fn -> attention_of(scope) end)
+        Cantella.Recent.run({:attention, scope.user.id}, fn ->
+          Cantella.Attention.gather(scope)
+        end)
       end)
     else
       assign(socket, cooling?: false, dirty?: false)
@@ -216,50 +218,6 @@ defmodule CantellaWeb.OverviewLive do
     end
   end
 
-  # The checks are independent and mostly waiting on the database, so they
-  # run side by side.
-  defp attention_of(scope) do
-    can_edit = Authorization.can?(scope, :edit_library)
-
-    [
-      wrong_roots: fn -> ok!(Library.misplaced_files(scope)) end,
-      tagging: fn -> Cantella.Tagging.attention() end,
-      locked: fn -> Cantella.Tagging.Locks.attention() end,
-      renames: fn -> Cantella.Renaming.attention() end,
-      discogs: fn -> Cantella.Discogs.attention(scope) end,
-      musicbrainz: fn -> Cantella.MusicBrainz.attention(scope) end,
-      acoustid: fn -> Cantella.AcoustID.attention(scope) end,
-      lastfm: fn -> Cantella.LastFm.attention(scope) end,
-      tidal: fn -> Cantella.Tidal.attention(scope) end,
-      apple_music: fn -> Cantella.AppleMusic.attention(scope) end,
-      suggestions: fn -> Cantella.Suggestions.attention(scope) end,
-      artwork: fn -> Cantella.Artwork.attention(scope) end,
-      copies: fn -> Cantella.Conversion.Upkeep.out_of_date_count() end,
-      rips: fn -> Cantella.RipLogs.attention() end,
-      replaygain: fn -> Cantella.ReplayGain.attention() end,
-      grouping: fn -> if can_edit, do: Cantella.Catalogue.Grouping.disagreements(), else: [] end,
-      duplicate_artists: fn ->
-        if can_edit, do: Cantella.Catalogue.ArtistMerge.attention(), else: []
-      end,
-      waiting_downloads: fn -> Cantella.Acquisition.waiting() end,
-      backup: fn ->
-        if Authorization.can?(scope, :manage_settings), do: Cantella.Backup.attention()
-      end,
-      missing_tracks: fn -> length(Cantella.Catalogue.MissingTracks.release_ids()) end,
-      matches: fn ->
-        scope |> Cantella.MatchReview.list() |> Enum.frequencies_by(& &1.level)
-      end,
-      box_suggestions: fn -> length(Cantella.BoxSets.suggestions()) end,
-      upgrades: fn -> Cantella.Acquisition.Upgrades.notices() end,
-      recycle_waiting: fn -> Cantella.Library.RecycleBin.waiting() end
-    ]
-    |> Task.async_stream(fn {name, check} -> {name, check.()} end,
-      max_concurrency: 4,
-      timeout: :timer.minutes(2)
-    )
-    |> Map.new(fn {:ok, found} -> found end)
-  end
-
   @impl true
   def render(assigns) do
     # Only once the checks are in: the count reads what they found.
@@ -267,8 +225,8 @@ defmodule CantellaWeb.OverviewLive do
 
     assigns =
       assigns
-      |> assign(:attention_total, ready? && attention_total(assigns))
-      |> assign(:attention_levels, ready? && attention_levels(assigns))
+      |> assign(:attention_total, ready? && Cantella.Attention.total(assigns))
+      |> assign(:attention_levels, ready? && Cantella.Attention.levels(assigns))
 
     ~H"""
     <Layouts.app
@@ -813,80 +771,6 @@ defmodule CantellaWeb.OverviewLive do
       </.link>
     </div>
     """
-  end
-
-  # Every Needs you row's count, by the id of its row, so they can be
-  # graded: `{id, count}`.
-  defp attention_counts(assigns) do
-    o = assigns.overview
-    t = assigns.tagging
-    d = assigns.discogs
-    mb = assigns.musicbrainz
-    flag = fn on? -> if(on?, do: 1, else: 0) end
-    matches = Map.get(assigns, :matches) || %{}
-
-    [
-      {"missing", o.missing},
-      {"unreadable", o.unreadable},
-      {"no-snapshot", o.no_snapshot},
-      {"audio-changed", o.audio_changed},
-      {"damaged-audio", o.damaged_audio},
-      {"possible-moves", o.possible_moves},
-      {"duplicates", o.duplicates},
-      {"misplaced", o.misplaced},
-      {"not-in-album", o.not_in_album},
-      {"unwritten", t.unwritten.count},
-      {"ready-to-write", t.ready.count},
-      {"tag-conflicts", t.conflicts.count},
-      {"locked-changed", assigns.locked.count},
-      {"interrupted-renames", assigns.renames.count},
-      {"scan-problems", assigns.scan_problems},
-      {"discogs-candidates", d.candidates.count},
-      {"discogs-editions", d.editions.count},
-      {"discogs-conflicts", d.conflicts.count},
-      {"grouping", length(assigns.grouping)},
-      {"suggested-values",
-       length(assigns.suggestions.values) + length(assigns.suggestions.grouping)},
-      {"discogs-failing", flag.(d.failing)},
-      {"musicbrainz-editions", mb.editions.count},
-      {"musicbrainz-conflicts", mb.conflicts.count},
-      {"musicbrainz-failing", flag.(mb.failing)},
-      {"acoustid-doubtful",
-       assigns.acoustid.doubtful.count + Map.get(assigns.acoustid, :unplaced, %{count: 0}).count},
-      {"acoustid-failing", flag.(assigns.acoustid.failing)},
-      {"lastfm-refused", flag.(assigns.lastfm.refused)},
-      {"tidal-refused", flag.(assigns.tidal.refused)},
-      {"apple-music-refused", flag.(assigns.apple_music.refused)},
-      {"artwork", assigns.artwork.count},
-      {"copies", assigns.copies},
-      {"rips", assigns.rips.count},
-      {"rip-mismatches", assigns.rips.mismatches},
-      {"rip-disagreements", assigns.rips.disagreements},
-      {"rips-unread", assigns.rips.unread},
-      {"replaygain-missing", length(assigns.replaygain.missing)},
-      {"replaygain-outdated", length(assigns.replaygain.outdated)},
-      {"downloads", length(assigns.waiting_downloads)},
-      {"backup", flag.(assigns.backup)},
-      {"upgraded-", length(assigns.upgrades)},
-      {"recycle-bin", length(assigns.recycle_waiting)},
-      {"missing-tracks", assigns.missing_tracks},
-      {"matches-wrong", Map.get(matches, :error, 0)},
-      {"matches-differs", Map.get(matches, :warning, 0)},
-      {"box-sets", assigns.box_suggestions},
-      {"duplicate-artists", length(assigns.duplicate_artists)}
-    ]
-  end
-
-  defp attention_total(assigns),
-    do: assigns |> attention_counts() |> Enum.sum_by(&elem(&1, 1))
-
-  # How many of the things to look at are of each level.
-  defp attention_levels(assigns) do
-    counts = Enum.group_by(attention_counts(assigns), &Cantella.Severity.of_id(elem(&1, 0)))
-
-    Map.new(Cantella.Severity.levels(), fn level ->
-      {level, counts |> Map.get(level, []) |> Enum.sum_by(&elem(&1, 1))}
-    end)
   end
 
   defp widgets_row(assigns) do

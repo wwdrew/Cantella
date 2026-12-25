@@ -5,7 +5,7 @@ defmodule CantellaWeb.DiscogsComponents do
   import CantellaWeb.CatalogueComponents, only: [cover: 1, cover_grid: 1, release_card: 1]
 
   alias Cantella.Discogs
-  alias Cantella.Discogs.{Checklist, Collection, Completionist}
+  alias Cantella.Discogs.Collection
   alias CantellaWeb.Format
 
   attr :link, :any, required: true, doc: "the Release's Discogs Master ExternalLink"
@@ -1130,77 +1130,4 @@ defmodule CantellaWeb.DiscogsComponents do
 
   defp username(%{user: %{username: username}}), do: username
   defp username(_link), do: "a former User"
-
-  @doc "Handles the Discogs events these components send, for any page."
-  def handle_discogs_event("discogs-unlink", %{"id" => id}, scope),
-    do: result(Discogs.unlink(scope, id), "Unlinked from Discogs.")
-
-  def handle_discogs_event("discogs-resolve", %{"id" => id, "choice" => "use"}, scope),
-    do: result(Discogs.resolve(scope, id, :use), "Now linked as your tags say.")
-
-  def handle_discogs_event("discogs-resolve", %{"id" => id, "choice" => "keep"}, scope),
-    do: result(Discogs.resolve(scope, id, :keep), "Kept the current link.")
-
-  def handle_discogs_event("discogs-confirm", %{"id" => id}, scope),
-    do: result(Discogs.confirm(scope, id), "Linked to Discogs.")
-
-  def handle_discogs_event("discogs-dismiss", %{"artist" => id}, scope),
-    do: result(Discogs.dismiss(scope, id), "None of these, then. They won't be suggested again.")
-
-  def handle_discogs_event("discogs-search", %{"artist" => id, "query" => query}, scope),
-    do: result(Discogs.search_again(scope, id, query), "Searching Discogs.")
-
-  def handle_discogs_event("discogs-add", %{"artist" => id, "url" => url}, scope),
-    do: result(Discogs.add_artist_link(scope, id, url), "Linked to Discogs.")
-
-  def handle_discogs_event(
-        "discogs-completionist",
-        %{"level" => level, "subject" => subject, "choice" => value},
-        scope
-      )
-      when level in ["artist", "master"] and value in ["on", "off", "inherit"] do
-    result(
-      Completionist.set(
-        scope,
-        String.to_existing_atom(level),
-        subject,
-        String.to_existing_atom(value)
-      ),
-      "Saved for you."
-    )
-  end
-
-  def handle_discogs_event("discogs-refresh", %{"artist" => id}, scope),
-    do: result(Checklist.refresh_now(scope, id), "Refreshing.")
-
-  def handle_discogs_event("discogs-match", %{"release" => id, "item" => item}, scope) do
-    case String.split(item, ":", parts: 2) do
-      [type, discogs_id] when type in ["master", "release", "release-group"] ->
-        result(Checklist.match(scope, id, {type, discogs_id}), "Matched.")
-
-      _ ->
-        {:error, "Choose what it matches first."}
-    end
-  end
-
-  def handle_discogs_event("discogs-not-on-discogs", %{"release" => id}, scope),
-    do: result(Checklist.match(scope, id, nil), "Noted: not on Discogs.")
-
-  def handle_discogs_event(
-        "discogs-not-interested",
-        %{"type" => type, "id" => id, "skip" => skip},
-        scope
-      )
-      when type in ["master", "release", "release-group", "mb-release"],
-      do:
-        result(
-          Checklist.not_interested(scope, {type, id}, skip == "true"),
-          if(skip == "true", do: "Not interested. It won't count.", else: "Counted again.")
-        )
-
-  defp result(:ok, message), do: {:info, message}
-  defp result({:ok, _}, message), do: {:info, message}
-  defp result({:error, :unauthorized}, _), do: {:error, "You can't change Discogs links."}
-  defp result({:error, message}, _) when is_binary(message), do: {:error, message}
-  defp result({:error, _}, _), do: {:error, "That didn't work. Try again."}
 end

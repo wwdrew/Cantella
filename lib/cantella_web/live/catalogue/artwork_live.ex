@@ -61,7 +61,7 @@ defmodule CantellaWeb.Catalogue.ArtworkLive do
   end
 
   def handle_event("artwork-" <> _ = event, params, socket) do
-    {kind, message} = handle_artwork_event(event, params, socket.assigns.current_scope)
+    {kind, message} = EventHandlers.Artwork.handle(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load()}
   end
 

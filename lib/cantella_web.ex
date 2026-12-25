@@ -94,6 +94,7 @@ defmodule CantellaWeb do
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS
+      alias CantellaWeb.EventHandlers
       alias CantellaWeb.Layouts
 
       # Routes generation with the ~p sigil

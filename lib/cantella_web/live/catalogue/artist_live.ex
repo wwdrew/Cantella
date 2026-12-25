@@ -179,6 +179,14 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
     )
   end
 
+  # The conflict, if any, and the details it lacks asked for (Editors only).
+  defp find_discogs_conflict(socket) do
+    with %{} = row <- Cantella.LinkConflicts.for_artist(socket.assigns.artist, "discogs") do
+      Cantella.LinkConflicts.request_details(socket.assigns.current_scope, "discogs", [row])
+      row
+    end
+  end
+
   defp load_discogs(socket) do
     id = socket.assigns.artist.id
 
@@ -186,7 +194,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       musicbrainz_link: Cantella.MusicBrainz.linked("artist", id),
       discogs_configured: Discogs.configured?(),
       discogs_link: Discogs.linked("artist", id),
-      discogs_conflict: Cantella.LinkConflicts.for_artist(socket.assigns.artist, "discogs"),
+      discogs_conflict: find_discogs_conflict(socket),
       discogs_search: Discogs.search_for(id),
       checklist:
         Cantella.Discogs.Checklist.checklist(
@@ -329,7 +337,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
   end
 
   def handle_event("discogs-" <> _ = event, params, socket) do
-    {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
+    {kind, message} = EventHandlers.Discogs.handle(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load_discogs()}
   end
 
@@ -419,7 +427,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
     match?(
       {:info, _},
-      handle_discogs_event(
+      EventHandlers.Discogs.handle(
         "discogs-not-interested",
         %{
           "type" => item.item_type,
@@ -435,7 +443,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
        when type in ["master", "release-group"] and value in ["on", "off", "inherit"] do
     match?(
       {:info, _},
-      handle_discogs_event(
+      EventHandlers.Discogs.handle(
         "discogs-completionist",
         %{"level" => "master", "subject" => entry.item.discogs_id, "choice" => value},
         scope

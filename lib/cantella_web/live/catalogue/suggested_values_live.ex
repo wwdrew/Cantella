@@ -48,7 +48,7 @@ defmodule CantellaWeb.Catalogue.SuggestedValuesLive do
 
   @impl true
   def handle_event("suggestions-" <> _ = event, params, socket) do
-    case handle_suggestion_event(event, params, socket.assigns.current_scope) do
+    case EventHandlers.Suggestion.handle(event, params, socket.assigns.current_scope) do
       {:preview, release_id, wanted} ->
         {:noreply, assign(socket, :previewing, {release_id, wanted})}
 

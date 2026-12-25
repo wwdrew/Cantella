@@ -121,7 +121,7 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
   end
 
   def handle_event("discogs-" <> _ = event, params, socket) do
-    {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
+    {kind, message} = EventHandlers.Discogs.handle(event, params, socket.assigns.current_scope)
     socket = socket |> put_flash(kind, message) |> load()
 
     # Stopped tracking an album you own: its Release is the page for it now.

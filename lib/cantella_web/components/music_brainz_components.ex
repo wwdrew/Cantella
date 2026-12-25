@@ -92,20 +92,6 @@ defmodule CantellaWeb.MusicBrainzComponents do
   defp username(%{user: %{username: username}}), do: username
   defp username(_link), do: "a former User"
 
-  @doc "Handles the MusicBrainz events these components send, for any page."
-  def handle_musicbrainz_event("musicbrainz-unlink", %{"id" => id}, scope),
-    do: result(MusicBrainz.unlink(scope, id), "Unlinked from MusicBrainz.")
-
-  def handle_musicbrainz_event("musicbrainz-resolve", %{"id" => id, "choice" => "use"}, scope),
-    do: result(MusicBrainz.resolve(scope, id, :use), "Now linked as your tags say.")
-
-  def handle_musicbrainz_event("musicbrainz-resolve", %{"id" => id, "choice" => "keep"}, scope),
-    do: result(MusicBrainz.resolve(scope, id, :keep), "Kept the current link.")
-
-  defp result(:ok, message), do: {:info, message}
-  defp result({:error, :unauthorized}, _), do: {:error, "You can't change MusicBrainz links."}
-  defp result(_, _), do: {:error, "That didn't work. Try again."}
-
   attr :unlinking, :map, required: true, doc: "%{link, rows: [%{field, label, value, files}]}"
 
   @doc "What unlinking an edition does, said first: the album stays, the edition's tags go."

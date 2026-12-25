@@ -74,7 +74,7 @@ defmodule CantellaWeb.Catalogue.EditionsLive do
   end
 
   def handle_event("edition-" <> _ = event, params, socket) do
-    {kind, message} = handle_edition_event(event, params, socket.assigns.current_scope)
+    {kind, message} = EventHandlers.Edition.handle(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load()}
   end
 

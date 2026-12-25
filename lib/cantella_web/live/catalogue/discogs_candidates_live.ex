@@ -27,7 +27,7 @@ defmodule CantellaWeb.Catalogue.DiscogsCandidatesLive do
 
   @impl true
   def handle_event("discogs-" <> _ = event, params, socket) do
-    {kind, message} = handle_discogs_event(event, params, socket.assigns.current_scope)
+    {kind, message} = EventHandlers.Discogs.handle(event, params, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(kind, message) |> load()}
   end
 

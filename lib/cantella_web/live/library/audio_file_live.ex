@@ -45,7 +45,7 @@ defmodule CantellaWeb.Library.AudioFileLive do
 
   def handle_event(event, %{"ids" => ids}, socket)
       when event in ["write-unwritten", "discard-unwritten"] do
-    message = handle_unwritten(event, ids, socket.assigns.current_scope)
+    message = EventHandlers.Unwritten.handle(event, ids, socket.assigns.current_scope)
 
     case Library.get_audio_file(socket.assigns.current_scope, socket.assigns.file.id) do
       {:ok, file} ->

@@ -80,7 +80,7 @@ defmodule CantellaWeb.Tagging.TagChangeLive do
 
   def handle_event(event, %{"ids" => ids}, socket)
       when event in ["write-unwritten", "discard-unwritten"] do
-    message = handle_unwritten(event, ids, socket.assigns.current_scope)
+    message = EventHandlers.Unwritten.handle(event, ids, socket.assigns.current_scope)
     {:noreply, socket |> put_flash(:info, message) |> load(socket.assigns.change.id)}
   end
 

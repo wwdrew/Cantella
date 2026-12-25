@@ -2,8 +2,6 @@ defmodule CantellaWeb.ArtworkComponents do
   @moduledoc "A Release's art as the Artwork finder sees it, for the Artwork page and Release pages."
   use CantellaWeb, :html
 
-  alias Cantella.Artwork
-
   @labels %{
     "no_artwork" => "No artwork",
     "folder_only" => "Folder only",
@@ -357,15 +355,4 @@ defmodule CantellaWeb.ArtworkComponents do
     marked = if image["unmarked"] > 0, do: ", not front", else: ""
     "Embedded, #{image["count"]} of #{tracks}#{marked}"
   end
-
-  @doc "Handles the Artwork events these components send, for any page."
-  def handle_artwork_event("artwork-keep", %{"id" => id}, scope),
-    do: result(Artwork.keep(scope, id), "Kept as it is.")
-
-  def handle_artwork_event("artwork-unkeep", %{"id" => id}, scope),
-    do: result(Artwork.unkeep(scope, id), "It'll be checked again.")
-
-  defp result(:ok, message), do: {:info, message}
-  defp result({:error, :unauthorized}, _), do: {:error, "You can't change artwork."}
-  defp result(_, _), do: {:error, "That didn't work. Try again."}
 end
