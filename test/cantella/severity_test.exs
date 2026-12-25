@@ -137,18 +137,5 @@ defmodule Cantella.SeverityTest do
       r = album!("Remedy", "Basement Jaxx")
       assert {:error, :unauthorized} = Releases.acknowledge(viewer, r.id, :no_genre)
     end
-
-    test "an artist shows their worst album and the work across them", %{scope: scope} do
-      one = album!("Churn", "Shihad", catalog_number: "D30968")
-      link!(one, %{"album_artist" => "Shihad", "catalog_number" => "N 0249-2"})
-      two = album!("Killjoy", "Shihad")
-
-      artists = Releases.artists(scope)
-      artist_id = one.artist_id
-
-      assert %{level: :wrong, work: work} = artists[artist_id]
-      assert work >= Releases.states(scope)[one.id].work / 2
-      assert two.artist_id == artist_id
-    end
   end
 end

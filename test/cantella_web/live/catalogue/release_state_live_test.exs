@@ -73,7 +73,6 @@ defmodule CantellaWeb.Catalogue.ReleaseStateLiveTest do
     refute has_element?(view, ~s(#release-hero [style*="box-shadow"]))
     assert has_element?(view, "#release-state-level", "Differs")
     assert Cantella.Severity.Releases.cover_states(scope) == %{}
-    assert Cantella.Severity.Releases.artists(scope) == %{}
   end
 
   test "a wrong match can't be waved through", %{conn: conn} do

@@ -51,9 +51,13 @@ defmodule CantellaWeb.DiscographyLiveTest do
       conn: conn,
       shining: shining
     } do
-      {:ok, artists, _html} = live(conn, ~p"/artists")
-      # Studio albums: Blackjazz held, of One One One, Animal and it.
-      assert has_element?(artists, "#score-#{shining.id}", "1 of 3")
+      # Studio albums: Blackjazz held, of One One One, Animal and it. The grid
+      # shows that as the ring round the portrait; the list says it in words.
+      {:ok, grid, _html} = live(conn, ~p"/artists")
+      refute has_element?(grid, "#score-#{shining.id}")
+
+      {:ok, artists, _html} = live(conn, ~p"/artists?view=list")
+      assert has_element?(artists, "#score-#{shining.id}", "1 of 3 studio albums")
 
       {:ok, page, _html} = live(conn, ~p"/artists/#{shining.id}")
       assert has_element?(page, "#discography-score", "1 of 7")

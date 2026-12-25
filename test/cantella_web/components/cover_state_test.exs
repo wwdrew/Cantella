@@ -42,14 +42,14 @@ defmodule CantellaWeb.CoverStateTest do
     assert yellow =~ "1 thing to look at: A detail differs"
   end
 
-  test "an artist's portrait keeps its ring and sits the border outside it" do
+  test "an artist's portrait keeps its progress ring and has no border" do
     html =
       render_component(&CatalogueComponents.artist_portrait/1,
         name: "Shihad",
-        score: %{owned: 1, total: 2},
-        state: @wrong
+        score: %{owned: 1, total: 2}
       )
 
-    assert html =~ "0 0 0 6px transparent, 0 0 0 9px hsl(0 "
+    assert html =~ "stroke-dashoffset=\"50\""
+    refute html =~ "box-shadow"
   end
 end

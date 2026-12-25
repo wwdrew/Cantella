@@ -123,7 +123,6 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
     assign(socket,
       entries: entries,
       photos: Cantella.ArtistProfiles.photos(Enum.map(result.entries, & &1.artist.id)),
-      artist_states: Cantella.Severity.Releases.artists(scope),
       total: result.total,
       letters: result.letters,
       scores: scores
@@ -240,7 +239,6 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
             count={@letter_counts[letter]}
             scores={@scores}
             photos={@photos}
-            artist_states={@artist_states}
             can_edit={@can_edit}
           />
 
@@ -392,7 +390,6 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
   attr :count, :integer, default: nil
   attr :scores, :map, required: true
   attr :photos, :map, default: %{}
-  attr :artist_states, :map, default: %{}
   attr :can_edit, :boolean, default: false
 
   # One letter's artists, as a grid of portraits or a list of rows.
@@ -430,13 +427,12 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
               hash={@photos[entry.artist.id] || entry.artwork_hash}
               score={@scores[entry.artist.id]}
               count={entry.releases}
-              state={@artist_states[entry.artist.id]}
               class="size-24 sm:size-28"
             />
             <p class="mt-3 line-clamp-2 text-sm font-medium group-hover:underline">
               {entry.artist.name}
             </p>
-            <.artist_line entry={entry} score={@scores[entry.artist.id]} />
+            <.artist_line entry={entry} />
           </.link>
           <.artist_menu
             :if={@can_edit}
@@ -459,7 +455,6 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
             <.artist_portrait
               name={entry.artist.name}
               hash={@photos[entry.artist.id] || entry.artwork_hash}
-              state={@artist_states[entry.artist.id]}
               class="size-10"
               text="text-sm"
             />
@@ -585,9 +580,13 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
       <span
         :if={@score}
         id={"score-#{@entry.artist.id}"}
-        title="Studio albums held of their Discography"
+        title="Studio albums you hold, of all those in their Discography"
       >
-        · {@score.owned} of {@score.total}
+        <%= if @score.owned >= @score.total do %>
+          · discography complete
+        <% else %>
+          · {@score.owned} of {@score.total} studio {ngettext("album", "albums", @score.total)}
+        <% end %>
       </span>
     </p>
     """

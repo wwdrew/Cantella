@@ -15,7 +15,7 @@ defmodule Cantella.Severity.Releases do
 
   alias Cantella.{Acknowledgement, Authorization, Repo, Severity}
   alias Cantella.Accounts.Scope
-  alias Cantella.Catalogue.{Completeness, Health, MissingTracks, Release, Track}
+  alias Cantella.Catalogue.{Completeness, Health, MissingTracks, Track}
   alias Cantella.Library.{AudioFile, Roots}
 
   @type reason :: %{kind: atom(), level: atom(), title: String.t()}
@@ -52,31 +52,8 @@ defmodule Cantella.Severity.Releases do
   def cover_states(%Scope{} = scope),
     do: if(Severity.borders?(scope), do: states(scope), else: %{})
 
-  @doc """
-  Each Artist's state, `%{artist_id => state}`, for the border on their
-  portrait: the worst of their albums, and how much work there is across
-  them. None when the user has turned borders off.
-  """
-  @spec artists(Scope.t()) :: %{Ecto.UUID.t() => state()}
-  def artists(%Scope{} = scope) do
-    states = cover_states(scope)
-
-    if states == %{} do
-      %{}
-    else
-      Repo.all(from r in Release, where: not is_nil(r.artist_id), select: {r.artist_id, r.id})
-      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-      |> Enum.reduce(%{}, fn {artist_id, ids}, acc ->
-        case for(id <- ids, s = states[id], do: s) do
-          [] -> acc
-          mine -> Map.put(acc, artist_id, combine(mine, length(ids)))
-        end
-      end)
-    end
-  end
-
-  # One artist: the worst level, and the work spread over all their albums,
-  # but never less than half of the worst album's, so one red album shows.
+  # An album's several editions: the worst level, and the work spread over
+  # them, but never less than half of the worst edition's, so one red one shows.
   defp combine(states, albums) do
     worst = states |> Enum.map(& &1.work) |> Enum.max()
     mean = Enum.sum(Enum.map(states, & &1.work)) / albums

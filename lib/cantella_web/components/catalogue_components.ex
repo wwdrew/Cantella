@@ -317,10 +317,6 @@ defmodule CantellaWeb.CatalogueComponents do
   attr :class, :any, default: "size-32"
   attr :text, :any, default: "text-4xl"
 
-  attr :state, :map,
-    default: nil,
-    doc: "`Severity.Releases.artists/1` state: a border when there is work"
-
   @doc """
   An artist as a round portrait (#169): their latest cover, or their
   initials on a colour of their own. A ring round it shows how many of
@@ -345,15 +341,7 @@ defmodule CantellaWeb.CatalogueComponents do
       </svg>
       <div
         class="cover-lift relative grid size-full place-items-center overflow-hidden rounded-full shadow-lg ring-1 ring-white/10"
-        style={
-          [
-            !@hash && "background: #{portrait_colour(@name)};",
-            Cantella.Severity.ring(@state, if(@score, do: 6, else: 0))
-          ]
-          |> Enum.filter(& &1)
-          |> Enum.join(" ")
-        }
-        title={Cantella.Severity.tip(@state)}
+        style={!@hash && "background: #{portrait_colour(@name)};"}
       >
         <img
           :if={@hash}

@@ -105,7 +105,6 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       box_suggestions: suggestions,
       releases: releases,
       states: states,
-      artist_state: Cantella.Severity.Releases.merge(for r <- result.releases, do: states[r.id]),
       credits:
         Cantella.Catalogue.Credits.other_names(
           Enum.map(releases, & &1.id),
@@ -528,7 +527,6 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         musicbrainz_link={@musicbrainz_link}
         can_edit={@can_edit}
         split={@split}
-        state={@artist_state}
       />
 
       <.merge_panel :if={@can_edit and @merge} merge={@merge} error={@merge_error} artist={@artist} />
@@ -905,7 +903,6 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
           name={@artist.name}
           hash={@photo || @hero}
           score={@score}
-          state={@state}
           class="size-36 sm:size-44"
           text="text-5xl"
         />
