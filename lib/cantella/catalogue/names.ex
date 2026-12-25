@@ -66,6 +66,9 @@ defmodule Cantella.Catalogue.Names do
   # A year (1824, 2009, 1970-1980) dates the title; it's never a catno.
   @year ~r/(?<![\d])(1[5-9]|20)\d{2}(?![\d])/u
 
+  # "(CD1)", "(Disc 2)": which disc of the set this is, not a catalogue number.
+  @disc_paren ~r/\A(cd|dvd|disc|disk)\s*\d{1,2}\z/iu
+
   # Digits alone ("3", "45") are a volume or a number in the title;
   # all-digit catnos ("4509-91190-2") are long.
   defp catalog_paren?(inner) do
@@ -74,6 +77,7 @@ defmodule Cantella.Catalogue.Names do
 
     digits > 0 and (letters? or digits >= 5) and
       not String.match?(inner, @title_paren) and
+      not String.match?(inner, @disc_paren) and
       not (String.match?(inner, @year) and not String.match?(inner, ~r/\d{5}/u))
   end
 end

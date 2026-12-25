@@ -19,6 +19,15 @@ defmodule Cantella.Catalogue.NamesTest do
     assert Names.peel_catalog("Animal (Deluxe Edition)") == {"Animal (Deluxe Edition)", nil}
   end
 
+  test "peel_catalog keeps disc markers: (CD1) says which disc, not which pressing" do
+    for title <- ["Making Your Thoughts Work For You (CD1)", "Mystery (Disc 2)", "Box (DVD 3)"] do
+      assert Names.peel_catalog(title) == {title, nil}
+    end
+
+    # A real catalogue number that starts with CD is still one.
+    assert Names.peel_catalog("W.F.O. (CD 82630)") == {"W.F.O.", "CD 82630"}
+  end
+
   test "peel_catalog keeps years, year ranges and small numbers in the title" do
     for title <- [
           "Revolver (2009)",
