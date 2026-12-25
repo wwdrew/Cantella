@@ -165,7 +165,11 @@ defmodule CantellaWeb.Catalogue.BrowseTest do
     assert has_element?(view, "#appears-on", "I'm Afraid of Americans")
     refute has_element?(view, "#appears-on", "(Can't You) Trip Like I Do")
 
-    {:ok, view, _html} = live(conn, ~p"/artists")
+    # The grid shows the count as a badge on the portrait; the list says it in words.
+    {:ok, grid, _html} = live(conn, ~p"/artists")
+    refute has_element?(grid, ~s(#artists a[href="/artists/#{bowie.id}"]), "1 album")
+
+    {:ok, view, _html} = live(conn, ~p"/artists?view=list")
     assert has_element?(view, ~s(#artists a[href="/artists/#{bowie.id}"]), "1 album")
   end
 

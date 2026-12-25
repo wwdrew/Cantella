@@ -432,7 +432,7 @@ defmodule CantellaWeb.Catalogue.ArtistsLive do
             <p class="mt-3 line-clamp-2 text-sm font-medium group-hover:underline">
               {entry.artist.name}
             </p>
-            <.artist_line entry={entry} />
+            <.artist_line :if={entry.releases == 0} entry={entry} />
           </.link>
           <.artist_menu
             :if={@can_edit}
