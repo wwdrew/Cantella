@@ -123,6 +123,8 @@ defmodule Cantella.Acquisition.Wanted do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
+  @type t :: %__MODULE__{}
+
   schema "wanted" do
     belongs_to :artist, Cantella.Catalogue.Artist
     field :source, :string

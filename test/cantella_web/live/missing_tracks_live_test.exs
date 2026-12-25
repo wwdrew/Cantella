@@ -3,6 +3,7 @@ defmodule CantellaWeb.MissingTracksLiveTest do
 
   import Phoenix.LiveViewTest
   import Cantella.AudioFixtures
+  import Cantella.AcquisitionFixtures
 
   alias Cantella.{ExternalLink, Library, Repo}
   alias Cantella.Catalogue.Release
@@ -64,5 +65,41 @@ defmodule CantellaWeb.MissingTracksLiveTest do
 
     view |> element("#missing-unaccept") |> render_click()
     refute has_element?(view, "#accepted-missing")
+  end
+
+  describe "searching for a complete copy" do
+    setup %{scope: scope} do
+      stub_acquisition()
+      connect_prowlarr(scope)
+      qbittorrent_fixture()
+      :ok
+    end
+
+    test "one album, from its Issues line", %{conn: conn, release: release} do
+      {:ok, view, _} = live(conn, ~p"/releases/#{release.id}?tab=issues")
+      render_async(view)
+      view |> element("#release-issues-#{release.id}-missing_tracks-toggle") |> render_click()
+
+      view |> element(~s|[phx-value-act="missing-want"]|) |> render_click()
+      render_async(view)
+
+      assert render(view) =~ "Cantella is searching for a complete copy"
+      assert %{release_id: id, held_quality: nil} = Repo.one!(Cantella.Acquisition.Wanted)
+      assert id == release.id
+    end
+
+    test "all of them from the Albums list: look, confirm, undo", %{conn: conn} do
+      {:ok, view, _} = live(conn, ~p"/releases?check=missing_tracks")
+
+      view |> element("#complete-preview") |> render_click()
+      assert has_element?(view, "#complete-list", "Horrorscope")
+
+      view |> element("#complete-confirm") |> render_click()
+      assert has_element?(view, "#complete-done")
+      assert [_] = Repo.all(Cantella.Acquisition.Wanted)
+
+      view |> element("#complete-undo") |> render_click()
+      assert Repo.all(Cantella.Acquisition.Wanted) == []
+    end
   end
 end

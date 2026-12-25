@@ -78,7 +78,19 @@ defmodule Cantella.Acquisition.Upgrades do
   Wants an upgrade of a Release already in the library (opt-in, decision
   7): it's searched for something better than it's held at.
   """
-  def want(%Scope{} = scope, %Release{} = release) do
+  def want(%Scope{} = scope, %Release{} = release),
+    do: want_held(scope, release, held(release.id))
+
+  @doc """
+  Wants a complete copy of a Release that has tracks missing: searched for
+  like an upgrade, but any quality the Download Rules allow will do, since
+  what's held isn't the whole album. Like an upgrade it imports alongside
+  what is held, which Cantella never deletes or replaces.
+  """
+  @spec complete(Scope.t(), Release.t()) :: {:ok, Wanted.t()} | {:error, :unauthorized}
+  def complete(%Scope{} = scope, %Release{} = release), do: want_held(scope, release, nil)
+
+  defp want_held(scope, release, held_quality) do
     {source, type, id} =
       cond do
         release.release_group_mbid -> {"musicbrainz", "release-group", release.release_group_mbid}
@@ -97,12 +109,79 @@ defmodule Cantella.Acquisition.Upgrades do
            }) do
       wanted =
         wanted
-        |> Ecto.Changeset.change(release_id: release.id, held_quality: held(release.id))
+        |> Ecto.Changeset.change(release_id: release.id, held_quality: held_quality)
         |> Repo.update!()
 
       {:ok, wanted}
     end
   end
+
+  @doc """
+  The Releases among these that `complete_many/2` would search for: those
+  with an Artist and nothing Wanted for them already.
+  """
+  @spec completion_plan(Scope.t(), [Ecto.UUID.t()]) ::
+          {:ok, [Release.t()]} | {:error, :unauthorized}
+  def completion_plan(%Scope{} = scope, release_ids) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      taken =
+        Repo.all(
+          from w in Wanted,
+            where: w.release_id in ^release_ids and is_nil(w.fulfilled_at),
+            select: w.release_id
+        )
+
+      {:ok,
+       Repo.all(
+         from r in Release,
+           where:
+             r.id in ^release_ids and r.id not in ^taken and not is_nil(r.artist_id) and
+               is_nil(r.uncatalogued_kind),
+           order_by: [r.title]
+       )}
+    end
+  end
+
+  @doc "Wants a complete copy of each: `{:ok, wanted_ids}`, which `undo_complete/2` takes back."
+  @spec complete_many(Scope.t(), [Release.t()]) ::
+          {:ok, [Ecto.UUID.t()]} | {:error, :unauthorized}
+  def complete_many(%Scope{} = scope, releases) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      ids =
+        for release <- releases, {:ok, wanted} <- [complete(scope, release)] do
+          wanted.id
+        end
+
+      {:ok, ids}
+    end
+  end
+
+  @doc """
+  Takes back what `complete_many/2` wanted, except what already has a
+  Download: `{:ok, kept}`, how many were left.
+  """
+  @spec undo_complete(Scope.t(), [Ecto.UUID.t()]) ::
+          {:ok, non_neg_integer()} | {:error, :unauthorized}
+  def undo_complete(%Scope{} = scope, wanted_ids) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      busy =
+        Repo.all(
+          from(d in Download,
+            where: d.wanted_id in ^wanted_ids,
+            select: d.wanted_id,
+            distinct: true
+          )
+        )
+
+      Enum.each(wanted_ids -- busy, &Wanting.unwant(scope, &1))
+      {:ok, length(busy)}
+    end
+  end
+
+  @doc "Whether the Wanted entry is a search for a complete copy, not an upgrade."
+  @spec completing?(Wanted.t()) :: boolean()
+  def completing?(%Wanted{release_id: id, held_quality: nil}) when not is_nil(id), do: true
+  def completing?(_), do: false
 
   @doc "The Wanted entry for an upgrade of a Release, or nil."
   def wanted(release_id),

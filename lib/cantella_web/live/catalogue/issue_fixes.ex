@@ -76,8 +76,15 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
     }
   end
 
-  def load(:missing_tracks, _scope, release),
-    do: Cantella.Catalogue.MissingTracks.for_release(release.id)
+  def load(:missing_tracks, scope, release) do
+    %{
+      tracks: Cantella.Catalogue.MissingTracks.for_release(release.id),
+      wanted: Cantella.Acquisition.Upgrades.wanted(release.id),
+      can_search:
+        Cantella.Authorization.can?(scope, :edit_library) and
+          Cantella.Acquisition.configured?()
+    }
+  end
 
   def load(:duplicates, _scope, release) do
     for f <- Cantella.Library.Attention.duplicates_of(release.id),
@@ -184,6 +191,13 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
 
       {:error, _} ->
         {:error, :compilation, "These don't look like one compilation any more."}
+    end
+  end
+
+  def act("missing-want", _params, scope, release, _detail) do
+    case Cantella.Acquisition.Upgrades.complete(scope, release) do
+      {:ok, _wanted} -> {:detail, :missing_tracks, load(:missing_tracks, scope, release)}
+      {:error, :unauthorized} -> {:error, :missing_tracks, "Only Editors can fix this."}
     end
   end
 
@@ -443,7 +457,7 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
   def body(%{kind: :missing_tracks} = assigns) do
     ~H"""
     <ul class="space-y-0.5 font-mono">
-      <li :for={t <- @detail}>
+      <li :for={t <- @detail.tracks}>
         <span :if={t.number}>{if t.disc > 1, do: "#{t.disc}-"}{t.number} · </span>{t.title}
       </li>
     </ul>
@@ -451,6 +465,20 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
       Add the files and they're picked up by the next scan. If this is all you have, say so and
       Cantella stops asking until something else goes missing.
     </p>
+    <p :if={@detail.wanted} id={"#{@id}-missing-wanted"}>
+      Wanted: Cantella is searching for a complete copy. It's imported beside what you have,
+      and nothing you hold is changed or deleted.
+      <.link navigate={~p"/wanted?tab=cutoff"} class="link">See it on Wanted</.link>
+    </p>
+    <.act_button
+      :if={@detail.can_search and !@detail.wanted}
+      id={"#{@id}-missing-want"}
+      act="missing-want"
+      myself={@myself}
+      primary
+    >
+      Search for a complete copy
+    </.act_button>
     <.act_button id={"#{@id}-missing-accept"} act="missing-accept" myself={@myself}>
       This is all I have
     </.act_button>

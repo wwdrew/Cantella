@@ -77,6 +77,10 @@ defmodule Cantella.Catalogue.MissingTracks do
   @doc "The IDs of the Releases with tracks missing."
   def release_ids, do: Map.keys(all(:all))
 
+  @doc "Every Release with tracks missing, with what's missing: `%{release_id => [track]}`."
+  @spec all_missing() :: %{Ecto.UUID.t() => [map()]}
+  def all_missing, do: all(:all)
+
   @doc "The tracks an Editor has accepted as missing that are still missing."
   def accepted(release_id) do
     case Repo.get(Release, release_id) do

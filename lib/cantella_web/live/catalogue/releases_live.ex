@@ -45,6 +45,7 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
        selecting: false,
        selected: MapSet.new(),
        merge: nil,
+       complete: nil,
        roots: roots,
        families: families,
        totals: totals,
@@ -166,6 +167,57 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
   end
 
   def handle_event("merge-cancel", _params, socket), do: {:noreply, assign(socket, :merge, nil)}
+
+  # Albums with tracks missing: search for a complete copy of each, after a
+  # look at the list. Taken back with Undo while nothing is grabbed yet.
+  def handle_event("complete-preview", _params, socket) do
+    scope = socket.assigns.current_scope
+    missing = Cantella.Catalogue.MissingTracks.all_missing()
+
+    case Cantella.Acquisition.Upgrades.completion_plan(scope, Map.keys(missing)) do
+      {:ok, releases} ->
+        {:noreply,
+         assign(socket,
+           complete: %{
+             releases: Enum.map(releases, &{&1, missing[&1.id]}),
+             wanted: nil
+           }
+         )}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Only an Editor can do that.")}
+    end
+  end
+
+  def handle_event("complete-cancel", _params, socket),
+    do: {:noreply, assign(socket, :complete, nil)}
+
+  def handle_event(
+        "complete-confirm",
+        _params,
+        %{assigns: %{complete: %{releases: pairs}}} = socket
+      ) do
+    case Cantella.Acquisition.Upgrades.complete_many(
+           socket.assigns.current_scope,
+           Enum.map(pairs, &elem(&1, 0))
+         ) do
+      {:ok, ids} -> {:noreply, assign(socket, :complete, %{releases: [], wanted: ids})}
+      _ -> {:noreply, put_flash(socket, :error, "That couldn't be Wanted.")}
+    end
+  end
+
+  def handle_event("complete-undo", _params, %{assigns: %{complete: %{wanted: ids}}} = socket)
+      when is_list(ids) do
+    {:ok, kept} = Cantella.Acquisition.Upgrades.undo_complete(socket.assigns.current_scope, ids)
+
+    message =
+      if kept == 0,
+        do: "Taken off Wanted. Nothing was grabbed.",
+        else:
+          "Taken off Wanted, except #{kept} that already have a download. Remove those on the Downloads page."
+
+    {:noreply, socket |> assign(:complete, nil) |> put_flash(:info, message)}
+  end
 
   def handle_event("merge-confirm", _params, %{assigns: %{merge: %{} = merge}} = socket) do
     case ReleaseMerge.merge_many(socket.assigns.current_scope, merge) do
@@ -464,6 +516,15 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         </:actions>
       </.header>
 
+      <.complete_panel
+        :if={
+          @filter == {:check, "missing_tracks"} and
+            Cantella.Authorization.can?(@current_scope, :edit_library) and
+            Cantella.Acquisition.configured?()
+        }
+        complete={@complete}
+      />
+
       <.cover_grid id="filtered-releases">
         <.release_card :for={release <- @entries} release={release} states={@states} />
       </.cover_grid>
@@ -737,6 +798,61 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
         </form>
       </:actions>
     </.header>
+    """
+  end
+
+  attr :complete, :any, required: true
+
+  defp complete_panel(assigns) do
+    ~H"""
+    <div id="complete-panel" class="alert mb-3 text-sm">
+      <.icon name="hero-magnifying-glass" class="size-5" />
+      <div class="space-y-2">
+        <%= cond do %>
+          <% @complete == nil -> %>
+            <p>
+              Cantella can search for a complete copy of each of these albums. A copy it finds is
+              imported beside yours, which is never changed or deleted.
+            </p>
+            <button id="complete-preview" phx-click="complete-preview" class="btn btn-sm">
+              Look at the list…
+            </button>
+          <% @complete.wanted != nil -> %>
+            <p id="complete-done">
+              Wanted: searching for {ngettext("1 album", "%{count} albums", length(@complete.wanted))}.
+              Watch them on the Wanted page.
+            </p>
+            <div class="flex gap-2">
+              <.link navigate={~p"/wanted?tab=cutoff"} class="btn btn-sm">See them</.link>
+              <button id="complete-undo" phx-click="complete-undo" class="btn btn-sm btn-ghost">
+                Undo
+              </button>
+            </div>
+          <% @complete.releases == [] -> %>
+            <p id="complete-none">
+              Nothing to search for: each of these is already Wanted, or isn't filed under an artist.
+            </p>
+            <button phx-click="complete-cancel" class="btn btn-sm btn-ghost">Close</button>
+          <% true -> %>
+            <p>Search for a complete copy of these {length(@complete.releases)} albums?</p>
+            <ul id="complete-list" class="list-disc pl-5">
+              <li :for={{release, missing} <- @complete.releases}>
+                {release.title}: {elem(Cantella.Catalogue.MissingTracks.describe(missing), 0)} missing
+              </li>
+            </ul>
+            <div class="flex gap-2">
+              <button
+                id="complete-confirm"
+                phx-click="complete-confirm"
+                class="btn btn-sm btn-primary"
+              >
+                Yes, search for them
+              </button>
+              <button phx-click="complete-cancel" class="btn btn-sm btn-ghost">Cancel</button>
+            </div>
+        <% end %>
+      </div>
+    </div>
     """
   end
 

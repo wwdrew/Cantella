@@ -266,4 +266,61 @@ defmodule Cantella.Acquisition.UpgradesTest do
       assert RecycleBin.stats().count == 0
     end
   end
+
+  describe "completing an album with tracks missing" do
+    test "wants a complete copy at any quality, and says so", %{editor: editor, release: release} do
+      {:ok, wanted} = Upgrades.complete(editor, release)
+
+      assert wanted.release_id == release.id
+      assert wanted.held_quality == nil
+      assert Upgrades.completing?(wanted)
+      assert Upgrades.wanted(release.id).id == wanted.id
+      assert_enqueued(worker: Cantella.Acquisition.Worker)
+
+      {:ok, upgrade} = Upgrades.want(editor, release)
+      refute Upgrades.completing?(upgrade)
+    end
+
+    test "the plan leaves out what's already Wanted; confirming it can be undone", %{
+      editor: editor,
+      release: release,
+      artist: artist
+    } do
+      other =
+        Repo.insert!(%Release{title: "Cherry Peel", grouping_key: "cp", artist_id: artist.id})
+
+      {:ok, _} = Upgrades.complete(editor, release)
+      assert {:ok, [only]} = Upgrades.completion_plan(editor, [release.id, other.id])
+      assert only.id == other.id
+
+      {:ok, ids} = Upgrades.complete_many(editor, [only])
+      assert [_] = ids
+      assert {:ok, 0} = Upgrades.undo_complete(editor, ids)
+      assert Upgrades.wanted(other.id) == nil
+    end
+
+    test "an entry with a download already isn't undone", %{editor: editor, release: release} do
+      {:ok, wanted} = Upgrades.complete(editor, release)
+
+      Repo.insert!(%Download{
+        wanted_id: wanted.id,
+        artist_id: release.artist_id,
+        title: "x",
+        client_ref: "abc",
+        protocol: "torrent",
+        status: :downloading
+      })
+
+      assert {:ok, 1} = Upgrades.undo_complete(editor, [wanted.id])
+      assert Upgrades.wanted(release.id)
+    end
+
+    test "only an Editor", %{release: release} do
+      viewer = Cantella.AccountsFixtures.scope_fixture(:viewer)
+      assert {:error, :unauthorized} = Upgrades.complete(viewer, release)
+      assert {:error, :unauthorized} = Upgrades.completion_plan(viewer, [release.id])
+      assert {:error, :unauthorized} = Upgrades.complete_many(viewer, [release])
+      assert {:error, :unauthorized} = Upgrades.undo_complete(viewer, [])
+    end
+  end
 end

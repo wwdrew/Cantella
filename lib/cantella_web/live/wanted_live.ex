@@ -206,7 +206,22 @@ defmodule CantellaWeb.WantedLive do
                 <p :if={wanted.edition_title} class="text-xs text-subtle">
                   This edition: {wanted.edition_title}
                 </p>
-                <p :if={wanted.release_id} class="wanted-held text-xs text-subtle">
+                <p
+                  :if={wanted.release_id && Cantella.Acquisition.Upgrades.completing?(wanted)}
+                  class="wanted-held text-xs text-subtle"
+                >
+                  Tracks are missing from <.link
+                    :if={wanted.release}
+                    navigate={~p"/releases/#{wanted.release_id}"}
+                    class="link"
+                  >
+                    your copy
+                  </.link>, so a complete one is looked for. It's imported beside yours.
+                </p>
+                <p
+                  :if={wanted.release_id && !Cantella.Acquisition.Upgrades.completing?(wanted)}
+                  class="wanted-held text-xs text-subtle"
+                >
                   Held as <.link
                     :if={wanted.release}
                     navigate={~p"/releases/#{wanted.release_id}"}
