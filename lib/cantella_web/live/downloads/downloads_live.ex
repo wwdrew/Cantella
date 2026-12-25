@@ -29,6 +29,7 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
        page_title: "Downloads",
        configured: Acquisition.configured?(),
        tab: :queue,
+       blocked: MapSet.new(),
        blocklist: []
      )}
   end
@@ -52,7 +53,11 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
 
   defp load(%{assigns: %{tab: :history}} = socket) do
     {:ok, history} = Acquisition.history(socket.assigns.current_scope)
-    assign(socket, :queue, history)
+
+    assign(socket,
+      queue: history,
+      blocked: Cantella.Acquisition.Blocklist.blocked_downloads(history)
+    )
   end
 
   defp load(socket) do
@@ -82,6 +87,41 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
   def handle_event("unblock", %{"id" => id}, socket) do
     :ok = Cantella.Acquisition.Blocklist.remove(socket.assigns.current_scope, id)
     {:noreply, socket |> put_flash(:info, "Taken off the Blocklist.") |> load()}
+  end
+
+  def handle_event("block", %{"id" => id}, socket) do
+    scope = socket.assigns.current_scope
+    download = socket.assigns.queue |> Enum.find(&(&1.id == id))
+
+    result =
+      download &&
+        Cantella.Acquisition.Blocklist.block(
+          scope,
+          download,
+          "Blocked by hand after it was grabbed"
+        )
+
+    socket =
+      case result do
+        {:ok, _entry} ->
+          put_flash(
+            socket,
+            :info,
+            "It won't be grabbed again. You can take it off the Blocklist."
+          )
+
+        {:error, :no_key} ->
+          put_flash(
+            socket,
+            :error,
+            "That download has nothing to tell it apart by, so it can't be blocked."
+          )
+
+        _ ->
+          put_flash(socket, :error, "That download has gone; reload the page.")
+      end
+
+    {:noreply, load(socket)}
   end
 
   @impl true
@@ -227,6 +267,27 @@ defmodule CantellaWeb.Downloads.DownloadsLive do
             </span>
           </div>
           <p :if={download.error} class="text-xs text-error">{download.error}</p>
+          <p
+            :if={@tab == :history and MapSet.member?(@blocked, download.id)}
+            id={"blocked-mark-#{download.id}"}
+            class="text-xs text-subtle"
+          >
+            On the Blocklist: it won't be grabbed again.
+          </p>
+          <button
+            :if={
+              @tab == :history and download.status in [:imported, :removed] and
+                not MapSet.member?(@blocked, download.id) and
+                Cantella.Authorization.can?(@current_scope, :edit_library)
+            }
+            id={"block-#{download.id}"}
+            phx-click="block"
+            phx-value-id={download.id}
+            class="btn btn-xs btn-ghost"
+            title="Never grab this result again. Its files stay where they are."
+          >
+            Don't grab this again
+          </button>
           <p :if={download.status == :waiting} class="text-xs">
             <.link navigate={~p"/downloads/#{download.id}"} class="link text-warning">
               {List.first(download.problems)} Choose what to do →

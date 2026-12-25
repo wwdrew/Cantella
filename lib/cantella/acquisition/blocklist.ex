@@ -56,6 +56,56 @@ defmodule Cantella.Acquisition.Blocklist do
     )
   end
 
+  @doc """
+  An Editor's choice to never grab this again, for a Download that's
+  finished with (an Import that turned out wrong, say) or a search
+  result not yet grabbed. Nothing is removed or searched for again, and a
+  Soulseek user isn't left out of automatic grabs for it: it's the result
+  that's blocked, not the person. `{:error, :no_key}` when there's nothing
+  to know the result by.
+  """
+  def block(%Scope{} = scope, %Download{} = download, reason),
+    do: block(scope, key(download), download.protocol, download.title, download.indexer, reason)
+
+  def block(%Scope{} = scope, %Result{} = result, reason),
+    do: block(scope, key(result), result.protocol, result.title, result.indexer, reason)
+
+  defp block(scope, key, protocol, title, indexer, reason) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         true <- (is_binary(key) and key != "") or {:error, :no_key} do
+      entry =
+        Repo.insert!(
+          %__MODULE__{
+            key: key,
+            protocol: protocol,
+            title: title,
+            indexer: indexer,
+            reason: reason,
+            added_by_id: scope.user && scope.user.id
+          },
+          on_conflict: {:replace, [:reason, :added_by_id, :updated_at]},
+          conflict_target: [:protocol, :key]
+        )
+
+      Cantella.Acquisition.broadcast()
+      {:ok, entry}
+    end
+  end
+
+  @doc "Which of these Downloads are on the Blocklist: a `MapSet` of their ids."
+  def blocked_downloads(downloads) do
+    keys = downloads |> Enum.map(&key/1) |> Enum.reject(&is_nil/1)
+
+    on_list =
+      Repo.all(from b in __MODULE__, where: b.key in ^keys, select: {b.protocol, b.key})
+      |> MapSet.new()
+
+    for d <- downloads,
+        MapSet.member?(on_list, {d.protocol, key(d)}),
+        into: MapSet.new(),
+        do: d.id
+  end
+
   defp username(%Download{protocol: "soulseek", indexer: "Soulseek: " <> user}), do: user
   defp username(_download), do: nil
 

@@ -57,6 +57,65 @@ defmodule Cantella.Acquisition.FailuresTest do
     end)
   end
 
+  describe "blocking by hand" do
+    test "an Editor blocks a Download without touching the Soulseek user", %{editor: editor} do
+      download = %Download{
+        protocol: "soulseek",
+        guid: "slsk://someone/x",
+        title: "Blackjazz [FLAC]",
+        indexer: "Soulseek: someone"
+      }
+
+      assert {:ok, entry} = Blocklist.block(editor, download, "Wrong rip")
+      assert entry.reason == "Wrong rip"
+      assert entry.added_by_id == editor.user.id
+      assert is_nil(entry.username)
+      refute MapSet.member?(Blocklist.failed_users(), "someone")
+    end
+
+    test "blocking the same result twice keeps one entry", %{editor: editor} do
+      result = %Cantella.Acquisition.Result{
+        protocol: "torrent",
+        info_hash: "abc123",
+        title: "A thing",
+        indexer: "X"
+      }
+
+      {:ok, _} = Blocklist.block(editor, result, "first")
+      {:ok, _} = Blocklist.block(editor, result, "second")
+      assert [%{reason: "second", key: "abc123"}] = Repo.all(Blocklist)
+    end
+
+    test "a viewer can't, and a result with nothing to know it by can't be", %{editor: editor} do
+      viewer = Cantella.AccountsFixtures.scope_fixture(:viewer)
+      result = %Cantella.Acquisition.Result{protocol: "usenet", title: "No id", indexer: "X"}
+
+      assert {:error, :unauthorized} = Blocklist.block(viewer, result, "nope")
+      assert {:error, :no_key} = Blocklist.block(editor, result, "nope")
+      assert Repo.all(Blocklist) == []
+    end
+
+    test "which Downloads are blocked", %{editor: editor} do
+      blocked = %Download{
+        id: Ecto.UUID.generate(),
+        protocol: "torrent",
+        client_ref: "h1",
+        title: "a"
+      }
+
+      free = %Download{
+        id: Ecto.UUID.generate(),
+        protocol: "torrent",
+        client_ref: "h2",
+        title: "b"
+      }
+
+      {:ok, _} = Blocklist.block(editor, blocked, "bad")
+
+      assert Blocklist.blocked_downloads([blocked, free]) == MapSet.new([blocked.id])
+    end
+  end
+
   test "a stalled torrent fails: Blocklist, out of qBittorrent with its files, and searched for again",
        %{wanted: wanted} do
     qbit = qbittorrent_fixture()

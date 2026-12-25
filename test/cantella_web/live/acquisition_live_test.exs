@@ -180,6 +180,33 @@ defmodule CantellaWeb.AcquisitionLiveTest do
       assert has_element?(overview, "#downloads-downloading", "1")
     end
 
+    test "a result can be blocked before it's grabbed, and stays blocked", %{
+      conn: conn,
+      artist: artist
+    } do
+      {:ok, view, _html} =
+        live(conn, ~p"/downloads/search?#{%{artist: artist.id, title: "Blackjazz"}}")
+
+      render_async(view)
+
+      view |> element("#block-1") |> render_click()
+      assert has_element?(view, "#blocked-1", "Blocked")
+      refute has_element?(view, "#grab-1")
+      refute has_element?(view, "#block-1")
+
+      assert [%{reason: "Blocked by hand in Manual search", title: title}] =
+               Repo.all(Cantella.Acquisition.Blocklist)
+
+      assert title =~ "Blackjazz"
+
+      # The next search names it as on the Blocklist (and lists it last).
+      {:ok, again, _html} =
+        live(conn, ~p"/downloads/search?#{%{artist: artist.id, title: "Blackjazz"}}")
+
+      render_async(again)
+      assert has_element?(again, ".result-rejected", "on the Blocklist: Blocked by hand")
+    end
+
     test "with no SABnzbd, a Usenet result can't be grabbed, and says why", %{
       conn: conn,
       artist: artist
@@ -189,7 +216,7 @@ defmodule CantellaWeb.AcquisitionLiveTest do
 
       render_async(view)
 
-      view |> element("#result-2[data-protocol=usenet] button") |> render_click()
+      view |> element("#result-2[data-protocol=usenet] #grab-2") |> render_click()
       render_async(view)
 
       assert render(view) =~ "no Download Client for Usenet"
@@ -427,6 +454,36 @@ defmodule CantellaWeb.AcquisitionLiveTest do
 
       view |> element("#blocked-#{entry.id} button", "Take off") |> render_click()
       assert has_element?(view, "#blocklist-empty")
+    end
+
+    test "an imported Download can be blocked from History, and taken off again", %{conn: conn} do
+      download =
+        Repo.insert!(%Download{
+          client_ref: "ccc",
+          guid: "guid-ccc",
+          title: "Shining - Blackjazz [MP3]",
+          protocol: "torrent",
+          indexer: "Somewhere",
+          status: :imported
+        })
+
+      {:ok, view, _html} = live(conn, ~p"/downloads?tab=history")
+      view |> element("#block-#{download.id}") |> render_click()
+
+      assert has_element?(view, "#blocked-mark-#{download.id}", "won't be grabbed again")
+      refute has_element?(view, "#block-#{download.id}")
+      # Nothing about the Download itself changed.
+      assert Repo.reload!(download).status == :imported
+
+      {:ok, list, _html} = live(conn, ~p"/downloads?tab=blocklist")
+      assert has_element?(list, "#blocklist", "Shining - Blackjazz [MP3]")
+      assert has_element?(list, "#blocklist", "Blocked by hand after it was grabbed")
+
+      [entry] = Repo.all(Cantella.Acquisition.Blocklist)
+      list |> element("#blocked-#{entry.id} button", "Take off") |> render_click()
+
+      {:ok, history, _html} = live(conn, ~p"/downloads?tab=history")
+      assert has_element?(history, "#block-#{download.id}")
     end
 
     test "the failure settings", %{conn: conn} do

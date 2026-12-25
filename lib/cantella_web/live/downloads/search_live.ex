@@ -35,6 +35,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
         failed: [],
         error: nil,
         grabbed: %{},
+        blocked: MapSet.new(),
         grabbing: nil,
         configured: Acquisition.configured?(),
         now: DateTime.utc_now()
@@ -84,6 +85,7 @@ defmodule CantellaWeb.Downloads.SearchLive do
         failed: [],
         error: nil,
         grabbed: %{},
+        blocked: MapSet.new(),
         grabbing: nil,
         configured: Acquisition.configured?(),
         now: DateTime.utc_now()
@@ -166,6 +168,31 @@ defmodule CantellaWeb.Downloads.SearchLive do
 
   @impl true
   def handle_event("search-again", _params, socket), do: {:noreply, search(socket)}
+
+  def handle_event("block", %{"index" => index}, socket) do
+    position = CantellaWeb.Params.int(index)
+
+    case position && position >= 0 && Enum.at(socket.assigns.results, position) do
+      %{result: result} ->
+        case Cantella.Acquisition.Blocklist.block(
+               socket.assigns.current_scope,
+               result,
+               "Blocked by hand in Manual search"
+             ) do
+          {:ok, _entry} ->
+            {:noreply,
+             socket
+             |> update(:blocked, &MapSet.put(&1, Cantella.Acquisition.Blocklist.key(result)))
+             |> put_flash(:info, "It won't be grabbed again. You can take it off the Blocklist.")}
+
+          _ ->
+            {:noreply, put_flash(socket, :error, "That result can't be blocked.")}
+        end
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That result has gone; search again.")}
+    end
+  end
 
   def handle_event("grab", %{"index" => index}, socket) do
     position = CantellaWeb.Params.int(index)
@@ -396,8 +423,32 @@ defmodule CantellaWeb.Downloads.SearchLive do
                 <span :if={@grabbed[to_string(i)]} class="text-success">
                   <.icon name="hero-check" class="size-4" /> Sent
                 </span>
+                <span
+                  :if={MapSet.member?(@blocked, Cantella.Acquisition.Blocklist.key(result))}
+                  id={"blocked-#{i}"}
+                  class="text-xs text-subtle"
+                >
+                  Blocked
+                </span>
                 <button
-                  :if={!@grabbed[to_string(i)]}
+                  :if={
+                    !@grabbed[to_string(i)] and
+                      !MapSet.member?(@blocked, Cantella.Acquisition.Blocklist.key(result)) and
+                      Cantella.Authorization.can?(@current_scope, :edit_library)
+                  }
+                  id={"block-#{i}"}
+                  phx-click="block"
+                  phx-value-index={i}
+                  class="btn btn-xs btn-ghost"
+                  title="Never grab this result again, in any search"
+                >
+                  Block
+                </button>
+                <button
+                  :if={
+                    !@grabbed[to_string(i)] and
+                      !MapSet.member?(@blocked, Cantella.Acquisition.Blocklist.key(result))
+                  }
                   id={"grab-#{i}"}
                   phx-click="grab"
                   phx-value-index={i}
