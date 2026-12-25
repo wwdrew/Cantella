@@ -40,6 +40,47 @@ defmodule Cantella.ArtistProfiles.Wikimedia do
     end
   end
 
+  @doc """
+  Commons pictures whose file name matches a name, to choose from:
+  `[%{file, thumb, page}]`, pictures only (no audio, video or drawings in PDF).
+  """
+  @spec search(String.t()) :: {:ok, [map()]} | {:error, :unavailable}
+  def search(name) do
+    params = [
+      action: "query",
+      generator: "search",
+      gsrsearch: "#{name} filetype:bitmap",
+      gsrnamespace: 6,
+      gsrlimit: 8,
+      prop: "imageinfo",
+      iiprop: "url|mime",
+      iiurlwidth: 240,
+      format: "json"
+    ]
+
+    case Client.json("https://commons.wikimedia.org/w/api.php", params) do
+      {:ok, body} ->
+        found =
+          for page <- pages(get_in(body, ["query", "pages"])),
+              %{"imageinfo" => [info | _]} <- [page],
+              info["mime"] in ["image/jpeg", "image/png"],
+              is_binary(info["thumburl"]),
+              do: %{
+                file: String.replace_prefix(page["title"] || "", "File:", ""),
+                thumb: info["thumburl"],
+                page: info["descriptionurl"]
+              }
+
+        {:ok, Enum.reject(found, &(&1.file == ""))}
+
+      {:error, :not_found} ->
+        {:ok, []}
+
+      error ->
+        error
+    end
+  end
+
   @doc "An English Wikipedia page's summary: `%{text, url}`."
   def summary(title) do
     path = title |> String.replace(" ", "_") |> URI.encode(&URI.char_unreserved?/1)

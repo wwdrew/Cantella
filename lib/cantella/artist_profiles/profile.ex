@@ -19,6 +19,7 @@ defmodule Cantella.ArtistProfiles.Profile do
     field :photo_credit, :string
     field :photo_license, :string
     field :photo_page_url, :string
+    field :photo_by_hand, :boolean, default: false
     field :summary, :string
     field :summary_url, :string
     field :facts, :map, default: %{}

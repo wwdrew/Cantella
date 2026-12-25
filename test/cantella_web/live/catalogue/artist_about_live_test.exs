@@ -64,6 +64,63 @@ defmodule CantellaWeb.Catalogue.ArtistAboutLiveTest do
       assert has_element?(page, "#artist-hero img[src$='#{String.duplicate("a", 64)}']")
     end
 
+    test "the photo can be removed, replaced from an address, or picked from candidates", %{
+      conn: conn,
+      artist: artist
+    } do
+      profile!(artist, %{photo_hash: String.duplicate("a", 64), photo_source: "Deezer"})
+
+      Req.Test.stub(Cantella.Deezer.Client, fn conn ->
+        Req.Test.json(conn, %{
+          "data" => [
+            %{
+              "name" => "Shining",
+              "picture_xl" => "https://cdn.example.com/s.jpg",
+              "picture_medium" => "https://cdn.example.com/s-m.jpg"
+            }
+          ]
+        })
+      end)
+
+      Req.Test.stub(Cantella.Artwork.Client, fn conn ->
+        Req.Test.json(conn, %{"query" => %{"pages" => %{}}})
+      end)
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      refute has_element?(page, "#photo-panel")
+
+      page |> element("#change-photo") |> render_click()
+      assert has_element?(page, "#photo-panel")
+      assert has_element?(page, "#remove-photo")
+      assert render_async(page) =~ "Shining"
+      assert has_element?(page, "#photo-candidate-0", "Deezer")
+
+      page |> element("#remove-photo") |> render_click()
+      refute has_element?(page, "#photo-panel")
+      assert %{photo_hash: nil, photo_by_hand: true} = Cantella.ArtistProfiles.get(artist.id)
+
+      page |> element("#change-photo") |> render_click()
+      page |> form("#photo-url-form", url: "nonsense") |> render_submit()
+      assert has_element?(page, "#photo-error", "isn't a picture")
+    end
+
+    @tag :tmp_dir
+    test "a picture can be uploaded as the photo", %{conn: conn, artist: artist, tmp_dir: dir} do
+      Req.Test.stub(Cantella.Deezer.Client, &Req.Test.json(&1, %{"data" => []}))
+      Req.Test.stub(Cantella.Artwork.Client, &Req.Test.json(&1, %{"query" => %{}}))
+      jpg = File.read!(Cantella.AudioFixtures.image!(Path.join(dir, "me.jpg"), "testsrc", 400))
+
+      {:ok, page, _html} = live(conn, ~p"/artists/#{artist.id}")
+      page |> element("#change-photo") |> render_click()
+
+      upload = file_input(page, "#photo-upload-form", :photo, [%{name: "me.jpg", content: jpg}])
+      render_upload(upload, "me.jpg")
+      page |> form("#photo-upload-form") |> render_submit()
+
+      assert %{photo_source: "Added by you", photo_by_hand: true} =
+               Cantella.ArtistProfiles.get(artist.id)
+    end
+
     test "a name MusicBrainz lists as another name for an artist opens that artist's page", %{
       conn: conn,
       artist: artist

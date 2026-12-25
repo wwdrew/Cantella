@@ -27,6 +27,14 @@ defmodule Cantella.ArtistProfiles do
   @months 30
   @batch 25
 
+  @none %{
+    photo_hash: nil,
+    photo_source: nil,
+    photo_credit: nil,
+    photo_license: nil,
+    photo_page_url: nil
+  }
+
   @spec subscribe() :: :ok | {:error, term()}
   def subscribe, do: Cantella.Events.subscribe(@topic)
 
@@ -145,9 +153,11 @@ defmodule Cantella.ArtistProfiles do
   defp fetch(artist) do
     link = MusicBrainz.linked("artist", artist.id)
 
+    by_hand? = match?(%Profile{photo_by_hand: true}, get(artist.id))
+
     with {:ok, mb} <- musicbrainz(link, artist.name),
          {:ok, wiki} <- wikipedia(mb.wikidata_id),
-         {:ok, photo} <- photo(wiki.photo_file, mb.deezer_id) do
+         {:ok, photo} <- if(by_hand?, do: {:ok, %{}}, else: photo(wiki.photo_file, mb.deezer_id)) do
       attrs =
         %{
           artist_id: artist.id,
@@ -162,7 +172,10 @@ defmodule Cantella.ArtistProfiles do
 
       {:ok,
        Repo.insert!(struct(Profile, attrs),
-         on_conflict: {:replace_all_except, [:id, :artist_id, :inserted_at]},
+         on_conflict:
+           {:replace_all_except,
+            [:id, :artist_id, :inserted_at, :photo_by_hand] ++
+              if(by_hand?, do: Map.keys(@none), else: [])},
          conflict_target: :artist_id,
          returning: true
        )}
@@ -248,14 +261,6 @@ defmodule Cantella.ArtistProfiles do
     end
   end
 
-  @none %{
-    photo_hash: nil,
-    photo_source: nil,
-    photo_credit: nil,
-    photo_license: nil,
-    photo_page_url: nil
-  }
-
   defp photo(file, deezer_id) do
     with {:commons, file} when is_binary(file) <- {:commons, file},
          {:ok, found} <- Wikimedia.photo(file),
@@ -287,6 +292,184 @@ defmodule Cantella.ArtistProfiles do
     else
       {:error, :unavailable} -> {:error, :unavailable}
       _ -> {:ok, @none}
+    end
+  end
+
+  ## Choosing the photo
+
+  @doc """
+  Takes the photo off an Artist and keeps it off: looking them up again
+  leaves it empty. Only Cantella's own record changes; no file is touched.
+  """
+  @spec remove_photo(Scope.t(), Ecto.UUID.t()) :: :ok | {:error, :unauthorized | :not_found}
+  def remove_photo(%Scope{} = scope, artist_id), do: put_photo(scope, artist_id, @none)
+
+  @doc """
+  Uses this picture (the bytes of an image) as the Artist's photo, and keeps
+  it through later look-ups. `credit` says where it came from, if known.
+  """
+  @spec set_photo(Scope.t(), Ecto.UUID.t(), binary(), keyword()) ::
+          :ok | {:error, :unauthorized | :not_found | :unreadable}
+  def set_photo(%Scope{} = scope, artist_id, bytes, opts \\ []) when is_binary(bytes) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         hash when is_binary(hash) <- Cantella.Catalogue.Artwork.store(bytes) do
+      put_photo(scope, artist_id, %{
+        @none
+        | photo_hash: hash,
+          photo_source: opts[:source] || "Added by you",
+          photo_credit: opts[:credit],
+          photo_license: opts[:license],
+          photo_page_url: opts[:page]
+      })
+    else
+      nil -> {:error, :unreadable}
+      error -> error
+    end
+  end
+
+  @doc "Uses the picture at a web address as the Artist's photo."
+  @spec set_photo_from_url(Scope.t(), Ecto.UUID.t(), String.t()) ::
+          :ok | {:error, :unauthorized | :not_found | :unreadable | :unavailable}
+  def set_photo_from_url(%Scope{} = scope, artist_id, url) when is_binary(url) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, %URI{scheme: scheme, host: host}} when scheme in ["http", "https"] and host != nil <-
+           {:ok, URI.parse(String.trim(url))},
+         {:ok, bytes} <- Cantella.Artwork.Client.download(String.trim(url)) do
+      set_photo(scope, artist_id, bytes, page: String.trim(url))
+    else
+      {:ok, _bad_url} -> {:error, :unreadable}
+      {:error, :not_found} -> {:error, :unreadable}
+      error -> error
+    end
+  end
+
+  @doc """
+  Pictures to choose from for an Artist, by name: Deezer artists and Commons
+  files, `[%{source, label, thumb, ...}]`. A source that isn't answering is
+  left out.
+  """
+  @spec candidates(Scope.t(), Ecto.UUID.t()) ::
+          {:ok, [map()]} | {:error, :unauthorized | :not_found}
+  def candidates(%Scope{} = scope, artist_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Artist{name: name} <- Repo.get(Artist, artist_id) do
+      {:ok, deezer_candidates(name) ++ commons_candidates(name)}
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  defp deezer_candidates(name) do
+    with true <- Cantella.Deezer.enabled?(),
+         {:ok, %{"data" => found}} when is_list(found) <-
+           Cantella.Deezer.Client.get("/search/artist", q: name, limit: 6) do
+      for %{"picture_xl" => url, "picture_medium" => thumb, "name" => label} = artist <- found,
+          is_binary(url),
+          not String.contains?(url, "/images/artist//"),
+          do: %{
+            source: "Deezer",
+            label: label,
+            thumb: thumb || url,
+            url: url,
+            page: artist["link"]
+          }
+    else
+      _ -> []
+    end
+  end
+
+  defp commons_candidates(name) do
+    case Wikimedia.search(name) do
+      {:ok, found} ->
+        Enum.map(found, &Map.merge(&1, %{source: "Wikimedia Commons", label: &1.file}))
+
+      _ ->
+        []
+    end
+  end
+
+  @doc """
+  Uses one of the pictures `candidates/2` offered. The source is looked at
+  again for the full picture (and, for Commons, its credit and licence).
+  """
+  @spec choose_candidate(Scope.t(), Ecto.UUID.t(), map()) ::
+          :ok | {:error, :unauthorized | :not_found | :unreadable | :unavailable}
+  def choose_candidate(%Scope{} = scope, artist_id, %{source: "Deezer", url: url} = candidate) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, bytes} <- Cantella.Artwork.Client.download(url) do
+      set_photo(scope, artist_id, bytes, source: "Deezer", page: candidate[:page])
+    else
+      {:error, :not_found} -> {:error, :unreadable}
+      error -> error
+    end
+  end
+
+  def choose_candidate(
+        %Scope{} = scope,
+        artist_id,
+        %{source: "Wikimedia Commons", file: file}
+      ) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, found} <- Wikimedia.photo(file) do
+      set_photo(scope, artist_id, found.bytes,
+        source: "Wikimedia Commons",
+        credit: found.credit,
+        license: found.license,
+        page: found.page
+      )
+    else
+      {:error, :not_found} -> {:error, :unreadable}
+      error -> error
+    end
+  end
+
+  @doc """
+  Goes back to the photo Cantella finds itself: the hand-chosen one is
+  dropped and the Artist is looked up again.
+  """
+  @spec use_found_photo(Scope.t(), Ecto.UUID.t()) :: :ok | {:error, :unauthorized | :not_found}
+  def use_found_photo(%Scope{} = scope, artist_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Profile{} = profile <- get(artist_id) do
+      profile
+      |> Ecto.Changeset.change(Map.put(@none, :photo_by_hand, false))
+      |> Repo.update!()
+
+      Oban.insert(Cantella.ArtistProfiles.Worker.new(%{"artist_id" => artist_id}))
+      broadcast()
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  # A profile with only the photo set is made when there is none yet, dated
+  # long ago so the next look-up fills in the rest.
+  defp put_photo(scope, artist_id, photo) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %Artist{} <- Repo.get(Artist, artist_id) do
+      attrs = Map.put(photo, :photo_by_hand, true)
+
+      case get(artist_id) do
+        nil ->
+          Repo.insert!(
+            struct(
+              Profile,
+              Map.merge(attrs, %{artist_id: artist_id, checked_at: ~U[1970-01-01 00:00:00Z]})
+            )
+          )
+
+          Oban.insert(Cantella.ArtistProfiles.Worker.new(%{"artist_id" => artist_id}))
+
+        profile ->
+          profile |> Ecto.Changeset.change(attrs) |> Repo.update!()
+      end
+
+      broadcast()
+    else
+      nil -> {:error, :not_found}
+      error -> error
     end
   end
 

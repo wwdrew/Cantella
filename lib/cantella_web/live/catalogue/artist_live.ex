@@ -538,7 +538,7 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
       />
 
       <.merge_panel :if={@can_edit and @merge} merge={@merge} error={@merge_error} artist={@artist} />
-      <.about profile={@profile} can_edit={@can_edit} />
+      <.about profile={@profile} can_edit={@can_edit} artist={@artist} scope={@current_scope} />
 
       <.split_notice split={@split} can_edit={@can_edit} artist={@artist} />
 
@@ -751,6 +751,8 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
 
   attr :profile, :any, default: nil
   attr :can_edit, :boolean, default: false
+  attr :artist, :any, required: true
+  attr :scope, :any, required: true
 
   # What outside sources say of the artist, with the photo's credit.
   defp about(assigns) do
@@ -805,6 +807,14 @@ defmodule CantellaWeb.Catalogue.ArtistLive do
         </a>
         <span :if={!@profile.photo_page_url}>via {@profile.photo_source}</span>
       </p>
+      <.live_component
+        :if={@can_edit}
+        module={CantellaWeb.Catalogue.ArtistPhotoComponent}
+        id="artist-photo"
+        artist_id={@artist.id}
+        scope={@scope}
+        profile={@profile}
+      />
     </section>
     """
   end
