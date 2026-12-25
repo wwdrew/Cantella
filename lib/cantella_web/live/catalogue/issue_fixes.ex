@@ -103,9 +103,9 @@ defmodule CantellaWeb.Catalogue.IssueFixes do
     }
   end
 
-  def load(:link_conflicts, _scope, release) do
+  def load(:link_conflicts, scope, release) do
     rows = Cantella.LinkConflicts.for_release(release)
-    for {source, row} <- rows, do: Cantella.LinkConflicts.request_details(source, [row])
+    for {source, row} <- rows, do: Cantella.LinkConflicts.request_details(scope, source, [row])
 
     for {source, row} <- rows,
         do: %{source: source, conflict: row.link, current: row.current, row: row}

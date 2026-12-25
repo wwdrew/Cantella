@@ -152,6 +152,7 @@ defmodule Cantella.Severity.Releases do
   end
 
   @doc "Forgets the kept answer, so the next ask is fresh."
+  @spec invalidate() :: boolean()
   def invalidate, do: :persistent_term.erase(__MODULE__)
 
   ## Building

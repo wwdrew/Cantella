@@ -19,7 +19,9 @@ defmodule CantellaWeb.WantedLive do
     # Nothing already in the library is listed, however it got there.
     if connected?(socket) do
       Acquisition.subscribe()
-      :ok = Wanting.settle()
+      # Bookkeeping that writes, so only for those who may edit.
+      if Authorization.can?(socket.assigns.current_scope, :edit_library),
+        do: :ok = Wanting.settle()
     end
 
     {:ok,

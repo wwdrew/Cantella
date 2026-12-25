@@ -16,6 +16,8 @@ defmodule Cantella.Acquisition.Blocklist do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
+  @type t :: %__MODULE__{}
+
   schema "blocklist" do
     field :key, :string
     field :protocol, :string
@@ -32,6 +34,7 @@ defmodule Cantella.Acquisition.Blocklist do
   The key a Download or result is known by on the Blocklist: a torrent's
   info hash, else its result's guid.
   """
+  @spec key(Download.t() | Result.t()) :: String.t() | nil
   def key(%Download{protocol: "torrent", client_ref: hash}) when is_binary(hash), do: hash
   def key(%Download{guid: guid, client_ref: ref}), do: guid || ref
 
@@ -39,6 +42,7 @@ defmodule Cantella.Acquisition.Blocklist do
   def key(%Result{guid: guid}), do: guid
 
   @doc "Puts a Download's result on the Blocklist, with why."
+  @spec add(Download.t(), String.t(), Ecto.UUID.t() | nil) :: t()
   def add(%Download{} = download, reason, user_id \\ nil) do
     Repo.insert!(
       %__MODULE__{
@@ -64,6 +68,8 @@ defmodule Cantella.Acquisition.Blocklist do
   that's blocked, not the person. `{:error, :no_key}` when there's nothing
   to know the result by.
   """
+  @spec block(Scope.t(), Download.t() | Result.t(), String.t()) ::
+          {:ok, t()} | {:error, :unauthorized | :no_key}
   def block(%Scope{} = scope, %Download{} = download, reason),
     do: block(scope, key(download), download.protocol, download.title, download.indexer, reason)
 
@@ -93,6 +99,7 @@ defmodule Cantella.Acquisition.Blocklist do
   end
 
   @doc "Which of these Downloads are on the Blocklist: a `MapSet` of their ids."
+  @spec blocked_downloads([Download.t()]) :: MapSet.t(Ecto.UUID.t())
   def blocked_downloads(downloads) do
     keys = downloads |> Enum.map(&key/1) |> Enum.reject(&is_nil/1)
 
@@ -110,6 +117,7 @@ defmodule Cantella.Acquisition.Blocklist do
   defp username(_download), do: nil
 
   @doc "The Blocklist's entries for these results, by `{protocol, key}`."
+  @spec for_results([Result.t()]) :: %{{String.t(), String.t()} => t()}
   def for_results(results) do
     keys = results |> Enum.map(&key/1) |> Enum.reject(&is_nil/1)
 
@@ -118,6 +126,7 @@ defmodule Cantella.Acquisition.Blocklist do
   end
 
   @doc "Soulseek users whose downloads failed within `user_days/0`."
+  @spec failed_users() :: MapSet.t(String.t())
   def failed_users do
     since = DateTime.add(DateTime.utc_now(), -user_days() * 86_400)
 
@@ -131,9 +140,11 @@ defmodule Cantella.Acquisition.Blocklist do
   end
 
   @doc "How long a Soulseek user who failed is left out of automatic grabs."
+  @spec user_days() :: pos_integer()
   def user_days, do: Settings.get("soulseek_user_days", 7)
 
   @doc "Everything on the Blocklist, newest first."
+  @spec list(Scope.t()) :: {:ok, [t()]} | {:error, :unauthorized}
   def list(%Scope{} = scope) do
     with :ok <- Authorization.authorize(scope, :view_library) do
       {:ok, Repo.all(from b in __MODULE__, order_by: [desc: b.inserted_at], preload: :added_by)}
@@ -141,6 +152,7 @@ defmodule Cantella.Acquisition.Blocklist do
   end
 
   @doc "Takes an entry off the Blocklist."
+  @spec remove(Scope.t(), Ecto.UUID.t()) :: :ok | {:error, :unauthorized}
   def remove(%Scope{} = scope, id) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       Repo.delete_all(from b in __MODULE__, where: b.id == ^id)

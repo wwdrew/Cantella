@@ -27,15 +27,18 @@ defmodule Cantella.ArtistProfiles do
   @months 30
   @batch 25
 
+  @spec subscribe() :: :ok | {:error, term()}
   def subscribe, do: Cantella.Events.subscribe(@topic)
 
   @doc false
   def broadcast, do: Cantella.Events.broadcast(@topic, {:artist_profiles, :changed})
 
   @doc "Whether Cantella asks for artist photos and summaries."
+  @spec enabled?() :: boolean()
   def enabled?, do: Settings.get(@setting, true)
 
   @doc "Turns it on or off."
+  @spec set_enabled(Scope.t(), boolean()) :: :ok | {:error, :unauthorized}
   def set_enabled(%Scope{} = scope, enabled?) when is_boolean(enabled?) do
     with :ok <- Authorization.authorize(scope, :manage_settings) do
       Settings.put(@setting, enabled?)
@@ -44,11 +47,13 @@ defmodule Cantella.ArtistProfiles do
   end
 
   @doc "The connection as last seen: `%{enabled, last_ok_at, failing_since}`."
+  @spec status() :: map()
   def status, do: Map.put(SourceStatus.get(@status), :enabled, enabled?())
 
   ## Reading
 
   @doc "An Artist's profile, or nil."
+  @spec get(Ecto.UUID.t()) :: Profile.t() | nil
   def get(artist_id), do: Repo.get_by(Profile, artist_id: artist_id)
 
   @doc """
@@ -56,6 +61,7 @@ defmodule Cantella.ArtistProfiles do
   (Pacifier, for Shihad), when this Artist has no albums of its own; else nil.
   Names are compared as the catalogue does, ignoring case and punctuation.
   """
+  @spec main_artist_of(Artist.t()) :: Ecto.UUID.t() | nil
   def main_artist_of(%Artist{id: id, name: name}) do
     key = Cantella.Catalogue.key(name)
 
@@ -75,6 +81,9 @@ defmodule Cantella.ArtistProfiles do
   `%{artist_id => %{id, name, aliases}}`. One look at the profiles,
   however many are asked.
   """
+  @spec main_names([Artist.t()]) :: %{
+          Ecto.UUID.t() => %{id: Ecto.UUID.t(), name: String.t(), aliases: [String.t()]}
+        }
   def main_names(artists) do
     profiles =
       Repo.all(
@@ -95,6 +104,7 @@ defmodule Cantella.ArtistProfiles do
   end
 
   @doc "The stored photos of these Artists, `%{artist_id => hash}`."
+  @spec photos([Ecto.UUID.t()]) :: %{Ecto.UUID.t() => String.t()}
   def photos(artist_ids) do
     Repo.all(
       from p in Profile,
@@ -111,6 +121,7 @@ defmodule Cantella.ArtistProfiles do
   `{:error, :unavailable}` when a source isn't answering (nothing is kept,
   so it's tried again).
   """
+  @spec refresh(Ecto.UUID.t()) :: {:ok, Profile.t()} | {:error, :not_found | :unavailable}
   def refresh(artist_id) do
     case Repo.get(Artist, artist_id) do
       nil -> {:error, :not_found}
@@ -282,6 +293,7 @@ defmodule Cantella.ArtistProfiles do
   ## Keeping up
 
   @doc "Queues the Artists in the library with no profile, an old one, or a new MusicBrainz link."
+  @spec queue_due() :: non_neg_integer()
   def queue_due do
     if enabled?() do
       cutoff = DateTime.add(DateTime.utc_now(), -@months * 86_400)

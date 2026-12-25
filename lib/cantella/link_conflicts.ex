@@ -57,8 +57,14 @@ defmodule Cantella.LinkConflicts do
   the rows lack, once each (so a release the source can't give is not
   asked for again). The page updates when they arrive.
   """
-  @spec request_details(String.t(), [row()]) :: :ok
-  def request_details(source, rows) do
+  @spec request_details(Scope.t(), String.t(), [row()]) :: :ok | {:error, :unauthorized}
+  def request_details(%Scope{} = scope, source, rows) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      ask_for_details(source, rows)
+    end
+  end
+
+  defp ask_for_details(source, rows) do
     for row <- rows,
         {link, key, task} <- wanted(row),
         link && is_nil(link.details[key]) && is_nil(link.details["requested_" <> key]) do
@@ -105,7 +111,6 @@ defmodule Cantella.LinkConflicts do
 
     with %ExternalLink{} = link <- mod.conflict("artist", artist.id),
          %{} = row <- row(link, %{}, %{artist.id => artist}, mod) do
-      request_details(source, [row])
       row
     else
       _ -> nil

@@ -223,7 +223,16 @@ defmodule Cantella.Artwork do
     queue_check(unchecked ++ changed)
   end
 
-  @doc "Checks one Release's art now."
+  @doc "An Editor checks one Release's art now."
+  @spec check(Scope.t(), Ecto.UUID.t()) :: :ok | {:error, :unauthorized}
+  def check(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      check(release_id)
+      :ok
+    end
+  end
+
+  @doc "Checks one Release's art now. For jobs and imports, which have no one asking."
   def check(release_id) do
     seen = Repo.get(Check, release_id)
 

@@ -4,6 +4,8 @@ defmodule Cantella.Acquisition.Result do
   becomes a Download.
   """
 
+  @type t :: %__MODULE__{}
+
   defstruct [
     :guid,
     :title,
@@ -30,6 +32,7 @@ defmodule Cantella.Acquisition.Result do
   ]
 
   @doc "How many days old it is at `now`, or nil."
+  @spec age_days(t(), DateTime.t()) :: non_neg_integer() | nil
   def age_days(%__MODULE__{published_at: nil}, _now), do: nil
   def age_days(%__MODULE__{published_at: at}, now), do: div(DateTime.diff(now, at), 86_400)
 end

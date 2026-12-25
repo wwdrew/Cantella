@@ -70,12 +70,13 @@ defmodule CantellaWeb.Catalogue.CoverComponent do
   # Asks every source for covers, then offers what it found with the rest.
   defp search(socket, true) do
     id = socket.assigns.release_id
+    scope = socket.assigns.scope
 
     socket
     |> assign(:searching, true)
     |> start_async(:search, fn ->
       Search.run(id)
-      Artwork.check(id)
+      Artwork.check(scope, id)
       id
     end)
   end

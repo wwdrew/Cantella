@@ -17,6 +17,19 @@ defmodule Cantella.Severity do
 
   @levels [:wrong, :differs, :note]
 
+  @typedoc "How much a problem matters, worst first."
+  @type level :: :wrong | :differs | :note
+
+  @typedoc "What a problem is, for a tooltip and a list of reasons."
+  @type reason :: %{
+          required(:kind) => atom(),
+          required(:level) => level(),
+          optional(any()) => any()
+        }
+
+  @typedoc "An album's state: its worst level, how much work it is, and why."
+  @type state :: %{level: level(), work: number(), reasons: [reason()]}
+
   # How much work a problem is, for how strongly an album's border shows.
   @weights %{wrong: 3.0, differs: 1.5, note: 0.5}
   # The work at which the border is fully red.
@@ -39,26 +52,32 @@ defmodule Cantella.Severity do
   defp borders_key(user), do: "cover_borders:#{user.id}"
 
   @doc "The levels, worst first."
+  @spec levels() :: [level()]
   def levels, do: @levels
 
   @doc "A level's place from the worst (0)."
+  @spec rank(level()) :: non_neg_integer() | nil
   def rank(level), do: Enum.find_index(@levels, &(&1 == level))
 
   @doc "The worst of some levels, or nil."
+  @spec worst([level()]) :: level() | nil
   def worst([]), do: nil
   def worst(levels), do: Enum.min_by(levels, &rank/1)
 
   @doc "A level as shown."
+  @spec label(level()) :: String.t()
   def label(:wrong), do: "Wrong"
   def label(:differs), do: "Differs"
   def label(:note), do: "Note"
 
   @doc "What a level means, in a sentence."
+  @spec meaning(level()) :: String.t()
   def meaning(:wrong), do: "Probably wrong or broken. Settle these first."
   def meaning(:differs), do: "The right thing with a detail off. Fix it, or say it's fine."
   def meaning(:note), do: "Optional or cosmetic. Never urgent."
 
   @doc "How much work one problem of a level is."
+  @spec weight(level()) :: float()
   def weight(level), do: Map.fetch!(@weights, level)
 
   # Needs you items, by the id of their row (without "attention-").
@@ -117,11 +136,13 @@ defmodule Cantella.Severity do
   }
 
   @doc "The level of a Needs you row, by its id (with or without \"attention-\")."
+  @spec of_id(String.t()) :: level()
   def of_id("attention-" <> id), do: of_id(id)
   def of_id("upgraded-" <> _), do: :note
   def of_id(id), do: Map.get(@items, id, :differs)
 
   @doc "Every Needs you row's id and level."
+  @spec items() :: %{String.t() => level()}
   def items, do: @items
 
   # What a suggested value would change.
@@ -134,6 +155,7 @@ defmodule Cantella.Severity do
   (its artist, its release) is `:wrong` to get wrong, a detail such as a
   catalogue number or barcode `:differs`, and wording like genre a `:note`.
   """
+  @spec field_level(atom()) :: level()
   def field_level(field) when field in @identity, do: :wrong
   def field_level(field) when field in @cosmetic, do: :note
   def field_level(_field), do: :differs
@@ -143,7 +165,7 @@ defmodule Cantella.Severity do
   a ring from yellow (a little to do) to red (a lot). Notes alone show none:
   they are optional, and a shelf of borders would nag.
   """
-  @spec ring(%{level: atom(), work: number()} | nil, non_neg_integer()) :: String.t() | nil
+  @spec ring(%{level: level(), work: number()} | nil, non_neg_integer()) :: String.t() | nil
   def ring(state, gap \\ 0)
   def ring(nil, _gap), do: nil
   def ring(%{level: :note}, _gap), do: nil
@@ -155,6 +177,7 @@ defmodule Cantella.Severity do
   end
 
   @doc "A tooltip for a ring: how many things, worst first."
+  @spec tip(state() | nil) :: String.t() | nil
   def tip(nil), do: nil
 
   def tip(%{reasons: reasons}) do

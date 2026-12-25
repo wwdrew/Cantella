@@ -42,7 +42,12 @@ defmodule CantellaWeb.Catalogue.LinkConflictsLive do
   # Once connected, ask the source for whatever the rows still lack.
   defp ask_for_details(socket) do
     if connected?(socket),
-      do: LinkConflicts.request_details(socket.assigns.source, socket.assigns.conflicts)
+      do:
+        LinkConflicts.request_details(
+          socket.assigns.current_scope,
+          socket.assigns.source,
+          socket.assigns.conflicts
+        )
 
     socket
   end

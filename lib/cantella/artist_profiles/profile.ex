@@ -8,6 +8,8 @@ defmodule Cantella.ArtistProfiles.Profile do
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
 
+  @type t :: %__MODULE__{}
+
   schema "artist_profiles" do
     belongs_to :artist, Cantella.Catalogue.Artist
     field :musicbrainz_id, :string

@@ -22,12 +22,14 @@ defmodule Cantella.Library.Intake do
   @vinyl_media ~r/vinyl|\blp\b|\b(7|10|12)"|shellac|flexi|lathe/i
 
   @doc "The folder inside a root that brought-in files land in."
+  @spec folder() :: String.t()
   def folder, do: @folder
 
   @doc """
   Whether Cantella manages a file with this name, by its extension. Hidden
   names (such as macOS "._" files) are never accepted.
   """
+  @spec audio?(String.t()) :: boolean()
   def audio?(name) do
     base = name |> to_string() |> Path.basename()
     not String.starts_with?(base, ".") and AudioFile.format_for(base) != nil
@@ -37,6 +39,7 @@ defmodule Cantella.Library.Intake do
   The kind a file at `path` is, `"lossless"` or `"lossy"`, by its format; an
   .m4a is looked at, since it may hold lossless ALAC or lossy AAC.
   """
+  @spec kind(Path.t(), String.t()) :: String.t()
   def kind(path, name) do
     format = name |> AudioFile.format_for() |> to_string()
 
@@ -107,6 +110,10 @@ defmodule Cantella.Library.Intake do
   and renamed, so a Scan never reads half of it; a name already there gets
   " (2)" and so on, so nothing is overwritten.
   """
+  @spec keep(Scope.t(), Path.t(), String.t(), skip: [:lossy | :vinyl]) ::
+          {:ok, %{root: struct(), kind: String.t(), path: Path.t()}}
+          | {:skipped, String.t()}
+          | {:error, String.t() | :unauthorized}
   def keep(%Scope{} = scope, tmp_path, name, opts \\ []) do
     skip = Keyword.get(opts, :skip, [])
 
@@ -143,6 +150,7 @@ defmodule Cantella.Library.Intake do
   end
 
   @doc "Scans each root files were kept in, once."
+  @spec scan([struct()]) :: :ok
   def scan(roots), do: roots |> Enum.uniq_by(& &1.id) |> Enum.each(&Library.queue_scan/1)
 
   # Only the file's own name: never a folder, whatever the browser sent.
