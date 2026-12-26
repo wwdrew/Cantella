@@ -88,4 +88,38 @@ defmodule CantellaWeb.Catalogue.ReleaseStateLiveTest do
     assert has_element?(view, "#state-match_wrong")
     refute has_element?(view, "#acknowledge-match_wrong")
   end
+
+  test "a kind of problem can be said fine on every album shown, and taken back", %{conn: conn} do
+    one = remedy!()
+
+    two =
+      Repo.insert!(%Release{title: "Rooty", grouping_key: "rooty", artist_id: one.artist_id})
+
+    Repo.insert!(%ExternalLink{
+      subject_type: "release",
+      subject_id: two.id,
+      source: "musicbrainz",
+      external_id: Ecto.UUID.generate(),
+      name: "Rooty",
+      status: :linked,
+      origin: :tags,
+      details: %{"facts" => %{"catalog_number" => "X 1"}}
+    })
+
+    Cantella.Severity.Releases.invalidate()
+    {:ok, view, _} = live(conn, ~p"/releases?check=differs")
+
+    assert has_element?(view, "#fine-panel")
+
+    view |> form("#fine-form", %{kind: "match_differs"}) |> render_submit()
+    assert has_element?(view, "#fine-list", "Remedy")
+    refute has_element?(view, "#fine-list", "Rooty")
+
+    view |> element("#fine-confirm") |> render_click()
+    assert has_element?(view, "#fine-done", "1 album")
+    assert Cantella.Severity.Releases.acknowledged(one.id) == ["match_differs"]
+
+    view |> element("#fine-undo") |> render_click()
+    assert Cantella.Severity.Releases.acknowledged(one.id) == []
+  end
 end

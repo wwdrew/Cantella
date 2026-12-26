@@ -46,6 +46,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
        selected: MapSet.new(),
        merge: nil,
        complete: nil,
+       fine: nil,
+       fine_kinds: [],
        roots: roots,
        families: families,
        totals: totals,
@@ -219,6 +221,57 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
     {:noreply, socket |> assign(:complete, nil) |> put_flash(:info, message)}
   end
 
+  # A kind of problem said to be fine on every album shown that has it:
+  # after a look at the list, and taken back with Undo.
+  def handle_event("fine-preview", %{"kind" => kind}, socket) do
+    case Enum.find(socket.assigns.fine_kinds, &(Atom.to_string(&1.kind) == kind)) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "That isn't on any of these albums.")}
+
+      found ->
+        {:noreply,
+         assign(socket,
+           fine: %{
+             kind: found.kind,
+             title: found.title,
+             albums: Cantella.Severity.Releases.describe(found.ids),
+             done: nil
+           }
+         )}
+    end
+  end
+
+  def handle_event("fine-cancel", _params, socket), do: {:noreply, assign(socket, :fine, nil)}
+
+  def handle_event("fine-confirm", _params, %{assigns: %{fine: %{done: nil} = fine}} = socket) do
+    ids = Enum.map(fine.albums, & &1.id)
+
+    case Cantella.Severity.Releases.acknowledge_many(
+           socket.assigns.current_scope,
+           ids,
+           fine.kind
+         ) do
+      {:ok, marked} -> {:noreply, socket |> assign(:fine, %{fine | done: marked}) |> load()}
+      _ -> {:noreply, put_flash(socket, :error, "That couldn't be marked.")}
+    end
+  end
+
+  def handle_event("fine-undo", _params, %{assigns: %{fine: %{done: marked} = fine}} = socket)
+      when is_list(marked) do
+    :ok =
+      Cantella.Severity.Releases.unacknowledge_many(
+        socket.assigns.current_scope,
+        marked,
+        fine.kind
+      )
+
+    {:noreply,
+     socket
+     |> assign(:fine, nil)
+     |> load()
+     |> put_flash(:info, "Taken back: those lines show again.")}
+  end
+
   def handle_event("merge-confirm", _params, %{assigns: %{merge: %{} = merge}} = socket) do
     case ReleaseMerge.merge_many(socket.assigns.current_scope, merge) do
       :ok ->
@@ -301,7 +354,8 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
       entries: result.entries,
       total: result.total,
       letters: [],
-      states: Cantella.Severity.Releases.cover_states(scope)
+      states: Cantella.Severity.Releases.cover_states(scope),
+      fine_kinds: Cantella.Severity.Releases.acknowledgeable(scope, ids)
     )
   end
 
@@ -523,6 +577,15 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
             Cantella.Acquisition.configured?()
         }
         complete={@complete}
+      />
+
+      <.fine_panel
+        :if={
+          match?({:check, _}, @filter) and @fine_kinds != [] and
+            Cantella.Authorization.can?(@current_scope, :edit_library)
+        }
+        kinds={@fine_kinds}
+        fine={@fine}
       />
 
       <.cover_grid id="filtered-releases">
@@ -849,6 +912,51 @@ defmodule CantellaWeb.Catalogue.ReleasesLive do
                 Yes, search for them
               </button>
               <button phx-click="complete-cancel" class="btn btn-sm btn-ghost">Cancel</button>
+            </div>
+        <% end %>
+      </div>
+    </div>
+    """
+  end
+
+  attr :kinds, :list, required: true
+  attr :fine, :any, required: true
+
+  defp fine_panel(assigns) do
+    ~H"""
+    <div id="fine-panel" class="alert mb-3 text-sm">
+      <.icon name="hero-check-circle" class="size-5" />
+      <div class="space-y-2">
+        <%= cond do %>
+          <% @fine == nil -> %>
+            <p>
+              If one of these lines is fine as it is on all of the albums here, say so once.
+              Nothing is changed in your files, and you can take it back.
+            </p>
+            <form id="fine-form" phx-submit="fine-preview" class="flex flex-wrap items-center gap-2">
+              <select name="kind" class="select select-sm">
+                <option :for={k <- @kinds} value={k.kind}>
+                  {k.title} ({ngettext("1 album", "%{count} albums", length(k.ids))})
+                </option>
+              </select>
+              <button id="fine-preview" class="btn btn-sm">Look at the list…</button>
+            </form>
+          <% @fine.done != nil -> %>
+            <p id="fine-done">
+              Marked fine on {ngettext("1 album", "%{count} albums", length(@fine.done))}:
+              “{@fine.title}”. It stays hidden until you show it again on the album.
+            </p>
+            <button id="fine-undo" phx-click="fine-undo" class="btn btn-sm btn-ghost">Undo</button>
+          <% true -> %>
+            <p>Say “{@fine.title}” is fine on these {length(@fine.albums)} albums?</p>
+            <ul id="fine-list" class="list-disc pl-5">
+              <li :for={a <- @fine.albums}>{a.artist} — {a.title}</li>
+            </ul>
+            <div class="flex gap-2">
+              <button id="fine-confirm" phx-click="fine-confirm" class="btn btn-sm btn-primary">
+                Yes, it's fine
+              </button>
+              <button phx-click="fine-cancel" class="btn btn-sm btn-ghost">Cancel</button>
             </div>
         <% end %>
       </div>

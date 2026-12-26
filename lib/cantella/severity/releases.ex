@@ -5,7 +5,7 @@ defmodule Cantella.Severity.Releases do
   damaged or missing files, link conflicts, matches worth a second look and
   missing tracks. Nothing here is stored but the acknowledgements: a kind of
   problem an Editor has said is fine on one album, which then stays quiet
-  until it changes.
+  until they take it back.
 
   The answer is kept for a short while (`:severity_ttl_ms`), since a page of
   covers asks for it on every visit.
@@ -117,6 +117,97 @@ defmodule Cantella.Severity.Releases do
       invalidate()
       :ok
     end
+  end
+
+  @doc """
+  The kinds of problem among `release_ids` that could be acknowledged (never a
+  `:wrong`), each with the albums it is on: `[%{kind, level, title, ids}]`,
+  worst first, then the most albums.
+  """
+  @spec acknowledgeable(Scope.t(), [Ecto.UUID.t()]) :: [map()]
+  def acknowledgeable(%Scope{} = scope, release_ids) do
+    wanted = MapSet.new(release_ids)
+
+    for {id, %{reasons: reasons}} <- states(scope),
+        MapSet.member?(wanted, id),
+        reason <- reasons,
+        reason.level != :wrong,
+        reduce: %{} do
+      acc ->
+        Map.update(
+          acc,
+          reason.kind,
+          %{kind: reason.kind, level: reason.level, title: reason.title, ids: [id]},
+          &%{&1 | ids: [id | &1.ids]}
+        )
+    end
+    |> Map.values()
+    |> Enum.sort_by(&{Severity.rank(&1.level), -length(&1.ids)})
+  end
+
+  @doc """
+  Says one kind of problem is fine on each of `release_ids` that has it.
+  Returns the albums newly marked, so the same call can be taken back with
+  `unacknowledge_many/3` without touching any that were marked before.
+  """
+  @spec acknowledge_many(Scope.t(), [Ecto.UUID.t()], atom()) ::
+          {:ok, [Ecto.UUID.t()]} | {:error, term()}
+  def acknowledge_many(%Scope{} = scope, release_ids, kind) when is_atom(kind) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         {:ok, level} <- level_of(kind),
+         true <- level != :wrong || {:error, :cannot_acknowledge} do
+      having =
+        for %{kind: ^kind, ids: ids} <- acknowledgeable(scope, release_ids),
+            id <- ids,
+            do: id
+
+      now = DateTime.utc_now(:second)
+
+      rows =
+        for id <- having,
+            do: %{
+              id: Ecto.UUID.generate(),
+              release_id: id,
+              kind: Atom.to_string(kind),
+              user_id: scope.user.id,
+              inserted_at: now,
+              updated_at: now
+            }
+
+      {_count, inserted} =
+        Repo.insert_all(Acknowledgement, rows, on_conflict: :nothing, returning: [:release_id])
+
+      invalidate()
+      {:ok, Enum.map(inserted, & &1.release_id)}
+    end
+  end
+
+  @doc "Takes `acknowledge_many/3` back for the albums it marked."
+  @spec unacknowledge_many(Scope.t(), [Ecto.UUID.t()], atom() | String.t()) ::
+          :ok | {:error, term()}
+  def unacknowledge_many(%Scope{} = scope, release_ids, kind) do
+    kind = to_string(kind)
+
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      Repo.delete_all(
+        from a in Acknowledgement, where: a.release_id in ^release_ids and a.kind == ^kind
+      )
+
+      invalidate()
+      :ok
+    end
+  end
+
+  @doc "A few albums' titles and artists, for a list to confirm: `[%{id, title, artist}]`."
+  @spec describe([Ecto.UUID.t()]) :: [map()]
+  def describe(release_ids) do
+    Repo.all(
+      from r in Cantella.Catalogue.Release,
+        left_join: a in assoc(r, :artist),
+        where: r.id in ^release_ids,
+        order_by: [asc: a.name, asc: r.title],
+        select: %{id: r.id, title: r.title, artist: a.name}
+    )
   end
 
   @doc "The kinds acknowledged on a Release."

@@ -841,7 +841,7 @@ defmodule CantellaWeb.ReleaseComponents do
   @doc """
   What this album still needs, graded: wrong things first, then details that
   differ, then notes. A detail or note can be acknowledged ("this is fine")
-  and comes back if it changes.
+  and stays quiet until you press "show again".
   """
   def release_state_panel(assigns) do
     ~H"""
