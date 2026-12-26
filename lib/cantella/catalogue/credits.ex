@@ -68,6 +68,16 @@ defmodule Cantella.Catalogue.Credits do
 
   defp other?(name, own), do: is_binary(name) and name != "" and loose(name) != own
 
-  @doc "A name as compared loosely: case, punctuation and a leading The set aside."
-  def loose(name), do: name |> Names.key() |> ArtistMerge.same_key()
+  @doc """
+  A name as compared loosely: case, curly apostrophes and typographic dashes
+  (MusicBrainz writes "Jane’s Addiction", tags often "Jane's") and a leading
+  The set aside.
+  """
+  def loose(name) do
+    name
+    |> Names.key()
+    |> String.replace(~r/[\x{2018}\x{2019}\x{02BC}\x{2032}]/u, "'")
+    |> String.replace(~r/[\x{2010}\x{2011}\x{2012}\x{2013}]/u, "-")
+    |> ArtistMerge.same_key()
+  end
 end
