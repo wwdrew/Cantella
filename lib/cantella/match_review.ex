@@ -25,6 +25,11 @@ defmodule Cantella.MatchReview do
   # release; an error is a link that is probably wrong.
   @warnings [:tags, :number_confirmed]
 
+  # An album of a box set linked to the box's own MusicBrainz release: several
+  # albums on one release, a long tracklist and the box's number are what it
+  # looks like, not a mistake.
+  @box_normal [:shared, :size, :catalog_number]
+
   @type reason :: %{kind: atom(), level: :error | :warning, text: String.t()}
   @type row :: %{
           level: :error | :warning,
@@ -85,7 +90,7 @@ defmodule Cantella.MatchReview do
         where: is_nil(r.uncatalogued_kind),
         select: {l, r}
     )
-    |> Enum.map(fn {l, r} -> {l, Repo.preload(r, :artist)} end)
+    |> Enum.map(fn {l, r} -> {l, Repo.preload(r, [:artist, :box_set])} end)
     |> Enum.sort_by(fn {_l, r} ->
       {String.downcase((r.artist && r.artist.name) || ""), r.title}
     end)
@@ -153,6 +158,7 @@ defmodule Cantella.MatchReview do
         side && artist(release, facts, aliases)
       ]
       |> Enum.filter(&is_map/1)
+      |> Enum.reject(&(boxed?(release, facts) and &1.kind in @box_normal))
       |> Enum.map(&Map.put(&1, :level, if(&1.kind in @warnings, do: :warning, else: :error)))
       |> Enum.reject(&acknowledged?(link, &1))
 
@@ -233,6 +239,20 @@ defmodule Cantella.MatchReview do
       end
     end
   end
+
+  # Whether this album belongs to a box set and its link is that box's release:
+  # the box's catalogue number is one of the linked release's.
+  defp boxed?(%Release{box_set: %{catalog_number: number}}, facts) when is_binary(number) do
+    mine = Editions.comparable(:catalog_number, number)
+
+    mine not in [nil, ""] and
+      facts["catalog_number"]
+      |> List.wrap()
+      |> Enum.flat_map(&String.split(to_string(&1), ","))
+      |> Enum.any?(&(Editions.comparable(:catalog_number, &1) == mine))
+  end
+
+  defp boxed?(_release, _facts), do: false
 
   defp trusted_link?(link), do: link.origin in [:tags, :confirmed, :added]
 

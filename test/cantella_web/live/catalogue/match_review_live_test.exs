@@ -313,4 +313,47 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
     assert Editions.score(Editions.compare(other, ours)) < 30
     assert Editions.score(Editions.compare(same, ours)) > 60
   end
+
+  test "albums of a box set linked to the box's own release are not flagged", %{conn: conn} do
+    box =
+      Repo.insert!(%Cantella.BoxSets.BoxSet{
+        name: "Oh By The Way",
+        catalog_number: "511 2672",
+        folder: "Pink Floyd/Oh By The Way"
+      })
+
+    id = Ecto.UUID.generate()
+    one = album!("The Wall", "Pink Floyd", catalog_number: "511 2672", box_set_id: box.id)
+    two = album!("Animals", "Pink Floyd", catalog_number: "511 2672", box_set_id: box.id)
+
+    facts = %{
+      "album_artist" => "Pink Floyd",
+      "catalog_number" => ["50999 511267 2 8", "511.2672"],
+      "tracks" => List.duplicate("t", 148)
+    }
+
+    link!(one, facts, id: id, origin: :matched)
+    link!(two, facts, id: id, origin: :matched)
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+
+    refute has_element?(view, "#match-#{one.id}")
+    refute has_element?(view, "#match-#{two.id}")
+  end
+
+  test "an album of a box set linked to some other release is still flagged", %{conn: conn} do
+    box =
+      Repo.insert!(%Cantella.BoxSets.BoxSet{
+        name: "Oh By The Way",
+        catalog_number: "511 2672",
+        folder: "Pink Floyd/Oh By The Way"
+      })
+
+    one = album!("Piper", "Pink Floyd", catalog_number: "511 2672", box_set_id: box.id)
+
+    link!(one, %{"album_artist" => "Pink Floyd", "catalog_number" => ["CDP 1"]}, origin: :matched)
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+    assert has_element?(view, "#match-#{one.id}")
+  end
 end
