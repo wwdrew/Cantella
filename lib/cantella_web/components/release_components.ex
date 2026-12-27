@@ -834,6 +834,142 @@ defmodule CantellaWeb.ReleaseComponents do
   defp undo_link(change),
     do: %{patch: ~p"/releases/#{change.release_id}?#{[panel: "revert", undo: change.id]}"}
 
+  attr :discs, :map, required: true, doc: "`Cantella.Catalogue.Discs.for_release/1`"
+  attr :preview, :any, default: nil, doc: "`Discs.tag_preview/2`, while one is shown"
+  attr :can_edit, :boolean, default: false
+
+  @doc """
+  The discs of an album, each with its name and its own catalogue number. A
+  number that is only a suggestion is flagged to check; an Editor confirms or
+  corrects it, and may then write each disc's number and name to its files,
+  after a look at what would change.
+  """
+  def disc_panel(assigns) do
+    ~H"""
+    <section :if={@discs.discs != []} id="discs" class="panel space-y-3">
+      <h2 class="font-semibold">Discs</h2>
+
+      <p :if={@discs.verify?} id="discs-verify" class="alert alert-warning text-sm">
+        MusicBrainz lists {length(@discs.numbers)} catalogue numbers for this set but doesn't say
+        which disc has which. These are Cantella's guess from their order. Check them against
+        your discs.
+      </p>
+
+      <form id="disc-details-form" phx-submit="discs-confirm" class="space-y-2">
+        <ul class="space-y-2">
+          <li
+            :for={disc <- @discs.discs}
+            id={"disc-row-#{disc.number}"}
+            class="grid gap-2 sm:grid-cols-[4rem_1fr_1fr_auto] sm:items-center"
+          >
+            <span class="font-medium">Disc {disc.number}</span>
+            <%= if @can_edit do %>
+              <input
+                name={"discs[#{disc.number}][title]"}
+                value={disc.title}
+                placeholder="No name"
+                aria-label={"Disc #{disc.number} name"}
+                class="input input-sm"
+              />
+              <input
+                name={"discs[#{disc.number}][catalog_number]"}
+                value={disc.catalog_number}
+                placeholder="No catalogue number"
+                aria-label={"Disc #{disc.number} catalogue number"}
+                class="input input-sm"
+              />
+            <% else %>
+              <span>{disc.title || "No name"}</span>
+              <span>{disc.catalog_number || "No catalogue number"}</span>
+            <% end %>
+            <span class="flex flex-wrap items-center gap-1 text-xs text-muted">
+              <span class="badge badge-sm badge-ghost">
+                {disc.tracks}{if disc.expected, do: " of #{disc.expected}"} {if disc.tracks == 1,
+                  do: "track",
+                  else: "tracks"}
+              </span>
+              <span
+                :if={disc.catalog_source == :suggested}
+                id={"disc-row-#{disc.number}-suggested"}
+                class="badge badge-sm badge-warning"
+              >
+                To check
+              </span>
+              <span :if={disc.catalog_source == :confirmed} class="badge badge-sm badge-success">
+                Confirmed
+              </span>
+              <span :if={disc.title_source == :musicbrainz} class="badge badge-sm badge-ghost">
+                Name from MusicBrainz
+              </span>
+            </span>
+          </li>
+        </ul>
+        <div :if={@can_edit} class="flex flex-wrap gap-2">
+          <button id="discs-confirm" class="btn btn-sm btn-primary">Confirm these</button>
+          <button
+            :if={
+              Enum.any?(
+                @discs.discs,
+                &(&1.catalog_source == :confirmed or &1.title_source == :confirmed)
+              )
+            }
+            id="discs-forget"
+            type="button"
+            phx-click="discs-forget"
+            class="btn btn-sm btn-ghost"
+          >
+            Undo confirming
+          </button>
+          <button
+            :if={
+              Enum.any?(
+                @discs.discs,
+                &(&1.catalog_source == :confirmed or &1.title_source == :confirmed)
+              )
+            }
+            id="discs-preview"
+            type="button"
+            phx-click="discs-preview"
+            class="btn btn-sm"
+          >
+            Write these to the files…
+          </button>
+        </div>
+      </form>
+
+      <div :if={@preview} id="discs-write-preview" class="space-y-2 text-sm">
+        <p :if={@preview.groups == [] and @preview.unwritable == 0}>
+          Nothing to write: the files already say this.
+        </p>
+        <ul :if={@preview.groups != []} class="list-disc pl-5">
+          <li :for={g <- @preview.groups}>
+            {g.files} {if g.files == 1, do: "file", else: "files"}: {if g.catalog_number,
+              do: "catalogue number #{g.catalog_number}"}{if g.catalog_number &&
+                                                               g.title,
+                                                             do: ", "}{if g.title,
+              do: "disc name “#{g.title}”"}
+          </li>
+        </ul>
+        <p :if={@preview.unwritable > 0} class="text-muted">
+          {@preview.unwritable} {if @preview.unwritable == 1, do: "file", else: "files"} can't be written to right now.
+        </p>
+        <p class="text-muted">You can undo it from the tag changes.</p>
+        <div class="flex gap-2">
+          <button
+            :if={@preview.groups != []}
+            id="discs-write"
+            phx-click="discs-write"
+            class="btn btn-sm btn-primary"
+          >
+            Write the tags
+          </button>
+          <button phx-click="discs-cancel" class="btn btn-sm btn-ghost">Cancel</button>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
   attr :state, :map, default: nil, doc: "`Severity.Releases` state"
   attr :acknowledged, :list, default: [], doc: "kinds an Editor has said are fine"
   attr :can_edit, :boolean, default: false

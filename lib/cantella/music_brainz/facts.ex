@@ -31,6 +31,8 @@ defmodule Cantella.MusicBrainz.Facts do
       "catalog_numbers" => catalog_numbers(release),
       "barcode" => release["barcode"],
       "media" => (release["media"] || []) |> Enum.map(& &1["format"]) |> Enum.find(& &1),
+      # Each disc as MusicBrainz lists it: its title and how many tracks.
+      "discs" => discs(release),
       "country" => release["country"],
       "date" => release["date"],
       "original_date" => blank(group["first-release-date"]),
@@ -48,6 +50,18 @@ defmodule Cantella.MusicBrainz.Facts do
       "tracks" => tracks(release)
     }
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
+  end
+
+  defp discs(release) do
+    for medium <- release["media"] || [] do
+      %{
+        "position" => medium["position"],
+        "title" => blank(medium["title"]),
+        "format" => blank(medium["format"]),
+        "tracks" => medium["track-count"]
+      }
+      |> Map.reject(fn {_key, value} -> is_nil(value) end)
+    end
   end
 
   defp catalog_numbers(release) do

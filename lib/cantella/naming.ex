@@ -103,10 +103,20 @@ defmodule Cantella.Naming do
   def prepare(%Release{} = release), do: %{release | naming_facts: facts(release)}
 
   # A Release not in the library yet has neither.
-  defp facts(%{id: nil}), do: %{verified: false, release_type: nil}
+  defp facts(%{id: nil}), do: %{verified: false, release_type: nil, catalog_numbers: []}
 
   defp facts(%{id: id}) do
     %{
+      # Each disc's own number, as confirmed, in disc order: a folder shows all
+      # of them (the tags carry only the disc's own).
+      catalog_numbers:
+        Repo.all(
+          from d in Cantella.Catalogue.ReleaseDisc,
+            where: d.release_id == ^id and not is_nil(d.catalog_number),
+            order_by: d.number,
+            select: d.catalog_number
+        )
+        |> Enum.uniq(),
       verified: Repo.exists?(from l in Log, where: l.release_id == ^id),
       release_type:
         Repo.one(
@@ -116,6 +126,14 @@ defmodule Cantella.Naming do
             select: fragment("?->'facts'->>'release_type'", l.details)
         )
     }
+  end
+
+  # A Release whose discs have numbers of their own is named by all of them.
+  defp folder_catalog_number(release, facts) do
+    case Map.get(facts, :catalog_numbers, []) do
+      [_, _ | _] = numbers -> Enum.join(numbers, " ／ ")
+      _ -> release.catalog_number
+    end
   end
 
   @doc """
@@ -146,7 +164,7 @@ defmodule Cantella.Naming do
       "discnumber" => track.disc_number,
       "totaldiscs" => release.tracks |> Enum.map(& &1.disc_number) |> Enum.uniq() |> length(),
       "label" => release.label,
-      "catalognumber" => release.catalog_number,
+      "catalognumber" => folder_catalog_number(release, facts),
       "barcode" => release.barcode,
       "media" => release.media,
       "releasecountry" => release.country,

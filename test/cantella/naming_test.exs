@@ -235,4 +235,17 @@ defmodule Cantella.NamingTest do
     assert {:error, :unauthorized} =
              Naming.put_library_pattern(scope_fixture(:editor), "%title%")
   end
+
+  test "a release whose discs have numbers of their own is named by all of them", %{
+    blackjazz: r,
+    exit_sun: t
+  } do
+    r = %{r | catalog_number: "PHCD-29", naming_facts: nil}
+    assert vars(r, t)["catalognumber"] == "PHCD-29"
+
+    facts = %{verified: false, release_type: nil, catalog_numbers: ["PHCD-29", "PHCD-29X"]}
+    r = %{r | naming_facts: facts}
+    # A "/" can't be in a folder name: the full-width one is used, as in "INFECT／LIB".
+    assert vars(r, t)["catalognumber"] == "PHCD-29 ／ PHCD-29X"
+  end
 end

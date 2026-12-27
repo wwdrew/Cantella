@@ -181,6 +181,61 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     end
   end
 
+  # The discs' own numbers and names: confirmed by hand, then (after a look)
+  # written to each disc's files.
+  def handle_event("discs-confirm", %{"discs" => discs}, socket) do
+    rows =
+      for {number, values} <- discs,
+          {n, ""} <- [Integer.parse(number)],
+          do: %{
+            number: n,
+            catalog_number: values["catalog_number"],
+            title: values["title"]
+          }
+
+    Cantella.Catalogue.Discs.confirm(
+      socket.assigns.current_scope,
+      socket.assigns.release.id,
+      rows
+    )
+
+    {:noreply, socket |> assign(:disc_preview, nil) |> load_state()}
+  end
+
+  def handle_event("discs-forget", _params, socket) do
+    Cantella.Catalogue.Discs.forget(socket.assigns.current_scope, socket.assigns.release.id)
+    {:noreply, socket |> assign(:disc_preview, nil) |> load_state()}
+  end
+
+  def handle_event("discs-preview", _params, socket) do
+    case Cantella.Catalogue.Discs.tag_preview(
+           socket.assigns.current_scope,
+           socket.assigns.release.id
+         ) do
+      {:ok, preview} -> {:noreply, assign(socket, :disc_preview, preview)}
+      _ -> {:noreply, put_flash(socket, :error, "That can't be previewed.")}
+    end
+  end
+
+  def handle_event("discs-cancel", _params, socket),
+    do: {:noreply, assign(socket, :disc_preview, nil)}
+
+  def handle_event("discs-write", _params, socket) do
+    case Cantella.Catalogue.Discs.write_tags(
+           socket.assigns.current_scope,
+           socket.assigns.release.id
+         ) do
+      {:ok, _change} ->
+        {:noreply,
+         socket
+         |> assign(:disc_preview, nil)
+         |> put_flash(:info, "Writing the tags. You can undo it from the tag changes.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That couldn't be written.")}
+    end
+  end
+
   def handle_event("unacknowledge", %{"kind" => kind}, socket) do
     Cantella.Severity.Releases.unacknowledge(
       socket.assigns.current_scope,
@@ -723,6 +778,7 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     |> load_collection()
     |> assign(:uncatalogued_hint, Uncatalogued.hint(release))
     |> assign(:uncatalogued_editing, false)
+    |> assign(:disc_preview, nil)
     |> assign(:expanded_track_id, nil)
     |> assign(:expanded_detail, nil)
     |> load_upgrade()
@@ -734,7 +790,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
     assign(socket,
       state: Cantella.Severity.Releases.states(scope)[release.id],
       borders: Cantella.Severity.borders?(scope),
-      acknowledged: Cantella.Severity.Releases.acknowledged(release.id)
+      acknowledged: Cantella.Severity.Releases.acknowledged(release.id),
+      disc_info: Cantella.Catalogue.Discs.for_release(release.id)
     )
   end
 
@@ -1012,6 +1069,8 @@ defmodule CantellaWeb.Catalogue.ReleaseLive do
       </.release_header>
 
       <.release_state_panel state={@state} acknowledged={@acknowledged} can_edit={@can_edit} />
+
+      <.disc_panel discs={@disc_info} preview={@disc_preview} can_edit={@can_edit} />
 
       <.box_notice release={@release} />
 

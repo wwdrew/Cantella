@@ -38,6 +38,7 @@ defmodule Cantella.Catalogue.Placer do
       |> one_year(file, run)
       |> in_box(file)
       |> one_set(file, run)
+      |> one_number(file, run)
 
   # A disc ripped as one file often has no tags of its own: its cue sheet
   # holds the album, performer, date and genre (#206). Those place it, so
@@ -232,6 +233,60 @@ defmodule Cantella.Catalogue.Placer do
     case Map.get(folder_sets(file, run), Names.key(Names.peel_album(fields.album))) do
       nil -> fields
       lead -> Map.merge(fields, lead)
+    end
+  end
+
+  # Discs of one album that each carry their own catalogue number (PHCD-29 on
+  # disc 1, PHCD-29X on disc 2) are one album, not an edition each: the
+  # album's number is the first disc's. Only when every disc names one number
+  # and no number is on two discs.
+  defp one_number(%{box_key: _} = fields, _file, _run), do: fields
+  defp one_number(%{album: nil} = fields, _file, _run), do: fields
+
+  defp one_number(fields, file, run) do
+    case Map.get(disc_numbers(file, run), Names.key(Names.peel_album(fields.album))) do
+      nil -> fields
+      number -> Map.put(fields, :catalog_number, number)
+    end
+  end
+
+  # album key => the first disc's catalogue number, for the albums in `file`'s
+  # folder whose discs carry numbers of their own.
+  defp disc_numbers(file, run) do
+    dir = album_folder(file.relative_path)
+
+    Run.memo(run, {:disc_numbers, file.storage_root_id, dir}, fn ->
+      from(f in folder_files(file.storage_root_id, dir))
+      |> Repo.all()
+      |> Enum.map(fn f ->
+        (f.tags || %{})
+        |> TagFields.extract()
+        |> TagFields.apply_edits(Pending.edits(f.id))
+        |> peel_album_catalog()
+        |> peel_folder_catalog(f)
+      end)
+      |> Enum.filter(&(&1.album && &1.catalog_number))
+      |> Enum.group_by(&Names.key(Names.peel_album(&1.album)))
+      |> Enum.flat_map(fn {key, fields} ->
+        case first_disc_number(fields) do
+          nil -> []
+          number -> [{key, number}]
+        end
+      end)
+      |> Map.new()
+    end)
+  end
+
+  defp first_disc_number(fields) do
+    by_disc = Enum.group_by(fields, &(&1.disc_number || 1), &comparable(&1.catalog_number))
+
+    one_each? = Enum.all?(by_disc, fn {_disc, numbers} -> length(Enum.uniq(numbers)) == 1 end)
+    numbers = for {_disc, [n | _]} <- by_disc, do: n
+
+    if map_size(by_disc) > 1 and one_each? and length(Enum.uniq(numbers)) == map_size(by_disc) do
+      fields
+      |> Enum.min_by(&(&1.disc_number || 1))
+      |> Map.fetch!(:catalog_number)
     end
   end
 
