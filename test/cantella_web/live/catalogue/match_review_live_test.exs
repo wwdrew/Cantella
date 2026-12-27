@@ -356,4 +356,24 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
     {:ok, view, _} = live(conn, ~p"/releases/matches")
     assert has_element?(view, "#match-#{one.id}")
   end
+
+  test "a box set matched to the album's MusicBrainz release explains the album's link", %{
+    conn: conn
+  } do
+    id = Ecto.UUID.generate()
+
+    box =
+      Repo.insert!(%Cantella.BoxSets.BoxSet{
+        name: "Oh By The Way",
+        folder: "Pink Floyd/Oh By The Way",
+        source: "musicbrainz",
+        external_id: id
+      })
+
+    one = album!("The Wall", "Pink Floyd", catalog_number: "511 2672", box_set_id: box.id)
+    link!(one, %{"album_artist" => "Pink Floyd", "catalog_number" => "50999 511267 2 8"}, id: id)
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+    refute has_element?(view, "#match-#{one.id}")
+  end
 end

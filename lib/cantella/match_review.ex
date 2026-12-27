@@ -14,6 +14,7 @@ defmodule Cantella.MatchReview do
   alias Cantella.Accounts.Scope
   alias Cantella.ArtistProfiles.Profile
   alias Cantella.Catalogue.{Credits, Release}
+  alias Cantella.BoxSets.BoxSet
   alias Cantella.Editions.Candidate
   alias Cantella.LinkConflicts.Compare
 
@@ -28,7 +29,7 @@ defmodule Cantella.MatchReview do
   # An album of a box set linked to the box's own MusicBrainz release: several
   # albums on one release, a long tracklist and the box's number are what it
   # looks like, not a mistake.
-  @box_normal [:shared, :size, :catalog_number]
+  @box_normal [:shared, :size, :catalog_number, :tags, :number_confirmed]
 
   @type reason :: %{kind: atom(), level: :error | :warning, text: String.t()}
   @type row :: %{
@@ -158,7 +159,7 @@ defmodule Cantella.MatchReview do
         side && artist(release, facts, aliases)
       ]
       |> Enum.filter(&is_map/1)
-      |> Enum.reject(&(boxed?(release, facts) and &1.kind in @box_normal))
+      |> Enum.reject(&(boxed?(release, link, facts) and &1.kind in @box_normal))
       |> Enum.map(&Map.put(&1, :level, if(&1.kind in @warnings, do: :warning, else: :error)))
       |> Enum.reject(&acknowledged?(link, &1))
 
@@ -241,8 +242,16 @@ defmodule Cantella.MatchReview do
   end
 
   # Whether this album belongs to a box set and its link is that box's release:
-  # the box's catalogue number is one of the linked release's.
-  defp boxed?(%Release{box_set: %{catalog_number: number}}, facts) when is_binary(number) do
+  # the box is matched to this same MusicBrainz release, or its catalogue
+  # number is one of the linked release's.
+  defp boxed?(%Release{box_set: %BoxSet{} = box}, link, facts) do
+    (box.source == "musicbrainz" and box.external_id == link.external_id) or
+      box_number?(box.catalog_number, facts)
+  end
+
+  defp boxed?(_release, _link, _facts), do: false
+
+  defp box_number?(number, facts) when is_binary(number) do
     mine = Editions.comparable(:catalog_number, number)
 
     mine not in [nil, ""] and
@@ -252,7 +261,7 @@ defmodule Cantella.MatchReview do
       |> Enum.any?(&(Editions.comparable(:catalog_number, &1) == mine))
   end
 
-  defp boxed?(_release, _facts), do: false
+  defp box_number?(_number, _facts), do: false
 
   defp trusted_link?(link), do: link.origin in [:tags, :confirmed, :added]
 
