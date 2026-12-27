@@ -279,7 +279,7 @@ defmodule CantellaWeb.Catalogue.DiscographyAlbumLive do
                 :for={track <- tracks}
                 class="flex items-center gap-3 px-3 py-2 text-sm"
               >
-                <span class="w-8 shrink-0 text-right tabular-nums text-faint">
+                <span class="min-w-8 shrink-0 whitespace-nowrap text-right tabular-nums text-faint">
                   {track["position"]}
                 </span>
                 <span class="min-w-0 flex-1 truncate">{track["title"]}</span>
