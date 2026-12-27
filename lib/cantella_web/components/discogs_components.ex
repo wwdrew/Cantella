@@ -175,6 +175,11 @@ defmodule CantellaWeb.DiscogsComponents do
   attr :heading, :boolean, default: true, doc: "false when the page gives the Artist its own"
   attr :collapse_tools, :boolean, default: false, doc: "fold Search again and paste away"
 
+  attr :appears_on, :list,
+    default: [],
+    doc:
+      "tracks they're credited on: `%{track, release, release_id, release_artist, credit, path}`"
+
   @doc "An Artist's Candidates to choose from, with Search again and paste a link."
   def candidate_picker(assigns) do
     ~H"""
@@ -188,6 +193,25 @@ defmodule CantellaWeb.DiscogsComponents do
           · {ngettext("1 Release", "%{count} Releases", @release_count)}
         </span>
       </h2>
+
+      <div :if={@appears_on != []} id={"#{@id}-appears-on"} class="space-y-1 text-sm">
+        <p class="text-xs font-medium uppercase tracking-wide text-muted">
+          What you have by {@artist.name}
+        </p>
+        <ul class="space-y-1">
+          <li :for={a <- Enum.take(@appears_on, 5)}>
+            <.link navigate={~p"/releases/#{a.release_id}"} class="link">{a.track}</.link>
+            <span class="text-muted">
+              on “{a.release}”{if a.release_artist, do: " (#{a.release_artist})"}
+              <span :if={a.credit && a.credit != @artist.name}>, credited “{a.credit}”</span>
+            </span>
+            <span :if={a.path} class="block truncate text-xs text-faint">{a.path}</span>
+          </li>
+        </ul>
+        <p :if={length(@appears_on) > 5} class="text-xs text-muted">
+          and {length(@appears_on) - 5} more
+        </p>
+      </div>
 
       <p
         :if={is_nil(@search) or is_nil(@search.searched_at)}
@@ -232,7 +256,7 @@ defmodule CantellaWeb.DiscogsComponents do
                 >
                   {candidate.name}
                 </a>
-                <span class="text-xs text-subtle">
+                <span :if={@release_count > 0} class="text-xs text-subtle">
                   · {candidate.overlap} of your {ngettext(
                     "1 Release",
                     "%{count} Releases",

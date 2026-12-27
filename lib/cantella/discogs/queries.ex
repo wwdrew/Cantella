@@ -6,7 +6,8 @@ defmodule Cantella.Discogs.Queries do
 
   alias Cantella.{Authorization, ExternalLink, Repo}
   alias Cantella.Accounts.Scope
-  alias Cantella.Catalogue.Release
+  alias Cantella.Catalogue.{Artist, ArtistSplit, ArtistSplitMember, Release, Track}
+  alias Cantella.Library.AudioFile
   alias Cantella.Discogs.{Candidate, Search}
 
   @source "discogs"
@@ -92,7 +93,61 @@ defmodule Cantella.Discogs.Queries do
                )
            }
        )
-       |> Enum.map(&%{&1 | search: &1.search |> Repo.preload(:candidates) |> mark_rejections()})}
+       |> Enum.map(&%{&1 | search: &1.search |> Repo.preload(:candidates) |> mark_rejections()})
+       |> with_appearances()}
+    end
+  end
+
+  # What you hold of each Artist other than albums filed under them: the
+  # tracks they're credited on, alone or in a split credit such as "Billy
+  # Bragg, Andy White & Sinéad O’Connor", so you can tell who they are.
+  defp with_appearances(rows) do
+    ids = Enum.map(rows, & &1.artist.id)
+    appearances = appearances(ids)
+    Enum.map(rows, &Map.put(&1, :appears_on, Map.get(appearances, &1.artist.id, [])))
+  end
+
+  @doc false
+  def appearances(artist_ids) do
+    splits =
+      Repo.all(
+        from m in ArtistSplitMember,
+          join: s in ArtistSplit,
+          on: s.artist_id == m.split_id and s.status == :split,
+          where: m.member_id in ^artist_ids,
+          select: {m.member_id, m.split_id}
+      )
+
+    credited = Enum.uniq(artist_ids ++ Enum.map(splits, &elem(&1, 1)))
+
+    tracks =
+      Repo.all(
+        from t in Track,
+          join: r in Release,
+          on: r.id == t.release_id,
+          left_join: ra in Artist,
+          on: ra.id == r.artist_id,
+          left_join: ca in Artist,
+          on: ca.id == t.artist_id,
+          left_join: f in AudioFile,
+          on: f.track_id == t.id and is_nil(f.missing_since) and is_nil(f.recycled_at),
+          where: t.artist_id in ^credited,
+          distinct: t.id,
+          order_by: [asc: t.id, asc: f.relative_path],
+          select: %{
+            credited: t.artist_id,
+            track: t.title,
+            release: r.title,
+            release_id: r.id,
+            release_artist: ra.name,
+            credit: ca.name,
+            path: f.relative_path
+          }
+      )
+
+    for id <- artist_ids, into: %{} do
+      mine = [id | for({^id, split} <- splits, do: split)]
+      {id, tracks |> Enum.filter(&(&1.credited in mine)) |> Enum.sort_by(&{&1.release, &1.track})}
     end
   end
 

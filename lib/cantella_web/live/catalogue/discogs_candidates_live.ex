@@ -43,6 +43,14 @@ defmodule CantellaWeb.Catalogue.DiscogsCandidatesLive do
     |> Enum.sort_by(&String.downcase(&1.name))
   end
 
+  # What you hold of them: albums filed under them, or else the tracks they're
+  # credited on elsewhere.
+  defp holdings(%{releases: 0, appears_on: [_ | _] = tracks}),
+    do: ngettext("on 1 track of yours", "on %{count} tracks of yours", length(tracks))
+
+  defp holdings(%{releases: releases}),
+    do: ngettext("1 release of yours", "%{count} releases of yours", releases)
+
   defp status(%{search: search}) do
     cond do
       is_nil(search) or is_nil(search.searched_at) -> "Looking on Discogs…"
@@ -86,15 +94,14 @@ defmodule CantellaWeb.Catalogue.DiscogsCandidatesLive do
           open={@open}
         >
           <:summary :let={group}>
-            {ngettext("1 release of yours", "%{count} releases of yours", hd(group.rows).releases)} · {status(
-              hd(group.rows)
-            )}
+            {holdings(hd(group.rows))} · {status(hd(group.rows))}
           </:summary>
           <.candidate_picker
             :for={row <- group.rows}
             id={"discogs-artist-#{row.artist.id}-picker"}
             artist={row.artist}
             release_count={row.releases}
+            appears_on={row.appears_on}
             search={row.search}
             title={false}
             heading={false}
