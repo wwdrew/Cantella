@@ -120,7 +120,7 @@ defmodule Cantella.LinkConflicts.Compare do
 
     %{
       barcodes: List.wrap(facts["barcode"]),
-      catnos: List.wrap(facts["catalog_number"]),
+      catnos: List.wrap(facts["catalog_numbers"] || facts["catalog_number"]),
       labels: List.wrap(facts["label"]),
       country: facts["country"],
       formats: List.wrap(facts["media"]),

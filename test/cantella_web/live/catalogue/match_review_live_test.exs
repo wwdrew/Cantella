@@ -376,4 +376,17 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
     {:ok, view, _} = live(conn, ~p"/releases/matches")
     refute has_element?(view, "#match-#{one.id}")
   end
+
+  test "a release with a catalogue number for each disc matches either", %{conn: conn} do
+    r = album!("Baptism", "Skinny Puppy", catalog_number: "PHCD-29X")
+
+    link!(r, %{
+      "album_artist" => "Skinny Puppy",
+      "catalog_number" => "PHCD-29",
+      "catalog_numbers" => ["PHCD-29", "PHCD-29X"]
+    })
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+    refute has_element?(view, "#match-#{r.id}")
+  end
 end

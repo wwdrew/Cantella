@@ -196,7 +196,7 @@ defmodule Cantella.MatchReview do
 
   defp catalog_number(side, link, ours, facts, discogs) do
     if "catalog_number" in side.disagrees do
-      theirs = join(facts["catalog_number"], "another")
+      theirs = join(numbers(facts), "another")
 
       numbers =
         "Your catalogue number is #{ours.catalog_number}, but the linked release's is #{theirs}."
@@ -255,13 +255,17 @@ defmodule Cantella.MatchReview do
     mine = Editions.comparable(:catalog_number, number)
 
     mine not in [nil, ""] and
-      facts["catalog_number"]
-      |> List.wrap()
+      facts
+      |> numbers()
       |> Enum.flat_map(&String.split(to_string(&1), ","))
       |> Enum.any?(&(Editions.comparable(:catalog_number, &1) == mine))
   end
 
   defp box_number?(_number, _facts), do: false
+
+  # Every catalogue number the linked release has (links saved before that
+  # kept only the first).
+  defp numbers(facts), do: List.wrap(facts["catalog_numbers"] || facts["catalog_number"])
 
   defp trusted_link?(link), do: link.origin in [:tags, :confirmed, :added]
 
@@ -279,7 +283,7 @@ defmodule Cantella.MatchReview do
       Enum.any?(List.wrap(discogs), &(Editions.comparable(:catalog_number, &1) == mine)) ->
         :discogs
 
-      Enum.any?(String.split(to_string(facts["catalog_number"] || ""), ","), fn theirs ->
+      Enum.any?(Enum.flat_map(numbers(facts), &String.split(to_string(&1), ",")), fn theirs ->
         theirs = Editions.comparable(:catalog_number, theirs)
         is_binary(theirs) and byte_size(theirs) >= 4 and String.ends_with?(mine || "", theirs)
       end) ->

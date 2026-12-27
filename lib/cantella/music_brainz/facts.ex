@@ -26,10 +26,9 @@ defmodule Cantella.MusicBrainz.Facts do
 
     %{
       "label" => get_in(label_info, ["label", "name"]),
-      "catalog_number" =>
-        if(String.downcase(label_info["catalog-number"] || "[none]") != "[none]",
-          do: label_info["catalog-number"]
-        ),
+      "catalog_number" => List.first(catalog_numbers(release)),
+      # All of them: a release can hold one per disc or per label.
+      "catalog_numbers" => catalog_numbers(release),
       "barcode" => release["barcode"],
       "media" => (release["media"] || []) |> Enum.map(& &1["format"]) |> Enum.find(& &1),
       "country" => release["country"],
@@ -49,6 +48,14 @@ defmodule Cantella.MusicBrainz.Facts do
       "tracks" => tracks(release)
     }
     |> Map.reject(fn {_field, value} -> value in [nil, "", []] end)
+  end
+
+  defp catalog_numbers(release) do
+    for info <- release["label-info"] || [],
+        number = info["catalog-number"],
+        is_binary(number) and String.downcase(number) != "[none]" and number != "",
+        uniq: true,
+        do: number
   end
 
   @track_extras ["composer", "isrc", "artist_sort", "release_track_mbid", "artist_mbid"]
