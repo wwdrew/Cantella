@@ -1,7 +1,8 @@
 defmodule Cantella.BoxSets.Tags do
   @moduledoc false
   # Writing a box into its files' tags: Grouping is the box's name, and the
-  # catalogue number is the box's. The box wins over what a tag says now;
+  # catalogue number is the album's own once an Editor has confirmed it (the
+  # box's number is the box folder's). The box wins over what a tag says now;
   # albums keep their own titles and disc numbers. Nothing is written until
   # the plan is approved.
 
@@ -9,14 +10,17 @@ defmodule Cantella.BoxSets.Tags do
 
   alias Cantella.{Authorization, Repo, Tagging}
   alias Cantella.Accounts.Scope
-  alias Cantella.BoxSets.BoxSet
+  alias Cantella.BoxSets.{BoxSet, Numbers}
   alias Cantella.Catalogue.{Release, Track}
   alias Cantella.Library.AudioFile
   alias Cantella.Tagging.{Locks, Pending}
 
-  def values(%BoxSet{} = box) do
-    number = box.catalog_number || (box.facts || %{})["catalog_number"]
-
+  @doc """
+  What a box writes into a file: the Grouping, and the confirmed catalogue
+  number of the file's own album when there is one. The box's own number is
+  named in the box's folder, never in an album's tags.
+  """
+  def values(%BoxSet{} = box, number \\ nil) do
     if number in [nil, ""],
       do: %{grouping: box.name},
       else: %{grouping: box.name, catalog_number: number}
@@ -26,11 +30,13 @@ defmodule Cantella.BoxSets.Tags do
     with :ok <- Authorization.authorize(scope, :edit_library) do
       files = files(box)
       locks = files |> Enum.map(& &1.track.release_id) |> Enum.uniq() |> Locks.for_releases()
-      wanted = values(box)
+      numbers = Numbers.confirmed_numbers(box)
 
       {entries, locked} =
         Pending.preloaded(Enum.map(files, & &1.id), fn ->
-          Enum.reduce(files, {[], 0}, &entry(&1, wanted, locks, &2))
+          Enum.reduce(files, {[], 0}, fn file, acc ->
+            entry(file, values(box, numbers[file.track.release_id]), locks, acc)
+          end)
         end)
 
       if entries == [] do

@@ -6,6 +6,7 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
   import CantellaWeb.TaggingComponents, only: [tag_preview: 1]
 
   alias Cantella.{Authorization, BoxSets, Catalogue}
+  alias Cantella.BoxSets.Numbers
 
   on_mount {CantellaWeb.UserAuth, {:require, :view_library}}
 
@@ -41,6 +42,7 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
       releases: releases,
       offers: if(box.external_id, do: [], else: BoxSets.offers(box)),
       missing: BoxSets.missing(box),
+      numbers: Numbers.for_box(box),
       tag_plan: tag_plan(socket, box),
       previewing: false
     )
@@ -61,6 +63,31 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
 
   def handle_event("unlink", _params, socket),
     do: matched(socket, &BoxSets.unlink/2, "No longer matched.")
+
+  def handle_event("numbers-confirm", params, socket) do
+    %{current_scope: scope, box: box} = socket.assigns
+
+    case Numbers.confirm(scope, box, Map.get(params, "numbers", %{})) do
+      :ok ->
+        {:noreply,
+         socket |> put_flash(:info, "Those catalogue numbers are confirmed.") |> load(box)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
+
+  def handle_event("numbers-forget", _params, socket) do
+    %{current_scope: scope, box: box} = socket.assigns
+
+    case Numbers.forget(scope, box) do
+      :ok ->
+        {:noreply, socket |> put_flash(:info, "Those are to be checked again.") |> load(box)}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "That couldn't be done.")}
+    end
+  end
 
   def handle_event("preview-tags", _params, socket),
     do: {:noreply, assign(socket, previewing: true)}
@@ -122,15 +149,14 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
     |> Enum.sort_by(&String.downcase(&1.name))
   end
 
-  defp named(box) do
-    case BoxSets.Tags.values(box) do
-      %{grouping: name, catalog_number: number} ->
-        "the Grouping “#{name}” and the catalogue number #{number}"
+  defp named(box),
+    do: "the Grouping “#{box.name}” and each album's own confirmed catalogue number"
 
-      %{grouping: name} ->
-        "the Grouping “#{name}”"
-    end
-  end
+  defp number_source(:confirmed), do: "confirmed"
+  defp number_source(:tags), do: "from its tags"
+  defp number_source(:musicbrainz), do: "from its own MusicBrainz release"
+  defp number_source(:discogs), do: "from its own Discogs release"
+  defp number_source(nil), do: "none known"
 
   defp source_url(%{source: "discogs", id: id}), do: "https://www.discogs.com/release/#{id}"
   defp source_url(%{source: "musicbrainz", id: id}), do: "https://musicbrainz.org/release/#{id}"
@@ -233,6 +259,57 @@ defmodule CantellaWeb.Catalogue.BoxSetLive do
             <button class="btn btn-sm join-item">Match</button>
           </form>
         <% end %>
+      </section>
+
+      <section id="box-numbers" class="panel mb-4 space-y-2 text-sm">
+        <p class="font-semibold">
+          Catalogue numbers
+          <span
+            :if={Enum.any?(@numbers, &(not &1.confirmed?))}
+            id="box-numbers-check"
+            class="badge badge-warning badge-sm ml-1"
+          >
+            To check
+          </span>
+        </p>
+        <p class="text-muted">
+          {if @box.catalog_number, do: "The box is #{@box.catalog_number}, named in its folder. "}Each
+          album has a number of its own, named in its folder and written to its files. Leave one blank
+          if the album has none.
+        </p>
+        <form id="box-numbers-form" phx-submit="numbers-confirm" class="space-y-1">
+          <div
+            :for={n <- @numbers}
+            id={"box-number-#{n.release.id}"}
+            class="flex flex-wrap items-center gap-2"
+          >
+            <span class="w-72 truncate">{n.release.title}</span>
+            <input
+              type="text"
+              name={"numbers[#{n.release.id}]"}
+              value={n.number}
+              disabled={not @can_edit}
+              placeholder="no number"
+              class="input input-sm w-56"
+              autocomplete="off"
+            />
+            <span class="text-xs text-muted">{number_source(n.source)}</span>
+          </div>
+          <div :if={@can_edit} class="flex gap-2 pt-1">
+            <button id="box-numbers-confirm" class="btn btn-sm btn-primary">
+              These are right
+            </button>
+            <button
+              :if={Enum.any?(@numbers, & &1.confirmed?)}
+              id="box-numbers-forget"
+              type="button"
+              phx-click="numbers-forget"
+              class="btn btn-sm btn-ghost"
+            >
+              Undo confirming
+            </button>
+          </div>
+        </form>
       </section>
 
       <section :if={@can_edit} id="box-tags" class="panel mb-4 space-y-2 text-sm">

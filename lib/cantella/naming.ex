@@ -103,10 +103,12 @@ defmodule Cantella.Naming do
   def prepare(%Release{} = release), do: %{release | naming_facts: facts(release)}
 
   # A Release not in the library yet has neither.
-  defp facts(%{id: nil}), do: %{verified: false, release_type: nil, catalog_numbers: []}
+  defp facts(%{id: nil}),
+    do: %{verified: false, release_type: nil, catalog_numbers: [], boxed_number: :not_boxed}
 
-  defp facts(%{id: id}) do
+  defp facts(%{id: id} = release) do
     %{
+      boxed_number: boxed_number(release),
       # Each disc's own number, as confirmed, in disc order: a folder shows all
       # of them (the tags carry only the disc's own).
       catalog_numbers:
@@ -129,11 +131,49 @@ defmodule Cantella.Naming do
   end
 
   # A Release whose discs have numbers of their own is named by all of them.
+  # An album in a box set carries the box's number on its tags, but the box's
+  # folder is the one named by it: the album's own folder takes the album's own
+  # number, or none when it has none we know of.
   defp folder_catalog_number(release, facts) do
-    case Map.get(facts, :catalog_numbers, []) do
-      [_, _ | _] = numbers -> Enum.join(numbers, " ／ ")
+    case {Map.get(facts, :catalog_numbers, []), Map.get(facts, :boxed_number, :not_boxed)} do
+      {[_, _ | _] = numbers, _} -> Enum.join(numbers, " ／ ")
+      {_, {:own, number}} -> number
       _ -> release.catalog_number
     end
+  end
+
+  # `{:own, number | nil}` for an album that wears its box's number; the album's
+  # own is the one from its own MusicBrainz release, never the box's.
+  defp boxed_number(%{box_set_id: nil}), do: :not_boxed
+
+  defp boxed_number(%{box_set_id: box_id, catalog_number: number} = release) do
+    case Cantella.BoxSets.Numbers.confirmed(release.id) do
+      {:ok, own} ->
+        {:own, own}
+
+      :unconfirmed ->
+        box = Repo.get(Cantella.BoxSets.BoxSet, box_id)
+
+        if box &&
+             Cantella.BoxSets.Numbers.same_number?(
+               number,
+               box.catalog_number || (box.facts || %{})["catalog_number"]
+             ),
+           do: {:own, own_number(release, box)},
+           else: :not_boxed
+    end
+  end
+
+  # The number of the album's own MusicBrainz release, never the box's.
+  defp own_number(release, box) do
+    Repo.all(
+      from l in ExternalLink,
+        where: l.subject_type == "release" and l.subject_id == ^release.id,
+        where: l.source == "musicbrainz" and l.status == :linked,
+        where: l.external_id != ^(box.external_id || ""),
+        select: fragment("?->'facts'->>'catalog_number'", l.details)
+    )
+    |> Enum.find(&(&1 not in [nil, ""]))
   end
 
   @doc """

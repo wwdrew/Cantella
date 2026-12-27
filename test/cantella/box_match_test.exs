@@ -193,12 +193,57 @@ defmodule Cantella.BoxMatchTest do
         file <- files(release.id) do
       values = Cantella.Tagging.tag_values(file)
       assert values.grouping == "Oh By The Way"
+      # An album's number isn't the box's, and none is confirmed yet: the file
+      # keeps what it has.
       assert values.catalog_number == "511 2672"
       assert values.album == release.title
     end
 
     assert {:error, :unchanged} = BoxSets.tag_plan(editor, box)
     assert has_element?(view, "#box-tags", "Nothing to write")
+  end
+
+  test "each album's own number is confirmed on the page, then written to its files",
+       %{editor: editor, box: box, conn: conn} do
+    {:ok, view, _} = live(conn, ~p"/box-sets/#{box.id}")
+    assert has_element?(view, "#box-numbers-check", "To check")
+
+    [meddle, animals] = Enum.sort_by(box.releases, & &1.title) |> Enum.reverse()
+    assert meddle.title == "Meddle"
+
+    view
+    |> form("#box-numbers-form", %{
+      "numbers" => %{meddle.id => "SHVL 795", animals.id => ""}
+    })
+    |> render_submit()
+
+    refute has_element?(view, "#box-numbers-check")
+    assert {:ok, "SHVL 795"} = BoxSets.Numbers.confirmed(meddle.id)
+    assert {:ok, nil} = BoxSets.Numbers.confirmed(animals.id)
+
+    # Nothing was written by confirming.
+    for file <- files(meddle.id),
+        do: assert(Cantella.Tagging.tag_values(file).catalog_number == "511 2672")
+
+    view |> element("#box-preview-tags") |> render_click()
+    view |> element("#write-tags") |> render_click()
+    Oban.drain_queue(queue: :tags)
+
+    for file <- files(meddle.id) do
+      values = Cantella.Tagging.tag_values(file)
+      assert values.catalog_number == "SHVL 795"
+      assert values.grouping == "Oh By The Way"
+    end
+
+    # An album with no number of its own keeps the file as it is.
+    for file <- files(animals.id),
+        do: assert(Cantella.Tagging.tag_values(file).catalog_number == "511 2672")
+
+    view |> element("#box-numbers-forget") |> render_click()
+    assert has_element?(view, "#box-numbers-check")
+    assert BoxSets.Numbers.confirmed(meddle.id) == :unconfirmed
+    assert {:error, :unauthorized} = BoxSets.Numbers.confirm(scope_fixture(:viewer), box, %{})
+    assert editor
   end
 
   defp files(release_id) do

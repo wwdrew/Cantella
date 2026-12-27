@@ -167,7 +167,22 @@ defmodule Cantella.BoxSetsTest do
   test "renaming keeps a boxed album inside the box's folder", %{editor: editor} do
     confirm(editor)
 
-    {:ok, release} = Catalogue.get_release(editor, release("Meddle", "511 2672").id)
+    meddle = release("Meddle", "511 2672")
+
+    # Its own release has its own number: the album's folder carries that,
+    # the box's folder carries the box's.
+    Repo.insert!(%Cantella.ExternalLink{
+      subject_type: "release",
+      subject_id: meddle.id,
+      source: "musicbrainz",
+      external_id: "meddle-own-release",
+      name: "Meddle",
+      status: :linked,
+      origin: :tags,
+      details: %{"facts" => %{"catalog_number" => "SHVL 795"}}
+    })
+
+    {:ok, release} = Catalogue.get_release(editor, meddle.id)
 
     {:ok, plan} =
       Renaming.plan(editor, release,
@@ -175,7 +190,7 @@ defmodule Cantella.BoxSetsTest do
       )
 
     assert [%{to: to}] = plan.files
-    assert to == "#{@box}/Meddle (511 2672)/01. Echoes.flac"
+    assert to == "#{@box}/Meddle (SHVL 795)/01. Echoes.flac"
   end
 
   test "a box can be made by hand", %{editor: editor} do
