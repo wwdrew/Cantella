@@ -155,7 +155,7 @@ defmodule Cantella.Naming do
         box = Repo.get(Cantella.BoxSets.BoxSet, box_id)
 
         if box &&
-             Cantella.BoxSets.Numbers.same_number?(
+             Cantella.BoxSets.Numbers.box_number?(
                number,
                box.catalog_number || (box.facts || %{})["catalog_number"]
              ),

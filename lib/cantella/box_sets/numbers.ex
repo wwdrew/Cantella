@@ -61,7 +61,7 @@ defmodule Cantella.BoxSets.Numbers do
 
   # A number on the album's tags that isn't the box's is the album's own.
   defp own_tag?(%{catalog_number: number}, box) when is_binary(number) and number != "",
-    do: not same_number?(number, box_number(box))
+    do: not box_number?(number, box_number(box))
 
   defp own_tag?(_release, _box), do: false
 
@@ -83,7 +83,7 @@ defmodule Cantella.BoxSets.Numbers do
       number = first_number(details)
 
       if number && not Map.has_key?(found, id) &&
-           not same_number?(number, box_number(box)),
+           not box_number?(number, box_number(box)),
          do: Map.put(found, id, {String.to_existing_atom(source), number}),
          else: found
     end)
@@ -186,9 +186,16 @@ defmodule Cantella.BoxSets.Numbers do
     end
   end
 
-  @doc "Whether two catalogue numbers are the same but for spacing and punctuation."
-  def same_number?(a, b) when is_binary(a) and is_binary(b), do: plain(a) == plain(b)
-  def same_number?(_a, _b), do: false
+  @doc """
+  Whether `number` is the box's: the same, or one holding the other, as when a
+  tag kept "511 2672" of the box's "50999 511267 2 8".
+  """
+  def box_number?(number, box_number) when is_binary(number) and is_binary(box_number) do
+    {a, b} = {plain(number), plain(box_number)}
+    a != "" and b != "" and (a == b or String.contains?(a, b) or String.contains?(b, a))
+  end
+
+  def box_number?(_number, _box_number), do: false
 
   defp plain(text), do: text |> String.downcase() |> String.replace(~r/[^a-z0-9]+/, "")
 end

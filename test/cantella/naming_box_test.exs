@@ -103,4 +103,14 @@ defmodule Cantella.NamingBoxTest do
              %{release: %{title: "The Wall"}, number: nil, source: nil}
            ] = box |> Cantella.BoxSets.Numbers.for_box() |> Enum.sort_by(& &1.release.title)
   end
+
+  test "a number that holds the box's, or is held by it, is the box's", %{box: box} do
+    box = box |> Ecto.Changeset.change(catalog_number: "50999 511267 2 8") |> Repo.update!()
+    wall = album!("The Wall", catalog_number: "511 2672", box_set_id: box.id)
+
+    assert [%{number: nil, source: nil}] = Cantella.BoxSets.Numbers.for_box(box)
+    assert folder_number(wall) == nil
+    assert Cantella.BoxSets.Numbers.box_number?("511 2672", "50999 511267 2 8")
+    refute Cantella.BoxSets.Numbers.box_number?("CDP 1", "50999 511267 2 8")
+  end
 end
