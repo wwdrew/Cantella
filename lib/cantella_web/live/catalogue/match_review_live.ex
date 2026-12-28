@@ -81,6 +81,19 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
     end
   end
 
+  def handle_event("switch-link", %{"release" => id, "url" => url}, socket) do
+    case MatchReview.switch_to_link(socket.assigns.current_scope, id, url) do
+      {:ok, _link} ->
+        {:noreply, socket |> put_flash(:info, "Switched. You can put it back below.") |> load()}
+
+      {:error, message} when is_binary(message) ->
+        {:noreply, put_flash(socket, :error, message)}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That didn't work.")}
+    end
+  end
+
   def handle_event("put-back", %{"id" => id}, socket) do
     case MatchReview.put_back(socket.assigns.current_scope, id) do
       :ok -> {:noreply, socket |> put_flash(:info, "Put back.") |> load()}
@@ -303,6 +316,23 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
               </div>
             </li>
           </ul>
+
+          <form
+            id={"link-form-#{row.release.id}"}
+            phx-submit="switch-link"
+            class="join flex flex-wrap"
+          >
+            <input type="hidden" name="release" value={row.release.id} />
+            <input
+              type="url"
+              name="url"
+              required
+              placeholder="Or paste the right MusicBrainz release link"
+              class="input input-sm join-item w-96"
+              autocomplete="off"
+            />
+            <button class="btn btn-sm join-item">Use this link</button>
+          </form>
 
           <div class="flex flex-wrap gap-2">
             <button

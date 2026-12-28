@@ -229,6 +229,36 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
     refute has_element?(view, "#put-back-#{old.id}")
   end
 
+  test "a pasted MusicBrainz link replaces the match, and can be put back", %{conn: conn} do
+    r = album!("Remedy", "Basement Jaxx", catalog_number: "XLCD 129")
+
+    old =
+      link!(r, %{"album_artist" => "Basement Jaxx", "catalog_number" => "XL 1"}, name: "Other")
+
+    right = Ecto.UUID.generate()
+
+    {:ok, view, _} = live(conn, ~p"/releases/matches")
+
+    view
+    |> form("#link-form-#{r.id}", %{"url" => "not a link"})
+    |> render_submit()
+
+    assert has_element?(view, "#flash-error", "isn't a MusicBrainz release link")
+    assert %{external_id: same} = MusicBrainz.linked("release", r.id)
+    assert same == old.external_id
+
+    view
+    |> form("#link-form-#{r.id}", %{"url" => "https://musicbrainz.org/release/#{right}"})
+    |> render_submit()
+
+    assert %{external_id: ^right} = MusicBrainz.linked("release", r.id)
+    assert has_element?(view, "#put-back-#{old.id}")
+
+    view |> element("#put-back-#{old.id}") |> render_click()
+    assert %{external_id: back} = MusicBrainz.linked("release", r.id)
+    assert back == old.external_id
+  end
+
   test "This is fine takes an album off the list", %{conn: conn} do
     r = album!("Churn", "Shihad", catalog_number: "D30968")
     link = link!(r, %{"album_artist" => "Shihad", "catalog_number" => "N 0249-2"})

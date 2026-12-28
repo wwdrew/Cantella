@@ -457,34 +457,57 @@ defmodule Cantella.MatchReview do
          %Candidate{} = candidate <- Repo.get(Candidate, candidate_id) |> Repo.preload(:search),
          release_id = candidate.search.release_id,
          %ExternalLink{} = old <- MusicBrainz.linked("release", release_id) do
-      Repo.transaction(fn ->
-        old |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id) |> Repo.update!()
-
-        case MusicBrainz.link_release_by_user(
-               scope,
-               release_id,
-               candidate.external_id,
-               candidate.title,
-               :confirmed
-             ) do
-          {:ok, new} ->
-            old
-            |> Ecto.Changeset.change(
-              details: old.details |> Map.put("replaced_by", new.id) |> Map.delete("reviewed_at")
-            )
-            |> Repo.update!()
-
-            Repo.delete_all(from c in Candidate, where: c.search_id == ^candidate.search_id)
-            new
-
-          {:error, reason} ->
-            Repo.rollback(reason)
-        end
+      replace(scope, release_id, old, candidate.external_id, candidate.title, fn ->
+        Repo.delete_all(from c in Candidate, where: c.search_id == ^candidate.search_id)
       end)
     else
       nil -> {:error, :not_found}
       error -> error
     end
+  end
+
+  @doc """
+  Links an album to the MusicBrainz release an Editor pasted the link of, in
+  place of its current link, which is remembered as turned down and can be
+  put back. For when the right release isn't among those found.
+  """
+  @spec switch_to_link(Scope.t(), Ecto.UUID.t(), String.t() | nil) ::
+          {:ok, ExternalLink.t()} | {:error, term()}
+  def switch_to_link(%Scope{} = scope, release_id, text) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         [_, id] <-
+           Regex.run(~r"musicbrainz\.org/release/([0-9a-f-]{36})", text || "") ||
+             {:error, "That isn't a MusicBrainz release link."},
+         %ExternalLink{} = old <-
+           MusicBrainz.linked("release", release_id) || {:error, :not_found},
+         :ok <-
+           if(old.external_id == id,
+             do: {:error, "That is the release it's linked to already."},
+             else: :ok
+           ) do
+      replace(scope, release_id, old, id, nil, fn -> :ok end)
+    end
+  end
+
+  defp replace(scope, release_id, old, id, name, after_switch) do
+    Repo.transaction(fn ->
+      old |> Ecto.Changeset.change(status: :rejected, user_id: scope.user.id) |> Repo.update!()
+
+      case MusicBrainz.link_release_by_user(scope, release_id, id, name, :confirmed) do
+        {:ok, new} ->
+          old
+          |> Ecto.Changeset.change(
+            details: old.details |> Map.put("replaced_by", new.id) |> Map.delete("reviewed_at")
+          )
+          |> Repo.update!()
+
+          after_switch.()
+          new
+
+        {:error, reason} ->
+          Repo.rollback(reason)
+      end
+    end)
   end
 
   @doc "The links switched by hand that can be put back, newest first: `%{release, old, new}`."
