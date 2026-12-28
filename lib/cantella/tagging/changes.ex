@@ -149,7 +149,7 @@ defmodule Cantella.Tagging.Changes do
               for {field, {old, _new}} <- entry.fields,
                   field != :front_cover,
                   into: %{},
-                  do: {field, old}
+                  do: {field, previous_value(entry.file, field, old)}
             )
         ),
       restore_snapshot_id: entry[:restore] && entry.restore.id,
@@ -248,4 +248,12 @@ defmodule Cantella.Tagging.Changes do
   defp fail!(change_file, message) do
     change_file |> Ecto.Changeset.change(status: :unwritten, error: message) |> Repo.update!()
   end
+
+  # A file with no disc tag reads as disc 1, so a change that writes one would
+  # be "undone" by writing 1 back. Record that there was nothing, so undo
+  # takes the tag off again and the file is as it was.
+  defp previous_value(file, :disc, {1, nil} = old),
+    do: if(Cantella.Catalogue.TagFields.disc_tag?(file.tags), do: old, else: {nil, nil})
+
+  defp previous_value(_file, _field, old), do: old
 end

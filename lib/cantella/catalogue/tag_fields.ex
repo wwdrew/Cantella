@@ -181,6 +181,16 @@ defmodule Cantella.Catalogue.TagFields do
           acoustid_id: String.t() | nil
         }
 
+  @doc """
+  Whether `tags` carry a disc number at all. `extract/1` reads a missing one as
+  disc 1, so this is how to tell "disc 1" from "no disc tag".
+  """
+  @spec disc_tag?(map() | nil) :: boolean()
+  def disc_tag?(tags) do
+    tags = lower_keys(tags || %{})
+    first(tags, Map.fetch!(@keys, :disc)) != nil
+  end
+
   @doc "The catalogue fields in `tags`. Missing or unparseable values are nil."
   @spec extract(map()) :: t
   def extract(tags) do
