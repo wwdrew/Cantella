@@ -10,7 +10,7 @@ defmodule Cantella.MatchReview do
   """
   import Ecto.Query
 
-  alias Cantella.{Authorization, Editions, ExternalLink, MusicBrainz, Repo}
+  alias Cantella.{Authorization, Catalogue, Editions, ExternalLink, MusicBrainz, Repo, Tagging}
   alias Cantella.Accounts.Scope
   alias Cantella.ArtistProfiles.Profile
   alias Cantella.Catalogue.{Credits, Release}
@@ -557,6 +557,42 @@ defmodule Cantella.MatchReview do
       nil -> {:error, :not_found}
       {:error, _} = error -> error
       _ -> {:error, :not_found}
+    end
+  end
+
+  # What writing the linked release's ID into an album's files would change:
+  # the MusicBrainz album ID, the one tag a switch leaves pointing at the old
+  # release.
+  defp id_plan(%Scope{} = scope, release_id) do
+    with :ok <- Authorization.authorize(scope, :edit_library),
+         %ExternalLink{external_id: id} <- MusicBrainz.linked("release", release_id),
+         {:ok, release} <- Catalogue.get_release(scope, release_id),
+         {:ok, plan} <-
+           Tagging.plan(scope, release, %{release: %{release_mbid: id}, tracks: %{}}) do
+      {:ok, release, id, plan}
+    else
+      nil -> {:error, :not_found}
+      error -> error
+    end
+  end
+
+  @doc """
+  What putting an album's current link into its files would change:
+  `%{id, files, unwritable}`. Nothing is written.
+  """
+  @spec id_preview(Scope.t(), Ecto.UUID.t()) :: {:ok, map()} | {:error, term()}
+  def id_preview(%Scope{} = scope, release_id) do
+    with {:ok, _release, id, plan} <- id_plan(scope, release_id) do
+      {:ok, %{id: id, files: length(plan.files), unwritable: length(plan.unwritable)}}
+    end
+  end
+
+  @doc "Records the Tag Change `id_preview/2` showed and queues writing it; undone from Tag History."
+  @spec write_id(Scope.t(), Ecto.UUID.t()) :: term()
+  def write_id(%Scope{} = scope, release_id) do
+    with {:ok, release, _id, plan} <- id_plan(scope, release_id),
+         true <- plan.files != [] || {:error, :nothing_to_write} do
+      Tagging.create_change(scope, release, plan)
     end
   end
 

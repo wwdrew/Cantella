@@ -254,6 +254,11 @@ defmodule CantellaWeb.Catalogue.MatchReviewLiveTest do
     assert %{external_id: ^right} = MusicBrainz.linked("release", r.id)
     assert has_element?(view, "#put-back-#{old.id}")
 
+    # The files still name the old release; writing the new ID is offered, after a look.
+    view |> element("#id-preview-#{old.id}") |> render_click()
+    assert has_element?(view, "#id-confirm-#{old.id}", "already carry this ID")
+    refute has_element?(view, "#id-write-#{old.id}")
+
     view |> element("#put-back-#{old.id}") |> render_click()
     assert %{external_id: back} = MusicBrainz.linked("release", r.id)
     assert back == old.external_id

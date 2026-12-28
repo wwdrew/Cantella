@@ -21,7 +21,12 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
 
     {:ok,
      socket
-     |> assign(page_title: "Matches worth a second look", confirming: nil, reload_pending?: false)
+     |> assign(
+       page_title: "Matches worth a second look",
+       confirming: nil,
+       id_preview: nil,
+       reload_pending?: false
+     )
      |> load()}
   end
 
@@ -91,6 +96,32 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
 
       _ ->
         {:noreply, put_flash(socket, :error, "That didn't work.")}
+    end
+  end
+
+  def handle_event("id-preview", %{"id" => release_id}, socket) do
+    case MatchReview.id_preview(socket.assigns.current_scope, release_id) do
+      {:ok, preview} ->
+        {:noreply, assign(socket, :id_preview, Map.put(preview, :release_id, release_id))}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That couldn't be worked out.")}
+    end
+  end
+
+  def handle_event("id-cancel", _params, socket),
+    do: {:noreply, assign(socket, :id_preview, nil)}
+
+  def handle_event("id-write", %{"id" => release_id}, socket) do
+    case MatchReview.write_id(socket.assigns.current_scope, release_id) do
+      {:ok, _change} ->
+        {:noreply,
+         socket
+         |> assign(:id_preview, nil)
+         |> put_flash(:info, "Writing the tags. You can undo it from the tag changes.")}
+
+      _ ->
+        {:noreply, put_flash(socket, :error, "That couldn't be written.")}
     end
   end
 
@@ -379,6 +410,44 @@ defmodule CantellaWeb.Catalogue.MatchReviewLive do
             >
               Put it back
             </button>
+            <button
+              :if={!match?(%{release_id: id} when id == s.release.id, @id_preview)}
+              id={"id-preview-#{s.old.id}"}
+              type="button"
+              phx-click="id-preview"
+              phx-value-id={s.release.id}
+              class="btn btn-xs"
+            >
+              Write this release's ID into the files…
+            </button>
+            <span
+              :if={match?(%{release_id: id} when id == s.release.id, @id_preview)}
+              id={"id-confirm-#{s.old.id}"}
+              class="flex flex-wrap items-center gap-2"
+            >
+              <span :if={@id_preview.files == 0}>The files already carry this ID.</span>
+              <span :if={@id_preview.files > 0}>
+                Set the MusicBrainz album ID to {@id_preview.id} on {ngettext(
+                  "1 file",
+                  "%{count} files",
+                  @id_preview.files
+                )}?
+                <span :if={@id_preview.unwritable > 0}>
+                  {@id_preview.unwritable} can't be written yet.
+                </span>
+              </span>
+              <button
+                :if={@id_preview.files > 0}
+                id={"id-write-#{s.old.id}"}
+                type="button"
+                phx-click="id-write"
+                phx-value-id={s.release.id}
+                class="btn btn-xs btn-primary"
+              >
+                Yes, write it
+              </button>
+              <button type="button" phx-click="id-cancel" class="btn btn-xs">Cancel</button>
+            </span>
           </li>
         </ul>
       </section>
