@@ -89,3 +89,7 @@ docker run --rm -v cantella_data:/data -v "$PWD":/backup debian:trixie-slim \
 The volume is named `<project>_data` (the folder name by default); `docker volume ls` shows it. Your music files are never in either; Cantella only changes them when you approve a change.
 
 **Rolling back.** `git checkout <earlier commit>`, then `docker compose up -d --build`. A migration that has already run isn't undone, so restore the database dump too if you go back past one.
+
+## Licence
+
+Cantella is free software under the [GNU Affero General Public License v3.0](LICENSE). Dependency and bundled-tool licences are listed in [LICENSES.md](LICENSES.md).

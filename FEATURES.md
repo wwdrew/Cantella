@@ -30,13 +30,13 @@ Release: see [ROADMAP.md](ROADMAP.md).
 
 | ID | Feature | Status | Size | Depends on | Acceptance criteria |
 |---|---|---|---|---|---|
-| F-01 | LICENSE and dependency licences | Missing | S | none | `LICENSE` (AGPL-3.0 proposed) at repo root. A `LICENSES.md` lists every Hex dependency and runtime tool (mutagen, FFmpeg, Chromaprint, Postgres) with its licence and how it's used. Any conflict is written down. |
+| F-01 | LICENSE and dependency licences | Done (LICENSE, LICENSES.md); FFmpeg and Chromaprint builds still to confirm on the final image | S | none | `LICENSE` (AGPL-3.0 proposed) at repo root. A `LICENSES.md` lists every Hex dependency and runtime tool (mutagen, FFmpeg, Chromaprint, Postgres) with its licence and how it's used. Any conflict is written down. |
 | F-02 | Restore drill | Partial | M | backup | README documents restore step by step. A test or script restores a dump into a scratch database and confirms Tag Snapshots resolve. Missing `data` volume is reported clearly. |
 | F-03 | Role permissions tested on every route and event (#201) | Missing | M | none | A test iterates all routes and LiveView events for each role and fails if a role can do something it shouldn't. |
 | F-04 | Hostile import input (#202) | Missing | M | none | Tests cover symlinks, `..` in tags, paths outside a Storage Root. None writes outside the root. |
 | F-05 | Undo abuse tests | Partial (`revert_test`, `resume_interrupted_test`, `outside_edit_test` exist) | M | none | Tests for: kill mid-bulk-write then resume; undo after file moved, renamed or edited elsewhere; undoing an old change with newer ones on top; full restoration including embedded art, custom tags and multiple artists; database rebuilt from dump. |
 | F-06 | Bug and UX list | Unknown | ongoing | none | Every known bug and "tiny feature" is a GitHub issue with a label; each is fixed or deferred with a reason. |
-| F-07 | Security defaults | Unknown | S | none | Documented and checked: no default password, container runs as non-root (README says `PUID`/`PGID`; confirm it can't be 0 by default), only the music roots and `data` are mounted, listens on localhost unless configured. |
+| F-07 | Security defaults | Partial. Checked 2026-12-28: no default password (first Admin needs a setup code); `SECRET_KEY_BASE` required; runs as PUID/PGID (compose default 1000, image default 65534) after the entrypoint drops root; Postgres not published. Gaps: `PUID=0` isn't refused, and the app's port is published on all host interfaces, not localhost. | S | none | Documented and checked: no default password, container runs as non-root (README says `PUID`/`PGID`; confirm it can't be 0 by default), only the music roots and `data` are mounted, listens on localhost unless configured. |
 | F-08 | Two-week soak | Unknown | S | F-01 to F-07 | Two weeks of daily use with no data-damaging bug open. |
 
 ## v1.1 to v1.6
