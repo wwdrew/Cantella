@@ -12,7 +12,7 @@ defmodule Cantella.Library.Intake do
   alias Cantella.Accounts.Scope
   alias Cantella.Acquisition.Import
   alias Cantella.Catalogue.TagFields
-  alias Cantella.Library.AudioFile
+  alias Cantella.Library.{AudioFile, SafeCopy}
   alias Cantella.Media.{FFprobe, Mutagen}
 
   @folder "Incoming"
@@ -122,15 +122,30 @@ defmodule Cantella.Library.Intake do
          kind = kind(tmp_path, clean(name)),
          :ok <- not_left_out(kind, tmp_path, name, skip),
          {:ok, root} <- root_for(kind) do
-      folder = Path.join(root.path, @folder)
-      dest = free_path(folder, clean(name))
-      File.mkdir_p!(folder)
-      partial = Path.join(folder, ".cantella-intake-#{System.unique_integer([:positive])}")
-      File.cp!(tmp_path, partial)
-      File.rename!(partial, dest)
-      {:ok, %{root: root, kind: kind, path: dest}}
+      with {:ok, relative} <- keep_as(tmp_path, root, clean(name)) do
+        {:ok, %{root: root, kind: kind, path: Path.join(root.path, relative)}}
+      end
     end
   end
+
+  # `SafeCopy` refuses to overwrite, so a name that's taken (even a moment
+  # ago, by another upload) gets " (2)", " (3)" and so on.
+  defp keep_as(tmp_path, root, name) do
+    tmp = ".cantella-intake-#{System.unique_integer([:positive])}"
+
+    Enum.reduce_while(1..10_000, {:error, "Too many files called #{name} already."}, fn n, _ ->
+      relative = Path.join(@folder, numbered(name, n))
+
+      case SafeCopy.place(Path.dirname(tmp_path), tmp_path, root.path, relative, tmp) do
+        :ok -> {:halt, {:ok, relative}}
+        {:error, :taken} -> {:cont, {:error, "Too many files called #{name} already."}}
+        {:error, why} -> {:halt, {:error, "Couldn't keep #{name}: #{inspect(why)}"}}
+      end
+    end)
+  end
+
+  defp numbered(name, 1), do: name
+  defp numbered(name, n), do: "#{Path.rootname(name)} (#{n})#{Path.extname(name)}"
 
   defp not_left_out(kind, tmp_path, name, skip) do
     vinyl = if :vinyl in skip, do: vinyl_reason(tmp_path, name)
@@ -154,18 +169,11 @@ defmodule Cantella.Library.Intake do
   def scan(roots), do: roots |> Enum.uniq_by(& &1.id) |> Enum.each(&Library.queue_scan/1)
 
   # Only the file's own name: never a folder, whatever the browser sent.
-  defp clean(name), do: name |> to_string() |> String.replace("\\", "/") |> Path.basename()
-
-  defp free_path(folder, name) do
-    path = Path.join(folder, name)
-
-    if File.exists?(path),
-      do: Enum.find_value(2..10_000, &candidate(folder, name, &1)),
-      else: path
-  end
-
-  defp candidate(folder, name, n) do
-    path = Path.join(folder, "#{Path.rootname(name)} (#{n})#{Path.extname(name)}")
-    if File.exists?(path), do: nil, else: path
+  defp clean(name) do
+    name
+    |> to_string()
+    |> String.replace(~r/[\x00-\x1f\x7f]/, "")
+    |> String.replace("\\", "/")
+    |> Path.basename()
   end
 end

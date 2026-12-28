@@ -13,7 +13,7 @@ defmodule Cantella.Acquisition.Import.Place do
   alias Cantella.Acquisition.Import.State
   alias Cantella.Catalogue.{Artist, Release, Track}
   alias Cantella.Library
-  alias Cantella.Library.{AudioFile, StorageRoot}
+  alias Cantella.Library.{AudioFile, SafeCopy, StorageRoot}
 
   @extras ~w(.log .cue .accurip .jpg .jpeg .png .gif .webp .pdf .txt .m3u .m3u8 .md5 .ffp)
 
@@ -31,12 +31,11 @@ defmodule Cantella.Acquisition.Import.Place do
 
       placed =
         Enum.map(plan.files, fn {file, dest} ->
-          transfer!(download, file["path"], Path.join(root.path, dest))
+          transfer!(download, root, file["path"], dest)
           Map.put(file, "dest", dest)
         end)
 
-      for {source, dest} <- plan.extras,
-          do: transfer!(download, source, Path.join(root.path, dest))
+      for {source, dest} <- plan.extras, do: transfer!(download, root, source, dest)
 
       download =
         State.set(download,
@@ -272,26 +271,18 @@ defmodule Cantella.Acquisition.Import.Place do
     })
   end
 
-  # Torrents are copied, so they keep seeding; Usenet and Soulseek
-  # downloads, with nothing to seed, are moved.
-  # Written under a hidden name first, so a Scan never reads half a file.
-  defp transfer!(download, source, dest) do
-    # `plan` checked this, but a link could have replaced the file since.
-    unless plain_file?(source), do: raise("#{source} is no longer a plain file")
+  # Torrents are copied, so they keep seeding; Usenet and Soulseek downloads,
+  # with nothing to seed, are moved. `SafeCopy` follows no link and overwrites
+  # nothing, and writes under a hidden name first so a Scan never reads half a file.
+  defp transfer!(download, root, source, dest) do
+    base = download.local_path || Path.dirname(source)
+    base = if File.dir?(base), do: base, else: Path.dirname(base)
+    tmp = ".cantella-import-#{download.id}"
 
-    File.mkdir_p!(Path.dirname(dest))
-
-    partial =
-      Path.join(Path.dirname(dest), ".cantella-import-#{download.id}-#{Path.basename(dest)}")
-
-    if download.protocol != "torrent" and File.rename(source, partial) == :ok do
-      :ok
-    else
-      File.cp!(source, partial)
-      if download.protocol != "torrent", do: File.rm(source)
+    case SafeCopy.place(base, source, root.path, dest, tmp, move: download.protocol != "torrent") do
+      :ok -> :ok
+      {:error, why} -> raise "Couldn't place #{Path.basename(source)}: #{inspect(why)}"
     end
-
-    File.rename!(partial, dest)
   end
 
   ## 3. Tagging, once scanned

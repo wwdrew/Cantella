@@ -66,4 +66,25 @@ defmodule Cantella.HostileInputTest do
     assert RootMoves.put_in_place(part, dest) == {:error, :eexist}
     assert File.read!(dest) == "mine"
   end
+
+  test "a playlist or concat script renamed .flac is never followed to other files", %{
+    tmp_dir: dir
+  } do
+    secret = Path.join(dir, "secret.txt")
+    File.write!(secret, "SECRET")
+
+    playlist = Path.join(dir, "hls.flac")
+
+    File.write!(
+      playlist,
+      "#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\nfile://#{secret}\n#EXT-X-ENDLIST\n"
+    )
+
+    concat = Path.join(dir, "concat.flac")
+    File.write!(concat, "ffconcat version 1.0\nfile #{secret}\n")
+
+    for path <- [playlist, concat] do
+      assert {:error, _} = Cantella.Media.FFprobe.probe(path)
+    end
+  end
 end
