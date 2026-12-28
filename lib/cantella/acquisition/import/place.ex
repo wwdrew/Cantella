@@ -114,6 +114,7 @@ defmodule Cantella.Acquisition.Import.Place do
       true ->
         files = Enum.map(files, fn {file, {:ok, dest}} -> {file, dest} end)
         dests = Enum.map(files, &elem(&1, 1))
+        extras = extras(download, files)
 
         cond do
           length(Enum.uniq(dests)) < length(dests) ->
@@ -122,13 +123,53 @@ defmodule Cantella.Acquisition.Import.Place do
           outside = Enum.find(dests, &(not inside?(root.path, &1))) ->
             {:error, "#{outside} would land outside #{root.name}, so nothing was placed."}
 
+          source = unplain_source(files, extras) ->
+            {:error,
+             "#{Path.basename(source)} isn't a plain file any more (it's a link, or it's gone), so nothing was placed."}
+
+          linked = Enum.find_value(dests, &linked_folder(root.path, &1)) ->
+            {:error,
+             "#{Path.relative_to(linked, root.path)} in #{root.name} is a link, so nothing was placed."}
+
           taken = Enum.find(dests, &File.exists?(Path.join(root.path, &1))) ->
             {:error, "#{taken} is already in #{root.name}, and nothing is ever overwritten."}
 
           true ->
-            {:ok, %{files: files, extras: extras(download, files)}}
+            {:ok, %{files: files, extras: extras}}
         end
     end
+  end
+
+  # A symbolic link would be followed by a copy and carried by a move, pulling
+  # in whatever it points at. The folder walk skips them, but a file can be
+  # swapped for one after it was listed, so look again before placing.
+  defp plain_file?(path), do: match?({:ok, %File.Stat{type: :regular}}, File.lstat(path))
+
+  defp unplain_source(files, extras) do
+    sources =
+      Enum.map(files, fn {file, _dest} -> file["path"] end) ++ Enum.map(extras, &elem(&1, 0))
+
+    Enum.find(sources, &(not plain_file?(&1)))
+  end
+
+  # The first folder on the way to `dest`, inside the root, that is a link: a
+  # write through it would land wherever it points, outside the root.
+  defp linked_folder(root, dest) do
+    {_, found} =
+      dest
+      |> Path.dirname()
+      |> Path.split()
+      |> Enum.reduce_while({Path.expand(root), nil}, fn part, {dir, nil} ->
+        dir = Path.join(dir, part)
+
+        case File.lstat(dir) do
+          {:ok, %File.Stat{type: :symlink}} -> {:halt, {dir, dir}}
+          {:ok, _} -> {:cont, {dir, nil}}
+          {:error, _} -> {:halt, {dir, nil}}
+        end
+      end)
+
+    found
   end
 
   # A destination must stay inside the Storage Root, whatever the tags said.
@@ -235,6 +276,9 @@ defmodule Cantella.Acquisition.Import.Place do
   # downloads, with nothing to seed, are moved.
   # Written under a hidden name first, so a Scan never reads half a file.
   defp transfer!(download, source, dest) do
+    # `plan` checked this, but a link could have replaced the file since.
+    unless plain_file?(source), do: raise("#{source} is no longer a plain file")
+
     File.mkdir_p!(Path.dirname(dest))
 
     partial =
