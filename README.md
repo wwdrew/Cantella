@@ -91,6 +91,23 @@ docker run --rm -v cantella_data:/data -v "$PWD":/backup debian:trixie-slim \
 
 The volume is named `<project>_data` (the folder name by default); `docker volume ls` shows it. Your music files are never in either; Cantella only changes them when you approve a change.
 
+**Restoring.** Put both halves back, then start Cantella.
+
+1. Stop it: `docker compose stop cantella`.
+2. Restore the database. For a dump Cantella made itself (`cantella-<when>.dump` in the Backup folder):
+   `docker compose exec -T db pg_restore -U cantella --clean --if-exists --no-owner -d cantella < cantella-<when>.dump`
+   For a `pg_dump` file as above: `docker compose exec -T db psql -U cantella cantella < cantella-<date>.sql` into an empty database.
+3. Restore the `data` volume from its tarball into the (empty) volume: `tar xzf` into `/data`, the reverse of the command above.
+4. Start it: `docker compose start cantella`. Migrations run on start.
+
+Tag Snapshots live half in the database and half in `data/skeletons`. Restore one without the other and files can't be put back, so Cantella can check a backup without touching anything live. It restores the dump into a scratch database, confirms every Tag Snapshot's skeleton is in the data folder, whole and the right size, and drops the scratch database:
+
+```sh
+docker compose exec cantella bin/cantella rpc 'IO.inspect(Cantella.Backup.Verify.run("/data/backups/cantella-<when>.dump"))'
+```
+
+`{:ok, %{problem_count: 0, ...}}` means it can be restored; otherwise `problems` says which skeletons are missing or damaged, and a missing `data` volume is named as such. The database user needs permission to create databases (the default `cantella` user in `compose.yml` has it).
+
 **Rolling back.** `git checkout <earlier commit>`, then `docker compose up -d --build`. A migration that has already run isn't undone, so restore the database dump too if you go back past one.
 
 ## Licence
