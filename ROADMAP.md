@@ -83,9 +83,9 @@ What is new:
 - **Audit log**: who played what, when, from where.
 - **No downloads by default.** Streaming only; downloads would be a separate per-share switch, off by default.
 - **Reachability.** Plex relays traffic through its own servers; Cantella won't have any. The recommended path is Tailscale node sharing or a similar private network, so nothing is exposed to the internet. A reverse proxy for a trusted friend is possible later, but the roadmap won't recommend it.
-- **Defaults**: off, no public directory, no discovery.
+- **Defaults**: sharing is a switch an admin turns on, with no public directory and no discovery.
 
-Legal note: sharing a library with people outside your household is in a grey area in many places, which is why it's invite-only, limited and off by default. The README will say so plainly.
+Note: Cantella is software you run yourself, like Plex. Sharing is invite-only and has no directory or relay, so Cantella hosts nothing for anyone. The README will carry one plain sentence reminding owners to check their own country's rules. Friends' stations (F-96) is different, because one server would stream songs the other doesn't own, so it stays a separate, later decision.
 
 ### v3.x: later ideas
 
