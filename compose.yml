@@ -7,7 +7,9 @@ services:
     image: cantella:local
     restart: unless-stopped
     ports:
-      - "${PORT:-4000}:4000"
+      # Localhost only unless BIND_ADDRESS says otherwise. Set it to 0.0.0.0
+      # (or this machine's LAN address) to reach Cantella from other devices.
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-4000}:4000"
     environment:
       DATABASE_URL: ${DATABASE_URL:-ecto://cantella:${POSTGRES_PASSWORD:-}@db/cantella}
       SECRET_KEY_BASE: ${SECRET_KEY_BASE:?set SECRET_KEY_BASE in .env}

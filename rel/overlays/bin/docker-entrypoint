@@ -8,6 +8,11 @@ PUID="${PUID:-65534}"
 PGID="${PGID:-65534}"
 
 if [ "$(id -u)" = 0 ]; then
+  if [ "$PUID" = 0 ] || [ "$PGID" = 0 ]; then
+    echo "Refusing to run as root: PUID and PGID must not be 0. Use the ids of your music files' owner (id <user>)." >&2
+    exit 1
+  fi
+
   if [ "$(stat -c %u:%g "$CANTELLA_DATA_DIR")" != "$PUID:$PGID" ]; then
     echo "Giving $CANTELLA_DATA_DIR to $PUID:$PGID" >&2
     chown -R "$PUID:$PGID" "$CANTELLA_DATA_DIR"

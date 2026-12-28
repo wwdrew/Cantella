@@ -18,13 +18,13 @@ All 55 packages in `deps/` are permissive and compatible with AGPL-3.0. Taken fr
 
 ## Programs the container runs
 
-These are separate programs that Cantella starts as child processes; they aren't linked into it. Verify the exact licence of each build you ship.
+These are separate programs that Cantella starts as child processes; they aren't linked into it. Versions and licences below were read from the `cantella:check` image (Debian 13 "trixie") on 2026-12-28; recheck if the base image changes.
 
 | Program | Used for | Licence |
 |---|---|---|
 | mutagen 1.48.1 (Python) | Reading and writing tags | GPL-2.0-or-later |
-| FFmpeg (Debian package) | Probing, conversion | LGPL or GPL, depending on the build; the Debian package is a GPL build |
-| Chromaprint `fpcalc` (Debian package) | Audio fingerprints for AcoustID | MIT (LGPL in older versions) |
+| FFmpeg 7.1.5 (Debian 13 package) | Probing, conversion | GPL-2.0-or-later as built (`--enable-gpl`, which brings in libx264 and libx265; not `--enable-version3`, not nonfree) |
+| Chromaprint `fpcalc` 1.5.1 (Debian 13 package) | Audio fingerprints for AcoustID | MIT (Expat), with a few bundled FFmpeg-derived files under LGPL-2.1+ and test code under BSD-3-Clause |
 | PostgreSQL client tools, PostgreSQL | Backups, the database | PostgreSQL Licence |
 | Debian base image | Runtime | Various, each package's own |
 

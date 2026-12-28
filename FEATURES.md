@@ -30,7 +30,7 @@ Release: see [ROADMAP.md](ROADMAP.md).
 
 | ID | Feature | Status | Size | Depends on | Acceptance criteria |
 |---|---|---|---|---|---|
-| F-01 | LICENSE and dependency licences | Done (LICENSE, LICENSES.md); FFmpeg and Chromaprint builds still to confirm on the final image | S | none | `LICENSE` (AGPL-3.0 proposed) at repo root. A `LICENSES.md` lists every Hex dependency and runtime tool (mutagen, FFmpeg, Chromaprint, Postgres) with its licence and how it's used. Any conflict is written down. |
+| F-01 | LICENSE and dependency licences | Done (LICENSE, LICENSES.md, tool licences read from the built image) | S | none | `LICENSE` (AGPL-3.0 proposed) at repo root. A `LICENSES.md` lists every Hex dependency and runtime tool (mutagen, FFmpeg, Chromaprint, Postgres) with its licence and how it's used. Any conflict is written down. |
 | F-02 | Restore drill | Partial | M | backup | README documents restore step by step. A test or script restores a dump into a scratch database and confirms Tag Snapshots resolve. Missing `data` volume is reported clearly. |
 | F-03 | Role permissions tested on every route and event (#201) | Missing | M | none | A test iterates all routes and LiveView events for each role and fails if a role can do something it shouldn't. |
 | F-04 | Hostile import input (#202) | Missing | M | none | Tests cover symlinks, `..` in tags, paths outside a Storage Root. None writes outside the root. |

@@ -40,11 +40,12 @@ cp .env.example .env    # then fill it in
 docker compose up -d    # builds the image, runs migrations, starts on port 4000
 ```
 
-Open `http://<PHX_HOST>:4000` and create the first Admin (it asks for the setup code Cantella writes to its log: `docker compose logs app`), then go to Settings → Storage Roots and add each library folder under `/music`.
+Open `http://<PHX_HOST>:4000` (by default it listens on this machine only: set `BIND_ADDRESS=0.0.0.0` in `.env` to reach it from other devices) and create the first Admin (it asks for the setup code Cantella writes to its log: `docker compose logs app`), then go to Settings → Storage Roots and add each library folder under `/music`.
 
 **Settings** (in `.env`)
 
-- `PUID`, `PGID`: the user and group the app runs as. Use the ids of your music files' owner (`id <user>`), so Cantella can write tags and new files belong to you. On a network share with `root_squash`, root can't write either, so don't run as 0.
+- `BIND_ADDRESS`: which address the port is published on. Default `127.0.0.1` (this machine only). Use `0.0.0.0` to open it to your network. Don't put Cantella directly on the internet; reach it over a private VPN such as Tailscale.
+- `PUID`, `PGID`: the user and group the app runs as. Cantella refuses to start if either is 0. Use the ids of your music files' owner (`id <user>`), so Cantella can write tags and new files belong to you. On a network share with `root_squash`, root can't write either, so don't run as 0.
 - `PHX_HOST`: the hostname you browse to. Live pages only connect from this host.
 - `FORCE_SSL`: `false` by default in `compose.yml`, so Cantella is served over plain http, directly or behind a reverse proxy that doesn't do TLS. Set it to `true` when something in front terminates https and sends `X-Forwarded-Proto`; Cantella then redirects http to https. If a proxy serves it on a port other than 80 (or 443), set `PUBLIC_PORT`.
 - `SECRET_KEY_BASE`: `openssl rand -base64 48`.
