@@ -33,8 +33,6 @@ defmodule Cantella.Release do
     checks = [
       {"EAC language tables", fn -> eac_tables() end},
       {"tag script", fn -> exists(Application.app_dir(@app, "priv/python/cantella_tags.py")) end},
-      {"file placing script",
-       fn -> exists(Application.app_dir(@app, "priv/python/cantella_place.py")) end},
       {"asset manifest",
        fn -> exists(Application.app_dir(@app, "priv/static/cache_manifest.json")) end},
       {"ffprobe", fn -> executable("ffprobe") end},

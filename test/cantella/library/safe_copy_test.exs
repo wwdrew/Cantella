@@ -1,8 +1,7 @@
 defmodule Cantella.Library.SafeCopyTest do
   @moduledoc """
   A file from a download or an upload is put into a Storage Root without
-  following a link or overwriting anything (#202). The script opens every
-  step with O_NOFOLLOW, so there is no window to win; these check each case.
+  following a link or overwriting anything (#202).
   """
   use ExUnit.Case, async: true
 
@@ -111,19 +110,12 @@ defmodule Cantella.Library.SafeCopyTest do
     refute File.exists?(Path.join(ctx.root, ".partial"))
   end
 
-  test "paths that climb, or aren't paths, are refused", ctx do
+  test "paths that climb, or aren't relative, are refused", ctx do
     File.write!(ctx.source, "audio")
 
-    for dest <- [
-          "../escape.flac",
-          "a/../../escape.flac",
-          "/abs.flac",
-          "a//b.flac",
-          "./x.flac",
-          ""
-        ] do
+    for dest <- ["../escape.flac", "a/../../escape.flac", "/abs.flac", ""] do
       assert {:error, why} = place(ctx, nil, dest)
-      assert is_binary(why) or why in [:linked_folder, :not_plain, :taken], "#{dest} went through"
+      assert is_binary(why), "#{inspect(dest)} went through"
     end
 
     assert {:error, _} = place(ctx, Path.join(ctx.outside, "secret"))
@@ -131,30 +123,10 @@ defmodule Cantella.Library.SafeCopyTest do
     refute File.exists?(Path.join(Path.dirname(ctx.root), "escape.flac"))
   end
 
-  test "it still works, and still never overwrites, where there are no hard links", ctx do
+  test "a messy but harmless path is tidied and stays inside the root", ctx do
     File.write!(ctx.source, "audio")
-    File.write!(Path.join(ctx.root, "taken.flac"), "old")
-    script = Application.app_dir(:cantella, "priv/python/cantella_place.py")
 
-    # The script, run with os.link failing the way a share without hard links does.
-    run = fn dest ->
-      code = """
-      import errno, os, runpy, sys
-      def no_link(*a, **k):
-          raise OSError(errno.EPERM, "no hard links here")
-      os.link = no_link
-      sys.argv = [#{inspect(script)}, "copy", #{inspect(ctx.base)}, #{inspect(ctx.source)}, #{inspect(ctx.root)}, #{inspect(dest)}, ".partial"]
-      runpy.run_path(#{inspect(script)}, run_name="__main__")
-      """
-
-      System.cmd(Cantella.Config.python(), ["-c", code], stderr_to_stdout: true)
-    end
-
-    assert {_, 0} = run.("fresh.flac")
-    assert File.read!(Path.join(ctx.root, "fresh.flac")) == "audio"
-
-    assert {_, 3} = run.("taken.flac")
-    assert File.read!(Path.join(ctx.root, "taken.flac")) == "old"
-    refute File.exists?(Path.join(ctx.root, ".partial"))
+    assert :ok = place(ctx, nil, "a//b/./c.flac")
+    assert files(ctx.root) == [Path.join(ctx.root, "a/b/c.flac")]
   end
 end

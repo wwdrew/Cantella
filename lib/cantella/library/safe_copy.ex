@@ -3,30 +3,115 @@ defmodule Cantella.Library.SafeCopy do
   Puts a file from somewhere untrusted (a download, an upload) into a Storage
   Root without following a symbolic link or overwriting anything (#202).
 
-  Elixir can't open a file "without following links", so this runs
-  `priv/python/cantella_place.py`, which can. See that script for how.
+  It refuses a source that isn't a plain file, a source or destination with a
+  link on the way to it, and a path that climbs out of its folder. It writes
+  under a hidden name, then takes the final name with a hard link, which fails
+  if the name is taken, so two imports can't overwrite each other. Where the
+  filesystem has no hard links it checks and renames instead, which leaves a
+  race between the two steps.
+
+  One gap is left on purpose: between checking a source and copying it, someone
+  with write access to the download folder could swap it for a link. Closing
+  that needs an open that refuses links, which Elixir doesn't have.
   """
+
+  @type error :: :not_plain | :taken | :linked_folder | String.t()
 
   @doc """
   Copies (or, with `move: true`, moves) `source`, a file under the folder
-  `base`, to `dest`, a path relative to the Storage Root folder `root`.
-  `tmp` is a hidden name for it while it is written.
+  `base`, to `dest`, a path relative to the Storage Root folder `root`. `tmp`
+  is a hidden name for it while it is written.
   """
   @spec place(Path.t(), Path.t(), Path.t(), Path.t(), String.t(), keyword()) ::
-          :ok | {:error, :not_plain | :taken | :linked_folder | String.t()}
+          :ok | {:error, error()}
   def place(base, source, root, dest, tmp, opts \\ []) do
-    mode = if opts[:move], do: "move", else: "copy"
-    script = Application.app_dir(:cantella, "priv/python/cantella_place.py")
-    python = Cantella.Config.python()
+    target = Path.join(root, dest)
+    partial = Path.join(Path.dirname(target), tmp)
 
-    case System.cmd(python, ["-I", script, mode, base, source, root, dest, tmp],
-           stderr_to_stdout: true
-         ) do
-      {_, 0} -> :ok
-      {_, 2} -> {:error, :not_plain}
-      {_, 3} -> {:error, :taken}
-      {_, 4} -> {:error, :linked_folder}
-      {output, _} -> {:error, String.trim(output)}
+    with :ok <- relative(dest),
+         {:ok, source_inside} <- inside(base, source),
+         {:ok, dest_inside} <- inside(root, target),
+         :ok <- plain_file(source, base, source_inside),
+         :ok <- no_link(root, Path.dirname(dest_inside), :linked_folder),
+         :ok <- make_folder(Path.dirname(target)),
+         :ok <- copy(source, partial),
+         :ok <- publish(partial, target) do
+      if opts[:move], do: File.rm(source)
+      :ok
+    end
+  end
+
+  defp relative(dest) do
+    if Path.type(dest) == :relative and ".." not in Path.split(dest) and dest != "",
+      do: :ok,
+      else: {:error, "#{dest} isn't a path inside the library"}
+  end
+
+  # The path relative to `folder`, or an error when it isn't inside it.
+  defp inside(folder, path) do
+    relative = Path.relative_to(path, folder)
+    parts = Path.split(relative)
+
+    if Path.type(relative) == :relative and ".." not in parts and relative != ".",
+      do: {:ok, relative},
+      else: {:error, "#{path} isn't inside #{folder}"}
+  end
+
+  defp plain_file(source, base, relative) do
+    with :ok <- no_link(base, Path.dirname(relative), :not_plain) do
+      case File.lstat(source) do
+        {:ok, %File.Stat{type: :regular}} -> :ok
+        _ -> {:error, :not_plain}
+      end
+    end
+  end
+
+  # No folder from `folder` down to `relative_dir` may be a link.
+  defp no_link(folder, relative_dir, error) do
+    linked? =
+      relative_dir
+      |> Path.split()
+      |> Enum.reject(&(&1 == "."))
+      |> Enum.scan(folder, &Path.join(&2, &1))
+      |> Enum.any?(&match?({:ok, %File.Stat{type: :symlink}}, File.lstat(&1)))
+
+    if linked?, do: {:error, error}, else: :ok
+  end
+
+  defp make_folder(folder) do
+    case File.mkdir_p(folder) do
+      :ok -> :ok
+      {:error, reason} -> {:error, "Couldn't make #{folder} (#{reason})"}
+    end
+  end
+
+  defp copy(source, partial) do
+    # Left by an import that was cut off.
+    File.rm(partial)
+
+    case File.cp(source, partial) do
+      :ok -> :ok
+      {:error, reason} -> {:error, "Couldn't copy #{Path.basename(source)} (#{reason})"}
+    end
+  end
+
+  # A hard link fails if the name is taken, whatever is there, a link included.
+  defp publish(partial, target) do
+    case File.ln(partial, target) do
+      :ok ->
+        File.rm(partial)
+
+      {:error, :eexist} ->
+        File.rm(partial)
+        {:error, :taken}
+
+      {:error, _no_hard_links_here} ->
+        if File.exists?(target) or match?({:ok, _}, File.lstat(target)) do
+          File.rm(partial)
+          {:error, :taken}
+        else
+          File.rename(partial, target)
+        end
     end
   end
 end
