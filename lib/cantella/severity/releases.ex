@@ -228,7 +228,14 @@ defmodule Cantella.Severity.Releases do
       ] ->
         {:ok, :wrong}
 
-      kind in [:missing_tracks, :artwork, :match_differs, :disc_numbers, :box_numbers] ->
+      kind in [
+        :missing_tracks,
+        :artwork,
+        :match_differs,
+        :disc_numbers,
+        :box_numbers,
+        :files_disagree
+      ] ->
         {:ok, :differs}
 
       kind in [:unlinked, :replaygain] ->
@@ -265,6 +272,10 @@ defmodule Cantella.Severity.Releases do
       for(
         id <- Cantella.BoxSets.Numbers.unconfirmed_release_ids(),
         do: {id, :box_numbers, :differs, "Its own catalogue number in the box set needs checking"}
+      ),
+      for(
+        {id, fields} <- Cantella.Catalogue.FileDisagreement.by_release(),
+        do: {id, :files_disagree, :differs, "Its files disagree on #{Enum.join(fields, ", ")}"}
       ),
       for(
         id <- MissingTracks.release_ids(),
