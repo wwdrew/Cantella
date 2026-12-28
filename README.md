@@ -79,6 +79,8 @@ docker compose up -d --build   # migrations run on start
 docker compose logs -f app     # watch it come up; Ctrl-C leaves it running
 ```
 
+**On brains.** The running copy uses its own hand-kept `compose.yml` in `/srv/docker/compose/media/cantella`, not this repo's. It builds from `~/cantella` (`CANTELLA_SRC` in its `.env`). The nginx-proxy-manager host `cantella.example.com` forwards to `192.0.2.5:4000`, so `BIND_ADDRESS` there is the LAN address, not `0.0.0.0` or `127.0.0.1`. If the LAN address changes, update both. Before each deploy, check there is no running tag write (no `oban_jobs` executing or available, no `tag_changes` pending or running); a restart discards one.
+
 **Backing up.** Two things hold your state, and both are needed to restore tags: the database and the `data` volume.
 
 ```sh
