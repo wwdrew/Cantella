@@ -52,6 +52,21 @@ RUN mkdir config
 COPY config/config.exs config/${MIX_ENV}.exs config/
 RUN mix deps.compile
 
+# The tailwind package downloads its binary from GitHub with TLS depth: 2,
+# and GitHub's certificate chain is now longer than that, so its own download
+# fails ("max_path_length_reached"). Fetch the binary here instead, to the path
+# the package looks for, so `mix assets.setup` finds it and skips the download.
+# Keep TAILWIND_VERSION equal to `config :tailwind, version:` in config.exs; if
+# they differ the build fails at assets.setup rather than building wrongly.
+ARG TAILWIND_VERSION=4.1.12
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends curl \
+  && rm -rf /var/lib/apt/lists/* \
+  && case "$(uname -m)" in x86_64) T=linux-x64 ;; aarch64) T=linux-arm64 ;; *) echo "unsupported architecture" >&2; exit 1 ;; esac \
+  && curl -fsSL --retry 3 -o "/app/_build/tailwind-${T}-${TAILWIND_VERSION}" \
+       "https://github.com/tailwindlabs/tailwindcss/releases/download/v${TAILWIND_VERSION}/tailwindcss-${T}" \
+  && chmod +x "/app/_build/tailwind-${T}-${TAILWIND_VERSION}"
+
 RUN mix assets.setup
 
 COPY priv priv
