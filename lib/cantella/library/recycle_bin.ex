@@ -361,14 +361,34 @@ defmodule Cantella.Library.RecycleBin do
   end
 
   @doc "Deletes a batch's files for good."
-  def empty(%Scope{} = scope, %__MODULE__{emptied_at: nil} = batch) do
+  def empty(%Scope{} = scope, %__MODULE__{emptied_at: nil, id: id}) do
     with :ok <- Authorization.authorize(scope, :edit_library) do
-      for entry <- batch.entries, do: File.rm(entry["to"])
-      batch |> Ecto.Changeset.change(emptied_at: DateTime.utc_now()) |> Repo.update()
+      # Read again: the batch on screen may be out of date (a file restored,
+      # another recycled to the same place), and what's deleted is for good.
+      case Repo.get(__MODULE__, id) do
+        %__MODULE__{emptied_at: nil} = batch -> delete_entries(batch)
+        _ -> {:error, :already_emptied}
+      end
     end
   end
 
   def empty(%Scope{}, %__MODULE__{}), do: {:error, :already_emptied}
+
+  # Only marked emptied once every file is gone, so a failure is shown and
+  # emptying again finishes it.
+  defp delete_entries(batch) do
+    stuck =
+      for entry <- batch.entries,
+          result = File.rm(entry["to"]),
+          result not in [:ok, {:error, :enoent}],
+          do: entry["to"]
+
+    if stuck == [] do
+      batch |> Ecto.Changeset.change(emptied_at: DateTime.utc_now()) |> Repo.update()
+    else
+      {:error, "#{length(stuck)} files couldn't be deleted (is the Recycle Bin read-only?)."}
+    end
+  end
 
   @doc "Stops listing a batch in Needs attention; its files stay."
   def dismiss(%Scope{} = scope, %__MODULE__{} = batch) do

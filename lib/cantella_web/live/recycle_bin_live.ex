@@ -97,6 +97,7 @@ defmodule CantellaWeb.RecycleBinLive do
         {:error, :not_found} -> {:error, "That batch is already gone."}
         {:error, :already_emptied} -> {:error, "That batch was already emptied."}
         {:error, :unauthorized} -> {:error, "You can't change the Recycle Bin."}
+        {:error, message} when is_binary(message) -> {:error, message}
         {:error, _} -> {:error, "That couldn't be done."}
       end
 

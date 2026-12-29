@@ -267,14 +267,43 @@ defmodule Cantella.Tagging.Revert do
   defp with_pictures(entry, _pictures), do: entry
 
   # For one file, the values to put back, or a whole Tag Snapshot to restore
-  # when the change being undone was itself a restore.
-  defp reverse_file(_file, [%TagChangeFile{tag_change: %{kind: kind}, before_snapshot_id: id}])
-       when kind in [:restore, :copy_update, :replaygain] and not is_nil(id),
-       do: {:restore, Repo.get!(TagSnapshots.TagSnapshot, id)}
+  # when the change being undone was itself a restore. A snapshot puts back
+  # every byte of the file's tags, so it's only used while the file is still
+  # exactly as that change left it; after any later write it's kept as it is,
+  # rather than losing what was written since.
+  defp reverse_file(file, [%TagChangeFile{tag_change: %{kind: kind}, before_snapshot_id: id} = cf])
+       when kind in [:restore, :copy_update, :replaygain] and not is_nil(id) do
+    if unchanged_since?(file, cf),
+      do: {:restore, Repo.get!(TagSnapshots.TagSnapshot, id)},
+      else: {%{}, [{file.id, :file}]}
+  end
 
   defp reverse_file(file, cfs) do
     tags = Tagging.tag_values(file)
 
+    # Changes that were whole-file writes have no field values to put back;
+    # say the file is kept rather than pass over them silently.
+    {changes, kept} = reverse_fields(file, cfs, tags)
+
+    if Enum.any?(cfs, &snapshot_write?/1),
+      do: {changes, [{file.id, :file} | kept]},
+      else: {changes, kept}
+  end
+
+  defp snapshot_write?(%TagChangeFile{tag_change: %{kind: kind}}),
+    do: kind in [:restore, :copy_update, :replaygain]
+
+  # True when nothing has been written to the file since the change did.
+  defp unchanged_since?(file, %TagChangeFile{after_snapshot_id: nil}), do: file != nil
+
+  defp unchanged_since?(file, %TagChangeFile{after_snapshot_id: id}) do
+    case Repo.get(TagSnapshots.TagSnapshot, id) do
+      %{file_hash: hash} -> hash == file.file_hash
+      nil -> false
+    end
+  end
+
+  defp reverse_fields(file, cfs, tags) do
     cfs
     |> Enum.flat_map(fn cf -> Map.keys(cf.previous) end)
     |> Enum.uniq()

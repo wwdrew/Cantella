@@ -224,23 +224,35 @@ defmodule Cantella.Library.RootMoves do
       Repo.exists?(from s in Scan, where: s.status == :running and s.storage_root_id in ^root_ids)
 
   defp move(scope, %{files: files} = plan) do
+    # Before anything is copied: the originals have to be set aside after.
+    if RecycleBin.path() == nil,
+      do: {:error, "Set a Recycle Bin in Settings → Storage Roots first."},
+      else: move_files(scope, files, plan)
+  end
+
+  defp move_files(scope, files, plan) do
     results = Enum.map(files, &{&1, move_file(&1, plan)})
     moved = for {entry, :ok} <- results, do: entry
 
-    {:ok, left} =
-      RecycleBin.set_aside(
-        scope,
-        Enum.map(moved, fn entry ->
-          %{
-            root_name: plan.from.name,
-            relative_path: entry.file.relative_path,
-            path: entry.from,
-            size: entry.file.size
-          }
-        end),
-        title: "#{plan.release.title}: moved to #{plan.to.name}",
-        release_id: plan.release.id
-      )
+    # Not matched on `{:ok, _}`: this runs after the copies, so a refusal has
+    # to be reported, not crash the job with the files already moved.
+    left =
+      case RecycleBin.set_aside(
+             scope,
+             Enum.map(moved, fn entry ->
+               %{
+                 root_name: plan.from.name,
+                 relative_path: entry.file.relative_path,
+                 path: entry.from,
+                 size: entry.file.size
+               }
+             end),
+             title: "#{plan.release.title}: moved to #{plan.to.name}",
+             release_id: plan.release.id
+           ) do
+        {:ok, left} -> left
+        {:error, why} -> [{nil, "the originals weren't set aside (#{inspect(why)})"}]
+      end
 
     Cantella.Events.broadcast("storage_roots", :storage_roots_changed)
     Activity.broadcast_change()

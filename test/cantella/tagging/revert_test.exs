@@ -168,6 +168,25 @@ defmodule Cantella.Tagging.RevertTest do
     assert bytes(root) == edited
   end
 
+  test "undoing a restore is refused for a file written again since, so that edit isn't lost", %{
+    editor: editor,
+    root: root,
+    release: release
+  } do
+    edit!(editor, release, %{album_artist: "Shining (NO)"})
+    {_plan, restore} = revert!(editor, {:release, release.id}, :baseline)
+
+    # Written again after the restore.
+    edit!(editor, release, %{genre: ["Avant-garde Metal"]})
+    after_edit = bytes(root)
+
+    {plan, _} = revert!(editor, {:release, release.id}, {:undo, restore.id})
+
+    assert plan.files == []
+    assert Enum.any?(plan.notices, &(&1 =~ "changed again since"))
+    assert bytes(root) == after_edit
+  end
+
   test "edits that never reached their files are simply discarded", %{
     editor: editor,
     root: root,

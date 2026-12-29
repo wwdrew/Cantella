@@ -88,6 +88,22 @@ defmodule Cantella.RecycleRestoreTest do
     assert {:error, :already_emptied} = RecycleBin.restore(admin, emptied)
   end
 
+  test "emptying from a stale screen deletes nothing a later recycle put at the same place", %{
+    admin: admin,
+    batch: batch
+  } do
+    {:ok, _} = RecycleBin.empty(admin, batch)
+
+    # The bin path is free again, and something new was recycled to it.
+    [%{"to" => to} | _] = batch.entries
+    File.mkdir_p!(Path.dirname(to))
+    File.write!(to, "recycled later")
+
+    # `batch` is still the old, un-emptied copy from before.
+    assert {:error, :already_emptied} = RecycleBin.empty(admin, batch)
+    assert File.read!(to) == "recycled later"
+  end
+
   test "a second copy of a path is kept beside the first", %{admin: admin, batch: batch} do
     {:ok, _} = RecycleBin.restore(admin, batch)
     drain()
