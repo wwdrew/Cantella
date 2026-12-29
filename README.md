@@ -30,6 +30,14 @@ docker run -p 4000:4000 \
 
 Before shipping an image, run `scripts/check-image.sh`. It builds the image and checks that the files, ffprobe and mutagen the app reads at run time are really in it. Tests run from source and can't see that kind of problem.
 
+## Releasing
+
+Releases are made by [release-please](https://github.com/googleapis/release-please). It reads the [Conventional Commits](https://www.conventionalcommits.org/) on `main` and keeps one release PR open with the next version, `mix.exs` bumped to it, and the new entry in [CHANGELOG.md](CHANGELOG.md): `fix:` gives a patch, `feat:` a minor version, a `!` or `BREAKING CHANGE:` a major one. While Cantella is in alpha each release is the next `-alpha.N` instead.
+
+To release: run the checks locally (compile, format, credo, full `mix test`), then merge the release PR. That tags `vX.Y.Z` (`v1.0.0-alpha.2` and so on), makes the GitHub release, and builds and publishes the image to `ghcr.io/wwdrew/cantella`.
+
+To leave alpha, set `"release-as": "1.0.0"` and remove the three prerelease lines in `release-please-config.json`. Take `release-as` out again after that release.
+
 ## Homelab deployment
 
 `compose.yml` runs Cantella with your music folders bind-mounted into the container, plus a bundled Postgres (optional).
