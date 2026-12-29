@@ -319,6 +319,40 @@ defmodule Cantella.RenamingTest do
     assert plan.files == []
   end
 
+  test "won't rename into a folder that is a link", %{
+    admin: admin,
+    editor: editor,
+    root: root,
+    tmp_dir: dir
+  } do
+    blackjazz!(root)
+    catalogue!(admin, root)
+    release = release!(editor, "Blackjazz")
+
+    # The folder a file would go into leads out of the library.
+    outside = Path.join(dir, "..") |> Path.join("outside-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(outside)
+    on_exit(fn -> File.rm_rf(outside) end)
+    :ok = File.ln_s(outside, Path.join(root.path, "Shining"))
+
+    {:ok, plan} = Renaming.plan(editor, release)
+
+    assert plan.files == []
+    assert Enum.all?(plan.skipped, &(&1.reason =~ "is a link"))
+    assert length(plan.skipped) == 2
+
+    # And the run refuses too, if the folder became a link after the plan.
+    File.rm!(Path.join(root.path, "Shining"))
+    {:ok, plan} = Renaming.plan(editor, release)
+    :ok = File.ln_s(outside, Path.join(root.path, "Shining"))
+    {:ok, rename} = Renaming.create(editor, release, plan)
+    Oban.drain_queue(queue: :tags, with_safety: false)
+
+    assert File.ls!(outside) == []
+    assert Enum.all?(Renaming.get!(rename.id).files, &(&1.status == :skipped))
+    assert paths(root) == ["rips/blackjazz/track1.flac", "rips/blackjazz/track2.flac"]
+  end
+
   test "other files stay when the folder's audio splits up", %{
     admin: admin,
     editor: editor,

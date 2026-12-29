@@ -117,6 +117,25 @@ defmodule Cantella.Library.RootMovesTest do
     assert {:error, :nothing_to_move} = RootMoves.queue(admin, vulgar.id, masters, lossy)
   end
 
+  test "skips a file whose folder in the new root is a link", %{
+    admin: admin,
+    masters: masters,
+    lossy: lossy,
+    vulgar: vulgar,
+    tmp_dir: dir
+  } do
+    outside = Path.join(dir, "outside")
+    File.mkdir_p!(outside)
+    :ok = File.ln_s(outside, Path.join(lossy.path, "Vulgar"))
+
+    assert {:ok, %{files: [], skipped: [%{reason: reason}]}} =
+             RootMoves.plan(admin, vulgar.id, masters, lossy)
+
+    assert reason =~ "is a link"
+    assert {:error, :nothing_to_move} = RootMoves.queue(admin, vulgar.id, masters, lossy)
+    assert File.ls!(outside) == []
+  end
+
   test "only Editors can plan or move" do
     viewer = scope_fixture(:viewer)
     root = %Cantella.Library.StorageRoot{}

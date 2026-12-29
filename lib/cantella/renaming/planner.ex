@@ -7,7 +7,7 @@ defmodule Cantella.Renaming.Planner do
   alias Cantella.{Authorization, Library, Naming, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.Release
-  alias Cantella.Library.{AudioFile, StorageRoot}
+  alias Cantella.Library.{AudioFile, SafeCopy, StorageRoot}
   alias Cantella.Naming.Pattern
 
   # Left behind by Finder and Explorer; a folder holding only these is empty.
@@ -155,6 +155,9 @@ defmodule Cantella.Renaming.Planner do
     to_abs = absolute(root, to)
 
     cond do
+      SafeCopy.linked_folder?(root.path, from_path) or SafeCopy.linked_folder?(root.path, to) ->
+        "A folder on its way is a link, so it's left alone"
+
       File.exists?(to_abs) and not same_file?(absolute(root, from_path), to_abs) ->
         "Something's already at #{to}"
 

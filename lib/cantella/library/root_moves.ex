@@ -21,7 +21,7 @@ defmodule Cantella.Library.RootMoves do
   alias Cantella.Catalogue.{Release, Track}
   alias Cantella.Library
   alias Cantella.Library.{AudioFile, FileHistory, RecycleBin, Roots, Scan, StorageRoot}
-  alias Cantella.Library.RootMoveWorker
+  alias Cantella.Library.{RootMoveWorker, SafeCopy}
 
   @doc """
   The Storage Roots holding files of the other kind, `[%{root, wanted,
@@ -153,6 +153,10 @@ defmodule Cantella.Library.RootMoves do
 
         not File.regular?(source) ->
           "The file isn't there any more."
+
+        SafeCopy.linked_folder?(from.path, file.relative_path) or
+            SafeCopy.linked_folder?(to.path, file.relative_path) ->
+          "A folder on its way is a link, so it's left alone."
 
         File.exists?(dest) ->
           "A file is already at that place in #{to.name}."

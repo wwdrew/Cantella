@@ -41,6 +41,15 @@ defmodule Cantella.Library.SafeCopy do
     end
   end
 
+  @doc """
+  Whether a folder on the way to `relative_path` inside the folder `root` is
+  a link. The root itself may be one (a mount often is); what's inside it may
+  not, because a link there can lead out of the library.
+  """
+  @spec linked_folder?(Path.t(), Path.t()) :: boolean()
+  def linked_folder?(root, relative_path),
+    do: no_link(root, Path.dirname(relative_path), :linked_folder) != :ok
+
   defp relative(dest) do
     if Path.type(dest) == :relative and ".." not in Path.split(dest) and dest != "",
       do: :ok,
