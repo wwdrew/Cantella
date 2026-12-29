@@ -95,7 +95,13 @@ defmodule Cantella.Tagging.Changes do
           end
 
           Repo.update_all(
-            from(f in TagChangeFile, where: f.id in ^Map.get(plan, :discard, [])),
+            # Only what is still waiting: another Editor may have written or
+            # discarded one since this was planned.
+            from(f in TagChangeFile,
+              where:
+                f.id in ^Map.get(plan, :discard, []) and
+                  f.status in [:pending, :unwritten, :conflict]
+            ),
             set: [status: :discarded, updated_at: DateTime.utc_now()]
           )
 
@@ -213,16 +219,9 @@ defmodule Cantella.Tagging.Changes do
             order_by: f.inserted_at
         )
         |> Enum.each(fn change_file ->
-          result =
-            if change_file.restore_snapshot_id,
-              do: Writer.restore_file(change_file),
-              else: Writer.write_file(change_file)
-
-          case result do
-            :ok -> :ok
-            {:error, message} -> fail!(change_file, message)
-          end
-
+          # Looked at again: an Undo started meanwhile may have discarded it,
+          # and a discarded edit must never reach the file.
+          if still_pending?(change_file), do: write_one!(change_file)
           History.broadcast(change)
         end)
 
@@ -241,6 +240,21 @@ defmodule Cantella.Tagging.Changes do
         Enum.each(Unwritten.affected_releases(change), &Cantella.ReplayGain.refresh_status/1)
         History.broadcast(change)
         :ok
+    end
+  end
+
+  defp still_pending?(%TagChangeFile{id: id}),
+    do: Repo.exists?(from f in TagChangeFile, where: f.id == ^id and f.status == :pending)
+
+  defp write_one!(change_file) do
+    result =
+      if change_file.restore_snapshot_id,
+        do: Writer.restore_file(change_file),
+        else: Writer.write_file(change_file)
+
+    case result do
+      :ok -> :ok
+      {:error, message} -> fail!(change_file, message)
     end
   end
 

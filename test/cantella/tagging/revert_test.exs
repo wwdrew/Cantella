@@ -187,6 +187,29 @@ defmodule Cantella.Tagging.RevertTest do
     assert bytes(root) == after_edit
   end
 
+  test "an edit discarded before its change runs never reaches the file", %{
+    editor: editor,
+    root: root,
+    release: release
+  } do
+    {:ok, release} = Catalogue.get_release(editor, release.id)
+    {:ok, plan} = Tagging.plan(editor, release, %{release: %{genre: ["Metal"]}, tracks: %{}})
+    {:ok, change} = Tagging.create_change(editor, release, plan)
+
+    # An Undo started meanwhile discarded one of the waiting files.
+    [dropped | _] =
+      Repo.all(from f in Cantella.Tagging.TagChangeFile, where: f.tag_change_id == ^change.id)
+
+    path = Repo.get!(AudioFile, dropped.audio_file_id).relative_path
+    before = tags(root, path)
+
+    dropped |> Ecto.Changeset.change(status: :discarded) |> Repo.update!()
+    Oban.drain_queue(queue: :tags)
+
+    assert tags(root, path) == before
+    assert Repo.reload!(dropped).status == :discarded
+  end
+
   test "edits that never reached their files are simply discarded", %{
     editor: editor,
     root: root,

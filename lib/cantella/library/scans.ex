@@ -162,17 +162,7 @@ defmodule Cantella.Library.Scans do
 
         case Scanner.walk(scan.storage_root.path, &on_progress.(&1, nil)) do
           {:ok, result} ->
-            # Removing the root mid-walk must not bring its files back.
-            if Repo.exists?(
-                 from r in Roots.attached_roots(), where: r.id == ^scan.storage_root_id
-               ) do
-              changes = record(scan, result, started_at, on_progress)
-              update_scan(scan, [status: :completed] ++ changes)
-              Cantella.Library.start_inspection(scan.storage_root)
-            else
-              update_scan(scan, status: :failed, error: "The Storage Root was removed")
-            end
-
+            finish_walk(scan, result, started_at, on_progress)
             :ok
 
           {:error, reason} ->
@@ -187,6 +177,17 @@ defmodule Cantella.Library.Scans do
         do: update_scan(scan, status: :failed, error: Exception.message(exception))
 
       reraise exception, __STACKTRACE__
+  end
+
+  defp finish_walk(scan, result, started_at, on_progress) do
+    # Removing the root mid-walk must not bring its files back.
+    if Repo.exists?(from r in Roots.attached_roots(), where: r.id == ^scan.storage_root_id) do
+      changes = record(scan, result, started_at, on_progress)
+      update_scan(scan, [status: :completed] ++ changes)
+      Cantella.Library.start_inspection(scan.storage_root)
+    else
+      update_scan(scan, status: :failed, error: "The Storage Root was removed")
+    end
   end
 
   defp record(scan, %{files: files, problems: problems}, seen_at, on_progress) do
@@ -239,6 +240,9 @@ defmodule Cantella.Library.Scans do
     |> Enum.chunk_every(1000)
     |> Enum.each(&Repo.insert_all(ScanProblem, &1))
 
+    # A file the walk found but couldn't use (not readable now) is still there.
+    unusable = for %{directory?: false, path: path} <- problems, do: path
+
     {missing, gone} =
       if Enum.any?(problems, & &1.directory?),
         do: {0, []},
@@ -247,7 +251,7 @@ defmodule Cantella.Library.Scans do
             from(f in AudioFile,
               where:
                 f.storage_root_id == ^root_id and f.last_seen_at < ^seen_at and
-                  is_nil(f.missing_since),
+                  is_nil(f.missing_since) and f.relative_path not in ^unusable,
               select: {f.id, f.relative_path}
             ),
             set: [missing_since: now, updated_at: now]

@@ -66,8 +66,10 @@ defmodule Cantella.Library.Scanner do
       {:ok, _device_or_socket} ->
         acc
 
+      # What it was can't be told, and if it was a folder everything under
+      # it went unseen: so absence from this walk proves nothing.
       {:error, reason} ->
-        problem(acc, rel, describe(reason), false)
+        problem(acc, rel, describe(reason), true)
     end
   end
 

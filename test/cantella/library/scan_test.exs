@@ -68,6 +68,20 @@ defmodule Cantella.Library.ScanTest do
     assert [%AudioFile{missing_since: nil}] = files(root)
   end
 
+  test "a file that has become unreadable is a problem, not a missing file", %{
+    admin: admin,
+    root: root
+  } do
+    path = audio_file!(Path.join(root.path, "a.flac"))
+    scan!(admin, root)
+
+    File.chmod!(path, 0o000)
+    on_exit(fn -> File.chmod(path, 0o644) end)
+
+    assert %Scan{problems_found: 1, files_missing: 0} = scan!(admin, root)
+    assert [%AudioFile{missing_since: nil}] = files(root)
+  end
+
   test "an unreadable folder records a problem and marks nothing missing",
        %{admin: admin, root: root} do
     locked = Path.join(root.path, "Locked")
