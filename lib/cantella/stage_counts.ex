@@ -8,7 +8,8 @@ defmodule Cantella.StageCounts do
 
   import Ecto.Query
 
-  alias Cantella.{Accounts, Activity, Issues, Repo, Settings}
+  alias Cantella.{Accounts, Activity, Authorization, Issues, Repo, Settings}
+  alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.Release
   alias Cantella.StageCounts.Worker
 
@@ -54,12 +55,18 @@ defmodule Cantella.StageCounts do
     end
   end
 
-  @doc "Queues a count now (also done every three hours). One at a time."
-  def refresh do
-    {:ok, _} =
-      Oban.insert(Worker.new(%{}, meta: %{label: "Counting what's left on each album"}))
+  @doc """
+  Queues a count now (also done every three hours). One at a time. An
+  Editor's to ask for: it goes through every Release, which a Viewer, who
+  may be a guest, shouldn't be able to start.
+  """
+  def refresh(%Scope{} = scope) do
+    with :ok <- Authorization.authorize(scope, :edit_library) do
+      {:ok, _} =
+        Oban.insert(Worker.new(%{}, meta: %{label: "Counting what's left on each album"}))
 
-    :ok
+      :ok
+    end
   end
 
   @doc false

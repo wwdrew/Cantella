@@ -67,9 +67,14 @@ defmodule Cantella.StageCountsTest do
     assert %{finished: []} = StageCounts.get()
   end
 
-  test "only one count waits at a time" do
-    :ok = StageCounts.refresh()
-    :ok = StageCounts.refresh()
+  test "only one count waits at a time, and only an Editor can ask for one" do
+    editor = Cantella.AccountsFixtures.scope_fixture(:editor)
+
+    assert {:error, :unauthorized} =
+             StageCounts.refresh(Cantella.AccountsFixtures.scope_fixture(:viewer))
+
+    :ok = StageCounts.refresh(editor)
+    :ok = StageCounts.refresh(editor)
 
     assert [_] = Oban.Testing.all_enqueued(repo: Repo, worker: Cantella.StageCounts.Worker)
   end

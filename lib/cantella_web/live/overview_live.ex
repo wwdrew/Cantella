@@ -51,8 +51,14 @@ defmodule CantellaWeb.OverviewLive do
 
   @impl true
   def handle_event("count-stages", _params, socket) do
-    Cantella.StageCounts.refresh()
-    {:noreply, put_flash(socket, :info, "Counting. This takes a few minutes on a big library.")}
+    case Cantella.StageCounts.refresh(socket.assigns.current_scope) do
+      :ok ->
+        {:noreply,
+         put_flash(socket, :info, "Counting. This takes a few minutes on a big library.")}
+
+      {:error, :unauthorized} ->
+        {:noreply, put_flash(socket, :error, "Only an Editor can start a count.")}
+    end
   end
 
   # Scans finishing and inspection jobs ending are what change the numbers.
@@ -276,7 +282,7 @@ defmodule CantellaWeb.OverviewLive do
           overview={@overview}
         />
 
-        <.stage_counts stages={@stages} />
+        <.stage_counts stages={@stages} can_edit={Authorization.can?(@current_scope, :edit_library)} />
 
         <.needs_attention
           :if={@checked?}
@@ -835,7 +841,12 @@ defmodule CantellaWeb.OverviewLive do
         <span :if={@stages} class="text-xs text-muted">
           counted {Format.datetime(@stages.at)}
         </span>
-        <button id="stage-counts-refresh" phx-click="count-stages" class="btn btn-xs ml-auto">
+        <button
+          :if={@can_edit}
+          id="stage-counts-refresh"
+          phx-click="count-stages"
+          class="btn btn-xs ml-auto"
+        >
           {if @stages, do: "Count again", else: "Count now"}
         </button>
       </div>
