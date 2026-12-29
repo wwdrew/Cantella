@@ -68,6 +68,50 @@ defmodule Cantella.Library.ScanTest do
     assert [%AudioFile{missing_since: nil}] = files(root)
   end
 
+  test "an empty folder on a different drive fails the scan and marks nothing missing",
+       %{admin: admin, root: root} do
+    path = audio_file!(Path.join(root.path, "a.flac"))
+    assert %Scan{status: :completed} = scan!(admin, root)
+    assert Repo.reload!(root).device_id
+
+    # The share drops out: an empty folder on another drive is left behind.
+    File.rm!(path)
+
+    Repo.update_all(from(r in Library.StorageRoot, where: r.id == ^root.id),
+      set: [device_id: "0:0"]
+    )
+
+    assert %Scan{status: :failed, error: error} = scan!(admin, root)
+    assert error =~ "different drive"
+    assert [%AudioFile{missing_since: nil}] = files(root)
+    assert Repo.reload!(root).device_id == "0:0"
+  end
+
+  test "files found on a different drive are accepted, and the drive is remembered",
+       %{admin: admin, root: root} do
+    audio_file!(Path.join(root.path, "a.flac"))
+    scan!(admin, root)
+    real = Repo.reload!(root).device_id
+
+    Repo.update_all(from(r in Library.StorageRoot, where: r.id == ^root.id),
+      set: [device_id: "0:0"]
+    )
+
+    assert %Scan{status: :completed} = scan!(admin, root)
+    assert Repo.reload!(root).device_id == real
+  end
+
+  test "emptying a folder on the same drive still marks files missing", %{
+    admin: admin,
+    root: root
+  } do
+    path = audio_file!(Path.join(root.path, "a.flac"))
+    scan!(admin, root)
+    File.rm!(path)
+
+    assert %Scan{status: :completed, files_missing: 1} = scan!(admin, root)
+  end
+
   test "a file that has become unreadable is a problem, not a missing file", %{
     admin: admin,
     root: root

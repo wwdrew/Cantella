@@ -20,6 +20,9 @@ defmodule Cantella.Library.Scans do
 
   @scans_topic "scans"
 
+  @drive_changed "Nothing was found, and the folder is on a different drive than last time. " <>
+                   "A drive may not be mounted, so nothing was changed."
+
   @doc "Subscribes the caller to `{:scan, %Scan{}}` messages for every Scan."
   def subscribe_scans, do: Cantella.Events.subscribe(@scans_topic)
 
@@ -163,7 +166,6 @@ defmodule Cantella.Library.Scans do
         case Scanner.walk(scan.storage_root.path, &on_progress.(&1, nil)) do
           {:ok, result} ->
             finish_walk(scan, result, started_at, on_progress)
-            :ok
 
           {:error, reason} ->
             error = Scanner.describe(reason)
@@ -181,12 +183,44 @@ defmodule Cantella.Library.Scans do
 
   defp finish_walk(scan, result, started_at, on_progress) do
     # Removing the root mid-walk must not bring its files back.
-    if Repo.exists?(from r in Roots.attached_roots(), where: r.id == ^scan.storage_root_id) do
-      changes = record(scan, result, started_at, on_progress)
-      update_scan(scan, [status: :completed] ++ changes)
-      Cantella.Library.start_inspection(scan.storage_root)
-    else
-      update_scan(scan, status: :failed, error: "The Storage Root was removed")
+    root = scan.storage_root
+    device = device_id(root.path)
+
+    cond do
+      not Repo.exists?(from r in Roots.attached_roots(), where: r.id == ^scan.storage_root_id) ->
+        update_scan(scan, status: :failed, error: "The Storage Root was removed")
+        :ok
+
+      drive_changed_and_empty?(root, device, result) ->
+        error = @drive_changed
+        update_scan(scan, status: :failed, error: error)
+        {:error, error}
+
+      true ->
+        changes = record(scan, result, started_at, on_progress)
+        update_scan(scan, [status: :completed] ++ changes)
+
+        if device,
+          do:
+            Repo.update_all(from(r in StorageRoot, where: r.id == ^root.id),
+              set: [device_id: device]
+            )
+
+        Cantella.Library.start_inspection(root)
+        :ok
+    end
+  end
+
+  # An unmounted share leaves an empty folder on a different drive. Nothing
+  # is found there, so it's not treated as every file having been deleted.
+  defp drive_changed_and_empty?(root, device, %{files: files}) do
+    files == [] and not is_nil(root.device_id) and not is_nil(device) and device != root.device_id
+  end
+
+  defp device_id(path) do
+    case File.stat(path) do
+      {:ok, %File.Stat{major_device: major, minor_device: minor}} -> "#{major}:#{minor}"
+      _ -> nil
     end
   end
 

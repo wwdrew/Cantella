@@ -18,6 +18,8 @@ defmodule Cantella.Library.StorageRoot do
     field :naming_pattern, :string
     # What it holds (#132): "lossless", "lossy" or "any".
     field :holds, :string, default: "any"
+    # The drive the folder was on at its last good Scan (#258).
+    field :device_id, :string
 
     timestamps(type: :utc_datetime)
   end
