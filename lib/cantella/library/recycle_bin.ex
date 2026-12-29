@@ -14,7 +14,7 @@ defmodule Cantella.Library.RecycleBin do
 
   alias Cantella.{Authorization, Repo, Settings}
   alias Cantella.Accounts.Scope
-  alias Cantella.Library.{AudioFile, StorageRoot}
+  alias Cantella.Library.{AudioFile, SafeCopy, StorageRoot}
 
   @primary_key {:id, :binary_id, autogenerate: true}
   @foreign_key_type :binary_id
@@ -118,10 +118,10 @@ defmodule Cantella.Library.RecycleBin do
       {entries, failed} =
         Enum.reduce_while(files, {[], nil}, fn file, {entries, nil} ->
           from = Path.join(file.storage_root.path, file.relative_path)
-          to = free(Path.join([bin, file.storage_root.name, file.relative_path]))
+          wanted = Path.join([bin, file.storage_root.name, file.relative_path])
 
-          case try_move(from, to) do
-            :ok ->
+          case move_into_bin(from, wanted) do
+            {:ok, to} ->
               file
               |> Ecto.Changeset.change(
                 recycled_at: now,
@@ -167,7 +167,7 @@ defmodule Cantella.Library.RecycleBin do
 
         {path, reason} ->
           {:error,
-           "#{path} couldn't be moved to the Recycle Bin (#{:file.format_error(reason)}). " <>
+           "#{path} couldn't be moved to the Recycle Bin (#{explain(reason)}). " <>
              "#{length(entries)} of #{length(files)} files are in it and can be restored."}
       end
     end
@@ -185,20 +185,26 @@ defmodule Cantella.Library.RecycleBin do
 
   defp try_move(from, to) do
     with :ok <- File.mkdir_p(Path.dirname(to)) do
-      case File.rename(from, to) do
-        {:error, :exdev} ->
-          case File.cp(from, to) do
-            :ok ->
-              File.rm(from)
-
-            error ->
-              File.rm(to)
-              error
-          end
-
-        result ->
-          result
+      case SafeCopy.rename(from, to) do
+        {:error, :exdev} -> SafeCopy.move_across(from, to)
+        result -> result
       end
+    end
+  end
+
+  defp explain(:taken), do: "something else is already there"
+  defp explain(reason) when is_binary(reason), do: reason
+  defp explain(reason), do: :file.format_error(reason)
+
+  # Into the bin under a name nobody has taken, trying the next if one turns up
+  # between choosing it and moving the file.
+  defp move_into_bin(from, wanted) do
+    to = free(wanted)
+
+    case try_move(from, to) do
+      :ok -> {:ok, to}
+      {:error, :taken} -> move_into_bin(from, wanted)
+      error -> error
     end
   end
 
@@ -215,11 +221,14 @@ defmodule Cantella.Library.RecycleBin do
            path() || {:error, "Set a Recycle Bin in Settings → Storage Roots first."} do
       {moved, failed} =
         Enum.reduce(files, {[], []}, fn file, {moved, failed} ->
-          to = free(Path.join([bin, file.root_name, file.relative_path]))
+          wanted = Path.join([bin, file.root_name, file.relative_path])
 
-          case try_move(file.path, to) do
-            :ok -> {[%{"from" => file.path, "to" => to, "size" => file.size} | moved], failed}
-            {:error, reason} -> {moved, [{file, reason} | failed]}
+          case move_into_bin(file.path, wanted) do
+            {:ok, to} ->
+              {[%{"from" => file.path, "to" => to, "size" => file.size} | moved], failed}
+
+            {:error, reason} ->
+              {moved, [{file, reason} | failed]}
           end
         end)
 
@@ -329,7 +338,7 @@ defmodule Cantella.Library.RecycleBin do
         back_in_library(entry["audio_file_id"], from)
 
       {:error, reason} ->
-        {:error, "it couldn't be moved (#{:file.format_error(reason)})"}
+        {:error, "it couldn't be moved (#{explain(reason)})"}
     end
   end
 

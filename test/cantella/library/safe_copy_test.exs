@@ -129,4 +129,57 @@ defmodule Cantella.Library.SafeCopyTest do
     assert :ok = place(ctx, nil, "a//b/./c.flac")
     assert files(ctx.root) == [Path.join(ctx.root, "a/b/c.flac")]
   end
+
+  describe "rename/2 (#252)" do
+    test "moves a file to a free name", ctx do
+      File.write!(ctx.source, "AUDIO")
+      to = Path.join(ctx.root, "new.flac")
+
+      assert :ok = SafeCopy.rename(ctx.source, to)
+      assert File.read!(to) == "AUDIO"
+      refute File.exists?(ctx.source)
+    end
+
+    test "never replaces a file at the new name, and leaves the source alone", ctx do
+      File.write!(ctx.source, "AUDIO")
+      to = Path.join(ctx.root, "new.flac")
+      File.write!(to, "ALREADY HERE")
+
+      assert {:error, :taken} = SafeCopy.rename(ctx.source, to)
+      assert File.read!(to) == "ALREADY HERE"
+      assert File.read!(ctx.source) == "AUDIO"
+    end
+
+    test "a link at the new name counts as taken", ctx do
+      File.write!(ctx.source, "AUDIO")
+      to = Path.join(ctx.root, "new.flac")
+      File.ln_s!(Path.join(ctx.outside, "secret"), to)
+
+      assert {:error, :taken} = SafeCopy.rename(ctx.source, to)
+      assert File.read!(Path.join(ctx.outside, "secret")) == "SECRET"
+    end
+  end
+
+  describe "move_across/2 (#252)" do
+    test "copies, then removes the source", ctx do
+      File.write!(ctx.source, "AUDIO")
+      to = Path.join(ctx.root, "new.flac")
+
+      assert :ok = SafeCopy.move_across(ctx.source, to)
+      assert File.read!(to) == "AUDIO"
+      refute File.exists?(ctx.source)
+      assert files(ctx.root) == [to]
+    end
+
+    test "never replaces a file at the new name, and leaves no hidden copy", ctx do
+      File.write!(ctx.source, "AUDIO")
+      to = Path.join(ctx.root, "new.flac")
+      File.write!(to, "ALREADY HERE")
+
+      assert {:error, :taken} = SafeCopy.move_across(ctx.source, to)
+      assert File.read!(to) == "ALREADY HERE"
+      assert File.read!(ctx.source) == "AUDIO"
+      assert files(ctx.root) == [to]
+    end
+  end
 end

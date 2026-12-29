@@ -42,6 +42,70 @@ defmodule Cantella.Library.SafeCopy do
   end
 
   @doc """
+  Moves the file `from` to `to` on the same disk without replacing anything
+  (#252). A plain rename replaces whatever is at `to`; a hard link fails if
+  the name is taken, so a file that turns up there between a check and the
+  move is never overwritten. Returns `{:error, :taken}` if the name is
+  taken, and `{:error, :exdev}` if `to` is on another disk.
+  """
+  @spec rename(Path.t(), Path.t()) :: :ok | {:error, :taken | :exdev | :file.posix()}
+  def rename(from, to) do
+    case File.ln(from, to) do
+      :ok ->
+        case File.rm(from) do
+          :ok ->
+            :ok
+
+          {:error, reason} ->
+            # Leave it where it was, not in two places.
+            File.rm(to)
+            {:error, reason}
+        end
+
+      # On a drive that ignores capitals, "A.flac" is "a.flac": a rename that
+      # only changes capitals is the same file, not a clash.
+      {:error, :eexist} ->
+        if only_capitals_differ?(from, to), do: File.rename(from, to), else: {:error, :taken}
+
+      {:error, :exdev} ->
+        {:error, :exdev}
+
+      # No hard links on this filesystem: check, then rename.
+      {:error, _} ->
+        if match?({:ok, _}, File.lstat(to)), do: {:error, :taken}, else: File.rename(from, to)
+    end
+  end
+
+  defp only_capitals_differ?(from, to) do
+    String.downcase(from) == String.downcase(to) and same_file?(from, to)
+  end
+
+  defp same_file?(a, b) do
+    with {:ok, %File.Stat{inode: i, major_device: d, minor_device: m}} <- File.stat(a),
+         {:ok, %File.Stat{inode: ^i, major_device: ^d, minor_device: ^m}} <- File.stat(b) do
+      true
+    else
+      _ -> false
+    end
+  end
+
+  @doc """
+  Moves the file `from` to `to` on another disk: copies it under a hidden name,
+  checks the copy is whole, takes the final name without replacing anything,
+  then removes `from`. `{:error, :taken}` if the name is taken.
+  """
+  @spec move_across(Path.t(), Path.t()) :: :ok | {:error, :taken | String.t()}
+  def move_across(from, to) do
+    partial = Path.join(Path.dirname(to), ".cantella-#{System.unique_integer([:positive])}.part")
+
+    with :ok <- copy(from, partial),
+         :ok <- publish(partial, to) do
+      File.rm(from)
+      :ok
+    end
+  end
+
+  @doc """
   Whether a folder on the way to `relative_path` inside the folder `root` is
   a link. The root itself may be one (a mount often is); what's inside it may
   not, because a link there can lead out of the library.

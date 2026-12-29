@@ -7,7 +7,7 @@ defmodule Cantella.Renaming.Runner do
   alias Cantella.{Activity, Authorization, Repo}
   alias Cantella.Accounts.Scope
   alias Cantella.Catalogue.Release
-  alias Cantella.Library.{AudioFile, FileHistory, Scan, StorageRoot}
+  alias Cantella.Library.{AudioFile, FileHistory, SafeCopy, Scan, StorageRoot}
   alias Cantella.Renaming.{History, Planner, Rename, RenameFile, RenameWorker}
 
   # Left behind by Finder and Explorer; a folder holding only these is empty.
@@ -175,8 +175,9 @@ defmodule Cantella.Renaming.Runner do
 
   # Only ever a rename: never a copy and delete.
   defp move(from, to) do
-    case File.rename(from, to) do
+    case SafeCopy.rename(from, to) do
       :ok -> :ok
+      {:error, :taken} -> {:skipped, "Something else appeared in its place"}
       {:error, :exdev} -> {:failed, "It would have to be copied to another disk"}
       {:error, reason} -> {:failed, "Couldn't rename it (#{reason})"}
     end
