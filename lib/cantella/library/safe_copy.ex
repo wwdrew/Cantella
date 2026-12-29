@@ -98,17 +98,34 @@ defmodule Cantella.Library.SafeCopy do
     # Left by an import that was cut off.
     File.rm(partial)
 
-    case File.cp(source, partial) do
-      :ok -> :ok
-      {:error, reason} -> {:error, "Couldn't copy #{Path.basename(source)} (#{reason})"}
+    with :ok <- cp(source, partial),
+         :ok <- same_size(source, partial) do
+      :ok
+    else
+      {:error, reason} ->
+        File.rm(partial)
+        {:error, "Couldn't copy #{Path.basename(source)} (#{reason})"}
+    end
+  end
+
+  defp cp(source, partial), do: File.cp(source, partial)
+
+  # A copy that came out short (a full disk, a dropped share) is never
+  # published, least of all when the source is about to be removed.
+  defp same_size(source, partial) do
+    with {:ok, %{size: a}} <- File.stat(source),
+         {:ok, %{size: b}} <- File.stat(partial) do
+      if a == b, do: :ok, else: {:error, "the copy came out #{b} bytes, not #{a}"}
     end
   end
 
   # A hard link fails if the name is taken, whatever is there, a link included.
   defp publish(partial, target) do
     case File.ln(partial, target) do
+      # It is published; a hidden name left behind is only untidy.
       :ok ->
         File.rm(partial)
+        :ok
 
       {:error, :eexist} ->
         File.rm(partial)

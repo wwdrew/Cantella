@@ -249,11 +249,12 @@ defmodule Cantella.Tagging.Changes do
     change_file |> Ecto.Changeset.change(status: :unwritten, error: message) |> Repo.update!()
   end
 
-  # A file with no disc tag reads as disc 1, so a change that writes one would
-  # be "undone" by writing 1 back. Record that there was nothing, so undo
-  # takes the tag off again and the file is as it was.
-  defp previous_value(file, :disc, {1, nil} = old),
-    do: if(Cantella.Catalogue.TagFields.disc_tag?(file.tags), do: old, else: {nil, nil})
+  # A file with no disc tag reads as disc 1 (with whatever total it carries),
+  # so a change that writes one would be "undone" by writing 1 back. Record
+  # that there was no number, so undo takes the tag off again and the file is
+  # as it was.
+  defp previous_value(file, :disc, {1, total} = old),
+    do: if(Cantella.Catalogue.TagFields.disc_tag?(file.tags), do: old, else: {nil, total})
 
   defp previous_value(_file, _field, old), do: old
 end

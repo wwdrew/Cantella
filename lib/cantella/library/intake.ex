@@ -136,10 +136,16 @@ defmodule Cantella.Library.Intake do
     Enum.reduce_while(1..10_000, {:error, "Too many files called #{name} already."}, fn n, _ ->
       relative = Path.join(@folder, numbered(name, n))
 
-      case SafeCopy.place(Path.dirname(tmp_path), tmp_path, root.path, relative, tmp) do
-        :ok -> {:halt, {:ok, relative}}
-        {:error, :taken} -> {:cont, {:error, "Too many files called #{name} already."}}
-        {:error, why} -> {:halt, {:error, "Couldn't keep #{name}: #{inspect(why)}"}}
+      # A look first, so a taken name costs nothing; SafeCopy still refuses
+      # one that is taken between the look and the copy.
+      if match?({:ok, _}, File.lstat(Path.join(root.path, relative))) do
+        {:cont, {:error, "Too many files called #{name} already."}}
+      else
+        case SafeCopy.place(Path.dirname(tmp_path), tmp_path, root.path, relative, tmp) do
+          :ok -> {:halt, {:ok, relative}}
+          {:error, :taken} -> {:cont, {:error, "Too many files called #{name} already."}}
+          {:error, why} -> {:halt, {:error, "Couldn't keep #{name}: #{inspect(why)}"}}
+        end
       end
     end)
   end

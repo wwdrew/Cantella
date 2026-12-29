@@ -151,8 +151,8 @@ defmodule Cantella.Library.RootMoves do
         Library.check_storage_root(to).status != :ok ->
           "Cantella can't write to #{to.name}."
 
-        not File.regular?(source) ->
-          "The file isn't there any more."
+        not match?({:ok, %File.Stat{type: :regular}}, File.lstat(source)) ->
+          "The file isn't there, or isn't a plain file any more."
 
         SafeCopy.linked_folder?(from.path, file.relative_path) or
             SafeCopy.linked_folder?(to.path, file.relative_path) ->

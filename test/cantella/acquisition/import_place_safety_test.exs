@@ -83,6 +83,24 @@ defmodule Cantella.Acquisition.ImportPlaceSafetyTest do
     assert tree(ctx.outside) == []
   end
 
+  test "an extra already in the folder is left alone and the audio still comes in", ctx do
+    path = Path.join(ctx.folder, "01 One.flac")
+    File.write!(path, "audio")
+    File.write!(Path.join(ctx.folder, "cover.jpg"), "new cover")
+    download = download(ctx, [file(path)])
+
+    # An earlier import left its own cover in the folder; its audio is gone.
+    assert Place.place(download, :as_is).status == :importing
+    [audio] = for f <- tree(ctx.music), String.ends_with?(f, ".flac"), do: f
+    cover = Path.join(Path.dirname(audio), "cover.jpg")
+    File.write!(cover, "the first cover")
+    File.rm!(audio)
+
+    assert Place.place(download, :as_is).status == :importing
+    assert File.read!(cover) == "the first cover"
+    assert File.exists?(audio)
+  end
+
   test "a file that has become a symlink is refused, and nothing is copied", ctx do
     secret = Path.join(ctx.outside, "passwd")
     File.write!(secret, "root:x:0:0")

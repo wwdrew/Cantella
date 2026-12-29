@@ -180,22 +180,26 @@ defmodule Cantella.Backup.Verify do
     {:ok, conn} = connect(name)
 
     try do
-      audio_files = count(conn, "audio_files")
-      snapshots = count(conn, "tag_snapshots")
-
-      rows =
-        Postgrex.query!(conn, "SELECT skeleton_hash, skeleton_size FROM tag_snapshots", []).rows
-        |> Enum.map(&List.to_tuple/1)
-
-      case report(audio_files, snapshots, rows) do
-        %{problem_count: 0} = report -> {:ok, report}
-        report -> {:error, report}
+      with {:ok, audio_files} <- count(conn, "audio_files"),
+           {:ok, snapshots} <- count(conn, "tag_snapshots"),
+           {:ok, %{rows: rows}} <-
+             Postgrex.query(conn, "SELECT skeleton_hash, skeleton_size FROM tag_snapshots", []) do
+        case report(audio_files, snapshots, Enum.map(rows, &List.to_tuple/1)) do
+          %{problem_count: 0} = report -> {:ok, report}
+          report -> {:error, report}
+        end
+      else
+        {:error, error} ->
+          {:error,
+           "The restored backup doesn't look like Cantella's database (#{Exception.message(error) |> String.slice(0, 160)})."}
       end
     after
       GenServer.stop(conn)
     end
   end
 
-  defp count(conn, table),
-    do: Postgrex.query!(conn, "SELECT count(*) FROM #{table}", []).rows |> hd() |> hd()
+  defp count(conn, table) do
+    with {:ok, %{rows: [[n]]}} <- Postgrex.query(conn, "SELECT count(*) FROM #{table}", []),
+         do: {:ok, n}
+  end
 end

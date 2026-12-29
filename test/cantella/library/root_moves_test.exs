@@ -136,6 +136,26 @@ defmodule Cantella.Library.RootMovesTest do
     assert File.ls!(outside) == []
   end
 
+  test "skips a file that has become a link, so nothing outside the library is pulled in", %{
+    admin: admin,
+    masters: masters,
+    lossy: lossy,
+    vulgar: vulgar,
+    tmp_dir: dir
+  } do
+    secret = Path.join(dir, "secret.txt")
+    File.write!(secret, "not music")
+    mp3 = Path.join(masters.path, "Vulgar/2.mp3")
+    File.rm!(mp3)
+    :ok = File.ln_s(secret, mp3)
+
+    assert {:ok, %{files: [], skipped: [%{reason: reason}]}} =
+             RootMoves.plan(admin, vulgar.id, masters, lossy)
+
+    assert reason =~ "isn't a plain file"
+    assert {:error, :nothing_to_move} = RootMoves.queue(admin, vulgar.id, masters, lossy)
+  end
+
   test "only Editors can plan or move" do
     viewer = scope_fixture(:viewer)
     root = %Cantella.Library.StorageRoot{}
