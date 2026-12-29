@@ -14,7 +14,7 @@ defmodule CantellaWeb.SessionController do
   end
 
   def create(conn, %{"user" => %{"username" => username, "password" => password}}) do
-    address = conn.remote_ip
+    address = CantellaWeb.ClientAddress.of(conn)
 
     cond do
       not LoginThrottle.allowed?(username, address) ->

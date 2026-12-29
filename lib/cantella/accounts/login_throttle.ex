@@ -1,23 +1,36 @@
 defmodule Cantella.Accounts.LoginThrottle do
   @moduledoc """
-  Slows down password guessing: after 5 wrong passwords for a username
-  from one address within 15 minutes, no more are tried until the oldest
-  is 15 minutes old. Held in memory, so a restart forgets it.
+  Slows down password guessing. Two limits, each over 15 minutes:
+
+  - 5 wrong passwords for one username from one address. Someone else
+    guessing your password from their address doesn't lock you out of yours
+    (#265); that needs the real address behind a proxy, from
+    `CantellaWeb.ClientAddress`.
+  - 20 wrong passwords from one address, whatever the usernames, so one
+    address can't work through a list of them.
+
+  No more are tried until the oldest is 15 minutes old. Held in memory, so
+  a restart forgets it.
   """
 
   use GenServer
 
   @limit 5
+  @address_limit 20
   @window_ms :timer.minutes(15)
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc "Whether another password may be tried."
-  def allowed?(username, address),
-    do: length(GenServer.call(__MODULE__, {:recent, key(username, address)})) < @limit
+  def allowed?(username, address) do
+    length(GenServer.call(__MODULE__, {:recent, key(username, address)})) < @limit and
+      length(GenServer.call(__MODULE__, {:recent, {:address, address}})) < @address_limit
+  end
 
-  def failed(username, address),
-    do: GenServer.cast(__MODULE__, {:failed, key(username, address)})
+  def failed(username, address) do
+    GenServer.cast(__MODULE__, {:failed, key(username, address)})
+    GenServer.cast(__MODULE__, {:failed, {:address, address}})
+  end
 
   def succeeded(username, address),
     do: GenServer.cast(__MODULE__, {:forget, key(username, address)})
